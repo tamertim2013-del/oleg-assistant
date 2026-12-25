@@ -1,0 +1,673 @@
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import operator
+from datetime import datetime, timedelta, timezone
+from typing import Any, TYPE_CHECKING
+
+from app.core.database import Database
+from app.core.event_bus import AppEvent, EventBus
+from app.core.security import SecurityManager
+from app.core.windows_control import WindowsControl, WindowsControlError
+from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
+from app.core.paths import get_data_dir
+from app.skills.figma.engine import FigmaEngine, FigmaEngineError
+if TYPE_CHECKING:
+    from app.core.task_engine import TaskEngine
+
+
+class ToolExecutionError(ValueError):
+    pass
+
+
+class ToolRegistry:
+    """Allow-list of local, low-risk tools exposed to the language model."""
+
+    def __init__(
+        self, db: Database, task_engine: "TaskEngine", event_bus: EventBus,
+        security: SecurityManager | None = None, windows: WindowsControl | None = None,
+        automation: DesktopAutomation | None = None,
+    ) -> None:
+        self.db = db
+        self.task_engine = task_engine
+        self.event_bus = event_bus
+        self.security = security or SecurityManager(db, event_bus)
+        self.windows = windows or WindowsControl(self.security.workspace_dir)
+        self.automation = automation or DesktopAutomation(get_data_dir() / "browser-profile")
+        self.figma = FigmaEngine()
+        self._completed_calls: dict[str, dict[str, Any]] = {}
+        self._schemas = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_current_datetime",
+                    "description": "Return the current local date, time and UTC offset of this computer. Use this before scheduling relative-time reminders.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_note",
+                    "description": "Create and save a note in Oleg's local notes database when the user asks to save, write down or make a note.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "Short note title"},
+                            "content": {"type": "string", "description": "Full note content"},
+                        },
+                        "required": ["title", "content"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_notes",
+                    "description": "Search the user's saved notes by words or phrase. Use this when the user asks to find or recall a note.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string", "description": "Words to search for"}},
+                        "required": ["query"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_agent_task",
+                    "description": "Create a task in Oleg's Agent Tasks list when the user asks to add, plan or track a task. This creates a task record; it does not execute the work itself.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "Task title"},
+                            "description": {"type": "string", "description": "Optional task details"},
+                            "priority": {"type": "string", "enum": ["low", "normal", "high"]},
+                        },
+                        "required": ["title"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_agent_tasks",
+                    "description": "List the user's Agent Tasks and their current statuses.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_reminder",
+                    "description": "Create a Windows-app reminder in Oleg's local reminder list. First call get_current_datetime when relative time needs to be resolved. due_at must be ISO 8601 with a timezone offset.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "Reminder text"},
+                            "due_at": {"type": "string", "description": "ISO 8601 local datetime with UTC offset, e.g. 2026-12-20T15:30:00+05:00"},
+                        },
+                        "required": ["title", "due_at"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "calculate",
+                    "description": "Calculate a numeric arithmetic expression. Supports +, -, *, /, **, %, parentheses and unary plus/minus. Does not evaluate code.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"expression": {"type": "string", "description": "Arithmetic expression"}},
+                        "required": ["expression"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_application",
+                    "description": "Launch only an installed application from the safe built-in allow-list. Never run arbitrary commands or executable paths.",
+                    "parameters": {"type": "object", "properties": {
+                        "app_id": {"type": "string", "enum": ["notepad", "calculator", "explorer", "browser", "edge", "chrome", "firefox", "vscode", "figma"]}},
+                        "required": ["app_id"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_known_folder",
+                    "description": "Open one of the user's standard folders or Oleg workspace. Allowed values: desktop, documents, downloads, pictures, videos, music, workspace.",
+                    "parameters": {"type": "object", "properties": {
+                        "folder_id": {"type": "string", "enum": ["desktop", "documents", "downloads", "pictures", "videos", "music", "workspace"]}},
+                        "required": ["folder_id"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_path",
+                    "description": "Open an existing non-executable file or folder within Oleg workspace, Desktop, Documents, Downloads, Pictures, Videos or Music. Relative paths are relative to Oleg workspace.",
+                    "parameters": {"type": "object", "properties": {
+                        "path": {"type": "string", "description": "Absolute allowed path or relative path inside Oleg workspace"}},
+                        "required": ["path"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_directory",
+                    "description": "Create a folder only inside Oleg workspace or a Windows user known folder (Desktop/Documents/Downloads/Pictures/Videos/Music). Does not execute commands.",
+                    "parameters": {"type": "object", "properties": {
+                        "path": {"type": "string", "description": "Absolute path inside an allowed user folder, or relative path inside Oleg workspace"}},
+                        "required": ["path"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "write_file",
+                    "description": "Write UTF-8 plain text to a file only inside Oleg workspace or a Windows user known folder. Parent folder must already exist. Existing files are never overwritten unless overwrite=true is explicitly requested.",
+                    "parameters": {"type": "object", "properties": {
+                        "path": {"type": "string", "description": "Absolute path inside an allowed user folder, or relative path inside Oleg workspace"},
+                        "content": {"type": "string", "description": "Text to write"},
+                        "overwrite": {"type": "boolean", "description": "Whether to replace an existing file; defaults to false"}},
+                        "required": ["path", "content"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_url",
+                    "description": "Open a user-requested HTTP or HTTPS web address in the default browser. Do not use for javascript:, file: or other schemes.",
+                    "parameters": {"type": "object", "properties": {
+                        "url": {"type": "string", "description": "HTTP or HTTPS URL"}},
+                        "required": ["url"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_windows",
+                    "description": "List currently visible desktop windows by title. Use when the user asks which windows are open.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "focus_window",
+                    "description": "Bring one uniquely matched visible window to the foreground. The title selector must match exactly one open window.",
+                    "parameters": {"type": "object", "properties": {
+                        "title_contains": {"type": "string", "description": "Distinctive text from the window title"}},
+                        "required": ["title_contains"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "minimize_window",
+                    "description": "Minimize one uniquely matched visible desktop window. Does not close the application.",
+                    "parameters": {"type": "object", "properties": {
+                        "title_contains": {"type": "string"}}, "required": ["title_contains"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "maximize_window",
+                    "description": "Maximize one uniquely matched visible desktop window.",
+                    "parameters": {"type": "object", "properties": {
+                        "title_contains": {"type": "string"}}, "required": ["title_contains"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "restore_window",
+                    "description": "Restore one uniquely matched visible desktop window to its normal size.",
+                    "parameters": {"type": "object", "properties": {
+                        "title_contains": {"type": "string"}}, "required": ["title_contains"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "inspect_window_controls",
+                    "description": "Inspect visible accessible controls in one native Windows application window. Returns control_id, name, control_type and automation_id. Always inspect before filling or activating a control. Never reads edit values or passwords.",
+                    "parameters": {"type": "object", "properties": {
+                        "window_title": {"type": "string", "description": "Distinctive part of the exact window title"}},
+                        "required": ["window_title"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "set_desktop_text",
+                    "description": "Set text in a specific UI Automation Edit control by control_id returned from inspect_window_controls. Does not press buttons or save the document. Password fields are blocked.",
+                    "parameters": {"type": "object", "properties": {
+                        "window_title": {"type": "string"},
+                        "control_id": {"type": "string"},
+                        "text": {"type": "string", "description": "Text to enter, up to 4000 characters"}},
+                        "required": ["window_title", "control_id", "text"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "activate_desktop_control",
+                    "description": "Activate a named UI Automation control identified by control_id. Always requires user approval because a button may submit or change data. Inspect the window first.",
+                    "parameters": {"type": "object", "properties": {
+                        "window_title": {"type": "string"},
+                        "control_id": {"type": "string"}},
+                        "required": ["window_title", "control_id"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_controlled_browser",
+                    "description": "Open Oleg's isolated, persistent Playwright Chromium browser. This browser profile is separate from the user's normal Chrome/Edge profile; the user may sign in manually.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "navigate_controlled_browser",
+                    "description": "Navigate Oleg's controlled browser to an HTTP or HTTPS URL. Never use non-web schemes or embedded credentials.",
+                    "parameters": {"type": "object", "properties": {
+                        "url": {"type": "string"}}, "required": ["url"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "inspect_controlled_browser_page",
+                    "description": "Read the title, URL and visible text of the current page in Oleg's controlled browser. Do not invent content absent from the result.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_controlled_browser_elements",
+                    "description": "List visible links, buttons and non-password input fields on the current controlled browser page, using their accessible names. Field values are never read.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fill_controlled_browser_field",
+                    "description": "Fill one uniquely identified browser field by its exact accessible label or placeholder. Password, hidden and file fields are blocked. Filling never submits the form.",
+                    "parameters": {"type": "object", "properties": {
+                        "label": {"type": "string"},
+                        "value": {"type": "string", "description": "Text to fill, up to 4000 characters"}},
+                        "required": ["label", "value"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "click_controlled_browser_link",
+                    "description": "Click one exact accessible link name on the current page. Only HTTP/HTTPS destinations are allowed. Ambiguous links are rejected.",
+                    "parameters": {"type": "object", "properties": {
+                        "link_name": {"type": "string"}}, "required": ["link_name"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_engine_status",
+                    "description": "Check whether Oleg's local Figma bridge and the Figma plugin are connected. Use this before attempting Figma edits.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_rest_get_file",
+                    "description": "Read basic metadata and top-level page names from a Figma file using a locally configured FIGMA_ACCESS_TOKEN. This is read-only and does not edit the file.",
+                    "parameters": {"type": "object", "properties": {"file_key": {"type": "string"}}, "required": ["file_key"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_get_document_summary",
+                    "description": "Read the current Figma file and page structure through Oleg's installed Figma plugin. Requires the Oleg Figma Bridge plugin to be open and connected.",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_create_frame",
+                    "description": "Create a named frame in the current Figma page through the Oleg plugin. This changes the open Figma document.",
+                    "parameters": {"type": "object", "properties": {
+                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"}}, "required": ["name", "width", "height"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_create_text",
+                    "description": "Create a text node in the current Figma page through the Oleg plugin. This changes the open Figma document.",
+                    "parameters": {"type": "object", "properties": {
+                        "name": {"type": "string"}, "text": {"type": "string"}, "fontSize": {"type": "number"}}, "required": ["name", "text", "fontSize"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "figma_create_rectangle",
+                    "description": "Create a rectangle in the current Figma page through the Oleg plugin. This changes the open Figma document.",
+                    "parameters": {"type": "object", "properties": {
+                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"},
+                        "color": {"type": "object", "properties": {"r": {"type": "number"}, "g": {"type": "number"}, "b": {"type": "number"}}, "required": ["r", "g", "b"]}}, "required": ["name", "width", "height", "color"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "click_controlled_browser_button",
+                    "description": "Click one exact accessible button name. This is a dangerous action and always requires user approval; it may submit forms or change external data. Inspect the page first.",
+                    "parameters": {"type": "object", "properties": {
+                        "button_name": {"type": "string"}}, "required": ["button_name"]},
+                },
+            },
+        ]
+
+    def definitions(self) -> list[dict[str, Any]]:
+        return self._schemas
+
+    @staticmethod
+    def _require_text(value: Any, field: str, maximum: int = 4000) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ToolExecutionError(f"Поле «{field}» должно быть непустой строкой.")
+        value = value.strip()
+        if len(value) > maximum:
+            raise ToolExecutionError(f"Поле «{field}» слишком длинное (максимум {maximum} символов).")
+        return value
+
+    @staticmethod
+    def _safe_calculate(expression: str) -> int | float:
+        if len(expression) > 120:
+            raise ToolExecutionError("Слишком длинное выражение.")
+        try:
+            tree = ast.parse(expression, mode="eval")
+        except SyntaxError as exc:
+            raise ToolExecutionError("Не удалось разобрать арифметическое выражение.") from exc
+
+        binary_ops = {
+            ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+            ast.Div: operator.truediv, ast.Pow: operator.pow, ast.Mod: operator.mod,
+        }
+        unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+        def evaluate(node: ast.AST) -> int | float:
+            if isinstance(node, ast.Expression):
+                return evaluate(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+                if abs(node.value) > 10**12:
+                    raise ToolExecutionError("Число выходит за допустимый диапазон.")
+                return node.value
+            if isinstance(node, ast.BinOp) and type(node.op) in binary_ops:
+                left, right = evaluate(node.left), evaluate(node.right)
+                if isinstance(node.op, ast.Pow) and abs(right) > 8:
+                    raise ToolExecutionError("Степень ограничена значением 8.")
+                result = binary_ops[type(node.op)](left, right)
+                if not isinstance(result, (int, float)) or abs(result) > 10**15:
+                    raise ToolExecutionError("Результат выходит за допустимый диапазон.")
+                return result
+            if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
+                return unary_ops[type(node.op)](evaluate(node.operand))
+            raise ToolExecutionError("В выражении разрешена только обычная арифметика.")
+
+        try:
+            return evaluate(tree)
+        except ZeroDivisionError as exc:
+            raise ToolExecutionError("Делить на ноль нельзя.") from exc
+        except (OverflowError, ValueError) as exc:
+            if isinstance(exc, ToolExecutionError):
+                raise
+            raise ToolExecutionError("Не удалось вычислить это выражение.") from exc
+
+    def execute(
+        self, name: str, arguments: dict[str, Any], *, correlation_id: str, call_index: int,
+    ) -> dict[str, Any]:
+        if not isinstance(arguments, dict):
+            raise ToolExecutionError("Аргументы инструмента должны быть объектом.")
+        allowed_names = {item["function"]["name"] for item in self._schemas}
+        if name not in allowed_names:
+            self.security.record_audit(
+                "tool_invocation", name, "dangerous", "denied",
+                "Инструмент отсутствует в локальном allow-list.", correlation_id,
+                {"argument_keys": sorted(str(key) for key in arguments)},
+            )
+            raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
+
+        authorization = self.security.authorize_tool(name, arguments, correlation_id)
+        if authorization.status == "denied":
+            raise ToolExecutionError(authorization.reason)
+        if authorization.status == "approval_required":
+            self.event_bus.publish(AppEvent(
+                "security.approval_required", "tool_registry",
+                {"approval_id": authorization.approval_id, "tool": name,
+                 "risk_level": authorization.risk_level},
+                "high", correlation_id=correlation_id,
+            ))
+            return {
+                "success": False, "status": "approval_required",
+                "approval_id": authorization.approval_id,
+                "message": "Действие не выполнено: ожидается подтверждение пользователя в разделе «Безопасность».",
+            }
+
+        canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        call_fingerprint = hashlib.sha256(
+            f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
+        ).hexdigest()
+        # Avoid duplicate side effects if a model repeats the same call within one agent run.
+        if call_fingerprint in self._completed_calls:
+            return dict(self._completed_calls[call_fingerprint])
+
+        if name == "get_current_datetime":
+            result: dict[str, Any] = {"local_datetime": datetime.now().astimezone().isoformat(),
+                                      "timezone": str(datetime.now().astimezone().tzinfo)}
+        elif name == "create_note":
+            title = self._require_text(arguments.get("title"), "title", 160)
+            content = self._require_text(arguments.get("content"), "content", 12000)
+            self.db.create_note(title, content)
+            result = {"success": True, "message": "Заметка сохранена.", "title": title}
+            self.event_bus.publish(AppEvent("note.created_by_agent", "tool:create_note", result,
+                                             correlation_id=correlation_id))
+        elif name == "search_notes":
+            query = self._require_text(arguments.get("query"), "query", 300).casefold()
+            terms = [term for term in query.split() if len(term) > 1]
+            found = []
+            for note in self.db.list_notes():
+                searchable = f"{note['title']} {note['content']}".casefold()
+                if all(term in searchable for term in terms):
+                    found.append({"title": note["title"], "content": note["content"],
+                                  "updated_at": note["updated_at"]})
+                if len(found) >= 8:
+                    break
+            result = {"count": len(found), "notes": found}
+        elif name == "create_agent_task":
+            title = self._require_text(arguments.get("title"), "title", 200)
+            description = arguments.get("description", "")
+            if not isinstance(description, str) or len(description) > 4000:
+                raise ToolExecutionError("Описание задачи должно быть строкой до 4000 символов.")
+            priority = arguments.get("priority", "normal")
+            if priority not in {"low", "normal", "high"}:
+                raise ToolExecutionError("Недопустимый приоритет задачи.")
+            key_hash = call_fingerprint[:24]
+            task_id = self.task_engine.create_agent_task(
+                title, description, priority,
+                idempotency_key=f"agent:{correlation_id}:{key_hash}",
+            )
+            result = {"success": True, "task_id": task_id, "title": title,
+                      "status": self.db.get_agent_task(task_id)["status"]}
+        elif name == "list_agent_tasks":
+            tasks = self.db.list_agent_tasks()[:30]
+            result = {"count": len(tasks), "tasks": [
+                {"title": t["title"], "description": t["description"], "status": t["status"],
+                 "priority": t["priority"], "error": t["error_message"]}
+                for t in tasks
+            ]}
+        elif name == "create_reminder":
+            title = self._require_text(arguments.get("title"), "title", 500)
+            due_raw = self._require_text(arguments.get("due_at"), "due_at", 80)
+            try:
+                due = datetime.fromisoformat(due_raw.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ToolExecutionError("Время должно быть в формате ISO 8601 с часовым поясом.") from exc
+            if due.tzinfo is None:
+                raise ToolExecutionError("Время напоминания должно содержать часовой пояс.")
+            if due <= datetime.now(timezone.utc):
+                raise ToolExecutionError("Время напоминания должно быть в будущем.")
+            if due > datetime.now(timezone.utc) + timedelta(days=365 * 5):
+                raise ToolExecutionError("Нельзя создавать напоминание дальше чем на 5 лет.")
+            task_id = self.db.create_task(title, due.astimezone(timezone.utc).isoformat())
+            result = {"success": True, "task_id": task_id, "title": title,
+                      "due_at_local": due.astimezone().isoformat()}
+            self.event_bus.publish(AppEvent("reminder.created_by_agent", "tool:create_reminder", result,
+                                             correlation_id=correlation_id))
+        elif name == "calculate":
+            expression = self._require_text(arguments.get("expression"), "expression", 120)
+            result = {"expression": expression, "result": self._safe_calculate(expression)}
+        elif name == "open_application":
+            app_id = self._require_text(arguments.get("app_id"), "app_id", 40)
+            result = self.windows.open_application(app_id)
+            self.event_bus.publish(AppEvent("windows.application_opened", "tool:open_application", result,
+                                             correlation_id=correlation_id))
+        elif name == "open_known_folder":
+            folder_id = self._require_text(arguments.get("folder_id"), "folder_id", 40)
+            result = self.windows.open_known_folder(folder_id)
+            self.event_bus.publish(AppEvent("windows.folder_opened", "tool:open_known_folder", result,
+                                             correlation_id=correlation_id))
+        elif name == "open_path":
+            path = self._require_text(arguments.get("path"), "path", 1000)
+            result = self.windows.open_path(path)
+            self.event_bus.publish(AppEvent("windows.path_opened", "tool:open_path", result,
+                                             correlation_id=correlation_id))
+        elif name == "create_directory":
+            path = self._require_text(arguments.get("path"), "path", 1000)
+            result = self.windows.create_directory(path)
+            self.event_bus.publish(AppEvent("windows.directory_created", "tool:create_directory", result,
+                                             correlation_id=correlation_id))
+        elif name == "write_file":
+            path = self._require_text(arguments.get("path"), "path", 1000)
+            content = arguments.get("content")
+            if not isinstance(content, str) or len(content) > 1_000_000:
+                raise ToolExecutionError("Содержимое файла должно быть строкой не длиннее 1 МБ.")
+            overwrite = arguments.get("overwrite", False)
+            if not isinstance(overwrite, bool):
+                raise ToolExecutionError("Поле overwrite должно быть логическим значением.")
+            result = self.windows.write_text_file(path, content, overwrite=overwrite)
+            self.event_bus.publish(AppEvent("windows.file_written", "tool:write_file", result,
+                                             correlation_id=correlation_id))
+        elif name == "open_url":
+            url = self._require_text(arguments.get("url"), "url", 2048)
+            result = self.windows.open_url(url)
+            self.event_bus.publish(AppEvent("windows.url_opened", "tool:open_url", result,
+                                             correlation_id=correlation_id))
+        elif name == "list_windows":
+            result = self.windows.list_windows()
+        elif name == "focus_window":
+            title = self._require_text(arguments.get("title_contains"), "title_contains", 120)
+            result = self.windows.focus_window(title)
+            self.event_bus.publish(AppEvent("windows.window_focused", "tool:focus_window", result,
+                                             correlation_id=correlation_id))
+        elif name in {"minimize_window", "maximize_window", "restore_window"}:
+            title = self._require_text(arguments.get("title_contains"), "title_contains", 120)
+            state = {"minimize_window": "minimize", "maximize_window": "maximize",
+                     "restore_window": "restore"}[name]
+            result = self.windows.change_window_state(title, state)
+            self.event_bus.publish(AppEvent("windows.window_state_changed", f"tool:{name}", result,
+                                             correlation_id=correlation_id))
+        elif name == "inspect_window_controls":
+            title = self._require_text(arguments.get("window_title"), "window_title", 160)
+            result = self.automation.inspect_window(title)
+        elif name == "set_desktop_text":
+            title = self._require_text(arguments.get("window_title"), "window_title", 160)
+            control_id = self._require_text(arguments.get("control_id"), "control_id", 32)
+            value = arguments.get("text")
+            if not isinstance(value, str):
+                raise ToolExecutionError("Текст для поля должен быть строкой.")
+            result = self.automation.set_control_text(title, control_id, value)
+        elif name == "activate_desktop_control":
+            title = self._require_text(arguments.get("window_title"), "window_title", 160)
+            control_id = self._require_text(arguments.get("control_id"), "control_id", 32)
+            result = self.automation.activate_control(title, control_id)
+        elif name == "open_controlled_browser":
+            result = self.automation.browser.open()
+        elif name == "navigate_controlled_browser":
+            url = self._require_text(arguments.get("url"), "url", 2048)
+            result = self.automation.browser.navigate(url)
+        elif name == "inspect_controlled_browser_page":
+            result = self.automation.browser.inspect()
+        elif name == "list_controlled_browser_elements":
+            result = self.automation.browser.elements()
+        elif name == "fill_controlled_browser_field":
+            label = self._require_text(arguments.get("label"), "label", 160)
+            value = arguments.get("value")
+            if not isinstance(value, str):
+                raise ToolExecutionError("Значение поля должно быть строкой.")
+            result = self.automation.browser.fill(label, value)
+        elif name == "click_controlled_browser_link":
+            link_name = self._require_text(arguments.get("link_name"), "link_name", 160)
+            result = self.automation.browser.click_link(link_name)
+        elif name == "click_controlled_browser_button":
+            button_name = self._require_text(arguments.get("button_name"), "button_name", 160)
+            result = self.automation.browser.click_button(button_name)
+        elif name == "figma_engine_status":
+            result = self.figma.status()
+        elif name == "figma_rest_get_file":
+            file_key = self._require_text(arguments.get("file_key"), "file_key", 128)
+            result = self.figma.rest.get_file(file_key)
+        elif name == "figma_get_document_summary":
+            result = self.figma.plugin_command("get_document_summary", {})
+        elif name == "figma_create_frame":
+            name_value = self._require_text(arguments.get("name"), "name", 120)
+            width, height = arguments.get("width"), arguments.get("height")
+            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
+                raise ToolExecutionError("Размеры фрейма должны быть числами.")
+            result = self.figma.plugin_command("create_frame", {"name": name_value, "width": width, "height": height})
+        elif name == "figma_create_text":
+            name_value = self._require_text(arguments.get("name"), "name", 120)
+            text_value = self._require_text(arguments.get("text"), "text", 4000)
+            font_size = arguments.get("fontSize", 24)
+            if not isinstance(font_size, (int, float)):
+                raise ToolExecutionError("Размер шрифта должен быть числом.")
+            result = self.figma.plugin_command("create_text", {"name": name_value, "text": text_value, "fontSize": font_size})
+        elif name == "figma_create_rectangle":
+            name_value = self._require_text(arguments.get("name"), "name", 120)
+            width, height, color = arguments.get("width"), arguments.get("height"), arguments.get("color")
+            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
+                raise ToolExecutionError("Размеры прямоугольника должны быть числами.")
+            if not isinstance(color, dict) or any(not isinstance(color.get(k), (int, float)) for k in ("r", "g", "b")):
+                raise ToolExecutionError("Цвет должен содержать числовые каналы r, g, b от 0 до 1.")
+            if any(not 0 <= float(color[k]) <= 1 for k in ("r", "g", "b")):
+                raise ToolExecutionError("Каналы цвета должны находиться в диапазоне 0–1.")
+            result = self.figma.plugin_command("create_rectangle", {"name": name_value, "width": width, "height": height, "color": color})
+        else:  # Defensive: the allow-list above should make this unreachable.
+            raise ToolExecutionError("Инструмент недоступен.")
+
+        self.security.record_audit(
+            "tool_executed", name, authorization.risk_level, "completed",
+            "Инструмент завершился успешно.", correlation_id,
+            {"argument_keys": sorted(str(key) for key in arguments)},
+        )
+        if len(self._completed_calls) >= 256:
+            self._completed_calls.pop(next(iter(self._completed_calls)))
+        self._completed_calls[call_fingerprint] = dict(result)
+        return result
+
+    def shutdown(self) -> None:
+        """Stop the managed browser worker during normal application exit."""
+        self.automation.shutdown()
+        self.figma.shutdown()

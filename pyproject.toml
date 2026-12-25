@@ -1,0 +1,25 @@
+[project]
+name = "oleg-desktop"
+version = "4.1.0.dev1"
+description = "Локальный ИИ-ассистент Олег для Windows 11"
+requires-python = ">=3.12,<3.13"
+dependencies = ["PySide6>=6.8,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+voice = [
+    "sounddevice>=0.5.1,<1",
+    "onnx-asr[cpu,hub]==0.13.0",
+    "faster-whisper>=1.1.0,<2",
+    "av>=18.1.1,<19",
+    "piper-tts>=1.9.0,<2",
+    "numpy>=1.26,<3",
+]
+automation = [
+    "pywinauto==0.6.9; sys_platform == 'win32'",
+    "playwright==1.66.0; sys_platform == 'win32'",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

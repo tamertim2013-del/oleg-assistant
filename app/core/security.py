@@ -1,0 +1,278 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path, PureWindowsPath
+from typing import Any
+from uuid import uuid4
+
+from app.core.database import Database
+from app.core.event_bus import AppEvent, EventBus
+from app.core.paths import get_data_dir
+
+
+RISK_LABELS = {
+    "safe": "Безопасное",
+    "sensitive": "Чувствительное",
+    "dangerous": "Опасное",
+}
+
+
+@dataclass(frozen=True)
+class AuthorizationDecision:
+    status: str  # allowed | approval_required | denied
+    risk_level: str
+    reason: str
+    approval_id: str | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.status == "allowed"
+
+
+class SecurityManager:
+    """Central policy gate, workspace boundary, approval queue and security audit."""
+
+    APPROVAL_TTL_MINUTES = 5
+    TOOL_POLICIES: dict[str, dict[str, str]] = {
+        "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
+        "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
+        "list_agent_tasks": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
+        "calculate": {"risk": "safe", "decision": "Разрешена только арифметика"},
+        "create_note": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
+        "create_agent_task": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
+        "create_reminder": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
+        "open_application": {"risk": "sensitive", "decision": "Разрешён только запуск программ из allow-list"},
+        "open_known_folder": {"risk": "sensitive", "decision": "Разрешены только стандартные папки пользователя и workspace"},
+        "open_path": {"risk": "sensitive", "decision": "Только существующие документы/папки в разрешённых каталогах"},
+        "create_directory": {"risk": "sensitive", "decision": "Создание папок только в рабочей папке Олега и стандартных папках пользователя; запись в аудит"},
+        "write_file": {"risk": "sensitive", "decision": "Запись UTF-8 текстовых файлов только в рабочей папке Олега и стандартных папках пользователя; существующие файлы не перезаписываются без явного флага"},
+        "open_url": {"risk": "sensitive", "decision": "Только HTTP(S), открытие в браузере по умолчанию"},
+        "list_windows": {"risk": "safe", "decision": "Разрешено читать заголовки видимых окон"},
+        "focus_window": {"risk": "sensitive", "decision": "Разрешено переключение на однозначно найденное окно"},
+        "minimize_window": {"risk": "sensitive", "decision": "Разрешено сворачивание окна"},
+        "maximize_window": {"risk": "sensitive", "decision": "Разрешено разворачивание окна"},
+        "restore_window": {"risk": "sensitive", "decision": "Разрешено восстановление окна"},
+        "inspect_window_controls": {"risk": "safe", "decision": "Разрешено читать имена видимых UIA-элементов; значения полей не читаются"},
+        "set_desktop_text": {"risk": "sensitive", "decision": "Разрешено изменять только явно выбранное Edit-поле; парольные поля запрещены"},
+        "activate_desktop_control": {"risk": "dangerous", "decision": "Активация элементов интерфейса всегда требует подтверждения"},
+        "open_controlled_browser": {"risk": "sensitive", "decision": "Разрешён запуск изолированного профиля Playwright Chromium"},
+        "navigate_controlled_browser": {"risk": "sensitive", "decision": "Разрешена навигация только HTTP(S)"},
+        "inspect_controlled_browser_page": {"risk": "safe", "decision": "Разрешено читать видимый текст текущей страницы по запросу"},
+        "list_controlled_browser_elements": {"risk": "safe", "decision": "Разрешено перечислять доступные имена элементов; значения полей и пароли не читаются"},
+        "fill_controlled_browser_field": {"risk": "sensitive", "decision": "Разрешено заполнение явно выбранного непарольного поля без отправки формы"},
+        "click_controlled_browser_link": {"risk": "sensitive", "decision": "Разрешено открытие однозначной HTTP(S)-ссылки"},
+        "click_controlled_browser_button": {"risk": "dangerous", "decision": "Нажатие кнопки страницы всегда требует явного подтверждения"},
+        "figma_engine_status": {"risk": "safe", "decision": "Чтение состояния локального Figma bridge"},
+        "figma_rest_get_file": {"risk": "safe", "decision": "Read-only запрос метаданных Figma REST API"},
+        "figma_get_document_summary": {"risk": "safe", "decision": "Чтение структуры текущего документа Figma"},
+        "figma_create_frame": {"risk": "sensitive", "decision": "Создание фрейма в открытом документе Figma с записью в аудит"},
+        "figma_create_text": {"risk": "sensitive", "decision": "Создание текстового слоя в открытом документе Figma с записью в аудит"},
+        "figma_create_rectangle": {"risk": "sensitive", "decision": "Создание фигуры в открытом документе Figma с записью в аудит"},
+        "read_file": {"risk": "sensitive", "decision": "Пока отключено; при подключении — только рабочая папка"},
+        "delete_file": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
+        "run_shell": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
+        "send_email": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
+        "publish_post": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
+    }
+    SECRET_KEY_MARKERS = ("token", "password", "passwd", "secret", "api_key", "apikey", "authorization", "cookie")
+
+    def __init__(
+        self, db: Database, event_bus: EventBus | None = None,
+        workspace_dir: str | Path | None = None,
+    ) -> None:
+        self.db = db
+        self.event_bus = event_bus or EventBus()
+        default_dir = Path(workspace_dir) if workspace_dir else get_data_dir() / "workspace"
+        stored = self.db.get_setting("security_workspace", str(default_dir))
+        self._workspace_dir = Path(stored).expanduser().resolve()
+        if not self.db.get_setting("security_workspace"):
+            self.db.set_setting("security_workspace", str(self._workspace_dir))
+
+    @property
+    def workspace_dir(self) -> Path:
+        return self._workspace_dir
+
+    @staticmethod
+    def _utc_now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    @classmethod
+    def _arguments_hash(cls, arguments: dict[str, Any]) -> str:
+        canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _redact(cls, value: Any, key: str = "") -> Any:
+        key_lower = key.casefold()
+        if any(marker in key_lower for marker in cls.SECRET_KEY_MARKERS):
+            return "[скрыто]"
+        if isinstance(value, dict):
+            return {str(k): cls._redact(v, str(k)) for k, v in value.items()}
+        if isinstance(value, list):
+            return [cls._redact(item) for item in value[:30]]
+        if isinstance(value, str):
+            return value[:240] + ("…" if len(value) > 240 else "")
+        if isinstance(value, (int, float, bool)) or value is None:
+            return value
+        return str(value)[:240]
+
+    def record_audit(
+        self, action: str, resource: str = "", risk_level: str = "safe", decision: str = "allowed",
+        reason: str = "", correlation_id: str = "", details: dict[str, Any] | None = None,
+        actor: str = "agent",
+    ) -> str:
+        safe_details = self._redact(details or {})
+        audit_id = self.db.add_security_audit(
+            actor=actor, action=action, resource=resource, risk_level=risk_level,
+            decision=decision, reason=reason, correlation_id=correlation_id,
+            details=safe_details if isinstance(safe_details, dict) else {"value": safe_details},
+        )
+        self.event_bus.publish(AppEvent(
+            "security.audit_recorded", "security_manager",
+            {"audit_id": audit_id, "action": action, "resource": resource,
+             "risk_level": risk_level, "decision": decision},
+            "high" if risk_level == "dangerous" else "normal", correlation_id=correlation_id or str(uuid4()),
+        ))
+        return audit_id
+
+    def authorize_tool(
+        self, tool_name: str, arguments: dict[str, Any], correlation_id: str = "",
+    ) -> AuthorizationDecision:
+        policy = self.TOOL_POLICIES.get(tool_name)
+        if policy is None:
+            reason = "Для инструмента нет явной политики безопасности; по умолчанию доступ запрещён."
+            self.record_audit("tool_authorization", tool_name, "dangerous", "denied", reason,
+                              correlation_id, {"argument_keys": sorted(arguments)})
+            return AuthorizationDecision("denied", "dangerous", reason)
+
+        risk = policy["risk"]
+        argument_keys = sorted(str(key) for key in arguments.keys())
+        if risk != "dangerous":
+            decision = "allowed"
+            reason = "Инструмент разрешён политикой безопасности."
+            self.record_audit("tool_authorization", tool_name, risk, decision, reason,
+                              correlation_id, {"argument_keys": argument_keys})
+            return AuthorizationDecision("allowed", risk, reason)
+
+        args_hash = self._arguments_hash(arguments)
+        now = self._utc_now()
+        approved = self.db.find_approval_by_hash(args_hash, ("approved",), tool_name)
+        if approved:
+            try:
+                still_valid = datetime.fromisoformat(approved["expires_at"]) > now
+            except (TypeError, ValueError):
+                still_valid = False
+            if still_valid and approved["tool_name"] == tool_name:
+                consumed = self.db.resolve_approval_request(
+                    approved["id"], "consumed", expected_status="approved",
+                )
+                if consumed:
+                    reason = "Одноразовое подтверждение пользователя применено к совпадающему вызову."
+                    self.record_audit("tool_authorization", tool_name, risk, "allowed", reason,
+                                      correlation_id, {"approval_id": approved["id"], "argument_keys": argument_keys})
+                    return AuthorizationDecision("allowed", risk, reason, approved["id"])
+            if not still_valid:
+                self.db.resolve_approval_request(approved["id"], "expired", expected_status="approved")
+
+        pending = self.db.find_approval_by_hash(args_hash, ("pending",), tool_name)
+        if pending and pending["tool_name"] == tool_name:
+            approval_id = pending["id"]
+        else:
+            approval_id = str(uuid4())
+            self.db.create_approval_request(
+                request_id=approval_id, created_at=now.isoformat(),
+                expires_at=(now + timedelta(minutes=self.APPROVAL_TTL_MINUTES)).isoformat(),
+                tool_name=tool_name, arguments_hash=args_hash,
+                arguments_preview=self._redact(arguments), risk_level=risk,
+                reason="Опасное действие требует явного подтверждения в разделе «Безопасность».",
+                correlation_id=correlation_id,
+            )
+        reason = "Ожидается подтверждение пользователя; действие не выполнялось."
+        self.record_audit("tool_authorization", tool_name, risk, "approval_required", reason,
+                          correlation_id, {"approval_id": approval_id, "argument_keys": argument_keys})
+        return AuthorizationDecision("approval_required", risk, reason, approval_id)
+
+    def resolve_approval(self, approval_id: str, approve: bool) -> bool:
+        request = self.db.get_approval_request(approval_id)
+        if not request or request["status"] != "pending":
+            return False
+        try:
+            expired = datetime.fromisoformat(request["expires_at"]) <= self._utc_now()
+        except (TypeError, ValueError):
+            expired = True
+        if expired:
+            self.db.resolve_approval_request(approval_id, "expired")
+            self.record_audit("approval_expired", request["tool_name"], "dangerous", "expired",
+                              "Срок подтверждения истёк.", request["correlation_id"], {"approval_id": approval_id}, "user")
+            return False
+        status = "approved" if approve else "rejected"
+        changed = self.db.resolve_approval_request(approval_id, status)
+        if changed:
+            self.record_audit(
+                "approval_decision", request["tool_name"], "dangerous", status,
+                "Пользователь подтвердил действие." if approve else "Пользователь отклонил действие.",
+                request["correlation_id"], {"approval_id": approval_id}, "user",
+            )
+        return changed
+
+    def list_pending_approvals(self) -> list[dict[str, Any]]:
+        pending = self.db.list_approval_requests("pending", 100)
+        now = self._utc_now()
+        for item in pending:
+            try:
+                if datetime.fromisoformat(item["expires_at"]) <= now:
+                    self.db.resolve_approval_request(item["id"], "expired")
+                    self.record_audit("approval_expired", item["tool_name"], "dangerous", "expired",
+                                      "Срок подтверждения истёк.", item["correlation_id"],
+                                      {"approval_id": item["id"]})
+            except (TypeError, ValueError):
+                self.db.resolve_approval_request(item["id"], "expired")
+        return self.db.list_approval_requests("pending", 100)
+
+    def set_workspace_dir(self, value: str | Path) -> Path:
+        candidate = Path(value).expanduser()
+        if not candidate.is_absolute():
+            raise ValueError("Рабочая папка должна быть указана абсолютным путём.")
+        resolved = candidate.resolve()
+        if resolved == Path(resolved.anchor):
+            raise ValueError("Нельзя использовать корень диска как рабочую папку.")
+        resolved.mkdir(parents=True, exist_ok=True)
+        if not resolved.is_dir():
+            raise ValueError("Не удалось создать рабочую папку.")
+        self._workspace_dir = resolved
+        self.db.set_setting("security_workspace", str(resolved))
+        self.record_audit("workspace_changed", str(resolved), "sensitive", "allowed",
+                          "Пользователь изменил рабочую папку.", details={"workspace": str(resolved)}, actor="user")
+        return resolved
+
+    def resolve_workspace_path(self, relative_path: str | Path, *, must_exist: bool = False) -> Path:
+        raw = str(relative_path).strip()
+        if not raw:
+            raise ValueError("Путь внутри рабочей папки не может быть пустым.")
+        windows_path = PureWindowsPath(raw)
+        local_path = Path(raw)
+        if local_path.is_absolute() or windows_path.is_absolute() or windows_path.drive:
+            raise ValueError("Разрешены только относительные пути внутри рабочей папки.")
+        if ".." in local_path.parts or ".." in windows_path.parts:
+            raise ValueError("Переход к родительским папкам запрещён.")
+        base = self._workspace_dir.resolve()
+        candidate = (base / local_path).resolve(strict=must_exist)
+        try:
+            candidate.relative_to(base)
+        except ValueError as exc:
+            raise ValueError("Путь выходит за пределы рабочей папки.") from exc
+        if must_exist and not candidate.exists():
+            raise ValueError("Файл или папка не найдены.")
+        return candidate
+
+    @classmethod
+    def policy_rows(cls) -> list[dict[str, str]]:
+        return [
+            {"tool": tool, "risk": policy["risk"], "risk_label": RISK_LABELS[policy["risk"]],
+             "decision": policy["decision"]}
+            for tool, policy in cls.TOOL_POLICIES.items()
+        ]

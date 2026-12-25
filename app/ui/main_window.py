@@ -1,0 +1,1057 @@
+from __future__ import annotations
+
+from pathlib import Path
+import json
+from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel,
+    QStackedWidget, QFrame, QSystemTrayIcon, QMessageBox, QMenu, QApplication, QStyle,
+    QListWidget, QListWidgetItem, QToolButton, QLineEdit,
+)
+
+from app.core.database import Database
+from app.core.event_bus import AppEvent, EventBus
+from app.core.engine_manager import EngineManager
+from app.core.memory import MemoryManager
+from app.core.agent_runtime import AgentRuntime
+from app.core.agent_orchestrator import AgentOrchestrator
+from app.core.tool_registry import ToolRegistry
+from app.core.paths import get_data_dir
+from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
+from app.core.speech_output import SpeechOutput
+from app.core.task_engine import TaskEngine
+from app.core.security import SecurityManager
+from app.ui.agent_pages import ActivityLogPage, AgentTasksPage, MemoryPage
+from app.ui.chat_page import ChatPage, OllamaWorker
+from app.ui.utility_pages import NotesPage, TasksPage
+from app.ui.security_page import SecurityPage
+from app.ui.voice_page import VoicePage
+from app.ui.icons import icon
+from app.ui.web_bridge import OlegWebBridge
+from app.ui.html_app import HtmlAppPage
+
+
+STYLES = """
+QMainWindow, QWidget { background: #212121; color: #ECECEC; font-family: 'Segoe UI'; font-size: 10pt; }
+QFrame#sidebar { background: #171717; border-right: 1px solid #292929; }
+QFrame#chatHeader { background: #212121; border: 0; }
+QLabel#brand { font-size: 15pt; font-weight: 700; color: #F5F5F5; padding: 1px 2px; }
+QLabel#brandSub { color: #777777; font-size: 8pt; padding-left: 5px; letter-spacing: .5px; }
+QLabel#pageTitle, QLabel#voiceTitle { font-size: 23pt; font-weight: 650; color: #F4F4F4; }
+QLabel#mutedLabel, QLabel#voiceSubtitle, QLabel#voiceStatus, QLabel#connectionLabel { color: #999999; font-size: 9pt; }
+QLabel#voiceTranscript { color: #DEDEDE; font-size: 11pt; padding: 8px 22px; }
+QLabel#modeChip { color: #B9D8F0; background: #1D2B35; border: 1px solid #2D4B5C; border-radius: 12px; padding: 6px 11px; font-size: 8pt; font-weight: 600; }
+QPushButton { background: #2F2F2F; border: 1px solid #414141; border-radius: 10px; color: #E7E7E7; padding: 9px 13px; }
+QPushButton:hover { background: #3A3A3A; border-color: #555555; }
+QPushButton#primaryButton { background: #F4F4F4; border: 0; color: #151515; font-weight: 700; }
+QPushButton#primaryButton:hover { background: #FFFFFF; }
+QPushButton#newChatButton { background: transparent; border: 0; text-align: left; padding: 10px 12px; border-radius: 9px; }
+QPushButton#newChatButton:hover { background: #252525; }
+QToolButton#sidebarButton { background: transparent; color: #C5C5C5; border: 0; border-radius: 9px; text-align: left; padding: 9px 10px; spacing: 11px; }
+QToolButton#sidebarButton:hover { background: #252525; color: #FFFFFF; }
+QToolButton#sidebarButton:checked { background: #2B2B2B; color: #FFFFFF; }
+QToolButton#headerIconButton, QToolButton#composerToolButton { background: transparent; border: 0; border-radius: 18px; padding: 7px; }
+QToolButton#headerIconButton:hover, QToolButton#composerToolButton:hover { background: #343434; }
+QToolButton#modelHeaderButton { background: transparent; border: 0; color: #F2F2F2; font-size: 12pt; font-weight: 600; padding: 7px 3px; }
+QComboBox#modelPicker { background: transparent; border: 0; color: #B9B9B9; padding: 6px 8px; min-height: 26px; }
+QComboBox#modelPicker:hover { background: #2B2B2B; border-radius: 8px; }
+QLineEdit#sidebarSearch { background: #242424; border: 1px solid #333333; border-radius: 9px; color: #EEEEEE; padding: 9px 10px; }
+QLineEdit#sidebarSearch:focus { border: 1px solid #606060; }
+QLabel#sidebarSection { color: #858585; font-size: 8.5pt; font-weight: 600; padding: 8px 10px 2px 10px; }
+QLabel#sidebarFoot { color: #888888; font-size: 8.5pt; padding: 4px 8px; }
+QPushButton#voicePrimaryButton { background: #E9F7FF; color: #0B1D28; border: 0; border-radius: 24px; font-weight: 700; padding: 13px 22px; }
+QPushButton#voicePrimaryButton:hover { background: #FFFFFF; }
+QTextBrowser, QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QDateTimeEdit, QListWidget { background: #242424; border: 1px solid #3B3B3B; border-radius: 10px; color: #EDEDED; padding: 10px; selection-background-color: #475569; }
+QTextBrowser#transcript { background: transparent; border: 0; padding: 16px 22px; }
+QPlainTextEdit#composerInput { background: transparent; border: 0; padding: 4px 7px; font-size: 11pt; selection-background-color: #515151; }
+QFrame#composerFrame { background: #303030; border: 1px solid #414141; border-radius: 25px; }
+QFrame#composerFrame:hover { border-color: #555555; }
+QFrame#voiceSettings { background: #252525; border: 1px solid #3B3B3B; border-radius: 13px; }
+QLabel#composerToolsLabel { color: #A4A4A4; font-size: 9pt; }
+QToolButton#suggestionButton { background: transparent; border: 1px solid #3A3A3A; border-radius: 18px; padding: 7px 11px; color: #C9C9C9; font-size: 9pt; }
+QToolButton#suggestionButton:hover { background: #2A2A2A; border-color: #555555; color: #FFFFFF; }
+QLabel#disclaimerLabel { color: #818181; font-size: 8pt; }
+QPushButton#sendButton { background: #F3F3F3; border: 0; border-radius: 18px; padding: 0; }
+QPushButton#sendButton:hover { background: #FFFFFF; }
+QPushButton#sendButton:disabled { background: #777777; }
+QListWidget#historyList { background: transparent; border: 0; padding: 2px; }
+QListWidget#historyList::item { padding: 9px 10px; border: 0; border-radius: 8px; color: #B7B7B7; }
+QListWidget#historyList::item:hover { background: #242424; color: #EEEEEE; }
+QListWidget#historyList::item:selected { background: #2C2C2C; color: #FFFFFF; }
+QListWidget { padding: 8px; }
+QListWidget::item { padding: 12px; border-bottom: 1px solid #343434; }
+QListWidget::item:selected { background: #333333; }
+QScrollBar:vertical { background: #202020; width: 9px; margin: 0; }
+QScrollBar::handle:vertical { background: #505050; border-radius: 4px; min-height: 25px; }
+QMenu { background: #2D2D2D; color: #EEEEEE; border: 1px solid #444444; padding: 5px; }
+QMenu::item { padding: 8px 22px; border-radius: 6px; }
+QMenu::item:selected { background: #404040; }
+QDialog { background: #242424; }
+"""
+
+
+class VoiceWorker(QThread):
+    """Runs CPU-heavy speech recognition away from the GUI thread."""
+
+    text_ready = Signal(str)
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, service: VoiceService, action: str, payload: str, model_name: str = "gigaam") -> None:
+        super().__init__()
+        self.service = service
+        self.action = action
+        self.payload = payload
+        self.model_name = model_name
+
+    def run(self) -> None:
+        try:
+            if self.action == "transcribe":
+                text = self.service.transcribe(Path(self.payload), self.model_name)
+                self.text_ready.emit(text)
+                details = self.service.stt.last_info
+                duration = details.get("duration_seconds")
+                sample_rate = details.get("source_sample_rate")
+                language = details.get("language", "ru")
+                probability = details.get("language_probability")
+                parts = [str(details.get("backend", "GigaAM v4"))]
+                if details.get("fallback_used"):
+                    parts.append("автоматически включён резервный распознаватель")
+                if isinstance(duration, (int, float)):
+                    parts.append(f"{duration:.1f} с")
+                if isinstance(sample_rate, int):
+                    parts.append(f"исходный звук {sample_rate / 1000:.1f} кГц")
+                if isinstance(probability, (int, float)):
+                    parts.append(f"язык {language} · {probability:.0%}")
+                self.completed.emit("Речь распознана · " + " · ".join(parts))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class SpeechOutputWorker(QThread):
+    failed = Signal(str)
+
+    def __init__(self, engine: SpeechOutput, text: str) -> None:
+        super().__init__()
+        self.engine = engine
+        self.text = text
+
+    def run(self) -> None:
+        try:
+            self.engine.speak(self.text)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class AgentPlanDraftWorker(QThread):
+    drafted = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, orchestrator: AgentOrchestrator, goal: str, model: str) -> None:
+        super().__init__()
+        self.orchestrator = orchestrator
+        self.goal = goal
+        self.model = model
+
+    def run(self) -> None:
+        try:
+            draft = self.orchestrator.draft_plan(self.goal, self.model)
+            self.drafted.emit(json.dumps(draft, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class AgentPlanExecutionWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, orchestrator: AgentOrchestrator, task_id: str) -> None:
+        super().__init__()
+        self.orchestrator = orchestrator
+        self.task_id = task_id
+
+    def run(self) -> None:
+        try:
+            result = self.orchestrator.execute_plan(self.task_id)
+            self.completed.emit(json.dumps(result, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MainWindow(QMainWindow):
+    microphone_level_changed = Signal(float)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Олег — персональное рабочее пространство")
+        self.resize(1520, 940)
+        self.setMinimumSize(1050, 700)
+
+        data_dir = get_data_dir()
+        self.db = Database(data_dir / "oleg.sqlite3")
+        self.bus = EventBus()
+        self.bus.subscribe("*", self.db.save_event)
+        self.engine_manager = EngineManager(self.bus)
+        self.conversation_id = self.db.ensure_conversation()
+        self.model_name = self.db.get_setting("ollama_model", "qwen2.5:7b")
+        if (self.model_name == "qwen2.5:3b"
+                and self.db.get_setting("chat_quality_profile_migration", "") != "v1"):
+            self.model_name = "qwen2.5:7b"
+            self.db.set_setting("ollama_model", self.model_name)
+            self.db.set_setting("chat_quality_profile_migration", "v1")
+        self.worker: OllamaWorker | None = None
+        self.agent_plan_worker: AgentPlanDraftWorker | None = None
+        self.agent_execution_worker: AgentPlanExecutionWorker | None = None
+        self.memory_manager = MemoryManager(self.db)
+        self.task_engine = TaskEngine(self.db, self.bus)
+        self.security_manager = SecurityManager(self.db, self.bus)
+        self.voice_service = VoiceService(data_dir)
+        self.speech_output = SpeechOutput(data_dir / "models" / "piper")
+        self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
+        self.speech_worker: SpeechOutputWorker | None = None
+        self.microphone_recorder = MicrophoneRecorder(data_dir / "voice" / "temporary_audio")
+        self.voice_worker: VoiceWorker | None = None
+        self.voice_mode_active = False
+        self.voice_session_active = False
+        self.voice_vad_timer = QTimer(self)
+        self.voice_vad_timer.setInterval(120)
+        self.voice_vad_timer.timeout.connect(self._poll_voice_vad)
+        self.voice_vad_timer.start()
+        self.current_page_index = 0
+        self.current_page_name = "chat"
+        self._model_list: list[str] = []
+        self._connection_label = "Подключение к локальному ядру…"
+
+        saved_voice_backend = self.db.get_setting("voice_stt_model", "gigaam")
+        if saved_voice_backend in {"tiny", "base", "small"}:
+            saved_voice_backend = "gigaam"
+            self.db.set_setting("voice_stt_model", saved_voice_backend)
+        if saved_voice_backend not in {"gigaam", "whisper-small"}:
+            saved_voice_backend = "gigaam"
+            self.db.set_setting("voice_stt_model", saved_voice_backend)
+        self.voice_model_name = saved_voice_backend
+
+        self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
+        self.agent_orchestrator = AgentOrchestrator(self.task_engine, self.tool_registry, self.bus)
+        self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
+
+        # Keep the existing Qt pages as hidden compatibility adapters for the mature
+        # business logic. The visible application is now HTML/CSS/JS in Qt WebEngine.
+        self._legacy_host = QWidget(self)
+        self._legacy_host.hide()
+        self.stack = QStackedWidget(self._legacy_host)
+        self.chat_page = ChatPage()
+        self.tasks_page = TasksPage(self.db)
+        self.notes_page = NotesPage(self.db)
+        self.agent_tasks_page = AgentTasksPage(self.db, self.task_engine)
+        self.memory_page = MemoryPage(self.db)
+        self.activity_page = ActivityLogPage(self.db)
+        self.security_page = SecurityPage(self.security_manager)
+        self.voice_page = VoicePage()
+        self.pages = [
+            self.chat_page, self.tasks_page, self.notes_page,
+            self.agent_tasks_page, self.memory_page, self.activity_page,
+            self.security_page, self.voice_page,
+        ]
+        for page in self.pages:
+            self.stack.addWidget(page)
+        self.stack.hide()
+        self.nav_buttons: list[QToolButton] = []
+        self.nav_page_indices: list[int] = []
+
+        self.web_bridge = OlegWebBridge(self)
+        self.web_app = HtmlAppPage(self.web_bridge)
+        self.setCentralWidget(self.web_app)
+        self.microphone_level_changed.connect(self.voice_page.set_audio_level)
+        self.microphone_level_changed.connect(self.web_bridge.audioLevelChanged.emit)
+        self.microphone_recorder.level_callback = self.microphone_level_changed.emit
+
+        self.chat_page.send_requested.connect(self.send_message)
+        self.chat_page.model_changed.connect(self.set_model)
+        self.chat_page.refresh_models_requested.connect(self.refresh_models)
+        self.chat_page.voice_mode_requested.connect(self.open_voice_mode)
+        self.voice_page.record_requested.connect(self.toggle_voice_recording)
+        self.voice_page.exit_requested.connect(self.close_voice_mode)
+        self.voice_page.voice_model_changed.connect(self.set_voice_model)
+        self.voice_page.model_box.setCurrentIndex(
+            max(0, self.voice_page.model_box.findData(self.voice_model_name))
+        )
+        self.chat_page.model_box.setCurrentText(self.model_name)
+        self.web_bridge.toastRequested.connect(self._show_web_toast)
+
+        self.show_page(0)
+        self._restore_history()
+        self.refresh_conversation_list()
+        self.refresh_models()
+
+        self.task_engine.reminder_due.connect(self.show_reminder)
+        self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
+        self._setup_tray()
+
+        self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
+        self._shortcut_new_chat.activated.connect(self.new_chat)
+        self._shortcut_sidebar = QShortcut(QKeySequence("Ctrl+B"), self)
+        self._shortcut_sidebar.activated.connect(self.toggle_sidebar)
+        self._shortcut_search = QShortcut(QKeySequence("Ctrl+K"), self)
+        self._shortcut_search.activated.connect(self.toggle_search)
+        self._shortcut_voice = QShortcut(QKeySequence("Ctrl+Shift+V"), self)
+        self._shortcut_voice.activated.connect(self.open_voice_mode)
+
+    def _make_placeholder(self, title_text: str, description: str) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(28, 24, 28, 24)
+        title = QLabel(title_text)
+        title.setObjectName("pageTitle")
+        desc = QLabel(description)
+        desc.setObjectName("mutedLabel")
+        desc.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addSpacing(10)
+        layout.addWidget(desc)
+        layout.addStretch(1)
+        return page
+
+    def show_page(self, index: int, page_name: str | None = None) -> None:
+        was_voice_mode = self.voice_mode_active
+        if was_voice_mode and index != 7:
+            self.voice_session_active = False
+        if was_voice_mode and index != 7 and self.microphone_recorder.is_recording:
+            self.microphone_recorder.abort()
+            self.voice_page.record_button.setEnabled(True)
+            self.voice_page.record_button.setText("🎙  Начать говорить")
+            self.voice_page.set_audio_level(0.0)
+            self.voice_page.set_state("idle", "Запись остановлена при выходе из голосового режима")
+            self.web_bridge.voiceStateChanged.emit("idle", "Запись остановлена")
+        self.current_page_index = index
+        self.current_page_name = page_name or {
+            0: "chat", 1: "reminders", 2: "notes", 3: "tasks",
+            4: "memory", 5: "activity", 6: "security", 7: "voice",
+        }.get(index, "chat")
+        self.stack.setCurrentIndex(index)
+        self.voice_mode_active = index == 7
+        if index == 1:
+            self.tasks_page.refresh()
+        elif index == 2:
+            self.notes_page.refresh()
+        elif index == 3:
+            self.agent_tasks_page.refresh()
+        elif index == 4:
+            self.memory_page.refresh()
+        elif index == 5:
+            self.activity_page.refresh()
+        elif index == 6:
+            self.security_page.refresh()
+        elif index == 7:
+            self.voice_page.set_state("idle")
+            self.web_bridge.voiceStateChanged.emit("idle", "Нажми микрофон, чтобы начать голосовой ввод.")
+        self.web_bridge.pageChanged.emit(self.current_page_name)
+
+    def _restore_history(self) -> None:
+        self.chat_page.clear_transcript()
+        for item in self.db.get_messages(self.conversation_id):
+            self.chat_page.add_message(item["role"], item["content"])
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def refresh_conversation_list(self, query: str | None = None) -> None:
+        conversations = self.db.list_conversations(100)
+        self.web_bridge.historyUpdated.emit(json.dumps(conversations, ensure_ascii=False))
+
+    def toggle_search(self) -> None:
+        self.web_bridge.searchRequested.emit()
+
+    def toggle_sidebar(self) -> None:
+        self.web_bridge.sidebarToggleRequested.emit()
+
+    def open_settings_menu(self) -> None:
+        self.navigate_page("security")
+
+    def new_chat(self) -> None:
+        if self.worker and self.worker.isRunning():
+            self.web_bridge.toastRequested.emit("Олег занят", "Дождись завершения текущего ответа, затем создай новую сессию.")
+            return
+        self.conversation_id = self.db.create_conversation()
+        self.chat_page.clear_transcript()
+        self.show_page(0, "chat")
+        self.refresh_conversation_list()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def switch_conversation(self, item: QListWidgetItem) -> None:
+        conversation_id = item.data(Qt.ItemDataRole.UserRole)
+        self.load_conversation(str(conversation_id or ""))
+
+    def load_conversation(self, conversation_id: str) -> None:
+        if self.worker and self.worker.isRunning():
+            self.web_bridge.toastRequested.emit("Олег занят", "Дождись завершения текущего ответа перед переключением сессии.")
+            self.refresh_conversation_list()
+            return
+        if not conversation_id or conversation_id == self.conversation_id:
+            return
+        existing = {item["id"] for item in self.db.list_conversations(100)}
+        if conversation_id not in existing:
+            self.web_bridge.toastRequested.emit("Сессия не найдена", "Обнови список диалогов.")
+            return
+        self.conversation_id = conversation_id
+        self._restore_history()
+        self.show_page(0, "chat")
+        self.refresh_conversation_list()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def navigate_page(self, page_id: str) -> None:
+        page_id = (page_id or "chat").strip().lower()
+        mapping = {
+            "chat": 0, "reminders": 1, "notes": 2, "tasks": 3,
+            "memory": 4, "activity": 5, "security": 6, "voice": 7,
+            "library": 2,
+        }
+        if page_id in mapping:
+            self.show_page(mapping[page_id], page_id)
+        else:
+            # Tools/Skills are HTML-native workspace pages; they do not need legacy Qt forms.
+            if self.voice_mode_active and self.microphone_recorder.is_recording:
+                self.microphone_recorder.abort()
+                self.web_bridge.audioLevelChanged.emit(0.0)
+            self.voice_session_active = False
+            self.voice_mode_active = False
+            self.current_page_name = page_id
+            self.web_bridge.pageChanged.emit(page_id)
+
+    def open_voice_mode(self) -> None:
+        self.voice_session_active = True
+        self.show_page(7, "voice")
+        backend_label = (
+            "GigaAM v4 · локально, Whisper Small в резерве"
+            if self.voice_model_name == "gigaam"
+            else "Whisper Small · локально"
+        )
+        message = f"Голосовой режим · {backend_label}"
+        self.voice_page.set_state("idle", message)
+        self.web_bridge.voiceStateChanged.emit("idle", message)
+        # ChatGPT-like voice session: entering the screen starts listening automatically.
+        QTimer.singleShot(450, self._start_voice_listener)
+
+    def close_voice_mode(self) -> None:
+        self.voice_session_active = False
+        if self.microphone_recorder.is_recording:
+            self.microphone_recorder.abort()
+        self.voice_page.set_audio_level(0.0)
+        self.voice_page.record_button.setText("🎙  Начать говорить")
+        self.voice_page.record_button.setEnabled(True)
+        self.web_bridge.audioLevelChanged.emit(0.0)
+        self.web_bridge.voiceStateChanged.emit("idle", "Голосовой режим завершён")
+        self.show_page(0, "chat")
+
+    def set_model(self, value: str) -> None:
+        self.model_name = value.strip()
+        if self.model_name:
+            self.db.set_setting("ollama_model", self.model_name)
+            if hasattr(self, "chat_page"):
+                self.chat_page.model_box.setCurrentText(self.model_name)
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def refresh_models(self) -> None:
+        if self.worker and self.worker.isRunning():
+            return
+        self._connection_label = "Подключение к Ollama…"
+        self.web_bridge.connectionChanged.emit(self._connection_label)
+        self.worker = OllamaWorker("models")
+        self.worker.models_loaded.connect(self._models_loaded)
+        self.worker.failed.connect(self._ollama_failed)
+        self.worker.start()
+
+    def _is_chat_model(model_name: str) -> bool:
+        """Filter out embedding/reranking models from the chat model selector."""
+        name = model_name.lower()
+        non_chat_markers = ("embed", "embedding", "rerank", "reranker")
+        return not any(marker in name for marker in non_chat_markers)
+
+    def _models_loaded(self, models: list[str]) -> None:
+        chat_models = [name for name in models if self._is_chat_model(name)]
+        self._model_list = chat_models
+        if not models:
+            self._connection_label = "Ollama доступна, моделей нет"
+            self.web_bridge.connectionChanged.emit(self._connection_label)
+            self.web_bridge.toastRequested.emit("Ollama доступна", "В Ollama пока нет установленных моделей.")
+            return
+        if not chat_models:
+            self._connection_label = "Нет чат-моделей"
+            self.web_bridge.connectionChanged.emit(self._connection_label)
+            self.web_bridge.messageAdded.emit(
+                "system",
+                "Ollama подключена, но найденные модели предназначены для embeddings/reranking, а не для диалога. Установи языковую модель.",
+            )
+            return
+
+        self._connection_label = "Ollama подключена"
+        preferred_models = (
+            "qwen2.5:7b", "qwen3:4b", "qwen2.5:3b", "llama3.1:8b",
+            "dolphin-llama3:8b", "qwen2.5-coder:7b", "qwen2.5:14b",
+        )
+        current = self.model_name if self.model_name in chat_models else next(
+            (name for name in preferred_models if name in chat_models), chat_models[0]
+        )
+        self.chat_page.model_box.blockSignals(True)
+        self.chat_page.model_box.clear()
+        self.chat_page.model_box.addItems(chat_models)
+        self.chat_page.model_box.setCurrentText(current)
+        self.chat_page.model_box.blockSignals(False)
+        self.set_model(current)
+        self.web_bridge.modelsUpdated.emit(json.dumps(chat_models, ensure_ascii=False))
+        self.web_bridge.connectionChanged.emit(self._connection_label)
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _ollama_failed(self, message: str) -> None:
+        self._connection_label = "Ollama не подключена"
+        self.chat_page.connection_label.setText("● Ollama не подключена")
+        self.chat_page.add_message("system", message)
+        self.web_bridge.connectionChanged.emit(self._connection_label)
+        self.web_bridge.messageAdded.emit("system", message)
+
+    def toggle_speech_output(self) -> None:
+        self.speech_output_enabled = not self.speech_output_enabled
+        self.db.set_setting("voice_output_enabled", "1" if self.speech_output_enabled else "0")
+        if not self.speech_output_enabled:
+            self.stop_speech()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        label = "Озвучивание ответов включено" if self.speech_output_enabled else "Озвучивание ответов выключено"
+        self.web_bridge.toastRequested.emit(label, "Голосовые ответы Piper · локально")
+
+    def stop_speech(self) -> None:
+        self.speech_output.stop()
+
+    def _speak_answer(self, text: str) -> None:
+        if not self.speech_output_enabled:
+            return
+        if self.speech_worker and self.speech_worker.isRunning():
+            self.stop_speech()
+            self.speech_worker.wait(1500)
+            if self.speech_worker.isRunning():
+                return
+        self.speech_worker = SpeechOutputWorker(self.speech_output, text)
+        self.speech_worker.failed.connect(self._speech_failed)
+        self.speech_worker.finished.connect(self._speech_finished)
+        self.web_bridge.speechPlaybackChanged.emit(True)
+        self.speech_worker.start()
+
+    def _speech_failed(self, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Не удалось озвучить ответ", message)
+
+    def _speech_finished(self) -> None:
+        self.speech_worker = None
+        self.web_bridge.speechPlaybackChanged.emit(False)
+        if self.voice_mode_active:
+            self.voice_page.set_state("idle", "Ответ готов · можешь продолжить разговор")
+            self.web_bridge.voiceStateChanged.emit("idle", "Ответ готов · можешь продолжить разговор")
+            if self.voice_session_active:
+                QTimer.singleShot(550, self._start_voice_listener)
+
+    def send_message(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        if text.lower().startswith("/план ") or text.lower().startswith("/plan "):
+            goal = text.split(" ", 1)[1].strip()
+            if not goal:
+                self.chat_page.add_message("system", "Укажи цель после команды /план.")
+                self.web_bridge.messageAdded.emit("system", "Укажи цель после команды /план.")
+                return
+            if self.agent_plan_worker and self.agent_plan_worker.isRunning():
+                self.web_bridge.toastRequested.emit("Планировщик занят", "Дождись завершения текущего планирования.")
+                return
+            self.chat_page.add_message("user", text)
+            self.web_bridge.messageAdded.emit("user", text)
+            self.db.add_message(self.conversation_id, "user", text)
+            self.db.title_conversation_from_first_message(self.conversation_id, text)
+            self.refresh_conversation_list()
+            self.web_bridge.busyChanged.emit(True)
+            self.chat_page.send_button.setEnabled(False)
+            self.agent_plan_worker = AgentPlanDraftWorker(self.agent_orchestrator, goal, self.model_name)
+            self.agent_plan_worker.drafted.connect(self._agent_plan_drafted)
+            self.agent_plan_worker.failed.connect(self._agent_plan_failed)
+            self.agent_plan_worker.finished.connect(self._restore_send_button)
+            self.agent_plan_worker.start()
+            return
+        if text.lower().startswith("/запустить ") or text.lower().startswith("/run "):
+            task_id = text.split(" ", 1)[1].strip()
+            if self.agent_execution_worker and self.agent_execution_worker.isRunning():
+                self.web_bridge.toastRequested.emit("Олег уже выполняет план", "Дождись завершения текущего этапа.")
+                return
+            self.chat_page.add_message("user", text)
+            self.web_bridge.messageAdded.emit("user", text)
+            self.db.add_message(self.conversation_id, "user", text)
+            self.web_bridge.busyChanged.emit(True)
+            self.chat_page.send_button.setEnabled(False)
+            self.agent_execution_worker = AgentPlanExecutionWorker(self.agent_orchestrator, task_id)
+            self.agent_execution_worker.completed.connect(self._agent_plan_execution_finished)
+            self.agent_execution_worker.failed.connect(self._agent_plan_failed)
+            self.agent_execution_worker.finished.connect(self._restore_send_button)
+            self.agent_execution_worker.start()
+            return
+        if self.worker and self.worker.isRunning():
+            notice = "Олег ещё формирует ответ. Дождись завершения текущего запроса."
+            self.chat_page.add_message("system", notice)
+            self.web_bridge.messageAdded.emit("system", notice)
+            return
+        if self.speech_worker and self.speech_worker.isRunning():
+            self.stop_speech()
+        self.chat_page.add_message("user", text)
+        self.web_bridge.messageAdded.emit("user", text)
+        self.db.add_message(self.conversation_id, "user", text)
+        self.db.title_conversation_from_first_message(self.conversation_id, text)
+        self.refresh_conversation_list()
+        self.web_bridge.busyChanged.emit(True)
+        if self.voice_mode_active:
+            self.voice_page.set_state("thinking", "Олег анализирует запрос и подготавливает ответ")
+            self.web_bridge.voiceStateChanged.emit("thinking", "Олег анализирует запрос и подготавливает ответ")
+        self.bus.publish(AppEvent("user.message_received", "chat", {"text": text}))
+
+        saved_memory = self.memory_manager.try_save_explicit(text)
+        if saved_memory:
+            self.bus.publish(AppEvent(
+                "memory.created", "memory_manager",
+                {"memory_id": saved_memory["id"], "category": saved_memory["category"]},
+            ))
+            answer = (
+                f"Сохранил в долговременную память: «{saved_memory['content']}».\n"
+                "Эту запись можно посмотреть и удалить в разделе «Память»."
+            )
+            self.chat_page.add_message("assistant", answer)
+            self.web_bridge.messageAdded.emit("assistant", answer)
+            self.db.add_message(self.conversation_id, "assistant", answer)
+            self._speak_answer(answer)
+            self.memory_page.refresh()
+            self.activity_page.refresh()
+            self.web_bridge.busyChanged.emit(False)
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+            if self.voice_mode_active and not self.speech_output_enabled:
+                self.voice_page.set_state("idle", "Информация сохранена · можешь продолжить разговор")
+                self.web_bridge.voiceStateChanged.emit("idle", "Информация сохранена · можешь продолжить разговор")
+                if self.voice_session_active:
+                    QTimer.singleShot(550, self._start_voice_listener)
+            elif self.voice_mode_active and self.speech_output_enabled:
+                self.voice_page.set_state("speaking", "Олег озвучивает ответ")
+                self.web_bridge.voiceStateChanged.emit("speaking", "Олег озвучивает ответ")
+            return
+
+        history = self.db.get_messages(self.conversation_id, limit=8)
+        system_prompt = self.agent_runtime.build_system_prompt(text)
+        messages = [{"role": "system", "content": system_prompt}] + history
+        self.chat_page.send_button.setEnabled(False)
+        self.worker = OllamaWorker("agent", self.model_name, messages, self.agent_runtime)
+        self.worker.progress.connect(self._agent_progress)
+        self.worker.finished_text.connect(self._chat_finished)
+        self.worker.failed.connect(self._chat_failed)
+        self.worker.finished.connect(self._restore_send_button)
+        self.worker.start()
+
+    def set_voice_model(self, model_name: str) -> None:
+        if model_name in {"gigaam", "whisper-small"}:
+            self.voice_model_name = model_name
+            self.db.set_setting("voice_stt_model", model_name)
+            labels = {
+                "gigaam": "GigaAM v4 · основная / Whisper Small · резерв",
+                "whisper-small": "Whisper Small · выбран вручную",
+            }
+            self.voice_page.status_label.setText(labels[model_name])
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def toggle_voice_recording(self) -> None:
+        if self.voice_worker and self.voice_worker.isRunning():
+            message = "Дождись завершения текущей голосовой операции."
+            self.voice_page.status_label.setText(message)
+            self.web_bridge.toastRequested.emit("Голосовой ввод занят", message)
+            return
+        if self.worker and self.worker.isRunning():
+            message = "Сначала дождись ответа Олега."
+            self.voice_page.status_label.setText(message)
+            self.web_bridge.toastRequested.emit("Олег занят", message)
+            return
+
+        if not self.microphone_recorder.is_recording:
+            try:
+                self.microphone_recorder.start()
+            except VoiceError as exc:
+                self.voice_page.set_state("error", str(exc))
+                self.chat_page.add_message("system", str(exc))
+                self.web_bridge.messageAdded.emit("system", str(exc))
+                self.web_bridge.voiceStateChanged.emit("error", str(exc))
+                return
+            self.voice_page.set_audio_level(0.0)
+            self.voice_page.record_button.setText("■  Завершить запись")
+            status = "Идёт запись · облако реагирует на громкость речи"
+            self.voice_page.set_state("listening", status)
+            self.web_bridge.voiceStateChanged.emit("listening", status)
+            return
+
+        try:
+            audio_path = self.microphone_recorder.stop()
+        except VoiceError as exc:
+            self.voice_page.record_button.setText("🎙  Начать говорить")
+            self.voice_page.set_state("error", str(exc))
+            self.chat_page.add_message("system", str(exc))
+            self.web_bridge.messageAdded.emit("system", str(exc))
+            self.web_bridge.voiceStateChanged.emit("error", str(exc))
+            return
+        self.voice_page.set_audio_level(0.0)
+        self.web_bridge.audioLevelChanged.emit(0.0)
+        self.voice_page.record_button.setEnabled(False)
+        self.voice_page.record_button.setText("Распознаю…")
+        selected_label = (
+            "GigaAM v4 · CPU INT8; при ошибке — Whisper Small"
+            if self.voice_model_name == "gigaam"
+            else "Whisper Small · CPU INT8"
+        )
+        status = f"Распознаю речь · {selected_label}…"
+        self.voice_page.set_state("thinking", status)
+        self.web_bridge.voiceStateChanged.emit("thinking", status)
+        self._start_voice_worker("transcribe", str(audio_path), self.voice_model_name)
+
+    def _start_voice_listener(self) -> None:
+        if not self.voice_session_active or not self.voice_mode_active:
+            return
+        if self.microphone_recorder.is_recording:
+            return
+        if self.voice_worker and self.voice_worker.isRunning():
+            return
+        if self.worker and self.worker.isRunning():
+            return
+        self.toggle_voice_recording()
+
+    def _poll_voice_vad(self) -> None:
+        if not self.voice_session_active or not self.voice_mode_active:
+            return
+        if self.microphone_recorder.should_auto_stop_after_silence(silence_seconds=1.25):
+            self.toggle_voice_recording()
+
+    def _start_voice_worker(self, action: str, payload: str, model_name: str = "gigaam") -> None:
+        if self.voice_worker and self.voice_worker.isRunning():
+            self.voice_page.status_label.setText("Предыдущая голосовая операция ещё выполняется.")
+            return
+        self.voice_worker = VoiceWorker(self.voice_service, action, payload, model_name)
+        self.voice_worker.text_ready.connect(self._voice_text_ready)
+        self.voice_worker.completed.connect(self._voice_operation_completed)
+        self.voice_worker.failed.connect(self._voice_operation_failed)
+        self.voice_worker.finished.connect(self._voice_worker_finished)
+        self.voice_worker.start()
+
+    def _voice_text_ready(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            message = "Речь не распознана. Попробуй говорить немного громче или повторить фразу."
+            self.voice_page.set_state("idle", message)
+            self.web_bridge.voiceStateChanged.emit("idle", message)
+            if self.voice_session_active and self.voice_mode_active:
+                QTimer.singleShot(700, self._start_voice_listener)
+            return
+        details = self.voice_service.stt.last_info
+        backend = details.get("backend", "Распознавание завершено")
+        fallback_note = " · сработал резерв Whisper" if details.get("fallback_used") else ""
+        if self.voice_mode_active:
+            self.voice_page.set_transcript(text)
+            self.web_bridge.voiceTranscriptChanged.emit(text)
+            normalized = " ".join(text.lower().replace("ё", "е").split()).strip(".!?, ")
+            stop_phrases = {
+                "олег заверши голосовой режим", "заверши голосовой режим",
+                "олег закончи разговор", "закончи разговор", "останови голосовой режим",
+                "олег останови голосовой режим", "выход из голосового режима",
+            }
+            if normalized in stop_phrases:
+                self.web_bridge.messageAdded.emit("system", "Голосовой режим завершён по команде.")
+                self.close_voice_mode()
+                return
+            status = f"Речь распознана · {backend}{fallback_note} · отправляю запрос Олегу"
+            self.voice_page.set_state("thinking", status)
+            self.web_bridge.voiceStateChanged.emit("thinking", status)
+            self.send_message(text)
+        else:
+            self.chat_page.set_input_text(text)
+            self.web_bridge.draftTextChanged.emit(text)
+            self.voice_page.status_label.setText(
+                f"Речь распознана · {backend}{fallback_note} · проверь текст и нажми «Отправить»"
+            )
+
+    def _voice_operation_completed(self, message: str) -> None:
+        if "Речь распознана" in message and not self.voice_mode_active:
+            self.voice_page.status_label.setText(message)
+
+    def _voice_operation_failed(self, message: str) -> None:
+        self.voice_page.set_state("error", message)
+        self.web_bridge.voiceStateChanged.emit("error", message)
+        self.chat_page.add_message("system", message)
+        self.web_bridge.messageAdded.emit("system", message)
+        if self.voice_session_active and self.voice_mode_active:
+            QTimer.singleShot(1200, self._start_voice_listener)
+
+    def _voice_worker_finished(self) -> None:
+        self.voice_page.record_button.setEnabled(True)
+        if not self.microphone_recorder.is_recording:
+            self.voice_page.record_button.setText("🎙  Начать говорить")
+        self.voice_worker = None
+
+    def _agent_plan_drafted(self, raw: str) -> None:
+        try:
+            draft = json.loads(raw)
+            if not draft.get("executable"):
+                answer = "Не удалось составить исполнимый план. " + str(draft.get("goal", ""))
+            else:
+                task_id = self.agent_orchestrator.create_plan(
+                    draft.get("title", "План Олега"), draft.get("goal", ""), draft.get("steps", [])
+                )
+                lines = [f"План подготовлен: {draft.get('title', 'План Олега')}",
+                         f"Цель: {draft.get('goal', '')}", "", "Этапы:"]
+                for index, step in enumerate(draft.get("steps", []), 1):
+                    lines.append(f"{index}. {step.get('label') or step.get('tool')} ({step.get('tool')})")
+                lines += ["", "План сохранён. Он пока НЕ выполнялся.",
+                          f"ID плана: {task_id}",
+                          f"Для запуска отправь: /запустить {task_id}"]
+                answer = "\n".join(lines)
+                self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        except Exception as exc:
+            answer = f"Не удалось сохранить план: {exc}"
+        self.chat_page.add_message("assistant", answer)
+        self.web_bridge.messageAdded.emit("assistant", answer)
+        self.db.add_message(self.conversation_id, "assistant", answer)
+        self.web_bridge.busyChanged.emit(False)
+
+    def _agent_plan_execution_finished(self, raw: str) -> None:
+        try:
+            result = json.loads(raw)
+            status = result.get("status", "unknown")
+            if status == "completed":
+                answer = f"План выполнен. Завершено этапов: {result.get('completed_steps', 0)}."
+            elif status == "waiting_approval":
+                answer = f"Выполнение остановлено: требуется подтверждение действия. {result.get('message', '')}"
+            elif status == "paused":
+                answer = "План приостановлен. Его можно продолжить повторной командой /запустить с тем же ID."
+            else:
+                answer = f"Статус выполнения: {status}. {result.get('error', '')}"
+        except Exception as exc:
+            answer = f"Не удалось прочитать результат выполнения: {exc}"
+        self.chat_page.add_message("assistant", answer)
+        self.web_bridge.messageAdded.emit("assistant", answer)
+        self.db.add_message(self.conversation_id, "assistant", answer)
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self.web_bridge.busyChanged.emit(False)
+
+    def _agent_plan_failed(self, message: str) -> None:
+        answer = f"Ошибка Agent Core: {message}"
+        self.chat_page.add_message("system", answer)
+        self.web_bridge.messageAdded.emit("system", answer)
+        self.web_bridge.busyChanged.emit(False)
+
+    def _agent_progress(self, message: str) -> None:
+        self.chat_page.add_message("system", message)
+        self.web_bridge.messageAdded.emit("system", message)
+
+    def _chat_finished(self, text: str) -> None:
+        answer = text or "Модель вернула пустой ответ. Проверь выбранную модель в Ollama."
+        self.chat_page.add_message("assistant", answer)
+        self.web_bridge.messageAdded.emit("assistant", answer)
+        self.db.add_message(self.conversation_id, "assistant", answer)
+        self.web_bridge.busyChanged.emit(False)
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self.refresh_conversation_list()
+        self.bus.publish(AppEvent("assistant.response_completed", "ollama", {"characters": len(answer)}))
+        if self.speech_output_enabled:
+            self._speak_answer(answer)
+            if self.voice_mode_active:
+                self.voice_page.set_state("speaking", "Олег озвучивает ответ")
+                self.web_bridge.voiceStateChanged.emit("speaking", "Олег озвучивает ответ")
+        elif self.voice_mode_active:
+            self.voice_page.set_state("idle", "Ответ показан текстом · можешь продолжить разговор")
+            self.web_bridge.voiceStateChanged.emit("idle", "Ответ показан текстом · можешь продолжить разговор")
+            if self.voice_session_active:
+                QTimer.singleShot(550, self._start_voice_listener)
+
+    def _chat_failed(self, message: str) -> None:
+        self.chat_page.add_message("system", message)
+        self.web_bridge.messageAdded.emit("system", message)
+        self.web_bridge.busyChanged.emit(False)
+        if self.voice_mode_active:
+            self.voice_page.set_state("error", message)
+            self.web_bridge.voiceStateChanged.emit("error", message)
+            if self.voice_session_active:
+                QTimer.singleShot(1200, self._start_voice_listener)
+        self.bus.publish(AppEvent("assistant.response_failed", "ollama", {"error": message}, "high"))
+
+    def _restore_send_button(self) -> None:
+        self.chat_page.send_button.setEnabled(True)
+        self.chat_page.send_button.setIcon(icon("send", "#191919", 19))
+        self.web_bridge.busyChanged.emit(False)
+
+    def export_ui_state(self) -> str:
+        state = {
+            "conversation_id": self.conversation_id,
+            "conversations": self.db.list_conversations(100),
+            "messages": self.db.get_messages(self.conversation_id, limit=100),
+            "agent_tasks": self.db.list_agent_tasks(),
+            "reminders": self.db.list_tasks(),
+            "notes": self.db.list_notes(),
+            "memories": self.db.list_memories(),
+            "events": self.db.list_events(100),
+            "security": self.db.list_security_audit(100),
+            "pending_approvals": self.security_manager.list_pending_approvals(),
+            "model": self.model_name,
+            "models": self._model_list,
+            "voice_model": self.voice_model_name,
+            "connection": self._connection_label,
+            "page": self.current_page_name,
+            "voice_output_enabled": self.speech_output_enabled,
+            "custom_tools": self._get_catalog("custom_tools"),
+            "custom_extensions": self._get_catalog("custom_extensions"),
+        }
+        return json.dumps(state, ensure_ascii=False, default=str)
+
+    def _agent_tasks_changed(self) -> None:
+        self.agent_tasks_page.refresh()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def complete_agent_task_from_ui(self, task_id: str) -> None:
+        try:
+            task = self.db.get_agent_task(task_id)
+            if not task:
+                raise ValueError("Задача не найдена.")
+            if task["status"] in {"created", "scheduled", "failed"}:
+                self.task_engine.start_agent_task(task_id)
+            self.task_engine.complete_agent_task(task_id)
+            self.web_bridge.toastRequested.emit("Задача завершена", task["title"])
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось завершить задачу", str(exc))
+
+    def _get_catalog(self, key: str) -> list[dict]:
+        try:
+            value = json.loads(self.db.get_setting(key, "[]") or "[]")
+            return value if isinstance(value, list) else []
+        except (TypeError, ValueError):
+            return []
+
+    def save_catalog_item(self, catalog: str, item_id: str, title: str, description: str) -> None:
+        key = "custom_tools" if catalog == "tools" else "custom_extensions" if catalog == "extensions" else ""
+        if not key or not title.strip():
+            return
+        from uuid import uuid4
+        entries = self._get_catalog(key)
+        entry = {"id": item_id or str(uuid4()), "title": title.strip(), "description": description.strip()}
+        found = False
+        for index, current in enumerate(entries):
+            if current.get("id") == item_id and item_id:
+                entries[index] = entry; found = True; break
+        if not found:
+            entries.append(entry)
+        self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
+        self._refresh_workspace_data()
+
+    def delete_catalog_item(self, catalog: str, item_id: str) -> None:
+        key = "custom_tools" if catalog == "tools" else "custom_extensions" if catalog == "extensions" else ""
+        if not key:
+            return
+        entries = [item for item in self._get_catalog(key) if item.get("id") != item_id]
+        self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
+        self._refresh_workspace_data()
+
+    def _refresh_workspace_data(self) -> None:
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def create_agent_task_from_ui(self, title: str, description: str, priority: str) -> None:
+        try:
+            self.task_engine.create_agent_task(title.strip(), description.strip(), priority if priority in {"low", "normal", "high"} else "normal")
+            self._refresh_workspace_data()
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось создать задачу", str(exc))
+
+    def edit_agent_task_from_ui(self, task_id: str, title: str, description: str, priority: str) -> None:
+        task = self.db.get_agent_task(task_id)
+        if not task or task["status"] in {"running", "completed"}:
+            self.web_bridge.toastRequested.emit("Редактирование недоступно", "Выполняемую или завершённую задачу нельзя изменить.")
+            return
+        self.db.edit_agent_task(task_id, title.strip(), description.strip(), priority)
+        self._refresh_workspace_data()
+
+    def delete_agent_task_from_ui(self, task_id: str) -> None:
+        task = self.db.get_agent_task(task_id)
+        if not task or task["status"] in {"running", "completed"}:
+            self.web_bridge.toastRequested.emit("Удаление недоступно", "Выполняемую или завершённую задачу нельзя удалить.")
+            return
+        self.db.delete_agent_task(task_id)
+        self._refresh_workspace_data()
+
+    def create_reminder_from_ui(self, title: str, due_at: str) -> None:
+        if title.strip():
+            self.db.create_task(title.strip(), due_at or None)
+            self._refresh_workspace_data()
+
+    def edit_reminder_from_ui(self, task_id: str, title: str, due_at: str) -> None:
+        if title.strip():
+            self.db.update_task(task_id, title.strip(), due_at or None)
+            self._refresh_workspace_data()
+
+    def delete_reminder_from_ui(self, task_id: str) -> None:
+        self.db.delete_task(task_id)
+        self._refresh_workspace_data()
+
+    def create_memory_from_ui(self, title: str, content: str, category: str, tags: str) -> None:
+        if title.strip() and content.strip():
+            self.db.create_memory(title.strip(), content.strip(), category or "general", tags.strip(), "manual_ui")
+            self._refresh_workspace_data()
+
+    def edit_memory_from_ui(self, memory_id: str, title: str, content: str, category: str, tags: str) -> None:
+        if title.strip() and content.strip():
+            self.db.update_memory(memory_id, title.strip(), content.strip(), category or "general", tags.strip())
+            self._refresh_workspace_data()
+
+    def delete_memory_from_ui(self, memory_id: str) -> None:
+        self.db.delete_memory(memory_id)
+        self._refresh_workspace_data()
+
+    def _show_web_toast(self, title: str, message: str) -> None:
+        if getattr(self, "tray", None) and self.tray.isVisible():
+            self.tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Information, 5000)
+        else:
+            self.statusBar().showMessage(f"{title}: {message}", 5000)
+
+    def _setup_tray(self) -> None:
+        self.tray = QSystemTrayIcon(self)
+        self.tray.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon))
+        self.tray.setToolTip("Олег — локальный ассистент")
+        menu = QMenu()
+        show_action = menu.addAction("Открыть Олега")
+        show_action.triggered.connect(self.showNormal)
+        quit_action = menu.addAction("Выход")
+        quit_action.triggered.connect(QApplication.quit)
+        self.tray.setContextMenu(menu)
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray.show()
+
+    def show_reminder(self, task_id: str, title: str) -> None:
+        if getattr(self, "tray", None) and self.tray.isVisible():
+            self.tray.showMessage("Олег · напоминание", title, QSystemTrayIcon.MessageIcon.Information, 10000)
+        else:
+            QMessageBox.information(self, "Олег · напоминание", title)
+        self.tasks_page.refresh()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def closeEvent(self, event) -> None:
+        self.microphone_recorder.abort()
+        self.stop_speech()
+        if self.speech_worker and self.speech_worker.isRunning():
+            self.speech_worker.wait(5000)
+            if self.speech_worker.isRunning():
+                event.ignore()
+                return
+        if self.voice_worker and self.voice_worker.isRunning():
+            # Do not destroy a live QThread: let the user close again after it finishes.
+            event.ignore()
+            self.voice_page.status_label.setText(
+                "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
+            )
+            return
+        if getattr(self, "tray", None) and self.tray.isVisible():
+            # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
+            self.tray.hide()
+        if getattr(self, "engine_manager", None) is not None:
+            self.engine_manager.stop_all()
+        if getattr(self, "tool_registry", None) is not None:
+            self.tool_registry.shutdown()
+        event.accept()

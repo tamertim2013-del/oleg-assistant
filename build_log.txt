@@ -1,0 +1,392 @@
+============================================
+  OLEG DESKTOP 4.2.0-dev1 - WINDOWS BUILD
+============================================
+Project folder: D:\OpenAI\oleg_4_2
+
+Python 3.12.10
+Requirement already satisfied: pip in .\.build-venv\Lib\site-packages (26.3.1)
+Requirement already satisfied: pyinstaller<7,>=6.11 in .\.build-venv\Lib\site-packages (6.22.3)
+Requirement already satisfied: PySide6<7,>=6.8 in .\.build-venv\Lib\site-packages (from -r requirements.txt (line 1)) (6.12.1)
+Requirement already satisfied: altgraph in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (0.17.5)
+Requirement already satisfied: packaging>=22.0 in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (26.4)
+Requirement already satisfied: pefile>=2022.5.30 in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (2024.8.26)
+Requirement already satisfied: pyinstaller-hooks-contrib>=2026.7 in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (2026.11)
+Requirement already satisfied: pywin32-ctypes>=0.2.1 in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (0.2.3)
+Requirement already satisfied: setuptools>=42.0.0 in .\.build-venv\Lib\site-packages (from pyinstaller<7,>=6.11) (84.2.1)
+Requirement already satisfied: PySide6_Essentials==6.12.1 in .\.build-venv\Lib\site-packages (from PySide6<7,>=6.8->-r requirements.txt (line 1)) (6.12.1)
+Requirement already satisfied: PySide6_Addons==6.12.1 in .\.build-venv\Lib\site-packages (from PySide6<7,>=6.8->-r requirements.txt (line 1)) (6.12.1)
+Requirement already satisfied: PySide6_WebEngine==6.12.1.140 in .\.build-venv\Lib\site-packages (from PySide6<7,>=6.8->-r requirements.txt (line 1)) (6.12.1.140)
+Requirement already satisfied: PySide6_Pdf==6.12.1.140 in .\.build-venv\Lib\site-packages (from PySide6<7,>=6.8->-r requirements.txt (line 1)) (6.12.1.140)
+Requirement already satisfied: shiboken6==6.12.1 in .\.build-venv\Lib\site-packages (from PySide6_Essentials==6.12.1->PySide6<7,>=6.8->-r requirements.txt (line 1)) (6.12.1)
+Installing voice dependencies...
+Requirement already satisfied: sounddevice<1,>=0.5.1 in .\.build-venv\Lib\site-packages (from -r requirements-voice.txt (line 3)) (0.5.6)
+Requirement already satisfied: onnx-asr==0.13.0 in .\.build-venv\Lib\site-packages (from onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (0.13.0)
+Requirement already satisfied: faster-whisper<2,>=1.1.0 in .\.build-venv\Lib\site-packages (from -r requirements-voice.txt (line 7)) (1.2.1)
+Requirement already satisfied: av<19,>=18.1.1 in .\.build-venv\Lib\site-packages (from -r requirements-voice.txt (line 8)) (18.1.1)
+Requirement already satisfied: piper-tts<2,>=1.9.0 in .\.build-venv\Lib\site-packages (from -r requirements-voice.txt (line 11)) (1.9.2)
+Requirement already satisfied: numpy<3,>=1.26 in .\.build-venv\Lib\site-packages (from -r requirements-voice.txt (line 12)) (2.5.5)
+Requirement already satisfied: onnxruntime>=1.18.1 in .\.build-venv\Lib\site-packages (from onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (1.32.0)
+Requirement already satisfied: huggingface-hub>=0.25.0 in .\.build-venv\Lib\site-packages (from onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (2.8.0)
+Requirement already satisfied: cffi in .\.build-venv\Lib\site-packages (from sounddevice<1,>=0.5.1->-r requirements-voice.txt (line 3)) (2.1.1)
+Requirement already satisfied: ctranslate2<5,>=4.0 in .\.build-venv\Lib\site-packages (from faster-whisper<2,>=1.1.0->-r requirements-voice.txt (line 7)) (4.9.4)
+Requirement already satisfied: tokenizers<1,>=0.13 in .\.build-venv\Lib\site-packages (from faster-whisper<2,>=1.1.0->-r requirements-voice.txt (line 7)) (0.23.3)
+Requirement already satisfied: tqdm in .\.build-venv\Lib\site-packages (from faster-whisper<2,>=1.1.0->-r requirements-voice.txt (line 7)) (4.70.2)
+Requirement already satisfied: pathvalidate<4,>=3 in .\.build-venv\Lib\site-packages (from piper-tts<2,>=1.9.0->-r requirements-voice.txt (line 11)) (3.3.1)
+Requirement already satisfied: pyyaml<7,>=5.3 in .\.build-venv\Lib\site-packages (from ctranslate2<5,>=4.0->faster-whisper<2,>=1.1.0->-r requirements-voice.txt (line 7)) (6.0.5)
+Requirement already satisfied: flatbuffers in .\.build-venv\Lib\site-packages (from onnxruntime>=1.18.1->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (26.12.11)
+Requirement already satisfied: packaging in .\.build-venv\Lib\site-packages (from onnxruntime>=1.18.1->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (26.4)
+Requirement already satisfied: protobuf>=4.25.8 in .\.build-venv\Lib\site-packages (from onnxruntime>=1.18.1->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (7.37.1)
+Requirement already satisfied: click<9.0.0,>=8.4.2 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (8.5.1)
+Requirement already satisfied: filelock>=3.10.0 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (4.7.0)
+Requirement already satisfied: fsspec>=2023.5.0 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (2026.9.0)
+Requirement already satisfied: hf-xet<2.0.0,>=1.8.0 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (1.8.2)
+Requirement already satisfied: httpx2<3,>=2.0.0 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (2.18.1)
+Requirement already satisfied: typing-extensions>=4.1.0 in .\.build-venv\Lib\site-packages (from huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (4.16.0)
+Requirement already satisfied: anyio>=4.10 in .\.build-venv\Lib\site-packages (from httpx2<3,>=2.0.0->huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (4.16.0)
+Requirement already satisfied: httpcore2==2.18.1 in .\.build-venv\Lib\site-packages (from httpx2<3,>=2.0.0->huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (2.18.1)
+Requirement already satisfied: idna>=3.18 in .\.build-venv\Lib\site-packages (from httpx2<3,>=2.0.0->huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (3.22)
+Requirement already satisfied: truststore>=0.10 in .\.build-venv\Lib\site-packages (from httpx2<3,>=2.0.0->huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (0.10.5)
+Requirement already satisfied: h11>=0.16 in .\.build-venv\Lib\site-packages (from httpcore2==2.18.1->httpx2<3,>=2.0.0->huggingface-hub>=0.25.0->onnx-asr[cpu,hub]==0.13.0->-r requirements-voice.txt (line 5)) (0.16.0)
+Requirement already satisfied: colorama in .\.build-venv\Lib\site-packages (from tqdm->faster-whisper<2,>=1.1.0->-r requirements-voice.txt (line 7)) (0.4.6)
+Requirement already satisfied: pycparser in .\.build-venv\Lib\site-packages (from cffi->sounddevice<1,>=0.5.1->-r requirements-voice.txt (line 3)) (3.12)
+Installing automation dependencies...
+Requirement already satisfied: pywinauto==0.6.9 in .\.build-venv\Lib\site-packages (from -r requirements-automation.txt (line 1)) (0.6.9)
+Requirement already satisfied: playwright==1.66.0 in .\.build-venv\Lib\site-packages (from -r requirements-automation.txt (line 2)) (1.66.0)
+Requirement already satisfied: six in .\.build-venv\Lib\site-packages (from pywinauto==0.6.9->-r requirements-automation.txt (line 1)) (1.17.0)
+Requirement already satisfied: comtypes in .\.build-venv\Lib\site-packages (from pywinauto==0.6.9->-r requirements-automation.txt (line 1)) (1.5.0)
+Requirement already satisfied: pywin32 in .\.build-venv\Lib\site-packages (from pywinauto==0.6.9->-r requirements-automation.txt (line 1)) (312)
+Requirement already satisfied: greenlet<4.0.0,>=3.1.1 in .\.build-venv\Lib\site-packages (from playwright==1.66.0->-r requirements-automation.txt (line 2)) (3.5.6)
+
+Building Oleg.exe with PyInstaller...
+417 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+418 INFO: Python: 3.12.10
+462 INFO: Platform: Windows-11-10.0.26300-SP0
+462 INFO: Python environment: D:\OpenAI\oleg_4_2\.build-venv
+470 INFO: Removing temporary files and cleaning cache in C:\Users\tamer\AppData\Local\pyinstaller
+5196 WARNING: collect_data_files - skipping data collection for module 'sounddevice' as it is not a package.
+5197 WARNING: collect_dynamic_libs - skipping library collection for module 'sounddevice' as it is not a package.
+589 WARNING: Failed to collect submodules for 'piper_tts.train.vits.monotonic_align' because importing 'piper_tts.train.vits.monotonic_align' raised: ModuleNotFoundError: No module named 'torch'
+797 WARNING: Failed to collect submodules for 'numpy.f2py.tests' because importing 'numpy.f2py.tests' raised: ModuleNotFoundError: No module named 'pytest'
+18955 INFO: Module search paths (PYTHONPATH):
+['D:\\OpenAI\\oleg_4_2',
+ 'C:\\Users\\tamer\\AppData\\Local\\Programs\\Python\\Python312\\python312.zip',
+ 'C:\\Users\\tamer\\AppData\\Local\\Programs\\Python\\Python312\\DLLs',
+ 'C:\\Users\\tamer\\AppData\\Local\\Programs\\Python\\Python312\\Lib',
+ 'C:\\Users\\tamer\\AppData\\Local\\Programs\\Python\\Python312',
+ 'D:\\OpenAI\\oleg_4_2\\.build-venv',
+ 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages',
+ 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\win32',
+ 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\win32\\lib',
+ 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\pythonwin',
+ 'D:\\OpenAI\\oleg_4_2']
+19946 INFO: Appending 'datas' from .spec
+20063 INFO: checking Analysis
+20064 INFO: Building Analysis because Analysis-00.toc is non existent
+20064 INFO: Looking for Python shared library...
+20064 INFO: Using Python shared library: C:\Users\tamer\AppData\Local\Programs\Python\Python312\python312.dll
+20064 INFO: Running Analysis Analysis-00.toc
+20064 INFO: Target bytecode optimization level: 0
+20064 INFO: Initializing module dependency graph...
+20075 INFO: Initializing module graph hook caches...
+20205 INFO: Analyzing modules for base_library.zip ...
+22590 INFO: Processing standard module hook 'hook-heapq.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+22809 INFO: Processing standard module hook 'hook-encodings.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+25853 INFO: Processing standard module hook 'hook-math.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+26332 INFO: Processing standard module hook 'hook-pickle.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+31377 INFO: Caching module dependency graph...
+31496 INFO: Analyzing D:\OpenAI\oleg_4_2\app\main.py
+31555 INFO: Processing standard module hook 'hook-PySide6.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+32320 INFO: Processing standard module hook 'hook-shiboken6.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+32577 INFO: Processing standard module hook 'hook-PySide6.QtNetwork.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+37448 INFO: Processing standard module hook 'hook-PySide6.QtCore.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+45985 INFO: Processing standard module hook 'hook-PySide6.QtWidgets.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+55266 INFO: Processing standard module hook 'hook-PySide6.QtGui.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+116875 INFO: Processing standard module hook 'hook-sqlite3.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+117895 INFO: Processing standard module hook 'hook-platform.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+119140 INFO: Processing standard module hook 'hook-webbrowser.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+119247 INFO: Processing standard module hook 'hook-_ctypes.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+119690 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+119984 INFO: Processing standard module hook 'hook-xml.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+120935 INFO: Processing standard module hook 'hook-playwright.sync_api.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\playwright\\_impl\\__pyinstaller'
+124428 INFO: Processing standard module hook 'hook-sysconfig.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+125112 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+125120 INFO: SetuptoolsInfo: initializing cached setuptools info...
+129993 INFO: Processing standard module hook 'hook-pythoncom.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+130241 INFO: Processing standard module hook 'hook-pywintypes.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+130609 INFO: Processing standard module hook 'hook-numpy.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+136385 INFO: Processing standard module hook 'hook-difflib.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+139142 INFO: Processing standard module hook 'hook-comtypes.client.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+D:\OpenAI\oleg_4_2\.build-venv\Lib\site-packages\pywinauto\keyboard.py:105: SyntaxWarning: invalid escape sequence '\;'
+  option only affects the behavior of keys matching [-=[]\;',./a-zA-Z0-9 ].  Note
+D:\OpenAI\oleg_4_2\.build-venv\Lib\site-packages\pywinauto\linux\keyboard.py:55: SyntaxWarning: invalid escape sequence '\e'
+  '\e': "Escape",
+142562 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+143007 INFO: Processing pre-safe-import-module hook 'hook-win32com.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+143242 INFO: Processing standard module hook 'hook-win32com.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+144546 INFO: Processing standard module hook 'hook-sounddevice.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+144865 INFO: Processing standard module hook 'hook-onnxruntime.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+145221 INFO: Processing pre-safe-import-module hook 'hook-tensorflow.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+146779 INFO: Processing standard module hook 'hook-anyio.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+150655 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+150656 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+150687 INFO: Processing standard module hook 'hook-setuptools.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+150775 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+150905 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+150907 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+150944 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+150946 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+151307 INFO: Processing standard module hook 'hook-_osx_support.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+151373 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+152328 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+152331 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+154075 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+154077 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+155785 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+155786 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+165171 INFO: Processing standard module hook 'hook-fsspec.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+167752 INFO: Processing standard module hook 'hook-av.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+170757 INFO: Processing standard module hook 'hook-PySide6.QtSvg.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+172656 INFO: Processing standard module hook 'hook-PySide6.QtWebChannel.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+174578 INFO: Processing standard module hook 'hook-PySide6.QtWebEngineCore.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+181493 INFO: Processing standard module hook 'hook-PySide6.QtWebEngineWidgets.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+183661 INFO: Processing standard module hook 'hook-PySide6.QtPrintSupport.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+185572 INFO: Analyzing hidden import 'pywinauto.clipboard'
+185601 INFO: Analyzing hidden import 'pywinauto.fuzzydict'
+185621 INFO: Analyzing hidden import 'pywinauto.linux.clipboard'
+185639 INFO: Analyzing hidden import 'pywinauto.taskbar'
+185657 INFO: Analyzing hidden import 'pywinauto.tests._menux'
+185673 INFO: Analyzing hidden import 'pywinauto.tests.allcontrols'
+185689 INFO: Analyzing hidden import 'pywinauto.tests.asianhotkey'
+185726 INFO: Analyzing hidden import 'pywinauto.tests.comboboxdroppedheight'
+185741 INFO: Analyzing hidden import 'pywinauto.tests.comparetoreffont'
+185759 INFO: Analyzing hidden import 'pywinauto.tests.leadtrailspaces'
+185777 INFO: Analyzing hidden import 'pywinauto.tests.miscvalues'
+185794 INFO: Analyzing hidden import 'pywinauto.tests.missalignment'
+185809 INFO: Analyzing hidden import 'pywinauto.tests.missingextrastring'
+185824 INFO: Analyzing hidden import 'pywinauto.tests.overlapping'
+185842 INFO: Analyzing hidden import 'pywinauto.tests.translation'
+185859 INFO: Analyzing hidden import 'pywinauto.tests.truncation'
+185891 INFO: Analyzing hidden import 'pywinauto.win32_hooks'
+185933 INFO: Analyzing hidden import 'playwright.__main__'
+185951 INFO: Analyzing hidden import 'playwright._impl.__pyinstaller'
+185978 INFO: Analyzing hidden import 'playwright._impl._async_base'
+185997 INFO: Analyzing hidden import 'playwright.async_api'
+186023 INFO: Processing standard module hook 'hook-playwright.async_api.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\playwright\\_impl\\__pyinstaller'
+187034 INFO: Analyzing hidden import 'onnx_asr.cli'
+187068 INFO: Analyzing hidden import 'faster_whisper.assets'
+187070 INFO: Analyzing hidden import 'av.__main__'
+187089 INFO: Analyzing hidden import 'av.container.pyio'
+187120 INFO: Analyzing hidden import 'av.datasets'
+187143 INFO: Analyzing hidden import 'av.dictionary'
+187156 INFO: Analyzing hidden import 'av.opaque'
+187178 INFO: Analyzing hidden import 'av.sidedata.encparams'
+187193 INFO: Analyzing hidden import 'av.sidedata.motionvectors'
+187206 INFO: Analyzing hidden import 'av.utils'
+187222 INFO: Analyzing hidden import 'piper_tts.__main__'
+187514 INFO: Analyzing hidden import 'piper_tts.download_voices'
+187543 INFO: Analyzing hidden import 'piper_tts.http_server'
+187576 INFO: Analyzing hidden import 'piper_tts.split_voice_for_streaming'
+187600 INFO: Analyzing hidden import 'piper_tts.train'
+187611 INFO: Analyzing hidden import 'piper_tts.train.__main__'
+188101 INFO: Analyzing hidden import 'piper_tts.train.export_generator'
+188114 INFO: Analyzing hidden import 'piper_tts.train.export_onnx'
+188132 INFO: Analyzing hidden import 'piper_tts.train.infer_torch'
+188154 INFO: Analyzing hidden import 'piper_tts.train.vits.config'
+188173 INFO: Analyzing hidden import 'numpy._configtool'
+188186 INFO: Analyzing hidden import 'numpy._core._exceptions'
+188212 INFO: Analyzing hidden import 'numpy._core._multiarray_tests'
+188212 INFO: Analyzing hidden import 'numpy._core._operand_flag_tests'
+188213 INFO: Analyzing hidden import 'numpy._core._rational_tests'
+188213 INFO: Analyzing hidden import 'numpy._core._simd'
+188231 INFO: Analyzing hidden import 'numpy._core._struct_ufunc_tests'
+188232 INFO: Analyzing hidden import 'numpy._core._umath_tests'
+188254 INFO: Analyzing hidden import 'numpy._core.cversions'
+188270 INFO: Analyzing hidden import 'numpy._pyinstaller'
+188272 INFO: Analyzing hidden import 'numpy._pyinstaller.hook-numpy'
+188449 INFO: Processing pre-safe-import-module hook 'hook-importlib_metadata.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+188454 INFO: Setuptools: 'importlib_metadata' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.importlib_metadata'!
+188547 INFO: Processing standard module hook 'hook-setuptools._vendor.importlib_metadata.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+188789 INFO: Processing pre-safe-import-module hook 'hook-zipp.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+188791 INFO: Setuptools: 'zipp' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.zipp'!
+189018 INFO: Processing standard module hook 'hook-win32ctypes.core.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+191547 INFO: Processing standard module hook 'hook-pycparser.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+193611 INFO: Analyzing hidden import 'numpy._typing._extended_precision'
+193624 INFO: Analyzing hidden import 'numpy._utils._pep440'
+193663 INFO: Analyzing hidden import 'numpy.conftest'
+193694 INFO: Analyzing hidden import 'numpy.core._dtype'
+193709 INFO: Analyzing hidden import 'numpy.core._dtype_ctypes'
+193722 INFO: Analyzing hidden import 'numpy.core._internal'
+193737 INFO: Analyzing hidden import 'numpy.core._multiarray_umath'
+193753 INFO: Analyzing hidden import 'numpy.core.arrayprint'
+193766 INFO: Analyzing hidden import 'numpy.core.defchararray'
+193782 INFO: Analyzing hidden import 'numpy.core.einsumfunc'
+193799 INFO: Analyzing hidden import 'numpy.core.fromnumeric'
+193815 INFO: Analyzing hidden import 'numpy.core.function_base'
+193828 INFO: Analyzing hidden import 'numpy.core.getlimits'
+193838 INFO: Analyzing hidden import 'numpy.core.multiarray'
+193853 INFO: Analyzing hidden import 'numpy.core.numeric'
+193864 INFO: Analyzing hidden import 'numpy.core.numerictypes'
+193874 INFO: Analyzing hidden import 'numpy.core.overrides'
+193886 INFO: Analyzing hidden import 'numpy.core.records'
+193895 INFO: Analyzing hidden import 'numpy.core.shape_base'
+193909 INFO: Analyzing hidden import 'numpy.core.umath'
+193920 INFO: Analyzing hidden import 'numpy.f2py.__main__'
+193934 INFO: Analyzing hidden import 'numpy.f2py._src_pyf'
+193965 INFO: Analyzing hidden import 'numpy.fft.tests'
+193966 INFO: Analyzing hidden import 'numpy.fft.tests.test_helper'
+193993 INFO: Analyzing hidden import 'numpy.fft.tests.test_pocketfft'
+194073 INFO: Analyzing hidden import 'numpy.lib._user_array_impl'
+194106 INFO: Analyzing hidden import 'numpy.lib.tests'
+194107 INFO: Analyzing hidden import 'numpy.lib.tests.test__datasource'
+194152 INFO: Analyzing hidden import 'numpy.lib.tests.test__iotools'
+194186 INFO: Analyzing hidden import 'numpy.lib.tests.test__version'
+194200 INFO: Analyzing hidden import 'numpy.lib.tests.test_array_utils'
+194214 INFO: Analyzing hidden import 'numpy.lib.tests.test_arraypad'
+194328 INFO: Analyzing hidden import 'numpy.lib.tests.test_arraysetops'
+194436 INFO: Analyzing hidden import 'numpy.lib.tests.test_arrayterator'
+194456 INFO: Analyzing hidden import 'numpy.lib.tests.test_format'
+194524 INFO: Analyzing hidden import 'numpy.lib.tests.test_function_base'
+194966 INFO: Analyzing hidden import 'numpy.lib.tests.test_histograms'
+195060 INFO: Analyzing hidden import 'numpy.lib.tests.test_index_tricks'
+195133 INFO: Analyzing hidden import 'numpy.lib.tests.test_io'
+195392 INFO: Analyzing hidden import 'numpy.lib.tests.test_loadtxt'
+195500 INFO: Analyzing hidden import 'numpy.lib.tests.test_mixins'
+195525 INFO: Analyzing hidden import 'numpy.lib.tests.test_nanfunctions'
+195669 INFO: Analyzing hidden import 'numpy.lib.tests.test_packbits'
+195725 INFO: Analyzing hidden import 'numpy.lib.tests.test_polynomial'
+195774 INFO: Analyzing hidden import 'numpy.lib.tests.test_recfunctions'
+195871 INFO: Analyzing hidden import 'numpy.lib.tests.test_regression'
+195902 INFO: Analyzing hidden import 'numpy.lib.tests.test_shape_base'
+195992 INFO: Analyzing hidden import 'numpy.lib.tests.test_stride_tricks'
+196068 INFO: Analyzing hidden import 'numpy.lib.tests.test_twodim_base'
+196129 INFO: Analyzing hidden import 'numpy.lib.tests.test_type_check'
+196177 INFO: Analyzing hidden import 'numpy.lib.tests.test_ufunclike'
+196194 INFO: Analyzing hidden import 'numpy.lib.tests.test_utils'
+196209 INFO: Analyzing hidden import 'numpy.lib.user_array'
+196221 INFO: Analyzing hidden import 'numpy.linalg.lapack_lite'
+196241 INFO: Analyzing hidden import 'numpy.linalg.tests'
+196243 INFO: Analyzing hidden import 'numpy.linalg.tests.test_deprecations'
+196257 INFO: Analyzing hidden import 'numpy.linalg.tests.test_linalg'
+196456 INFO: Analyzing hidden import 'numpy.linalg.tests.test_regression'
+196484 INFO: Analyzing hidden import 'numpy.ma.tests'
+196485 INFO: Analyzing hidden import 'numpy.ma.tests.test_arrayobject'
+196511 INFO: Analyzing hidden import 'numpy.ma.tests.test_core'
+197034 INFO: Analyzing hidden import 'numpy.ma.tests.test_deprecations'
+197056 INFO: Analyzing hidden import 'numpy.ma.tests.test_extras'
+197265 INFO: Analyzing hidden import 'numpy.ma.tests.test_mrecords'
+197322 INFO: Analyzing hidden import 'numpy.ma.tests.test_old_ma'
+197431 INFO: Analyzing hidden import 'numpy.ma.tests.test_regression'
+197455 INFO: Analyzing hidden import 'numpy.ma.tests.test_subclassing'
+197500 INFO: Analyzing hidden import 'numpy.matrixlib.tests'
+197502 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_defmatrix'
+197556 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_interaction'
+197590 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_masked_matrix'
+197637 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_matrix_linalg'
+197657 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_multiarray'
+197671 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_numeric'
+197685 INFO: Analyzing hidden import 'numpy.matrixlib.tests.test_regression'
+197702 INFO: Analyzing hidden import 'numpy.polynomial.tests'
+197704 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_chebyshev'
+197779 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_classes'
+197865 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_hermite'
+197938 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_hermite_e'
+198087 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_laguerre'
+198157 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_legendre'
+198222 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_polynomial'
+198290 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_polyutils'
+198317 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_printing'
+198362 INFO: Analyzing hidden import 'numpy.polynomial.tests.test_symbol'
+198392 INFO: Analyzing hidden import 'numpy.random.tests'
+198393 INFO: Analyzing hidden import 'numpy.random.tests.data'
+198396 INFO: Analyzing hidden import 'numpy.random.tests.test_direct'
+198462 INFO: Analyzing hidden import 'numpy.random.tests.test_extending'
+198572 INFO: Analyzing hidden import 'numpy.random.tests.test_generator_mt19937'
+198822 INFO: Analyzing hidden import 'numpy.random.tests.test_generator_mt19937_regressions'
+198860 INFO: Analyzing hidden import 'numpy.random.tests.test_random'
+199006 INFO: Analyzing hidden import 'numpy.random.tests.test_randomstate'
+199185 INFO: Analyzing hidden import 'numpy.random.tests.test_randomstate_regression'
+199218 INFO: Analyzing hidden import 'numpy.random.tests.test_regression'
+199240 INFO: Analyzing hidden import 'numpy.random.tests.test_seed_sequence'
+199258 INFO: Analyzing hidden import 'numpy.random.tests.test_smoke'
+199345 INFO: Analyzing hidden import 'numpy.testing.print_coercion_tables'
+199371 INFO: Analyzing hidden import 'numpy.testing.tests'
+199372 INFO: Analyzing hidden import 'numpy.testing.tests.test_utils'
+199537 INFO: Analyzing hidden import 'numpy.tests'
+199538 INFO: Analyzing hidden import 'numpy.tests.test__all__'
+199559 INFO: Analyzing hidden import 'numpy.tests.test_configtool'
+199579 INFO: Analyzing hidden import 'numpy.tests.test_ctypeslib'
+199611 INFO: Analyzing hidden import 'numpy.tests.test_lazyloading'
+199626 INFO: Analyzing hidden import 'numpy.tests.test_matlib'
+199642 INFO: Analyzing hidden import 'numpy.tests.test_numpy_config'
+199822 INFO: Analyzing hidden import 'numpy.tests.test_numpy_version'
+199842 INFO: Analyzing hidden import 'numpy.tests.test_public_api'
+199877 INFO: Analyzing hidden import 'numpy.tests.test_reloading'
+199897 INFO: Analyzing hidden import 'numpy.tests.test_scripts'
+199914 INFO: Analyzing hidden import 'numpy.tests.test_warnings'
+199929 INFO: Analyzing hidden import 'numpy.typing.mypy_plugin'
+199951 INFO: Analyzing hidden import 'numpy.typing.tests'
+199952 INFO: Analyzing hidden import 'numpy.typing.tests.test_isfile'
+199966 INFO: Analyzing hidden import 'numpy.typing.tests.test_runtime'
+199986 INFO: Analyzing hidden import 'numpy.typing.tests.test_typing'
+200012 INFO: Processing module hooks (post-graph stage)...
+201435 WARNING: Hidden import "pycparser.lextab" not found!
+201435 WARNING: Hidden import "pycparser.yacctab" not found!
+201852 INFO: Processing standard module hook 'hook-PySide6.QtQuick.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+208182 INFO: Processing standard module hook 'hook-PySide6.QtOpenGL.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+216114 INFO: Processing standard module hook 'hook-PySide6.QtQml.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+229512 WARNING: QtLibraryInfo(PySide6): QML plugin binary 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PySide6\\qml\\Qt\\labs\\assetdownloader\\qmlassetdownloaderprivateplugin.dll' does not exist!
+310674 INFO: Processing standard module hook 'hook-PySide6.QtPositioning.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+314757 INFO: Processing standard module hook 'hook-PySide6.QtQuickWidgets.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+317655 INFO: Performing binary vs. data reclassification (4905 entries)
+350485 INFO: Looking for ctypes DLLs
+351107 INFO: Analyzing run-time hooks ...
+351119 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+351133 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+351149 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+351167 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+351180 INFO: Including run-time hook 'pyi_rth_pywintypes.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+351201 INFO: Including run-time hook 'pyi_rth_pythoncom.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+351205 INFO: Including run-time hook 'pyi_rth_pyside6.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+351220 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+351234 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PyInstaller\\hooks'
+351500 INFO: Creating base_library.zip...
+351567 INFO: Looking for dynamic libraries
+6339 INFO: Imported existing <module 'comtypes.gen' from 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\comtypes\\gen\\__init__.py'>
+6350 INFO: Using writeable comtypes cache directory: 'D:\OpenAI\oleg_4_2\.build-venv\Lib\site-packages\comtypes\gen'
+D:\OpenAI\oleg_4_2\.build-venv\Lib\site-packages\pywinauto\__init__.py:80: UserWarning: Revert to STA COM threading mode
+  warnings.warn("Revert to STA COM threading mode", UserWarning)
+358848 INFO: Extra DLL search directories (AddDllDirectory): ['D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\shiboken6', 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\numpy.libs', 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\av.libs', 'D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\ctranslate2']
+358849 INFO: Extra DLL search directories (PATH): ['D:\\OpenAI\\oleg_4_2\\.build-venv\\Lib\\site-packages\\PySide6']
+368803 INFO: Warnings written to D:\OpenAI\oleg_4_2\build\oleg\warn-oleg.txt
+369100 INFO: Graph cross-reference written to D:\OpenAI\oleg_4_2\build\oleg\xref-oleg.html
+369471 INFO: checking PYZ
+369471 INFO: Building PYZ because PYZ-00.toc is non existent
+369471 INFO: Building PYZ (ZlibArchive) D:\OpenAI\oleg_4_2\build\oleg\PYZ-00.pyz
+371352 INFO: Building PYZ (ZlibArchive) D:\OpenAI\oleg_4_2\build\oleg\PYZ-00.pyz completed successfully.
+371403 INFO: checking PKG
+371403 INFO: Building PKG because PKG-00.toc is non existent
+371403 INFO: Building PKG (CArchive) Олег.pkg
+371494 INFO: Building PKG (CArchive) Олег.pkg completed successfully.
+371496 INFO: Bootloader D:\OpenAI\oleg_4_2\.build-venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+371496 INFO: checking EXE
+371496 INFO: Building EXE because EXE-00.toc is non existent
+371496 INFO: Building EXE from EXE-00.toc
+371496 INFO: Copying bootloader EXE to D:\OpenAI\oleg_4_2\build\oleg\Олег.exe
+371612 INFO: Copying icon to EXE
+371670 INFO: Copying 0 resources to EXE
+371670 INFO: Embedding manifest in EXE
+371719 INFO: Appending PKG archive to EXE
+371884 INFO: Fixing EXE headers
+372336 INFO: Building EXE from EXE-00.toc completed successfully.
+372458 INFO: checking COLLECT
+372458 INFO: Building COLLECT because COLLECT-00.toc is non existent
+372459 INFO: Removing dir D:\OpenAI\oleg_4_2\dist\Олег
+374974 INFO: Building COLLECT COLLECT-00.toc
+396204 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+396378 INFO: Build complete! The results are available in: D:\OpenAI\oleg_4_2\dist
+Inno Setup not found. Portable EXE folder is ready; installer step skipped.
+
+BUILD COMPLETE: dist\Олег\Олег.exe
+Copy the complete dist\Олег folder; do not copy Олег.exe alone.
+Ollama remains a separate installed service. Models are not bundled.
+Press any key to continue . . . 

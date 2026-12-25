@@ -1,0 +1,16 @@
+{
+  "name": "Олег — Figma Bridge",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": [
+    "figma"
+  ],
+  "networkAccess": {
+    "allowedDomains": [
+      "http://127.0.0.1:8765",
+      "http://localhost:8765"
+    ],
+    "reasoning": "Connects only to the local Oleg desktop assistant bridge on this computer."
+  }
+}
