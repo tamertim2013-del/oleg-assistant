@@ -32,3 +32,6 @@ credentials/
 # Isolated PyInstaller candidate build output
 build_candidate/
 dist_candidate/
+
+# Generated Windows installer
+installer/

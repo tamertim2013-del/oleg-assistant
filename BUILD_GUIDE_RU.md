@@ -21,7 +21,7 @@
 
 - Portable-приложение: `dist_candidate\Олег\Олег.exe`.
 - Полная папка portable-приложения: `dist_candidate\Олег\`.
-- Установщик (если ISCC доступен): `installer\Oleg_Setup_4.2.0-dev2_x64.exe`.
+- Установщик (если ISCC доступен): `installer\Oleg_Setup_4.2.0-dev2_x64_20261225.exe`.
 
 Не распространяй один EXE без каталога `_internal`. Ollama и модели не включаются в поставку; пользовательские данные находятся в `%LOCALAPPDATA%\OlegAssistant`.
 
