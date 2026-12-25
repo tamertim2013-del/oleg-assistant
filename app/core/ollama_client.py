@@ -38,8 +38,14 @@ class OllamaClient:
         self, model: str, messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         options: dict[str, Any] | None = None,
+        think: bool | str | None = False,
     ) -> dict[str, Any]:
+        # Ollama reasoning models such as Qwen3.5 may spend the whole prediction
+        # budget in message.thinking and return an empty message.content. Oleg
+        # consumes content/tool_calls, so disable thinking unless a caller opts in.
         payload: dict[str, Any] = {"model": model, "messages": messages, "stream": False}
+        if think is not None:
+            payload["think"] = think
         if tools:
             payload["tools"] = tools
         if options:

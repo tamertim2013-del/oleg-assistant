@@ -117,3 +117,21 @@ def test_git_status_and_diff_are_read_only_and_bounded(tmp_path):
 def shutil_which_git() -> str | None:
     import shutil
     return shutil.which("git")
+
+
+def test_read_workspace_file_redacts_json_and_camel_case_secret_fields(tmp_path):
+    developer, workspace = make_developer(tmp_path)
+    (workspace / "config.json").write_text(
+        '{"api_key": "json-api-secret-value", "accessToken": "camel-secret-value", '
+        '"clientSecret": "client-secret-value", "safe": "visible"}\n',
+        encoding="utf-8",
+    )
+
+    result = developer.read_file("config.json")
+
+    assert result["success"] is True
+    assert result["redactions"] >= 3
+    for secret in ("json-api-secret-value", "camel-secret-value", "client-secret-value"):
+        assert secret not in result["content"]
+    assert result["content"].count("[СКРЫТО]") >= 3
+    assert '"safe": "visible"' in result["content"]

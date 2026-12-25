@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from datetime import datetime, timezone
 from dataclasses import asdict, dataclass, field
 from typing import Any, TYPE_CHECKING
 from uuid import uuid4
@@ -38,13 +40,14 @@ class AgentOrchestrator:
     PLAN_CHECKPOINT = "agent_plan_v1"
     STEP_CHECKPOINT_PREFIX = "agent_plan_step_"
     MAX_STEPS = 20
-    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan"})
+    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step"})
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
         self.db = task_engine.db
         self.tools = tools
         self.event_bus = event_bus or task_engine.event_bus
+        self._execution_lock = threading.RLock()
         self._schemas = {
             item["function"]["name"]: item["function"]["parameters"]
             for item in tools.definitions()
@@ -219,6 +222,55 @@ class AgentOrchestrator:
         }
 
     def execute_plan(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:
+        # Prevent two chat requests in this process from executing the same plan concurrently.
+        with self._execution_lock:
+            return self._execute_plan_locked(task_id, max_steps=max_steps)
+
+    def resolve_interrupted_step(
+        self, task_id: str, step_index: int, resolution: str,
+    ) -> dict[str, Any]:
+        """Resolve an ambiguous in-flight step only after explicit user review."""
+        with self._execution_lock:
+            task = self.db.get_agent_task(task_id)
+            if not task:
+                raise ValueError("План не найден.")
+            if task["status"] != "waiting_resource":
+                raise ValueError("Разрешить прерванный шаг можно только у плана, ожидающего возобновления.")
+            if isinstance(step_index, bool) or not isinstance(step_index, int):
+                raise ValueError("Номер шага должен быть целым числом.")
+            plan = self._get_plan_checkpoint(task_id)
+            if not 1 <= step_index <= len(plan["steps"]):
+                raise ValueError("Номер шага выходит за границы плана.")
+            if not isinstance(resolution, str) or resolution not in {"retry", "mark_completed"}:
+                raise ValueError("resolution должен быть retry или mark_completed.")
+            step = plan["steps"][step_index - 1]
+            previous = self._get_step_checkpoint(task_id, step_index)
+            if not previous or previous.get("status") != "interrupted":
+                raise ValueError("Указанный шаг не находится в состоянии interrupted.")
+            checkpoint = {
+                "status": "pending" if resolution == "retry" else "completed",
+                "tool": step["tool"],
+                "label": step.get("label", ""),
+                "resolution": resolution,
+                "reconciled_by_user": True,
+                "resolved_at": datetime.now(timezone.utc).isoformat(),
+                **({"attempt_id": str(uuid4())} if resolution == "retry" else {}),
+            }
+            if resolution == "mark_completed":
+                checkpoint["result"] = {"reconciled_by_user": True}
+            self.db.save_task_checkpoint(
+                task_id, f"{self.STEP_CHECKPOINT_PREFIX}{step_index}", checkpoint,
+            )
+            self._emit("agent_plan.step_reconciled", task_id, {
+                "step": step_index, "tool": step["tool"], "resolution": resolution,
+            }, "high")
+            return {
+                "status": "resolved", "task_id": task_id, "step": step_index,
+                "tool": step["tool"], "resolution": resolution,
+                "message": "Состояние шага обновлено по решению пользователя. План можно продолжить.",
+            }
+
+    def _execute_plan_locked(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:
         plan = self._get_plan_checkpoint(task_id)
         task = self.db.get_agent_task(task_id)
         if not task:
@@ -227,6 +279,40 @@ class AgentOrchestrator:
             return {"status": "completed", "task_id": task_id, "completed_steps": len(plan["steps"])}
         if task["status"] in {"cancelled", "failed"}:
             raise ValueError(f"План нельзя продолжить из статуса «{task['status']}».")
+
+        # A crash after the "running" checkpoint leaves the side effect ambiguous.
+        # Never repeat it automatically: pause for inspection and an explicit resolution.
+        for index, step in enumerate(plan["steps"], start=1):
+            previous = self._get_step_checkpoint(task_id, index)
+            if not previous or previous.get("status") not in {"running", "interrupted"}:
+                continue
+            if previous.get("status") == "running":
+                if task["status"] == "running":
+                    self.task_engine.set_waiting_resource(task_id)
+                elif task["status"] != "waiting_resource":
+                    raise ValueError("Состояние плана и контрольной точки противоречиво; требуется ручная проверка.")
+                interrupted = dict(previous)
+                interrupted.update({
+                    "status": "interrupted",
+                    "interrupted_at": datetime.now(timezone.utc).isoformat(),
+                    "message": "Процесс завершился во время шага. Результат действия неизвестен; автоматический повтор запрещён.",
+                })
+                self.db.save_task_checkpoint(
+                    task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", interrupted,
+                )
+                self._emit("agent_plan.step_interrupted", task_id, {
+                    "step": index, "tool": step["tool"],
+                }, "high")
+            return {
+                "status": "interrupted", "task_id": task_id, "interrupted_step": index,
+                "tool": step["tool"],
+                "message": "Шаг был прерван. Проверь его результат и явно выбери: отметить выполненным или разрешить повтор.",
+            }
+
+        # The task may have crashed before the first step checkpoint or after all
+        # step checkpoints were saved but before the task itself was completed.
+        if task["status"] == "running":
+            self.task_engine.set_waiting_resource(task_id)
         self.task_engine.start_agent_task(task_id)
         correlation_id = plan["plan_id"]
         limit = len(plan["steps"]) if max_steps is None else max(1, min(int(max_steps), self.MAX_STEPS))
@@ -240,17 +326,22 @@ class AgentOrchestrator:
                 self.task_engine.set_waiting_resource(task_id)
                 return {"status": "paused", "task_id": task_id, "completed_steps": completed_now,
                         "next_step": index, "message": "Достигнут лимит шагов за один запуск."}
+            attempt_id = str(previous.get("attempt_id") or uuid4()) if previous else str(uuid4())
             self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                 "status": "running", "tool": step["tool"], "label": step.get("label", ""),
+                "attempt_id": attempt_id,
             })
             self._emit("agent_plan.step_started", task_id, {"step": index, "tool": step["tool"]})
             try:
+                # Each plan step gets a distinct idempotency scope. Identical calls
+                # in two different steps must not collapse into one cached result.
                 result = self.tools.execute(
-                    step["tool"], step["arguments"], correlation_id=correlation_id, call_index=index,
+                    step["tool"], step["arguments"],
+                    correlation_id=f"{correlation_id}:step:{index}:{attempt_id}", call_index=index,
                 )
             except (ToolExecutionError, ValueError, TypeError) as exc:
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
-                    "status": "failed", "tool": step["tool"], "error": str(exc),
+                    "status": "failed", "tool": step["tool"], "error": str(exc), "attempt_id": attempt_id,
                 })
                 self.task_engine.fail_agent_task(task_id, str(exc))
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": str(exc)}, "high")
@@ -258,7 +349,7 @@ class AgentOrchestrator:
 
             if result.get("status") == "approval_required":
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
-                    "status": "waiting_approval", "tool": step["tool"],
+                    "status": "waiting_approval", "tool": step["tool"], "attempt_id": attempt_id,
                     "approval_id": result.get("approval_id"), "message": result.get("message", ""),
                 })
                 self.task_engine.set_waiting_approval(task_id)
@@ -271,14 +362,14 @@ class AgentOrchestrator:
             if result.get("success") is False:
                 error = str(result.get("message") or result.get("error") or "Инструмент сообщил, что действие не выполнено.")
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
-                    "status": "failed", "tool": step["tool"], "error": error, "result": result,
+                    "status": "failed", "tool": step["tool"], "error": error, "result": result, "attempt_id": attempt_id,
                 })
                 self.task_engine.fail_agent_task(task_id, error)
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": error}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": error}
 
             self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
-                "status": "completed", "tool": step["tool"], "result": result,
+                "status": "completed", "tool": step["tool"], "result": result, "attempt_id": attempt_id,
             })
             completed_now += 1
             self._emit("agent_plan.step_completed", task_id, {"step": index, "tool": step["tool"]})

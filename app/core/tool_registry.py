@@ -400,6 +400,15 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]},
             }},
             {"type": "function", "function": {
+                "name": "resolve_agent_plan_step",
+                "description": "Разрешить неоднозначный шаг после аварийного прерывания плана. Сначала проверь фактический результат действия. resolution=mark_completed, если шаг точно выполнен; resolution=retry, только если подтверждено, что он не выполнен. Операция требует одноразового подтверждения.",
+                "parameters": {"type": "object", "properties": {
+                    "task_id": {"type": "string"},
+                    "step_index": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "resolution": {"type": "string", "enum": ["retry", "mark_completed"]}},
+                    "required": ["task_id", "step_index", "resolution"]},
+            }},
+            {"type": "function", "function": {
                 "name": "execute_agent_plan",
                 "description": "Выполнить или продолжить сохранённый план Agent Core. Каждый шаг повторно авторизуется; опасные действия ставят план на паузу до подтверждения. Запускай только по просьбе выполнить работу.",
                 "parameters": {"type": "object", "properties": {
@@ -750,6 +759,13 @@ class ToolRegistry:
         elif name == "inspect_agent_plan":
             task_id = self._require_text(arguments.get("task_id"), "task_id", 80)
             result = {"success": True, **self.orchestrator.inspect_plan(task_id)}
+        elif name == "resolve_agent_plan_step":
+            task_id = self._require_text(arguments.get("task_id"), "task_id", 80)
+            step_index = arguments.get("step_index")
+            resolution = arguments.get("resolution")
+            result = {"success": True, **self.orchestrator.resolve_interrupted_step(
+                task_id, step_index, resolution,
+            )}
         elif name == "execute_agent_plan":
             task_id = self._require_text(arguments.get("task_id"), "task_id", 80)
             max_steps = arguments.get("max_steps")

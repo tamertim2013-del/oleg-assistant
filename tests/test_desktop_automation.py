@@ -332,3 +332,61 @@ def test_browser_button_only_clicks_exactly_one_accessible_button():
     ambiguous = FakeLocator(count=2)
     with pytest.raises(DesktopAutomationError, match="несколько"):
         BrowserSession._click_button(FakeBrowserPage(ambiguous), "Продолжить")
+
+
+def test_browser_launch_prefers_installed_microsoft_edge(tmp_path):
+    class FakeChromium:
+        def __init__(self):
+            self.calls = []
+
+        def launch_persistent_context(self, **kwargs):
+            self.calls.append(kwargs)
+            return "edge-context"
+
+    class FakePlaywright:
+        def __init__(self):
+            self.chromium = FakeChromium()
+
+    playwright = FakePlaywright()
+    result = BrowserSession._launch_persistent_context(playwright, user_data_dir=tmp_path / "edge-profile")
+
+    assert result == "edge-context"
+    assert len(playwright.chromium.calls) == 1
+    assert playwright.chromium.calls[0]["channel"] == "msedge"
+    assert playwright.chromium.calls[0]["headless"] is False
+
+
+def test_browser_launch_falls_back_to_playwright_chromium(tmp_path):
+    class FakeChromium:
+        def __init__(self):
+            self.calls = []
+
+        def launch_persistent_context(self, **kwargs):
+            self.calls.append(kwargs)
+            if kwargs.get("channel") == "msedge":
+                raise RuntimeError("Edge not installed")
+            return "chromium-context"
+
+    class FakePlaywright:
+        def __init__(self):
+            self.chromium = FakeChromium()
+
+    playwright = FakePlaywright()
+    result = BrowserSession._launch_persistent_context(playwright, user_data_dir=tmp_path / "chromium-profile")
+
+    assert result == "chromium-context"
+    assert len(playwright.chromium.calls) == 2
+    assert playwright.chromium.calls[0]["channel"] == "msedge"
+    assert "channel" not in playwright.chromium.calls[1]
+
+
+def test_browser_launch_reports_when_edge_and_playwright_chromium_are_missing(tmp_path):
+    class FakeChromium:
+        def launch_persistent_context(self, **kwargs):
+            raise RuntimeError("browser runtime missing")
+
+    class FakePlaywright:
+        chromium = FakeChromium()
+
+    with pytest.raises(DesktopAutomationError, match="Microsoft Edge недоступен"):
+        BrowserSession._launch_persistent_context(FakePlaywright(), user_data_dir=tmp_path / "missing-profile")

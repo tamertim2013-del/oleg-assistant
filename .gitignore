@@ -35,3 +35,14 @@ dist_candidate/
 
 # Generated Windows installer
 installer/
+
+# Isolated dev3 PyInstaller output
+/build_dev3/
+/dist_dev3/
+
+# Isolated dev4 PyInstaller output
+/build_dev4/
+/dist_dev4/
+
+# Generated Windows installer output
+/installer_dev3/

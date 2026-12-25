@@ -48,10 +48,8 @@ class DeveloperTools:
     }
     MAX_FILE_BYTES = 256 * 1024
     MAX_SEARCH_FILES = 1500
-    SECRET_LINE = re.compile(
-        r"(?im)^(?P<prefix>\s*(?:[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|REFRESH[_-]?TOKEN|"
-        r"PASSWORD|PASSWD|SECRET|AUTHORIZATION|COOKIE)[A-Z0-9_]*|"
-        r"authorization|cookie)\s*[:=]\s*)(?P<value>.+)$"
+    SECRET_ASSIGNMENT = re.compile(
+        r"""(?i)(?P<prefix>["']?[A-Za-z0-9_.-]*(?:api[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|password|passwd|secret|authorization|cookie)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?P<value>"[^"]*"|'[^']*'|[^,\r\n}\]]+)"""
     )
     SECRET_VALUE = re.compile(
         r"(?i)(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|"
@@ -82,12 +80,15 @@ class DeveloperTools:
     def _redact_text(cls, text: str) -> tuple[str, int]:
         count = 0
 
-        def redact_line(match: re.Match[str]) -> str:
+        def redact_assignment(match: re.Match[str]) -> str:
             nonlocal count
             count += 1
-            return match.group("prefix") + "[СКРЫТО]"
+            value = match.group("value")
+            quote = value[0] if (value.startswith(chr(34)) or value.startswith(chr(39))) and value[-1:] == value[:1] else ""
+            replacement = f"{quote}[СКРЫТО]{quote}" if quote else "[СКРЫТО]"
+            return match.group("prefix") + replacement
 
-        text = cls.SECRET_LINE.sub(redact_line, text)
+        text = cls.SECRET_ASSIGNMENT.sub(redact_assignment, text)
 
         def redact_token(match: re.Match[str]) -> str:
             nonlocal count

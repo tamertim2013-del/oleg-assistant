@@ -166,6 +166,7 @@ class AgentRuntime:
             "figma_create_frame": "Создание фрейма Figma",
             "figma_create_text": "Создание текста Figma",
             "figma_create_rectangle": "Создание прямоугольника Figma",
+            "resolve_agent_plan_step": "Сверка прерванного шага",
         }
         steps = normalized.get("steps")
         if isinstance(steps, list):
@@ -567,6 +568,7 @@ class AgentRuntime:
             status_labels = {"completed": "завершён", "waiting_approval": "ожидает подтверждения",
                              "approval_required": "ожидает подтверждения", "paused": "приостановлен",
                              "waiting_resource": "ожидает ресурс", "failed": "завершился с ошибкой"}
+            status_labels["interrupted"] = "остановлен: шаг требует сверки"
             on_progress(f"План {status_labels.get(status, status)}: {completed}/{total} шагов.")
         if status == "completed":
             self.event_bus.publish(AppEvent(
@@ -606,6 +608,20 @@ class AgentRuntime:
                 "high", correlation_id=correlation_id,
             ))
             return f"План «{title}» приостановлен ({completed}/{total} шагов). ID задачи: {task_id}. Его можно продолжить позже."
+        if status == "interrupted":
+            self.event_bus.publish(AppEvent(
+                "agent.plan_interrupted", "agent_runtime",
+                {"task_id": task_id, "step": execution.get("interrupted_step"),
+                 "tool": execution.get("tool")},
+                "high", correlation_id=correlation_id,
+            ))
+            return (
+                f"План «{title}» остановлен на шаге {execution.get('interrupted_step')}: "
+                "предыдущий запуск прервался, поэтому результат действия неизвестен. "
+                "Автоматически повторять его небезопасно. Проверь результат и укажи: "
+                "«отметь шаг выполненным» или «повтори шаг»."
+                f" ID задачи: {task_id}."
+            )
         if status == "failed":
             self.event_bus.publish(AppEvent(
                 "agent.plan_failed", "agent_runtime",
@@ -805,6 +821,13 @@ class AgentRuntime:
                                     inspected_task_id, {"status": "completed", "task_id": inspected_task_id},
                                     on_progress, correlation_id,
                                 )
+                        if name == "resolve_agent_plan_step" and required_action == "продолжить план":
+                            task_id = str(result.get("task_id") or arguments.get("task_id") or "")
+                            if task_id:
+                                tool_call_index += 1
+                                return self._execute_saved_agent_plan(
+                                    task_id, correlation_id, tool_call_index, on_progress,
+                                )
                         if name == "execute_agent_plan":
                             task_id = str(result.get("task_id") or arguments.get("task_id") or "")
                             return self._format_agent_plan_result(task_id, result, on_progress, correlation_id)
@@ -819,7 +842,7 @@ class AgentRuntime:
                             on_progress(f"Инструмент {display_name}: статус {status}.")
                         if status == "approval_required":
                             return f"Действие «{display_name}» не выполнено: ожидается подтверждение в разделе «Безопасность»."
-                        if name == "execute_agent_plan" and status in {"waiting_approval", "paused", "waiting_resource", "failed"}:
+                        if name == "execute_agent_plan" and status in {"waiting_approval", "paused", "waiting_resource", "interrupted", "failed"}:
                             task_id = str(result.get("task_id") or plan_created_task_id or arguments.get("task_id") or "")
                             return self._format_agent_plan_result(task_id, result, on_progress, correlation_id)
                 except (ToolExecutionError, ValueError, TypeError) as exc:

@@ -16,6 +16,7 @@ def test_plain_chat_sets_stable_generation_options(monkeypatch):
     assert result == "Привет!"
     assert captured["endpoint"] == "/api/chat"
     assert "tools" not in captured["payload"]
+    assert captured["payload"]["think"] is False
     assert captured["payload"]["options"]["temperature"] == 0.20
     assert captured["payload"]["options"]["num_ctx"] == 4096
     assert captured["payload"]["options"]["num_predict"] == 384
@@ -39,6 +40,7 @@ def test_tool_chat_uses_lower_temperature(monkeypatch):
 
     assert captured["payload"]["options"]["temperature"] == 0.15
     assert captured["payload"]["tools"]
+    assert captured["payload"]["think"] is False
 
 
 def test_plain_chat_uses_memory_friendly_settings_for_7b_model(monkeypatch):
@@ -57,3 +59,20 @@ def test_plain_chat_uses_memory_friendly_settings_for_7b_model(monkeypatch):
     assert options["num_batch"] == 64
     assert options["temperature"] == 0.20
     assert options["num_predict"] == 384
+
+
+def test_tool_chat_can_explicitly_enable_model_thinking(monkeypatch):
+    client = OllamaClient()
+    captured = {}
+
+    def fake_request(endpoint, payload):
+        captured["payload"] = payload
+        return {"message": {"content": "Ответ"}}
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    client.chat_with_tools(
+        "qwen3.5:4b", [{"role": "user", "content": "Объясни подробно"}],
+        think=True,
+    )
+
+    assert captured["payload"]["think"] is True

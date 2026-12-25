@@ -46,6 +46,7 @@ class SecurityManager:
         "create_agent_task": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
         "create_agent_plan": {"risk": "sensitive", "decision": "Сохранение проверенного многошагового плана в SQLite; без выполнения шагов"},
         "inspect_agent_plan": {"risk": "safe", "decision": "Чтение статуса плана и checkpoint-ов"},
+        "resolve_agent_plan_step": {"risk": "dangerous", "decision": "Разрешение неоднозначного шага после сбоя; повтор или отметка о выполнении требуют одноразового подтверждения"},
         "execute_agent_plan": {"risk": "sensitive", "decision": "Выполнение сохранённого плана; опасные дочерние действия отдельно требуют подтверждения"},
         "list_workspace_files": {"risk": "safe", "decision": "Чтение списка файлов только внутри рабочей папки Олега; служебные и секретные каталоги исключены"},
         "read_workspace_file": {"risk": "safe", "decision": "Чтение разрешённых текстовых файлов только внутри рабочей папки; секреты редактируются или блокируются"},

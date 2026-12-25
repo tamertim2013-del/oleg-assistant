@@ -50,6 +50,29 @@ class BrowserSession:
         except TimeoutError as exc:
             raise DesktopAutomationError("Браузер не ответил вовремя. Проверь, не зависла ли страница.") from exc
 
+    @staticmethod
+    def _launch_persistent_context(playwright: Any, *, user_data_dir: str | Path) -> Any:
+        options = {
+            "user_data_dir": str(user_data_dir),
+            "headless": False,
+            "accept_downloads": False,
+            "viewport": {"width": 1440, "height": 900},
+            "args": ["--disable-features=Translate", "--no-default-browser-check"],
+        }
+        try:
+            # Windows ships with Edge; prefer it so first launch does not require
+            # a separate 300+ MiB Playwright browser download.
+            return playwright.chromium.launch_persistent_context(channel="msedge", **options)
+        except Exception as edge_error:
+            try:
+                # Keep Playwright Chromium as a portable fallback for non-Edge systems.
+                return playwright.chromium.launch_persistent_context(**options)
+            except Exception as chromium_error:
+                raise DesktopAutomationError(
+                    "Не удалось запустить браузер. Microsoft Edge недоступен, а Chromium Playwright "
+                    "не установлен. Запусти install_automation.bat или установи Microsoft Edge."
+                ) from chromium_error
+
     def _worker_loop(self) -> None:
         playwright = None
         context = None
@@ -74,12 +97,8 @@ class BrowserSession:
                         ) from exc
                     self.profile_dir.mkdir(parents=True, exist_ok=True)
                     playwright = sync_playwright().start()
-                    context = playwright.chromium.launch_persistent_context(
-                        user_data_dir=str(self.profile_dir),
-                        headless=False,
-                        accept_downloads=False,
-                        viewport={"width": 1440, "height": 900},
-                        args=["--disable-features=Translate", "--no-default-browser-check"],
+                    context = self._launch_persistent_context(
+                        playwright, user_data_dir=self.profile_dir,
                     )
                     context.set_default_timeout(8000)
                     pages = context.pages
