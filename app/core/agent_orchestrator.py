@@ -38,6 +38,7 @@ class AgentOrchestrator:
     PLAN_CHECKPOINT = "agent_plan_v1"
     STEP_CHECKPOINT_PREFIX = "agent_plan_step_"
     MAX_STEPS = 20
+    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan"})
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
@@ -68,6 +69,8 @@ class AgentOrchestrator:
                 raise PlanValidationError(f"Шаг {index}: ожидался объект.")
             if step.tool not in self._schemas:
                 raise PlanValidationError(f"Шаг {index}: инструмент «{step.tool}» отсутствует в allow-list.")
+            if step.tool in self.PLAN_MANAGEMENT_TOOLS:
+                raise PlanValidationError(f"Шаг {index}: вложенное управление планами запрещено.")
             if not isinstance(step.arguments, dict):
                 raise PlanValidationError(f"Шаг {index}: arguments должен быть объектом.")
             self._validate_arguments(index, step.tool, step.arguments, self._schemas[step.tool])
@@ -115,6 +118,8 @@ class AgentOrchestrator:
         tool_catalog = []
         for item in self.tools.definitions():
             function = item.get("function", {})
+            if function.get("name") in self.PLAN_MANAGEMENT_TOOLS:
+                continue
             tool_catalog.append({
                 "name": function.get("name"),
                 "description": function.get("description", ""),
@@ -131,8 +136,12 @@ class AgentOrchestrator:
                 "create_note только сохраняет заметку во внутренней базе; open_path только открывает уже существующий путь. "
                 "Для создания папки используй create_directory, для записи обычного текстового файла — write_file. "
                 "Не заменяй файловые операции созданием задач, заметок или открытием пути. "
+                "Перед изменением проекта изучи его через list_workspace_files, read_workspace_file и search_workspace_text. "
+                "Пути указывай относительно рабочей папки Олега; не пытайся выйти за её пределы. "
                 "Для создания вложенного файла сначала создай его родительскую папку через create_directory, "
-                "затем вызови write_file с абсолютным путём и полным содержимым. "
+                "затем вызови write_file с относительным путём и полным содержимым. "
+                "После изменений используй check_python_syntax, workspace_git_status и workspace_git_diff. "
+                "run_workspace_tests запускает код проекта и требует отдельного подтверждения пользователя. "
                 "Если цель нельзя выполнить имеющимися инструментами, верни steps=[] и объясни ограничение в goal. "
                 "Не включай публикацию, оплату, отправку сообщений или удаление данных без отдельного шага подтверждения."
             )},

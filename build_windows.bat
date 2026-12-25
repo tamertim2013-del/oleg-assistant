@@ -7,7 +7,7 @@ set "DIST_DIR=dist_candidate"
 set "WORK_DIR=build_candidate"
 
 echo ============================================
-echo   OLEG DESKTOP 4.2.0-dev2 - WINDOWS BUILD
+echo   OLEG DESKTOP 4.2.0-dev3 - WINDOWS BUILD
 echo ============================================
 echo Project folder: %CD%
 echo Portable output: %DIST_DIR%\Олег
@@ -86,12 +86,12 @@ echo.
 echo BUILD COMPLETE: %DIST_DIR%\Олег\Олег.exe
 echo Copy the complete %DIST_DIR%\Олег folder; do not copy Олег.exe alone.
 echo Ollama remains a separate installed service. Models are not bundled.
-pause
+if not defined OLEG_NO_PAUSE pause
 exit /b 0
 
 :fail
 echo.
 echo BUILD FAILED. Review the error above.
 echo The previous dist folder and running application were not overwritten.
-pause
+if not defined OLEG_NO_PAUSE pause
 exit /b 1

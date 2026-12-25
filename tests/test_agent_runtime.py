@@ -9,8 +9,30 @@ class FakeTaskEngine:
     def __init__(self, db):
         self.db = db
 
-    def create_agent_task(self, title, description="", priority="normal", idempotency_key=None):
-        return self.db.create_agent_task(title, description, priority, idempotency_key=idempotency_key)
+    def create_agent_task(self, title, description="", priority="normal", idempotency_key=None, max_retries=0):
+        return self.db.create_agent_task(title, description, priority, idempotency_key=idempotency_key,
+                                         max_retries=max_retries)
+
+    def start_agent_task(self, task_id):
+        task = self.db.get_agent_task(task_id)
+        if task["status"] not in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            raise ValueError("Cannot start")
+        self.db.update_agent_task(task_id, "running")
+
+    def save_checkpoint(self, task_id, key, data):
+        self.db.save_task_checkpoint(task_id, key, data)
+
+    def complete_agent_task(self, task_id):
+        self.db.update_agent_task(task_id, "completed")
+
+    def set_waiting_resource(self, task_id):
+        self.db.update_agent_task(task_id, "waiting_resource")
+
+    def set_waiting_approval(self, task_id):
+        self.db.update_agent_task(task_id, "waiting_approval")
+
+    def fail_agent_task(self, task_id, error):
+        self.db.update_agent_task(task_id, "failed", error_message=error)
 
 
 def test_runtime_injects_relevant_memory_only(tmp_path):
@@ -319,3 +341,202 @@ def test_agent_direct_parser_supports_window_inspection_and_controlled_browser()
     assert AgentRuntime._parse_windows_control_request("Открой управляемый браузер") == (
         "open_controlled_browser", {}
     )
+
+
+
+def test_runtime_requires_checkpointed_agent_plan_for_multi_step_development():
+    assert AgentRuntime._requires_tool("Разработай приложение для учёта расходов") == "многошаговая разработка"
+    assert AgentRuntime._requires_tool("Делай дальше, доведи до идеала") == "многошаговая задача"
+
+
+def test_runtime_can_create_and_execute_a_checkpointed_plan_from_chat(tmp_path):
+    import json
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    registry = ToolRegistry(db, FakeTaskEngine(db), bus)
+    runtime = AgentRuntime(MemoryManager(db), registry, bus)
+
+    class PlanClient:
+        def __init__(self):
+            self.calls = 0
+
+        def chat_with_tools(self, model, messages, tools, options=None):
+            self.calls += 1
+            tool_names = {item["function"]["name"] for item in tools}
+            assert {"create_agent_plan", "execute_agent_plan", "inspect_agent_plan"} <= tool_names
+            if self.calls == 1:
+                return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"function": {"name": "create_agent_plan", "arguments": {
+                        "title": "Expense App Plan",
+                        "goal": "Build an expense tracking application",
+                        "steps": [{"tool": "calculate", "arguments": {"expression": "6*7"},
+                                   "label": "Multiply 6 by 7"}],
+                    }}}
+                ]}}
+            if self.calls == 2:
+                created_message = next(
+                    item for item in reversed(messages)
+                    if item.get("role") == "tool" and item.get("tool_name") == "create_agent_plan"
+                )
+                task_id = json.loads(created_message["content"])["task_id"]
+                return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"function": {"name": "execute_agent_plan", "arguments": {"task_id": task_id}}}
+                ]}}
+            return {"message": {"role": "assistant", "content": "План выполнен и checkpoint сохранён."}}
+
+    progress = []
+    client = PlanClient()
+    answer = runtime.run(
+        "qwen2.5:7b",
+        [{"role": "user", "content": "Разработай приложение для учёта расходов"}],
+        client=client,
+        on_progress=progress.append,
+    )
+
+    tasks = db.list_agent_tasks()
+    assert client.calls == 1
+    assert "выполнен" in answer.casefold()
+    assert "1/1" in answer
+    assert "42" in answer
+    assert len(tasks) == 1
+    assert tasks[0]["status"] == "completed"
+    assert "План:" in tasks[0]["title"]
+    plan = registry.orchestrator.inspect_plan(tasks[0]["id"])
+    assert plan["steps"][0]["status"] == "completed"
+    assert plan["steps"][0]["label"] == "Вычисление"
+    assert any("create_agent_plan" in item for item in progress)
+    assert any("Запускаю" in item for item in progress)
+
+
+
+def test_runtime_stops_and_reports_when_agent_plan_requires_approval(tmp_path):
+    import json
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    registry = ToolRegistry(db, FakeTaskEngine(db), bus)
+    runtime = AgentRuntime(MemoryManager(db), registry, bus)
+
+    class ApprovalPlanClient:
+        def __init__(self):
+            self.calls = 0
+
+        def chat_with_tools(self, model, messages, tools, options=None):
+            self.calls += 1
+            if self.calls == 1:
+                return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"function": {"name": "create_agent_plan", "arguments": {
+                        "title": "Действие с подтверждением",
+                        "goal": "Проверить безопасную паузу",
+                        "steps": [{"tool": "activate_desktop_control",
+                                   "arguments": {"window_title": "Notepad", "control_id": "0123456789abcdef"}}],
+                    }}}
+                ]}}
+            created_message = next(
+                item for item in reversed(messages)
+                if item.get("role") == "tool" and item.get("tool_name") == "create_agent_plan"
+            )
+            task_id = json.loads(created_message["content"])["task_id"]
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "execute_agent_plan", "arguments": {"task_id": task_id}}}
+            ]}}
+
+    client = ApprovalPlanClient()
+    answer = runtime.run(
+        "qwen2.5:7b",
+        [{"role": "user", "content": "Доработай приложение самостоятельно"}],
+        client=client,
+    )
+
+    task = db.list_agent_tasks()[0]
+    assert client.calls == 1
+    assert "требуется подтверждение" in answer
+    assert task["status"] == "waiting_approval"
+
+
+
+def test_runtime_saves_plan_without_running_when_user_only_requests_a_plan(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    registry = ToolRegistry(db, FakeTaskEngine(db), bus)
+    runtime = AgentRuntime(MemoryManager(db), registry, bus)
+
+    class DraftOnlyClient:
+        calls = 0
+        def chat_with_tools(self, model, messages, tools, options=None):
+            self.calls += 1
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "create_agent_plan", "arguments": {
+                    "title": "План приложения", "goal": "Сохранить план без запуска",
+                    "steps": [{"tool": "calculate", "arguments": {"expression": "2+2"}}],
+                }}}
+            ]}}
+
+    client = DraftOnlyClient()
+    answer = runtime.run(
+        "qwen2.5:7b",
+        [{"role": "user", "content": "Создай план проекта для автоматизации расходов"}],
+        client=client,
+    )
+    task = db.list_agent_tasks()[0]
+    assert AgentRuntime._requires_tool("Создай план проекта") == "планирование"
+    assert AgentRuntime._is_plan_only_request("Создай план проекта и не запускай его") is True
+    assert AgentRuntime._is_plan_only_request("Создай план проекта и выполни его") is False
+    assert AgentRuntime._requires_tool("Составь план разработки приложения") == "планирование"
+    assert client.calls == 1
+    assert "пока не запускался" in answer
+    assert task["status"] == "created"
+
+
+
+def test_runtime_resumes_approved_plan_after_inspection(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    registry = ToolRegistry(db, FakeTaskEngine(db), bus)
+
+    class FakeAutomation:
+        called = False
+        def activate_control(self, window_title, control_id):
+            self.called = True
+            return {"success": True, "message": "Элемент активирован"}
+
+    automation = FakeAutomation()
+    registry.automation = automation
+    created = registry.execute(
+        "create_agent_plan",
+        {"title": "План с подтверждением", "goal": "Проверить возобновление", "steps": [
+            {"tool": "activate_desktop_control",
+             "arguments": {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+             "label": "Активировать элемент"}
+        ]},
+        correlation_id="runtime-resume-create", call_index=1,
+    )
+    task_id = created["task_id"]
+    paused = registry.execute(
+        "execute_agent_plan", {"task_id": task_id},
+        correlation_id="runtime-resume-initial", call_index=1,
+    )
+    assert paused["status"] == "waiting_approval"
+    assert registry.security.resolve_approval(paused["approval_id"], True) is True
+
+    class ResumeClient:
+        calls = 0
+        def chat_with_tools(self, model, messages, tools, options=None):
+            self.calls += 1
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "inspect_agent_plan", "arguments": {"task_id": task_id}}}
+            ]}}
+
+    client = ResumeClient()
+    runtime = AgentRuntime(MemoryManager(db), registry, bus)
+    answer = runtime.run(
+        "qwen2.5:7b",
+        [{"role": "user", "content": f"Продолжи план {task_id}"}],
+        client=client,
+    )
+
+    assert client.calls == 1
+    assert "выполнен" in answer.casefold()
+    assert automation.called is True
+    assert db.get_agent_task(task_id)["status"] == "completed"

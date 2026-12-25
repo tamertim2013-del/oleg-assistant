@@ -1,6 +1,8 @@
-# Олег — краткая инструкция запуска
+# Олег 4.2.0-dev3 — краткая инструкция запуска
 
 ## Запуск готовой portable-сборки
+
+Для установки через мастер запусти файл installer\Oleg_Setup_4.2.0-dev3_x64_20261225.exe. Для portable-режима используй папку dist_candidate\Олег.
 
 1. Распакуй архив целиком в удобную папку, например `D:\OpenAI\Oleg`.
 2. Открой папку `dist_candidate\Олег`.
@@ -31,4 +33,6 @@
 - `CONCEPT_STATUS_RU.md` — матрица реализации.
 - `TEST_REPORT_RU.md` — результаты автоматических проверок.
 - `AUDIT_REPORT_4_2_RU.md` — технический аудит и ограничения.
-- `RELEASE_NOTES_4_2_0-dev2_RU.md` — изменения версии.
+- `RELEASE_NOTES_4_2_0-dev3_RU.md` — изменения версии.
+- `RELEASE_MANIFEST_RU.md` и `CHECKSUMS.sha256.txt` — состав поставки и контрольные суммы.
+- `docs\AGENT_CORE_4_2_RU.md` — планы, checkpoints, workspace tools и безопасность.

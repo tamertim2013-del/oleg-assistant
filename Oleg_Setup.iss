@@ -1,5 +1,5 @@
 #define MyAppName "Олег"
-#define MyAppVersion "4.2.0-dev2"
+#define MyAppVersion "4.2.0-dev3"
 #define MyAppPublisher "Oleg Assistant"
 #define MyAppExeName "Олег.exe"
 
@@ -11,7 +11,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\Oleg Assistant
 DefaultGroupName=Олег
 OutputDir=installer
-OutputBaseFilename=Oleg_Setup_4.2.0-dev2_x64_20261225
+OutputBaseFilename=Oleg_Setup_4.2.0-dev3_x64_20261225
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 Compression=lzma2

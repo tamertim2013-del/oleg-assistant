@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 import pytest
 
 from app.core.agent_orchestrator import AgentOrchestrator, PlanValidationError
 from app.core.database import Database
 from app.core.event_bus import EventBus
+from app.core.security import SecurityManager
+from app.core.tool_registry import ToolRegistry
 
 
 class FakeTools:
@@ -173,3 +176,32 @@ def test_plan_fails_when_tool_returns_unsuccessful_result(tmp_path):
     assert "Файл не записан" in result["error"]
     assert db.get_agent_task(task_id)["status"] == "failed"
     assert orchestrator.inspect_plan(task_id)["steps"][0]["status"] == "failed"
+
+
+
+def test_draft_plan_exposes_workspace_tools_but_not_recursive_plan_tools(tmp_path):
+    db = Database(tmp_path / "draft.sqlite3")
+    bus = EventBus()
+    task_engine = FakeTaskEngine(db, bus)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    tools = ToolRegistry(db, task_engine, bus, SecurityManager(db, bus, workspace_dir=workspace))
+    orchestrator = tools.orchestrator
+    captured = {}
+
+    class DraftClient:
+        def chat(self, model, messages, options=None):
+            captured["prompt"] = messages[0]["content"]
+            return json.dumps({
+                "title": "Проверка плана",
+                "goal": "Проверить доступные инструменты",
+                "steps": [{"tool": "calculate", "arguments": {"expression": "2+2"}}],
+            }, ensure_ascii=False)
+
+    result = orchestrator.draft_plan("Проверь простой расчёт", "qwen2.5:7b", DraftClient())
+
+    assert result["executable"] is True
+    assert "list_workspace_files" in captured["prompt"]
+    assert "read_workspace_file" in captured["prompt"]
+    assert '"name": "create_agent_plan"' not in captured["prompt"]
+    assert '"name": "execute_agent_plan"' not in captured["prompt"]
