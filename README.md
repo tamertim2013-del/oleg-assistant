@@ -44,7 +44,7 @@
 
 ## Проверки релиза 4.2.0-dev5
 
-- pytest: 168 passed, 2 skipped.
+- pytest: 170 passed, 2 skipped.
 - Python compileall, Node syntax check и pip check: успешно.
 - Microsoft Edge UI smoke test: домашний и голосовой canvas отрисованы; анимация работает; JavaScript page errors отсутствуют.
 - Desktop 1440×960 и mobile 390×844 проверены; горизонтального overflow нет.

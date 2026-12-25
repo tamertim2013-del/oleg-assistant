@@ -77,12 +77,14 @@
 
 ## 4.2.0-dev5 — HUD-интерфейс и голографический аватар
 
-- Полный pytest: **168 passed, 2 skipped**.
+- Полный pytest: **170 passed, 2 skipped**.
 - Python compileall: успешно.
 - JavaScript node --check: успешно.
 - pip check: No broken requirements found.
 - Microsoft Edge UI smoke test: успешно; домашний и голосовой canvas содержат отрисованные пиксели, анимация меняется между кадрами, page errors = 0.
+- Qt WebEngine + QWebChannel smoke test: успешно; MainWindow загрузил встроенный HTML, QWebChannel доступен, оба hologram canvas отрисованы; mobile 390 px не создаёт overflow.
 - Desktop viewport: 1440×960; mobile viewport: 390×844; document scrollWidth совпадает с viewport width, боковая панель сворачивается до 72 px.
+- Исправлен runtime TypeError в фильтре Ollama-моделей: _is_chat_model объявлен staticmethod; добавлены 2 регрессионных теста.
 - Проверены раздельные canvas главного экрана и голосового режима, а также наличие переключателя озвучивания ответов.
 - Проверка Edge выполнялась на подготовленной локальной копии HTML/CSS/JS без QWebChannel bridge; это smoke test визуальных ресурсов, а не замена отдельной проверки Qt WebEngine и физических аудиоустройств.
 - Сборка dev5 выполняется в отдельных каталогах build_dev5/dist_dev5; артефакты dev4 не перезаписываются.

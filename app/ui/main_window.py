@@ -460,6 +460,7 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(self._ollama_failed)
         self.worker.start()
 
+    @staticmethod
     def _is_chat_model(model_name: str) -> bool:
         """Filter out embedding/reranking models from the chat model selector."""
         name = model_name.lower()
