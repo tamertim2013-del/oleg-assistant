@@ -5,7 +5,7 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 
 echo ============================================
-echo   OLEG DESKTOP 4.2.0-dev1 - WINDOWS BUILD
+echo   OLEG DESKTOP 4.2.0-dev2 - WINDOWS BUILD
 echo ============================================
 echo Project folder: %CD%
 echo.

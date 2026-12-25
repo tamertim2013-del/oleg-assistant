@@ -15,10 +15,8 @@ def make_security(tmp_path):
 
 def test_safe_and_sensitive_tools_are_allowed_and_audited(tmp_path):
     db, security = make_security(tmp_path)
-
     safe = security.authorize_tool("calculate", {"expression": "2 + 2"}, "corr-safe")
     sensitive = security.authorize_tool("create_note", {"title": "A", "content": "B"}, "corr-write")
-
     assert safe.status == "allowed"
     assert safe.risk_level == "safe"
     assert sensitive.status == "allowed"
@@ -28,22 +26,33 @@ def test_safe_and_sensitive_tools_are_allowed_and_audited(tmp_path):
     assert "B" not in str(audit)
 
 
-def test_dangerous_action_requires_one_time_approval(tmp_path):
+def test_workspace_file_writes_are_autonomous_and_audited(tmp_path):
     db, security = make_security(tmp_path)
     arguments = {"path": "reports/summary.txt", "content": "hello"}
+    decision = security.authorize_tool("write_file", arguments, "corr-write")
+    assert decision.status == "allowed"
+    assert decision.risk_level == "sensitive"
+    audit = db.list_security_audit()
+    assert len(audit) == 1
+    assert audit[0]["resource"] == "write_file"
+    assert audit[0]["risk_level"] == "sensitive"
+    assert audit[0]["decision"] == "allowed"
+    assert "hello" not in str(audit)
 
-    first = security.authorize_tool("write_file", arguments, "corr-1")
-    duplicate = security.authorize_tool("write_file", arguments, "corr-1")
+
+def test_dangerous_action_requires_one_time_approval(tmp_path):
+    db, security = make_security(tmp_path)
+    arguments = {"command": "format disk"}
+    first = security.authorize_tool("run_shell", arguments, "corr-1")
+    duplicate = security.authorize_tool("run_shell", arguments, "corr-1")
     assert first.status == "approval_required"
     assert duplicate.approval_id == first.approval_id
     assert db.get_approval_request(first.approval_id)["status"] == "pending"
-
     assert security.resolve_approval(first.approval_id, True) is True
-    approved = security.authorize_tool("write_file", arguments, "corr-2")
+    approved = security.authorize_tool("run_shell", arguments, "corr-2")
     assert approved.status == "allowed"
     assert db.get_approval_request(first.approval_id)["status"] == "consumed"
-
-    second_attempt = security.authorize_tool("write_file", arguments, "corr-3")
+    second_attempt = security.authorize_tool("run_shell", arguments, "corr-3")
     assert second_attempt.status == "approval_required"
     assert second_attempt.approval_id != first.approval_id
 
@@ -68,7 +77,6 @@ def test_unknown_tool_is_denied_by_default(tmp_path):
 def test_workspace_rejects_absolute_parent_and_traversal_paths(tmp_path):
     _db, security = make_security(tmp_path)
     security.set_workspace_dir(tmp_path / "work")
-
     safe = security.resolve_workspace_path("projects/demo.txt")
     assert safe == (tmp_path / "work" / "projects" / "demo.txt").resolve()
     with pytest.raises(ValueError, match="относительные пути"):
