@@ -1,0 +1,12 @@
+# Optional local speech-recognition stack for Windows 11 / Python 3.12.
+# Install explicitly with install_voice.bat; these packages are not required for text chat.
+sounddevice>=0.5.1,<1
+# Primary ASR: GigaAM v4 ONNX INT8 on CPU. v0.13.0 adds official GigaAM v4 support.
+onnx-asr[cpu,hub]==0.13.0
+# Fallback ASR: faster-whisper Small. Keep PyAV below 19 due to faster-whisper 1.2.x compatibility.
+faster-whisper>=1.1.0,<2
+av>=18.1.1,<19
+
+# Offline text-to-speech and local playback. The Russian voice model is downloaded separately.
+piper-tts>=1.9.0,<2
+numpy>=1.26,<3

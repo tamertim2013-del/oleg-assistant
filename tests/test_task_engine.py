@@ -1,0 +1,127 @@
+"""Unit tests for task logic. A tiny QtCore stub is used only when PySide6 is absent."""
+
+import sys
+import types
+
+import pytest
+
+try:
+    from PySide6.QtCore import QCoreApplication
+except ModuleNotFoundError:  # allow core logic tests in minimal CI containers
+    class _BoundSignal:
+        def connect(self, _callback):
+            return None
+
+        def emit(self, *_args):
+            return None
+
+    class _SignalDescriptor:
+        def __set_name__(self, _owner, name):
+            self.name = f"__signal_{name}"
+
+        def __get__(self, instance, _owner):
+            if instance is None:
+                return self
+            signal = getattr(instance, self.name, None)
+            if signal is None:
+                signal = _BoundSignal()
+                setattr(instance, self.name, signal)
+            return signal
+
+    class _QObject:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    class _Timer:
+        def __init__(self, *_args, **_kwargs):
+            self.timeout = _BoundSignal()
+
+        def setInterval(self, _interval):
+            pass
+
+        def start(self):
+            pass
+
+    qtcore = types.ModuleType("PySide6.QtCore")
+    qtcore.QObject = _QObject
+    qtcore.QTimer = _Timer
+    qtcore.Signal = lambda *_args, **_kwargs: _SignalDescriptor()
+    pyside = types.ModuleType("PySide6")
+    pyside.QtCore = qtcore
+    sys.modules.setdefault("PySide6", pyside)
+    sys.modules.setdefault("PySide6.QtCore", qtcore)
+
+    class QCoreApplication:
+        @staticmethod
+        def instance():
+            return None
+
+        def __init__(self, _args):
+            pass
+
+from app.core.database import Database
+from app.core.event_bus import EventBus
+from app.core.task_engine import TaskEngine
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    return QCoreApplication.instance() or QCoreApplication([])
+
+
+def test_dag_dependency_and_checkpoint(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    parent = engine.create_agent_task("Подготовить текст", idempotency_key="parent")
+    child = engine.create_agent_task("Опубликовать пост", dependencies=[parent], idempotency_key="child")
+
+    assert db.get_agent_task(child)["status"] == "waiting_dependency"
+    with pytest.raises(ValueError, match="зависимые задачи"):
+        engine.start_agent_task(child)
+
+    engine.start_agent_task(parent)
+    engine.save_checkpoint(parent, "draft", {"text": "Черновик"})
+    assert db.get_task_checkpoints(parent)[0]["data"] == {"text": "Черновик"}
+    engine.complete_agent_task(parent)
+
+    assert db.get_agent_task(child)["status"] == "scheduled"
+    engine.start_agent_task(child)
+    engine.complete_agent_task(child)
+    assert db.get_agent_task(child)["status"] == "completed"
+
+
+def test_idempotency_and_cycle_protection(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    first = engine.create_agent_task("Сделать резервную копию", idempotency_key="backup-once")
+    second = engine.create_agent_task("Сделать резервную копию", idempotency_key="backup-once")
+    assert first == second
+    assert len(db.list_agent_tasks()) == 1
+
+    dependent = engine.create_agent_task("Проверить резервную копию", dependencies=[first], idempotency_key="verify-backup")
+    with pytest.raises(ValueError, match="цикл"):
+        engine.add_task_dependency(first, dependent)
+
+
+def test_failed_task_uses_retry_backoff(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Обработать файл", idempotency_key="retry-task", max_retries=2)
+    engine.start_agent_task(task_id)
+    engine.fail_agent_task(task_id, "Временная ошибка")
+
+    task = db.get_agent_task(task_id)
+    assert task["status"] == "scheduled"
+    assert task["retry_count"] == 1
+    assert task["next_retry_at"] is not None
+    with pytest.raises(ValueError, match="Повтор этой задачи разрешён после"):
+        engine.start_agent_task(task_id)
+
+    past = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    db.update_agent_task(task_id, "scheduled", next_retry_at=past)
+    engine.start_agent_task(task_id)
+    assert db.get_agent_task(task_id)["status"] == "running"

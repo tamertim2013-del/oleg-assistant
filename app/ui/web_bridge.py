@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+
+class OlegWebBridge(QObject):
+    """Narrow, explicit Qt WebChannel bridge between HTML UI and Python core."""
+
+    stateUpdated = Signal(str)
+    messageAdded = Signal(str, str)
+    historyUpdated = Signal(str)
+    modelsUpdated = Signal(str)
+    pageChanged = Signal(str)
+    voiceStateChanged = Signal(str, str)
+    voiceTranscriptChanged = Signal(str)
+    draftTextChanged = Signal(str)
+    audioLevelChanged = Signal(float)
+    busyChanged = Signal(bool)
+    connectionChanged = Signal(str)
+    toastRequested = Signal(str, str)
+    speechPlaybackChanged = Signal(bool)
+    sidebarToggleRequested = Signal()
+    searchRequested = Signal()
+
+    def __init__(self, main_window: Any) -> None:
+        super().__init__()
+        self.main_window = main_window
+
+    @Slot(result=str)
+    def getInitialState(self) -> str:
+        return self.main_window.export_ui_state()
+
+    @Slot()
+    def refreshState(self) -> None:
+        self.stateUpdated.emit(self.main_window.export_ui_state())
+
+    @Slot(str)
+    def sendMessage(self, text: str) -> None:
+        self.main_window.send_message(str(text or "").strip())
+
+    @Slot()
+    def newChat(self) -> None:
+        self.main_window.new_chat()
+
+    @Slot(str)
+    def switchConversation(self, conversation_id: str) -> None:
+        self.main_window.load_conversation(str(conversation_id or ""))
+
+    @Slot(str)
+    def navigateTo(self, page_id: str) -> None:
+        self.main_window.navigate_page(str(page_id or "chat"))
+
+    @Slot(str)
+    def setModel(self, model_name: str) -> None:
+        self.main_window.set_model(str(model_name or ""))
+
+    @Slot()
+    def refreshModels(self) -> None:
+        self.main_window.refresh_models()
+
+    @Slot()
+    def openVoiceMode(self) -> None:
+        self.main_window.open_voice_mode()
+
+    @Slot()
+    def closeVoiceMode(self) -> None:
+        self.main_window.close_voice_mode()
+
+    @Slot()
+    def toggleVoiceRecording(self) -> None:
+        self.main_window.toggle_voice_recording()
+
+    @Slot(str)
+    def setVoiceModel(self, model_name: str) -> None:
+        self.main_window.set_voice_model(str(model_name or "gigaam"))
+
+    @Slot()
+    def toggleSpeechOutput(self) -> None:
+        self.main_window.toggle_speech_output()
+
+    @Slot()
+    def stopSpeech(self) -> None:
+        self.main_window.stop_speech()
+
+    @Slot()
+    def toggleSidebar(self) -> None:
+        self.sidebarToggleRequested.emit()
+
+    @Slot()
+    def focusSearch(self) -> None:
+        self.searchRequested.emit()
+
+    @Slot(str)
+    def startAgentTask(self, task_id: str) -> None:
+        try:
+            self.main_window.task_engine.start_agent_task(str(task_id or ""))
+            self.main_window._refresh_workspace_data()
+        except Exception as exc:
+            self.toastRequested.emit("Не удалось запустить задачу", str(exc))
+
+    @Slot(str)
+    def completeAgentTask(self, task_id: str) -> None:
+        self.main_window.complete_agent_task_from_ui(str(task_id or ""))
+
+    @Slot(str, str, str)
+    def createAgentTask(self, title: str, description: str, priority: str) -> None:
+        self.main_window.create_agent_task_from_ui(title, description, priority)
+
+    @Slot(str, str, str, str)
+    def editAgentTask(self, task_id: str, title: str, description: str, priority: str) -> None:
+        self.main_window.edit_agent_task_from_ui(task_id, title, description, priority)
+
+    @Slot(str)
+    def deleteAgentTask(self, task_id: str) -> None:
+        self.main_window.delete_agent_task_from_ui(task_id)
+
+    @Slot(str, str)
+    def createReminder(self, title: str, due_at: str) -> None:
+        self.main_window.create_reminder_from_ui(title, due_at)
+
+    @Slot(str, str, str)
+    def editReminder(self, task_id: str, title: str, due_at: str) -> None:
+        self.main_window.edit_reminder_from_ui(task_id, title, due_at)
+
+    @Slot(str)
+    def deleteReminder(self, task_id: str) -> None:
+        self.main_window.delete_reminder_from_ui(task_id)
+
+    @Slot(str, str, str, str, str)
+    def createMemory(self, title: str, content: str, category: str, tags: str, source: str = "manual_ui") -> None:
+        self.main_window.create_memory_from_ui(title, content, category, tags)
+
+    @Slot(str, str, str, str, str)
+    def editMemory(self, memory_id: str, title: str, content: str, category: str, tags: str) -> None:
+        self.main_window.edit_memory_from_ui(memory_id, title, content, category, tags)
+
+    @Slot(str)
+    def deleteMemory(self, memory_id: str) -> None:
+        self.main_window.delete_memory_from_ui(memory_id)
+
+    @Slot(str, str, str, str)
+    def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
+        self.main_window.save_catalog_item(catalog, item_id, title, description)
+
+    @Slot(str, str)
+    def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
+        self.main_window.delete_catalog_item(catalog, item_id)
+
+    @Slot(str, str)
+    def showToast(self, title: str, message: str) -> None:
+        # HTML may request only a presentation toast; no privileged action is exposed.
+        self.toastRequested.emit(str(title or "Олег"), str(message or ""))

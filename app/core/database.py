@@ -1,0 +1,612 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+
+class Database:
+    """Локальное SQLite-хранилище Олега. Схема расширяется без удаления старых данных."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, timeout=20)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode = WAL")
+        return conn
+
+    @contextmanager
+    def connection(self):
+        conn = self.connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self.connection() as conn:
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS messages (
+                    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+                    role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL,
+                    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_messages_conversation
+                    ON messages(conversation_id, created_at);
+                CREATE TABLE IF NOT EXISTS notes (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, due_at TEXT,
+                    status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
+                    completed_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS events (
+                    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, source TEXT NOT NULL,
+                    payload TEXT NOT NULL, correlation_id TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_events_occurred_at ON events(occurred_at);
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY, value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS memories (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'general',
+                    tags TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'explicit',
+                    pinned INTEGER NOT NULL DEFAULT 0,
+                    archived INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_memories_active
+                    ON memories(archived, pinned, updated_at);
+                CREATE TABLE IF NOT EXISTS agent_tasks (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'created',
+                    priority TEXT NOT NULL DEFAULT 'normal',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    started_at TEXT,
+                    completed_at TEXT,
+                    correlation_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    max_retries INTEGER NOT NULL DEFAULT 3,
+                    next_retry_at TEXT,
+                    error_message TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_tasks_status
+                    ON agent_tasks(status, priority, created_at);
+                CREATE TABLE IF NOT EXISTS task_dependencies (
+                    task_id TEXT NOT NULL,
+                    depends_on_task_id TEXT NOT NULL,
+                    PRIMARY KEY(task_id, depends_on_task_id),
+                    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
+                    FOREIGN KEY(depends_on_task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
+                    CHECK(task_id != depends_on_task_id)
+                );
+                CREATE TABLE IF NOT EXISTS task_checkpoints (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    checkpoint_key TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(task_id, checkpoint_key),
+                    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS security_audit (
+                    id TEXT PRIMARY KEY,
+                    occurred_at TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource TEXT NOT NULL DEFAULT '',
+                    risk_level TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    correlation_id TEXT NOT NULL DEFAULT '',
+                    details_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS idx_security_audit_occurred_at
+                    ON security_audit(occurred_at);
+                CREATE TABLE IF NOT EXISTS approval_requests (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    resolved_at TEXT,
+                    tool_name TEXT NOT NULL,
+                    arguments_hash TEXT NOT NULL,
+                    arguments_preview_json TEXT NOT NULL DEFAULT '{}',
+                    risk_level TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    requested_by TEXT NOT NULL DEFAULT 'agent',
+                    reason TEXT NOT NULL DEFAULT '',
+                    correlation_id TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_approval_requests_status
+                    ON approval_requests(status, created_at);
+                CREATE INDEX IF NOT EXISTS idx_approval_requests_hash
+                    ON approval_requests(arguments_hash, status);
+            """)
+
+    @staticmethod
+    def now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    # ------------------------------------------------------------------
+    # Диалоги и сообщения
+    # ------------------------------------------------------------------
+    def create_conversation(self, title: str = "Новый диалог") -> str:
+        conversation_id = str(uuid4())
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute("INSERT INTO conversations VALUES (?, ?, ?, ?)",
+                         (conversation_id, title, now, now))
+        return conversation_id
+
+    def ensure_conversation(self) -> str:
+        with self.connection() as conn:
+            row = conn.execute("SELECT id FROM conversations ORDER BY updated_at DESC LIMIT 1").fetchone()
+        return row["id"] if row else self.create_conversation()
+
+    def list_conversations(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return recent conversations for the desktop sidebar."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, title, created_at, updated_at FROM conversations "
+                "ORDER BY updated_at DESC LIMIT ?",
+                (max(1, min(int(limit), 100)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def title_conversation_from_first_message(self, conversation_id: str, message: str) -> None:
+        """Set a useful title only while the conversation still has its default title."""
+        title = " ".join((message or "").strip().split())
+        if not title:
+            return
+        if len(title) > 44:
+            title = title[:41].rstrip() + "…"
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE conversations SET title=?, updated_at=? "
+                "WHERE id=? AND title='Новый диалог'",
+                (title, self.now(), conversation_id),
+            )
+
+    def add_message(self, conversation_id: str, role: str, content: str) -> None:
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute("INSERT INTO messages VALUES (?, ?, ?, ?, ?)",
+                         (str(uuid4()), conversation_id, role, content, now))
+            conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
+
+    def get_messages(self, conversation_id: str, limit: int = 30) -> list[dict[str, str]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT role, content FROM messages WHERE conversation_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (conversation_id, limit),
+            ).fetchall()
+        return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
+
+    # ------------------------------------------------------------------
+    # Заметки и напоминания (старые таблицы сохранены)
+    # ------------------------------------------------------------------
+    def create_note(self, title: str, content: str) -> None:
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute("INSERT INTO notes VALUES (?, ?, ?, ?, ?)",
+                         (str(uuid4()), title, content, now, now))
+
+    def update_note(self, note_id: str, title: str, content: str) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE notes SET title=?,content=?,updated_at=? WHERE id=?", (title, content, self.now(), note_id))
+
+    def delete_note(self, note_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM notes WHERE id=?", (note_id,))
+
+    def list_notes(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC").fetchall()
+        return [dict(row) for row in rows]
+
+    def create_task(self, title: str, due_at: str | None) -> str:
+        task_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute("INSERT INTO tasks (id,title,due_at,status,created_at) VALUES (?,?,?,'scheduled',?)",
+                         (task_id, title, due_at, self.now()))
+        return task_id
+
+    def list_tasks(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, due_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_task(self, task_id: str, title: str, due_at: str | None) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, due_at, task_id))
+
+    def delete_task(self, task_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+
+    def get_due_tasks(self, now_iso: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL AND due_at<=?",
+                (now_iso,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def complete_task(self, task_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE tasks SET status='completed', completed_at=? WHERE id=?",
+                         (self.now(), task_id))
+
+    # ------------------------------------------------------------------
+    # Долговременная память
+    # ------------------------------------------------------------------
+    def create_memory(
+        self, title: str, content: str, category: str = "general", tags: str = "",
+        source: str = "explicit", pinned: bool = False,
+    ) -> str:
+        memory_id = str(uuid4())
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO memories
+                   (id,title,content,category,tags,source,pinned,archived,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,0,?,?)""",
+                (memory_id, title, content, category, tags, source, int(pinned), now, now),
+            )
+        return memory_id
+
+    def list_memories(self, include_archived: bool = False) -> list[dict[str, Any]]:
+        where = "" if include_archived else "WHERE archived=0"
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM memories {where} ORDER BY pinned DESC, updated_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_memory(self, memory_id: str, title: str, content: str, category: str, tags: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE memories SET title=?,content=?,category=?,tags=?,updated_at=? WHERE id=?",
+                (title, content, category, tags, self.now(), memory_id),
+            )
+
+    def set_memory_pinned(self, memory_id: str, pinned: bool) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE memories SET pinned=?,updated_at=? WHERE id=?",
+                         (int(pinned), self.now(), memory_id))
+
+    def archive_memory(self, memory_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE memories SET archived=1,updated_at=? WHERE id=?",
+                         (self.now(), memory_id))
+
+    def delete_memory(self, memory_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+
+    # ------------------------------------------------------------------
+    # Задачи агента: DAG, идемпотентность, чекпоинты и повторы
+    # ------------------------------------------------------------------
+    def create_agent_task(
+        self, title: str, description: str = "", priority: str = "normal",
+        idempotency_key: str | None = None, max_retries: int = 3,
+        payload: dict[str, Any] | None = None,
+    ) -> str:
+        key = idempotency_key or str(uuid4())
+        now = self.now()
+        task_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO agent_tasks
+                   (id,title,description,status,priority,created_at,updated_at,correlation_id,
+                    idempotency_key,max_retries,payload_json)
+                   VALUES(?,?,?,'created',?,?,?,?,?,?,?)""",
+                (task_id, title, description, priority, now, now, str(uuid4()), key,
+                 max(0, max_retries), json.dumps(payload or {}, ensure_ascii=False)),
+            )
+            row = conn.execute("SELECT id FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()
+        return row["id"]
+
+    def get_agent_task(self, task_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+        return dict(row) if row else None
+
+    def get_agent_task_by_idempotency_key(self, key: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()
+        return dict(row) if row else None
+
+    def list_agent_tasks(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                """SELECT * FROM agent_tasks
+                   ORDER BY CASE status
+                     WHEN 'running' THEN 0 WHEN 'waiting_approval' THEN 1
+                     WHEN 'waiting_resource' THEN 2 WHEN 'waiting_dependency' THEN 3
+                     WHEN 'created' THEN 4 WHEN 'scheduled' THEN 5
+                     WHEN 'failed' THEN 6 WHEN 'completed' THEN 7 ELSE 8 END,
+                   CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
+                   created_at DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def edit_agent_task(self, task_id: str, title: str, description: str, priority: str) -> None:
+        with self.connection() as conn:
+            conn.execute("UPDATE agent_tasks SET title=?,description=?,priority=?,updated_at=? WHERE id=? AND status NOT IN ('running','completed')",
+                         (title, description, priority, self.now(), task_id))
+
+    def delete_agent_task(self, task_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM agent_tasks WHERE id=? AND status NOT IN ('running','completed')", (task_id,))
+
+    def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)",
+                (task_id, depends_on_task_id),
+            )
+
+    def get_task_dependencies(self, task_id: str) -> list[str]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT depends_on_task_id FROM task_dependencies WHERE task_id=?",
+                (task_id,),
+            ).fetchall()
+        return [row["depends_on_task_id"] for row in rows]
+
+    def dependencies_completed(self, task_id: str) -> bool:
+        with self.connection() as conn:
+            row = conn.execute(
+                """SELECT COUNT(*) AS pending FROM task_dependencies d
+                   JOIN agent_tasks t ON t.id=d.depends_on_task_id
+                   WHERE d.task_id=? AND t.status!='completed'""",
+                (task_id,),
+            ).fetchone()
+        return row["pending"] == 0
+
+    def update_agent_task(
+        self, task_id: str, status: str, *, error_message: str | None = None,
+        next_retry_at: str | None = None, increment_retry: bool = False,
+    ) -> None:
+        now = self.now()
+        with self.connection() as conn:
+            assignments = ["status=?", "updated_at=?"]
+            values: list[Any] = [status, now]
+            if status == "running":
+                assignments.append("started_at=COALESCE(started_at,?)")
+                values.append(now)
+            if status == "completed":
+                assignments.append("completed_at=?")
+                values.append(now)
+            if error_message is not None:
+                assignments.append("error_message=?")
+                values.append(error_message)
+            if next_retry_at is not None or status != "scheduled":
+                assignments.append("next_retry_at=?")
+                values.append(next_retry_at)
+            if increment_retry:
+                assignments.append("retry_count=retry_count+1")
+            values.append(task_id)
+            conn.execute(f"UPDATE agent_tasks SET {', '.join(assignments)} WHERE id=?", values)
+
+    def save_task_checkpoint(self, task_id: str, key: str, data: dict[str, Any]) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO task_checkpoints(id,task_id,checkpoint_key,checkpoint_json,created_at)
+                   VALUES(?,?,?,?,?)
+                   ON CONFLICT(task_id,checkpoint_key) DO UPDATE SET
+                     checkpoint_json=excluded.checkpoint_json, created_at=excluded.created_at""",
+                (str(uuid4()), task_id, key, json.dumps(data, ensure_ascii=False), self.now()),
+            )
+
+    def get_task_checkpoints(self, task_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT checkpoint_key,checkpoint_json,created_at FROM task_checkpoints WHERE task_id=? ORDER BY created_at",
+                (task_id,),
+            ).fetchall()
+        return [
+            {"key": row["checkpoint_key"], "data": json.loads(row["checkpoint_json"]),
+             "created_at": row["created_at"]}
+            for row in rows
+        ]
+
+    def recover_interrupted_agent_tasks(self) -> list[str]:
+        """Помечает незаконченные при закрытии задачи как запланированные, без автоповтора действий."""
+        with self.connection() as conn:
+            rows = conn.execute("SELECT id FROM agent_tasks WHERE status='running'").fetchall()
+            ids = [row["id"] for row in rows]
+            if ids:
+                conn.execute(
+                    "UPDATE agent_tasks SET status='scheduled',updated_at=?,error_message=? WHERE status='running'",
+                    (self.now(), "Приложение было закрыто во время выполнения; требуется безопасное возобновление."),
+                )
+        return ids
+
+    # ------------------------------------------------------------------
+    # События и настройки
+    # ------------------------------------------------------------------
+    def save_event(self, event: Any) -> None:
+        with self.connection() as conn:
+            conn.execute("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?, ?)",
+                         (event.event_id, event.event_type, event.source,
+                          json.dumps(event.payload, ensure_ascii=False),
+                          event.correlation_id, event.occurred_at))
+
+    def list_events(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM events ORDER BY occurred_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["payload"] = json.loads(item["payload"])
+            except json.JSONDecodeError:
+                item["payload"] = {}
+            result.append(item)
+        return result
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        with self.connection() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+
+    # ------------------------------------------------------------------
+    # Безопасность: аудит и запросы подтверждения
+    # ------------------------------------------------------------------
+    def add_security_audit(
+        self, *, actor: str, action: str, resource: str = "", risk_level: str = "safe",
+        decision: str = "allowed", reason: str = "", correlation_id: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> str:
+        audit_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO security_audit
+                   (id,occurred_at,actor,action,resource,risk_level,decision,reason,correlation_id,details_json)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (audit_id, self.now(), actor, action, resource, risk_level, decision, reason,
+                 correlation_id, json.dumps(details or {}, ensure_ascii=False)),
+            )
+        return audit_id
+
+    def list_security_audit(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM security_audit ORDER BY occurred_at DESC LIMIT ?", (max(1, min(limit, 1000)),)
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["details"] = json.loads(item.pop("details_json"))
+            except (json.JSONDecodeError, TypeError):
+                item["details"] = {}
+            items.append(item)
+        return items
+
+    def create_approval_request(
+        self, *, request_id: str, created_at: str, expires_at: str, tool_name: str,
+        arguments_hash: str, arguments_preview: dict[str, Any], risk_level: str,
+        requested_by: str = "agent", reason: str = "", correlation_id: str = "",
+    ) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO approval_requests
+                   (id,created_at,expires_at,tool_name,arguments_hash,arguments_preview_json,
+                    risk_level,status,requested_by,reason,correlation_id)
+                   VALUES(?,?,?,?,?,?,?,'pending',?,?,?)""",
+                (request_id, created_at, expires_at, tool_name, arguments_hash,
+                 json.dumps(arguments_preview, ensure_ascii=False), risk_level, requested_by,
+                 reason, correlation_id),
+            )
+
+    def get_approval_request(self, request_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
+    def find_approval_by_hash(
+        self, arguments_hash: str, statuses: tuple[str, ...], tool_name: str | None = None,
+    ) -> dict[str, Any] | None:
+        if not statuses:
+            return None
+        placeholders = ",".join("?" for _ in statuses)
+        query = f"SELECT * FROM approval_requests WHERE arguments_hash=? AND status IN ({placeholders})"
+        params: tuple[Any, ...] = (arguments_hash, *statuses)
+        if tool_name is not None:
+            query += " AND tool_name=?"
+            params += (tool_name,)
+        query += " ORDER BY created_at DESC LIMIT 1"
+        with self.connection() as conn:
+            row = conn.execute(query, params).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
+    def list_approval_requests(self, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM approval_requests WHERE status=? ORDER BY created_at DESC LIMIT ?",
+                    (status, max(1, min(limit, 500))),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM approval_requests ORDER BY created_at DESC LIMIT ?",
+                    (max(1, min(limit, 500)),),
+                ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+            except (json.JSONDecodeError, TypeError):
+                item["arguments_preview"] = {}
+            items.append(item)
+        return items
+
+    def resolve_approval_request(
+        self, request_id: str, status: str, expected_status: str = "pending",
+    ) -> bool:
+        if status not in {"approved", "rejected", "expired", "consumed"}:
+            raise ValueError("Недопустимый статус подтверждения.")
+        if expected_status not in {"pending", "approved"}:
+            raise ValueError("Недопустимый исходный статус подтверждения.")
+        with self.connection() as conn:
+            cursor = conn.execute(
+                "UPDATE approval_requests SET status=?,resolved_at=? WHERE id=? AND status=?",
+                (status, self.now(), request_id, expected_status),
+            )
+            return cursor.rowcount == 1
