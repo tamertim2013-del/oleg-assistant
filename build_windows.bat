@@ -3,11 +3,14 @@ setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
+set "DIST_DIR=dist_candidate"
+set "WORK_DIR=build_candidate"
 
 echo ============================================
 echo   OLEG DESKTOP 4.2.0-dev2 - WINDOWS BUILD
 echo ============================================
 echo Project folder: %CD%
+echo Portable output: %DIST_DIR%\Олег
 echo.
 
 where py >nul 2>&1
@@ -41,9 +44,12 @@ if errorlevel 1 goto fail
 :skip_automation
 
 echo.
-echo Building Oleg.exe with PyInstaller...
-python -m PyInstaller --noconfirm --clean oleg.spec
+echo Building Oleg.exe into a separate candidate folder...
+echo The currently running Oleg.exe is not overwritten or locked.
+python -m PyInstaller --noconfirm --clean --distpath "%DIST_DIR%" --workpath "%WORK_DIR%" oleg.spec
 if errorlevel 1 goto fail
+
+if not exist "%DIST_DIR%\Олег\Олег.exe" goto fail
 
 where ISCC >nul 2>&1
 if errorlevel 1 goto no_inno_setup
@@ -52,7 +58,7 @@ if errorlevel 1 goto fail
 goto build_complete
 
 :no_inno_setup
-echo Inno Setup not found. Portable EXE folder is ready; installer step skipped.
+echo Inno Setup not found. Portable folder is ready; installer step skipped.
 goto build_complete
 
 :no_launcher
@@ -67,8 +73,8 @@ goto fail
 
 :build_complete
 echo.
-echo BUILD COMPLETE: dist\Олег\Олег.exe
-echo Copy the complete dist\Олег folder; do not copy Олег.exe alone.
+echo BUILD COMPLETE: %DIST_DIR%\Олег\Олег.exe
+echo Copy the complete %DIST_DIR%\Олег folder; do not copy Олег.exe alone.
 echo Ollama remains a separate installed service. Models are not bundled.
 pause
 exit /b 0
@@ -76,6 +82,6 @@ exit /b 0
 :fail
 echo.
 echo BUILD FAILED. Review the error above.
-echo You can copy the full output from this window for troubleshooting.
+echo The previous dist folder and running application were not overwritten.
 pause
 exit /b 1

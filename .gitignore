@@ -28,3 +28,7 @@ credentials/
 *.log
 *.spec
 !oleg.spec
+
+# Isolated PyInstaller candidate build output
+build_candidate/
+dist_candidate/

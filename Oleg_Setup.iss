@@ -18,9 +18,10 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Files]
-Source: "dist\Олег\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist_candidate\Олег\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Олег"; Filename: "{app}\Олег.exe"
