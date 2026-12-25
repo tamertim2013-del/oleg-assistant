@@ -47,3 +47,7 @@ installer/
 # Generated Windows installer output
 /installer_dev3/
 build_log.txt
+# Isolated 4.2.0-dev5 PyInstaller output
+/build_dev5/
+/dist_dev5/
+*.pid
