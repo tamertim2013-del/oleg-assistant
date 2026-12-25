@@ -1,5 +1,5 @@
 #define MyAppName "Олег"
-#define MyAppVersion "4.2.0-dev4"
+#define MyAppVersion "4.2.0-dev5"
 #define MyAppPublisher "Oleg Assistant"
 #define MyAppExeName "Олег.exe"
 
@@ -11,7 +11,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\Oleg Assistant
 DefaultGroupName=Олег
 OutputDir=installer
-OutputBaseFilename=Oleg_Setup_4.2.0-dev4_x64_20261225
+OutputBaseFilename=Oleg_Setup_4.2.0-dev5_x64_20261225
 ArchitecturesInstallIn64BitMode=x64os
 ArchitecturesAllowed=x64os
 Compression=lzma2
@@ -21,7 +21,7 @@ PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Files]
-Source: "dist_dev4\Олег\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist_dev5\Олег\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Олег"; Filename: "{app}\Олег.exe"

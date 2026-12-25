@@ -438,17 +438,19 @@
     state.voiceState = name || 'idle';
     const listening = state.voiceState === 'listening';
     const thinking = state.voiceState === 'thinking';
-    $('voiceTitle').textContent = listening ? 'Я слушаю' : thinking ? 'Обрабатываю речь' : state.voiceState === 'error' ? 'Не удалось распознать речь' : 'Голосовой режим';
-    $('voiceSubtitle').textContent = listening ? 'Говори естественно — запись завершится после короткой паузы. Можно остановить её вручную.' : thinking ? 'Распознаю фразу и отправляю запрос в рабочую сессию. Ответ появится здесь текстом.' : (status || 'Голосовой канал готов. Микрофон включится автоматически.');
-    $('voiceOrbCaption').textContent = listening ? 'Слушаю · облако реагирует на голос' : thinking ? 'Обрабатываю запрос' : 'Готов к разговору · нажми на облако, чтобы открыть текст';
+    const speaking = state.voiceState === 'speaking';
+    $('voiceOverlay').dataset.state = state.voiceState;
+    $('voiceTitle').textContent = listening ? 'Я слушаю' : thinking ? 'Обрабатываю речь' : speaking ? 'Олег отвечает' : state.voiceState === 'error' ? 'Не удалось выполнить распознавание' : 'Голосовой режим';
+    $('voiceSubtitle').textContent = listening ? 'Микрофон включён. Говори свободно, запись завершится после короткой паузы.' : thinking ? 'Преобразую запись в текст и подготавливаю ответ.' : speaking ? 'Голографический аватар сопровождает голосовой ответ.' : (status || 'Готов к разговору. Нажми кнопку, чтобы начать.');
+    $('voiceOrbCaption').textContent = listening ? 'Объёмная голограмма реагирует на голос' : thinking ? 'Обрабатываю запись' : speaking ? 'Голосовой канал активен' : 'Готов к разговору · нажми на голограмму, чтобы открыть текст';
     $('voiceRecordBtn').classList.toggle('recording', listening);
-    $('voiceRecordLabel').textContent = listening ? 'Завершить запись' : thinking ? 'Распознаю…' : 'Начать говорить';
-    $('voiceRecordBtn').disabled = thinking;
+    $('voiceRecordLabel').textContent = listening ? 'Завершить запись' : thinking ? 'Обрабатываю…' : speaking ? 'Олег отвечает' : 'Начать говорить';
+    $('voiceRecordBtn').disabled = thinking || speaking;
     $('voiceBack').disabled = false;
     $('voiceEndBtn').disabled = false;
     if (state.bridge && state.voiceModel) $('voiceModelSelect').value = state.voiceModel;
+    startVoiceAnimation();
   }
-
   function setVoiceTranscript(text) {
     state.pendingVoiceTranscript = String(text || '').trim();
     if (state.showTranscript) {
@@ -457,69 +459,305 @@
     }
   }
 
-  // Lightweight volumetric point cloud. Mic RMS is delivered by PortAudio over QWebChannel.
+  // Volumetric holographic head: procedural point cloud, facial landmarks,
+  // subtle idle motion, blinking and speech-synchronised mouth animation.
   let animationFrame = 0;
-  let particles = [];
   let voiceCanvasStarted = false;
-  function seedParticles() {
-    const canvas = $('voiceCanvas');
-    const count = 520;
-    particles = Array.from({ length: count }, (_, index) => {
-      const phi = Math.acos(1 - 2 * (index + .5) / count);
-      const theta = Math.PI * (1 + Math.sqrt(5)) * index;
-      const radius = Math.sqrt(Math.random() * .55 + .45);
-      return { phi, theta, radius, size: Math.random() * 1.8 + .45, phase: Math.random() * Math.PI * 2 };
-    });
+  const hologram = { points: [], lines: [] };
+
+  function addHoloLine(group, points) {
+    hologram.lines.push({ group, points });
   }
-  function drawVoiceCloud(time = 0) {
-    const canvas = $('voiceCanvas');
-    if (!canvas || !$('voiceOverlay').classList.contains('visible')) { animationFrame = 0; return; }
+
+  function seedHologram() {
+    hologram.points = [];
+    hologram.lines = [];
+    const golden = Math.PI * (3 - Math.sqrt(5));
+
+    // Skull volume: a dense, deterministic Fibonacci point cloud.
+    for (let i = 0; i < 980; i += 1) {
+      const y = 1 - (i / 979) * 2;
+      const radius = Math.sqrt(Math.max(0, 1 - y * y));
+      const angle = golden * i;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      hologram.points.push({
+        x: x * 0.73, y: y * 1.03, z: z * 0.56,
+        group: z > 0.05 ? 'shell-front' : 'shell-back',
+        size: 0.45 + ((i * 17) % 13) / 18,
+        phase: i * 0.17,
+      });
+    }
+
+    // Front facial surface, with a narrower jaw and a softly shaped chin.
+    const rows = 29, cols = 27;
+    const faceGrid = [];
+    for (let row = 0; row < rows; row += 1) {
+      const v = -0.96 + row * (1.88 / (rows - 1));
+      const rowPoints = [];
+      for (let col = 0; col < cols; col += 1) {
+        const u = -0.98 + col * (1.96 / (cols - 1));
+        const oval = u * u + v * v;
+        if (oval > 0.985) { rowPoints.push(null); continue; }
+        const taper = 1 - Math.max(0, -v) * 0.16;
+        const x = u * 0.69 * Math.sqrt(Math.max(0.015, 1 - v * v)) * taper;
+        const y = v * 1.02;
+        const cheek = Math.exp(-Math.pow((Math.abs(u) - 0.48) / 0.22, 2) - Math.pow((v + 0.12) / 0.28, 2));
+        const brow = Math.exp(-Math.pow((Math.abs(u) - 0.28) / 0.24, 2) - Math.pow((v - 0.28) / 0.13, 2));
+        const z = 0.12 + 0.29 * Math.sqrt(Math.max(0, 1 - oval)) + cheek * 0.055 + brow * 0.025;
+        const point = { x, y, z, group: 'face', size: 0.48 + ((row * 7 + col * 11) % 9) * 0.075, phase: row * 0.7 + col };
+        rowPoints.push(point);
+        hologram.points.push(point);
+      }
+      faceGrid.push(rowPoints);
+    }
+
+    // Fine facial mesh lines, sparse enough to preserve the point-cloud look.
+    for (let row = 1; row < rows; row += 3) {
+      const line = faceGrid[row].filter(Boolean);
+      if (line.length > 4) addHoloLine('mesh', line);
+    }
+    for (let col = 2; col < cols; col += 4) {
+      const line = faceGrid.map(row => row[col]).filter(Boolean);
+      if (line.length > 4) addHoloLine('mesh', line);
+    }
+
+    // Facial details: eyebrows, eyes, eyelids, nose, cheeks, jaw and lips.
+    const curve = (count, fn) => Array.from({ length: count }, (_, i) => fn(i / (count - 1)));
+    for (const side of [-1, 1]) {
+      addHoloLine('brow', curve(25, t => {
+        const x = side * (0.27 + (t - 0.5) * 0.34);
+        return { x, y: 0.31 + Math.sin(t * Math.PI) * 0.055, z: 0.49 - Math.abs(t - 0.5) * 0.035 };
+      }));
+      addHoloLine('eye', curve(32, t => {
+        const x = side * (0.275 + (t - 0.5) * 0.29);
+        return { x, y: 0.145 + Math.sin(t * Math.PI) * 0.058, z: 0.515 + Math.sin(t * Math.PI) * 0.018, eyeCenter: 0.145 };
+      }));
+      addHoloLine('eye', curve(28, t => {
+        const x = side * (0.275 + (t - 0.5) * 0.29);
+        return { x, y: 0.145 - Math.sin(t * Math.PI) * 0.035, z: 0.512, eyeCenter: 0.145 };
+      }));
+      addHoloLine('iris', curve(22, t => {
+        const a = t * Math.PI * 2;
+        return { x: side * 0.275 + Math.cos(a) * 0.035, y: 0.145 + Math.sin(a) * 0.035, z: 0.535, group: 'iris' };
+      }));
+      for (let i = 0; i < 9; i += 1) {
+        const t = i / 8;
+        hologram.points.push({ x: side * 0.275 + (t - 0.5) * 0.29, y: 0.145 + Math.sin(t * Math.PI) * 0.058, z: 0.54, group: 'eye-dot', eyeCenter: 0.145, size: 0.9, phase: i });
+      }
+      addHoloLine('cheek', curve(24, t => ({
+        x: side * (0.44 + t * 0.17),
+        y: -0.03 - t * 0.43,
+        z: 0.38 + Math.sin(t * Math.PI) * 0.07,
+      })));
+      addHoloLine('jaw', curve(35, t => {
+        const a = Math.PI * (0.08 + t * 0.84);
+        return { x: side * (0.69 * Math.cos(a)), y: -0.18 - Math.sin(a) * 0.78, z: 0.18 + Math.sin(a) * 0.19 };
+      }));
+      addHoloLine('ear', curve(28, t => {
+        const a = -Math.PI * 0.72 + t * Math.PI * 1.44;
+        return { x: side * (0.69 + Math.cos(a) * 0.085), y: -0.02 + Math.sin(a) * 0.22, z: 0.10 + Math.cos(a) * 0.035 };
+      }));
+    }
+
+    addHoloLine('nose', curve(34, t => ({
+      x: Math.sin(t * Math.PI * 2) * 0.018,
+      y: 0.22 - t * 0.56,
+      z: 0.49 + Math.sin(t * Math.PI) * 0.16,
+    })));
+    addHoloLine('nose', curve(25, t => ({
+      x: (t - 0.5) * 0.23,
+      y: -0.31 - Math.sin(t * Math.PI) * 0.055,
+      z: 0.54 + Math.sin(t * Math.PI) * 0.07,
+    })));
+    addHoloLine('lip-upper', curve(33, t => ({
+      x: (t - 0.5) * 0.43,
+      y: -0.49 + Math.sin(t * Math.PI) * 0.042,
+      z: 0.515,
+    })));
+    addHoloLine('lip-lower', curve(33, t => ({
+      x: (t - 0.5) * 0.39,
+      y: -0.505 - Math.sin(t * Math.PI) * 0.035,
+      z: 0.514,
+    })));
+
+    // Hairline and neck complete the bust silhouette.
+    addHoloLine('hair', curve(70, t => {
+      const a = Math.PI * (0.08 + t * 0.84);
+      return { x: Math.cos(a) * 0.70, y: 0.73 + Math.sin(a) * 0.19, z: Math.sin(a) * 0.25 + 0.24 };
+    }));
+    for (let i = 0; i < 170; i += 1) {
+      const t = i / 169;
+      const a = t * Math.PI * 2;
+      const y = -1.02 - (i % 17) / 17 * 0.48;
+      const neckWidth = 0.24 + Math.max(0, -y - 1.02) * 0.12;
+      hologram.points.push({
+        x: Math.cos(a) * neckWidth,
+        y,
+        z: Math.sin(a) * 0.23,
+        group: 'neck',
+        size: 0.42 + (i % 5) * 0.11,
+        phase: i * 0.19,
+      });
+    }
+  }
+
+  function drawHologramOnCanvas(canvas, time, compact) {
+    if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (rect.width < 2 || rect.height < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.5);
     const width = Math.max(1, Math.floor(rect.width * dpr));
     const height = Math.max(1, Math.floor(rect.height * dpr));
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; seedParticles(); }
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, width, height);
-    const cx = width / 2, cy = height / 2 - 3;
-    const idlePulse = 0.035 * Math.sin(time * 0.0015);
-    const active = state.voiceState === 'listening';
-    const audio = active ? state.audioLevel : 0;
-    const pulse = 1 + idlePulse + audio * .22;
-    const baseRadius = Math.min(width * .30, height * .43) * pulse;
-    const yaw = Math.sin(time * .00022) * .22;
-    const pitch = Math.sin(time * .00016) * .08;
-    const points = [];
-    for (const p of particles) {
-      const sinPhi = Math.sin(p.phi);
-      let x = p.radius * sinPhi * Math.cos(p.theta);
-      let y = p.radius * Math.cos(p.phi);
-      let z = p.radius * sinPhi * Math.sin(p.theta);
-      const x1 = x * Math.cos(yaw) - z * Math.sin(yaw);
-      const z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
-      const y1 = y * Math.cos(pitch) - z1 * Math.sin(pitch);
-      const z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
-      const shimmer = .82 + .18 * Math.sin(time * .001 + p.phase);
-      const scale = 1 / (1.18 - z2 * .24);
-      const px = cx + x1 * baseRadius * scale;
-      const py = cy + y1 * baseRadius * 1.08 * scale;
-      points.push({ x: px, y: py, z: z2, size: p.size * (.55 + (z2 + 1) * .38) * shimmer, alpha: .24 + (z2 + 1) * .31 + audio * .18 });
+    const cx = width * 0.5;
+    const cy = height * (compact ? 0.47 : 0.49);
+    const scale = Math.min(width * (compact ? 0.34 : 0.31), height * (compact ? 0.39 : 0.405));
+    const listening = state.voiceState === 'listening';
+    const speaking = state.voiceState === 'speaking';
+    const audio = listening ? state.audioLevel : 0;
+    const talk = speaking ? 0.035 + 0.14 * (0.5 + 0.5 * Math.sin(time * 0.019)) : audio * 0.13;
+    const yaw = Math.sin(time * 0.00022) * 0.12 + (listening ? audio * 0.035 : 0);
+    const pitch = Math.sin(time * 0.00017) * 0.035;
+    const blinkPhase = (time % 5100) / 5100;
+    const blink = Math.max(
+      Math.pow(Math.max(0, 1 - Math.abs(blinkPhase - 0.22) / 0.022), 2),
+      Math.pow(Math.max(0, 1 - Math.abs(blinkPhase - 0.77) / 0.018), 2),
+    );
+    const eyeOpen = 1 - blink * 0.88;
+
+    const glow = ctx.createRadialGradient(cx, cy, scale * 0.08, cx, cy, scale * 1.65);
+    glow.addColorStop(0, 'rgba(27,139,201,' + (compact ? 0.13 : 0.18) + ')');
+    glow.addColorStop(0.55, 'rgba(24,96,156,0.055)');
+    glow.addColorStop(1, 'rgba(7,22,42,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.translate(cx, cy + scale * 0.57);
+    ctx.scale(1, 0.22);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, scale * 1.02, scale * 0.30, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(66,197,245,0.25)';
+    ctx.lineWidth = 1.1 * dpr;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, scale * 0.82, scale * 0.22, 0, Math.PI * 0.08, Math.PI * 1.12);
+    ctx.strokeStyle = 'rgba(92,151,255,0.22)';
+    ctx.stroke();
+    ctx.restore();
+
+    const project = point => {
+      let x = point.x;
+      let y = point.y;
+      const z = point.z;
+      if (point.group === 'eye' || point.group === 'iris' || point.group === 'eye-dot') {
+        const center = point.eyeCenter ?? 0.145;
+        y = center + (y - center) * eyeOpen;
+      }
+      if (point.group === 'lip-upper') y += talk * 0.36;
+      if (point.group === 'lip-lower') y -= talk * 0.72;
+      const xr = x * Math.cos(yaw) - z * Math.sin(yaw);
+      const zr = x * Math.sin(yaw) + z * Math.cos(yaw);
+      const yr = y * Math.cos(pitch) - zr * Math.sin(pitch);
+      const depth = y * Math.sin(pitch) + zr * Math.cos(pitch);
+      const perspective = 1 / (1.28 - depth * 0.19);
+      return {
+        x: cx + xr * scale * perspective,
+        y: cy - yr * scale * perspective,
+        z: depth,
+        size: (point.size || 0.7) * perspective,
+        group: point.group,
+        phase: point.phase || 0,
+      };
+    };
+
+    for (const line of hologram.lines) {
+      const pts = line.points.map(point => project({ ...point, group: point.group || line.group }));
+      if (pts.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i].x, pts[i].y);
+      const alpha = line.group === 'mesh' ? 0.12 : line.group === 'eye' ? 0.72 : 0.42;
+      const color = line.group === 'iris' ? '115,230,255' :
+        line.group.startsWith('lip') ? '99,211,255' :
+        line.group === 'eye' || line.group === 'brow' ? '124,221,255' : '72,174,226';
+      ctx.strokeStyle = 'rgba(' + color + ',' + alpha + ')';
+      ctx.lineWidth = (line.group === 'mesh' ? 0.55 : 1.0) * dpr;
+      ctx.shadowColor = 'rgba(43,177,241,0.55)';
+      ctx.shadowBlur = line.group === 'mesh' ? 1 : 4;
+      ctx.stroke();
     }
-    points.sort((a, b) => a.z - b.z);
-    for (const point of points) {
-      ctx.beginPath(); ctx.arc(point.x, point.y, point.size * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${active ? 78 : 92},${active ? 139 : 151},${active ? 207 : 185},${Math.min(.92, point.alpha)})`;
+
+    const projected = hologram.points.map(project).sort((a, b) => a.z - b.z);
+    for (const point of projected) {
+      const shimmer = 0.78 + 0.22 * Math.sin(time * 0.0014 + point.phase);
+      const front = point.z > 0.03;
+      let alpha = front ? 0.42 + (point.z + 0.5) * 0.27 : 0.10;
+      if (point.group === 'face') alpha += 0.13;
+      if (point.group === 'eye-dot') alpha = 0.94;
+      if (point.group === 'shell-back') alpha *= 0.38;
+      alpha = Math.min(0.96, Math.max(0.055, alpha * shimmer + audio * 0.08));
+      const color = point.group === 'eye-dot' ? '163,244,255' :
+        point.group === 'face' || point.group === 'iris' ? '82,211,255' :
+        point.group === 'shell-back' ? '61,116,181' : '106,183,255';
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, Math.max(0.55, point.size * dpr * (0.68 + (point.z + 0.5) * 0.22)), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(' + color + ',' + alpha + ')';
+      ctx.shadowColor = 'rgba(54,184,255,0.72)';
+      ctx.shadowBlur = compact ? 3 : 5;
       ctx.fill();
     }
-    const glowRadius = baseRadius * (.58 + audio * .07);
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowRadius);
-    glow.addColorStop(0, `rgba(96,145,207,${.045 + audio * .08})`);
-    glow.addColorStop(1, 'rgba(96,145,207,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+
+    const scanY = cy + Math.sin(time * 0.00042) * scale * 0.68;
+    const beam = ctx.createLinearGradient(cx - scale * 0.75, scanY, cx + scale * 0.75, scanY);
+    beam.addColorStop(0, 'rgba(54,194,255,0)');
+    beam.addColorStop(0.5, 'rgba(76,220,255,' + (0.11 + audio * 0.13) + ')');
+    beam.addColorStop(1, 'rgba(54,194,255,0)');
+    ctx.strokeStyle = beam;
+    ctx.lineWidth = 1.1 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(cx - scale * 0.78, scanY);
+    ctx.lineTo(cx + scale * 0.78, scanY);
+    ctx.stroke();
+
+    if (!compact) {
+      ctx.fillStyle = 'rgba(123,216,255,0.68)';
+      ctx.font = (8 * dpr) + 'px "Segoe UI", sans-serif';
+      ctx.fillText('HOLOGRAPHIC LINK', 14 * dpr, height - 18 * dpr);
+      ctx.fillStyle = 'rgba(123,216,255,0.42)';
+      ctx.fillText(speaking ? 'VOICE OUTPUT' : listening ? 'VOICE INPUT' : 'STANDBY', width - 94 * dpr, height - 18 * dpr);
+    }
+  }
+
+  function drawVoiceCloud(time = 0) {
+    const overlayVisible = $('voiceOverlay')?.classList.contains('visible');
+    const welcome = $('welcomeBlock');
+    const welcomeVisible = state.page === 'chat' && welcome && !welcome.hidden;
+    if (!overlayVisible && !welcomeVisible) {
+      animationFrame = 0;
+      return;
+    }
+    if (!voiceCanvasStarted) {
+      seedHologram();
+      voiceCanvasStarted = true;
+    }
+    if (overlayVisible) drawHologramOnCanvas($('voiceCanvas'), time, false);
+    if (welcomeVisible) drawHologramOnCanvas($('welcomeAvatarCanvas'), time, true);
     animationFrame = requestAnimationFrame(drawVoiceCloud);
   }
+
   function startVoiceAnimation() {
-    if (!voiceCanvasStarted) { seedParticles(); voiceCanvasStarted = true; }
+    if (!voiceCanvasStarted) {
+      seedHologram();
+      voiceCanvasStarted = true;
+    }
     if (!animationFrame) animationFrame = requestAnimationFrame(drawVoiceCloud);
   }
 
@@ -623,6 +861,7 @@
       if (event.ctrlKey && event.key.toLowerCase() === 'k') { event.preventDefault(); focusSearch(); }
       if (event.key === 'Escape' && $('voiceOverlay').classList.contains('visible')) state.bridge?.closeVoiceMode();
     });
+    startVoiceAnimation();
     connectBridge();
   }
 

@@ -3,11 +3,11 @@ setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
-set "DIST_DIR=dist_dev4"
-set "WORK_DIR=build_dev4"
+set "DIST_DIR=dist_dev5"
+set "WORK_DIR=build_dev5"
 
 echo ============================================
-echo   OLEG DESKTOP 4.2.0-dev4 - WINDOWS BUILD
+echo   OLEG DESKTOP 4.2.0-dev5 - WINDOWS BUILD
 echo ============================================
 echo Project folder: %CD%
 echo Portable output: %DIST_DIR%\Олег

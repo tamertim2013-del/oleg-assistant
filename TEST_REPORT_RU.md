@@ -73,3 +73,16 @@
 
 ## Реальная интеграция Ollama
 - Реальная интеграция Ollama qwen3.5:4b: полный каталог из 47 инструментов (18 114 символов) дал валидированный исполняемый план; отдельный запрос вернул корректный tool_call calculate. Оба smoke test пройдены.
+
+
+## 4.2.0-dev5 — HUD-интерфейс и голографический аватар
+
+- Полный pytest: **168 passed, 2 skipped**.
+- Python compileall: успешно.
+- JavaScript node --check: успешно.
+- pip check: No broken requirements found.
+- Microsoft Edge UI smoke test: успешно; домашний и голосовой canvas содержат отрисованные пиксели, анимация меняется между кадрами, page errors = 0.
+- Desktop viewport: 1440×960; mobile viewport: 390×844; document scrollWidth совпадает с viewport width, боковая панель сворачивается до 72 px.
+- Проверены раздельные canvas главного экрана и голосового режима, а также наличие переключателя озвучивания ответов.
+- Проверка Edge выполнялась на подготовленной локальной копии HTML/CSS/JS без QWebChannel bridge; это smoke test визуальных ресурсов, а не замена отдельной проверки Qt WebEngine и физических аудиоустройств.
+- Сборка dev5 выполняется в отдельных каталогах build_dev5/dist_dev5; артефакты dev4 не перезаписываются.
