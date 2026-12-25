@@ -1,0 +1,84 @@
+from app.core.database import Database
+
+
+def test_new_schema_keeps_existing_notes_and_reminders(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    db = Database(db_path)
+    db.create_note("Старая заметка", "Старый текст")
+    reminder_id = db.create_task("Старое напоминание", None)
+
+    upgraded = Database(db_path)
+
+    assert upgraded.list_notes()[0]["title"] == "Старая заметка"
+    assert any(item["id"] == reminder_id for item in upgraded.list_tasks())
+    assert upgraded.list_memories() == []
+    assert upgraded.list_agent_tasks() == []
+
+
+def test_security_schema_is_additive_and_does_not_rewrite_existing_records(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    db = Database(db_path)
+    db.create_note("До обновления", "Содержимое заметки")
+    task_id = db.create_task("Старое напоминание", "2026-12-31T10:00:00+00:00")
+
+    upgraded = Database(db_path)
+    with upgraded.connection() as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+    assert "security_audit" in tables
+    assert "approval_requests" in tables
+    assert upgraded.list_notes()[0]["content"] == "Содержимое заметки"
+    assert any(row["id"] == task_id for row in upgraded.list_tasks())
+
+
+def test_recent_conversations_and_first_message_title(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    conversation_id = db.create_conversation()
+    db.add_message(conversation_id, "user", "Создай задачу на завтра")
+    db.title_conversation_from_first_message(conversation_id, "Создай задачу на завтра")
+
+    conversations = db.list_conversations()
+    assert conversations[0]["id"] == conversation_id
+    assert conversations[0]["title"] == "Создай задачу на завтра"
+
+
+def test_conversation_title_is_not_overwritten_after_first_message(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    conversation_id = db.create_conversation()
+    db.title_conversation_from_first_message(conversation_id, "Первое сообщение")
+    db.title_conversation_from_first_message(conversation_id, "Второе сообщение")
+    conversations = db.list_conversations()
+    assert conversations[0]["title"] == "Первое сообщение"
+
+
+def test_task_reminder_and_agent_task_crud(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task("До", None)
+    db.update_task(reminder_id, "После", "2026-12-20T09:00:00+05:00")
+    assert next(t for t in db.list_tasks() if t["id"] == reminder_id)["title"] == "После"
+    db.delete_task(reminder_id)
+    assert not any(t["id"] == reminder_id for t in db.list_tasks())
+
+    agent_id = db.create_agent_task("До", "Описание", "normal")
+    db.edit_agent_task(agent_id, "После", "Новое описание", "high")
+    edited = db.get_agent_task(agent_id)
+    assert edited["title"] == "После" and edited["priority"] == "high"
+    db.delete_agent_task(agent_id)
+    assert db.get_agent_task(agent_id) is None
+
+
+def test_note_and_memory_crud(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    note_id = db.create_note("Черновик", "Текст")
+    note = db.list_notes()[0]
+    db.update_note(note["id"], "Обновлено", "Новый текст")
+    assert db.list_notes()[0]["title"] == "Обновлено"
+    db.delete_note(note["id"])
+    assert db.list_notes() == []
+
+    memory_id = db.create_memory("Факт", "Значение")
+    db.update_memory(memory_id, "Изменено", "Другое", "projects", "oleg")
+    memory = db.list_memories()[0]
+    assert memory["title"] == "Изменено" and memory["category"] == "projects"
+    db.delete_memory(memory_id)
+    assert db.list_memories() == []

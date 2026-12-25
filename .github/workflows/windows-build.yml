@@ -1,0 +1,87 @@
+name: Oleg Windows x64 build
+
+on:
+  push:
+    branches:
+      - dev/4.2.0-dev5-hologram
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-voice.txt
+            requirements-automation.txt
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $inno = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6"
+          if (-not (Test-Path (Join-Path $inno "ISCC.exe"))) {
+            throw "Inno Setup compiler was not found."
+          }
+          $inno | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+          python -m pip install -r requirements-voice.txt
+          python -m pip install -r requirements-automation.txt
+
+      - name: Validate source and tests
+        run: |
+          python -m compileall -q app tests
+          node --check app/webui/app.js
+          python -m pip check
+          python -m pytest -q --tb=short
+
+      - name: Build portable application and installer
+        shell: cmd
+        run: |
+          set OLEG_NO_PAUSE=1
+          build_windows.bat
+
+      - name: Prepare release artifact and SHA-256
+        shell: pwsh
+        run: |
+          $installer = "installer/Oleg_Setup_4.2.0-dev5_x64_20261225.exe"
+          if (-not (Test-Path $installer)) { throw "Installer was not produced." }
+          New-Item -ItemType Directory -Force -Path "build-output" | Out-Null
+          Copy-Item $installer "build-output/"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+          $size = (Get-Item $installer).Length
+          @(
+            "Oleg 4.2.0-dev5 Windows x64"
+            "File: Oleg_Setup_4.2.0-dev5_x64_20261225.exe"
+            "Size: $size bytes"
+            "SHA-256: $hash"
+          ) | Set-Content "build-output/SHA256SUMS.txt" -Encoding utf8
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oleg-4.2.0-dev5-Windows-x64
+          path: build-output/*
+          if-no-files-found: error
+          retention-days: 30

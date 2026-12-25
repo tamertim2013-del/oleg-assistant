@@ -1,0 +1,53 @@
+﻿.venv/
+.build-venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+dist/
+build/
+app_data/
+user_data/
+browser-profile/
+.playwright/
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+*.log
+*.spec
+!oleg.spec
+
+# Isolated PyInstaller candidate build output
+build_candidate/
+dist_candidate/
+
+# Generated Windows installer
+installer/
+
+# Isolated dev3 PyInstaller output
+/build_dev3/
+/dist_dev3/
+
+# Isolated dev4 PyInstaller output
+/build_dev4/
+/dist_dev4/
+
+# Generated Windows installer output
+/installer_dev3/
+build_log.txt
+# Isolated 4.2.0-dev5 PyInstaller output
+/build_dev5/
+/dist_dev5/
+*.pid

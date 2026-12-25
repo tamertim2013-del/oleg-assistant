@@ -1,0 +1,412 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.core.database import Database
+from app.core.event_bus import EventBus
+from app.core.tool_registry import ToolExecutionError, ToolRegistry
+from app.core.security import SecurityManager
+
+
+class FakeTaskEngine:
+    def __init__(self, db):
+        self.db = db
+
+    def create_agent_task(self, title, description="", priority="normal", idempotency_key=None, max_retries=0):
+        return self.db.create_agent_task(title, description, priority, idempotency_key=idempotency_key,
+                                         max_retries=max_retries)
+
+    def start_agent_task(self, task_id):
+        task = self.db.get_agent_task(task_id)
+        if task["status"] not in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            raise ValueError("Cannot start")
+        self.db.update_agent_task(task_id, "running")
+
+    def save_checkpoint(self, task_id, key, data):
+        self.db.save_task_checkpoint(task_id, key, data)
+
+    def complete_agent_task(self, task_id):
+        self.db.update_agent_task(task_id, "completed")
+
+    def set_waiting_resource(self, task_id):
+        self.db.update_agent_task(task_id, "waiting_resource")
+
+    def set_waiting_approval(self, task_id):
+        self.db.update_agent_task(task_id, "waiting_approval")
+
+    def fail_agent_task(self, task_id, error):
+        self.db.update_agent_task(task_id, "failed", error_message=error)
+
+
+def make_tools(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    security = SecurityManager(db, bus, workspace_dir=workspace)
+    return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
+
+
+def test_create_and_search_note(tmp_path):
+    db, tools = make_tools(tmp_path)
+    created = tools.execute("create_note", {"title": "План", "content": "Подготовить тест Олега"},
+                            correlation_id="c1", call_index=1)
+    found = tools.execute("search_notes", {"query": "тест Олега"}, correlation_id="c1", call_index=2)
+    assert created["success"] is True
+    assert found["count"] == 1
+    assert found["notes"][0]["title"] == "План"
+
+
+def test_calculator_is_arithmetic_only(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    result = tools.execute("calculate", {"expression": "(12 + 8) * 3"},
+                           correlation_id="c1", call_index=1)
+    assert result["result"] == 60
+    with pytest.raises(ToolExecutionError):
+        tools.execute("calculate", {"expression": "__import__('os').system('whoami')"},
+                      correlation_id="c1", call_index=2)
+
+
+def test_create_agent_task_is_idempotent_per_call(tmp_path):
+    db, tools = make_tools(tmp_path)
+    first = tools.execute("create_agent_task", {"title": "Проверить сборку"},
+                          correlation_id="c1", call_index=1)
+    second = tools.execute("create_agent_task", {"title": "Проверить сборку"},
+                           correlation_id="c1", call_index=1)
+    assert first["task_id"] == second["task_id"]
+    assert len(db.list_agent_tasks()) == 1
+
+
+def test_create_reminder_requires_future_offset_datetime(tmp_path):
+    db, tools = make_tools(tmp_path)
+    due = (datetime.now().astimezone() + timedelta(hours=2)).isoformat()
+    result = tools.execute("create_reminder", {"title": "Проверить задачу", "due_at": due},
+                           correlation_id="c1", call_index=1)
+    assert result["success"] is True
+    assert db.list_tasks()[0]["title"] == "Проверить задачу"
+    with pytest.raises(ToolExecutionError):
+        tools.execute("create_reminder", {"title": "Без часового пояса", "due_at": "2026-12-31T10:00:00"},
+                      correlation_id="c1", call_index=2)
+
+
+def test_tool_calls_are_written_to_security_audit_without_note_contents(tmp_path):
+    db, tools = make_tools(tmp_path)
+    tools.execute("create_note", {"title": "Private title", "content": "VERY PRIVATE BODY"},
+                  correlation_id="audit-1", call_index=1)
+    audit = db.list_security_audit()
+    assert any(item["resource"] == "create_note" and item["decision"] == "allowed" for item in audit)
+    assert "VERY PRIVATE BODY" not in str(audit)
+
+
+def test_unregistered_tool_is_denied_and_audited(tmp_path):
+    db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="не зарегистрирован"):
+        tools.execute("run_shell", {"command": "whoami"}, correlation_id="blocked", call_index=1)
+    entries = db.list_security_audit()
+    assert entries[0]["decision"] == "denied"
+    assert entries[0]["resource"] == "run_shell"
+
+
+def test_every_registered_tool_has_an_explicit_security_policy(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert {
+        "open_application", "open_known_folder", "open_path", "open_url",
+        "list_windows", "focus_window", "minimize_window", "maximize_window", "restore_window",
+    } <= names
+
+
+def test_new_automation_tools_have_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "inspect_window_controls", "set_desktop_text", "activate_desktop_control",
+        "open_controlled_browser", "navigate_controlled_browser", "inspect_controlled_browser_page",
+        "list_controlled_browser_elements", "fill_controlled_browser_field",
+        "click_controlled_browser_link", "click_controlled_browser_button",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["activate_desktop_control"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["click_controlled_browser_button"]["risk"] == "dangerous"
+
+
+def test_dangerous_ui_activation_requires_approval_before_adapter_is_called(tmp_path):
+    db, tools = make_tools(tmp_path)
+
+    class FakeAutomation:
+        called = False
+
+        def activate_control(self, *args):
+            self.called = True
+            return {"success": True}
+
+        class browser:
+            pass
+
+    fake = FakeAutomation()
+    tools.automation = fake
+    result = tools.execute(
+        "activate_desktop_control", {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="ui-click-test", call_index=1,
+    )
+    assert result["status"] == "approval_required"
+    assert fake.called is False
+    assert db.list_approval_requests("pending", 10)
+
+
+def test_browser_fill_tool_does_not_log_entered_value(tmp_path):
+    db, tools = make_tools(tmp_path)
+
+    class FakeBrowser:
+        def fill(self, label, value):
+            return {"success": True, "field": label, "characters": len(value),
+                    "message": "Текст введён. Форма не отправлялась."}
+
+    class FakeAutomation:
+        browser = FakeBrowser()
+
+    tools.automation = FakeAutomation()
+    tools.execute("fill_controlled_browser_field", {"label": "Поиск", "value": "PRIVATE VALUE"},
+                  correlation_id="browser-fill", call_index=1)
+    assert "PRIVATE VALUE" not in str(db.list_security_audit())
+
+
+def test_browser_button_click_is_approval_gated(tmp_path):
+    db, tools = make_tools(tmp_path)
+
+    class FakeBrowser:
+        called = False
+
+        def click_button(self, name):
+            self.called = True
+            return {"success": True, "button": name}
+
+    class FakeAutomation:
+        browser = FakeBrowser()
+
+    fake = FakeAutomation()
+    tools.automation = fake
+    result = tools.execute(
+        "click_controlled_browser_button", {"button_name": "Отправить"},
+        correlation_id="browser-button-test", call_index=1,
+    )
+    assert result["status"] == "approval_required"
+    assert fake.browser.called is False
+
+
+def test_figma_tools_have_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "figma_engine_status", "figma_rest_get_file", "figma_get_document_summary",
+        "figma_create_frame", "figma_create_text", "figma_create_rectangle",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["figma_get_document_summary"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["figma_create_frame"]["risk"] == "sensitive"
+
+
+def test_file_tools_are_registered_with_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert {"create_directory", "write_file"} <= names
+    assert {"create_directory", "write_file"} <= set(SecurityManager.TOOL_POLICIES)
+
+
+
+def test_agent_core_and_workspace_tools_have_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "create_agent_plan", "inspect_agent_plan", "execute_agent_plan",
+        "list_workspace_files", "read_workspace_file", "search_workspace_text",
+        "check_python_syntax", "workspace_git_status", "workspace_git_diff",
+        "run_workspace_tests", "get_workspace_directory", "set_workspace_directory",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["run_workspace_tests"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["execute_agent_plan"]["risk"] == "sensitive"
+
+
+def test_agent_plan_is_persisted_inspected_and_executed_through_registry(tmp_path):
+    db, tools = make_tools(tmp_path)
+    created = tools.execute(
+        "create_agent_plan",
+        {"title": "Проверить план", "goal": "Вычислить 6 на 7", "steps": [
+            {"tool": "calculate", "arguments": {"expression": "6*7"}, "label": "Вычисление"}
+        ]},
+        correlation_id="plan-create", call_index=1,
+    )
+    task_id = created["task_id"]
+    assert created["success"] is True
+    assert created["status"] == "created"
+
+    inspected = tools.execute(
+        "inspect_agent_plan", {"task_id": task_id},
+        correlation_id="plan-inspect", call_index=1,
+    )
+    assert inspected["status"] == "created"
+    assert inspected["steps"][0]["status"] == "pending"
+
+    executed = tools.execute(
+        "execute_agent_plan", {"task_id": task_id},
+        correlation_id="plan-execute", call_index=1,
+    )
+    assert executed["success"] is True
+    assert executed["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+
+    listed = tools.execute("list_agent_tasks", {}, correlation_id="plan-list", call_index=1)
+    assert listed["tasks"][0]["task_id"] == task_id
+    assert tools.orchestrator.inspect_plan(task_id)["steps"][0]["status"] == "completed"
+
+
+def test_agent_plan_rejects_nested_plan_management_tools(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ValueError, match="вложенное управление планами"):
+        tools.execute(
+            "create_agent_plan",
+            {"title": "Вложенный план", "goal": "Не допускать рекурсию", "steps": [
+                {"tool": "execute_agent_plan", "arguments": {"task_id": "not-a-real-id"}}
+            ]},
+            correlation_id="nested-plan", call_index=1,
+        )
+
+
+def test_workspace_read_tool_is_scoped_and_redacts_secrets(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    workspace = tools.security.workspace_dir
+    (workspace / "app.py").write_text('API_KEY = "secret-value-should-not-leak"\nVALUE = 3\n', encoding="utf-8")
+    result = tools.execute(
+        "read_workspace_file", {"path": "app.py"},
+        correlation_id="workspace-read", call_index=1,
+    )
+    assert result["success"] is True
+    assert "secret-value-should-not-leak" not in result["content"]
+    assert "[СКРЫТО]" in result["content"]
+    with pytest.raises(ValueError):
+        tools.execute(
+            "read_workspace_file", {"path": "../outside.txt"},
+            correlation_id="workspace-traversal", call_index=1,
+        )
+
+
+def test_workspace_test_runner_requires_approval_before_running_code(tmp_path):
+    db, tools = make_tools(tmp_path)
+    result = tools.execute(
+        "run_workspace_tests", {"path": ".", "timeout_seconds": 30},
+        correlation_id="workspace-tests-approval", call_index=1,
+    )
+    assert result["success"] is False
+    assert result["status"] == "approval_required"
+    assert db.list_approval_requests("pending", 10)
+
+
+
+def test_agent_plan_pauses_for_dangerous_step_and_resumes_after_approval(tmp_path):
+    db, tools = make_tools(tmp_path)
+
+    class FakeAutomation:
+        called = False
+
+        def activate_control(self, window_title, control_id):
+            self.called = True
+            return {"success": True, "window_title": window_title, "control_id": control_id}
+
+    fake = FakeAutomation()
+    tools.automation = fake
+    created = tools.execute(
+        "create_agent_plan",
+        {"title": "Подтверждаемое действие", "goal": "Проверить паузу и продолжение", "steps": [
+            {"tool": "activate_desktop_control",
+             "arguments": {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+             "label": "Нажать элемент после подтверждения"}
+        ]},
+        correlation_id="approval-plan-create", call_index=1,
+    )
+    task_id = created["task_id"]
+
+    paused = tools.execute(
+        "execute_agent_plan", {"task_id": task_id},
+        correlation_id="approval-plan-run-1", call_index=1,
+    )
+    assert paused["status"] == "waiting_approval"
+    assert fake.called is False
+    assert db.get_agent_task(task_id)["status"] == "waiting_approval"
+    assert tools.orchestrator.inspect_plan(task_id)["steps"][0]["status"] == "waiting_approval"
+
+    assert tools.security.resolve_approval(paused["approval_id"], True) is True
+    resumed = tools.execute(
+        "execute_agent_plan", {"task_id": task_id},
+        correlation_id="approval-plan-run-2", call_index=1,
+    )
+    assert resumed["success"] is True
+    assert resumed["status"] == "completed"
+    assert fake.called is True
+    assert db.get_agent_task(task_id)["status"] == "completed"
+
+
+
+def test_workspace_test_runner_runs_only_after_approval_and_uses_temp_profile(tmp_path):
+    db, tools = make_tools(tmp_path)
+    workspace = tools.security.workspace_dir
+    tests_dir = workspace / "tests"
+    tests_dir.mkdir(parents=True, exist_ok=True)
+    (tests_dir / "test_sandbox.py").write_text(
+        "import os\n"
+        "def test_profile_is_isolated():\n"
+        "    assert 'OlegWorkspaceTests_' in os.environ['LOCALAPPDATA']\n"
+        "    assert 'OlegWorkspaceTests_' in os.environ['USERPROFILE']\n",
+        encoding="utf-8",
+    )
+
+    first = tools.execute(
+        "run_workspace_tests", {"path": ".", "timeout_seconds": 30},
+        correlation_id="approved-workspace-tests", call_index=1,
+    )
+    assert first["status"] == "approval_required"
+    assert first["success"] is False
+
+    assert tools.security.resolve_approval(first["approval_id"], True) is True
+    second = tools.execute(
+        "run_workspace_tests", {"path": ".", "timeout_seconds": 30},
+        correlation_id="approved-workspace-tests", call_index=1,
+    )
+    assert second["success"] is True
+    assert second["sandboxed_profile"] is True
+    assert "1 passed" in second["output"]
+    assert not (workspace / ".pytest_cache").exists()
+    assert not list(workspace.rglob("__pycache__"))
+
+
+
+def test_workspace_directory_change_requires_approval_and_updates_scope(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    original = tools.security.workspace_dir
+    new_workspace = tmp_path / "approved-project-root"
+    first = tools.execute(
+        "set_workspace_directory", {"path": str(new_workspace)},
+        correlation_id="workspace-change", call_index=1,
+    )
+    assert first["status"] == "approval_required"
+    assert tools.security.workspace_dir == original
+
+    assert tools.security.resolve_approval(first["approval_id"], True) is True
+    second = tools.execute(
+        "set_workspace_directory", {"path": str(new_workspace)},
+        correlation_id="workspace-change", call_index=1,
+    )
+    assert second["success"] is True
+    assert tools.security.workspace_dir == new_workspace.resolve()
+    current = tools.execute("get_workspace_directory", {}, correlation_id="workspace-get", call_index=1)
+    assert current["workspace_directory"] == str(new_workspace.resolve())

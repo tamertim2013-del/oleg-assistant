@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from app.core.database import Database
+from app.core.event_bus import AppEvent, EventBus
+
+
+class TaskEngine(QObject):
+    """Планировщик напоминаний и безопасный фундамент DAG-задач агента."""
+
+    reminder_due = Signal(str, str)
+    agent_tasks_changed = Signal()
+
+    ALLOWED_TRANSITIONS = {
+        "created": {"scheduled", "running", "waiting_dependency", "waiting_approval", "cancelled"},
+        "scheduled": {"running", "waiting_dependency", "waiting_resource", "waiting_approval", "cancelled"},
+        "running": {"waiting_resource", "waiting_approval", "completed", "failed", "cancelled"},
+        "waiting_resource": {"scheduled", "running", "cancelled"},
+        "waiting_approval": {"scheduled", "running", "cancelled"},
+        "waiting_dependency": {"scheduled", "running", "cancelled"},
+        "failed": {"scheduled", "running", "cancelled"},
+        "completed": set(),
+        "cancelled": set(),
+    }
+
+    def __init__(self, db: Database, event_bus: EventBus) -> None:
+        super().__init__()
+        self.db = db
+        self.event_bus = event_bus
+        self._timer = QTimer(self)
+        self._timer.setInterval(15000)
+        self._timer.timeout.connect(self.check_due_tasks)
+        self._timer.start()
+        recovered = self.db.recover_interrupted_agent_tasks()
+        for task_id in recovered:
+            self._emit("agent_task.recovered", {"task_id": task_id, "note": "Требуется безопасное возобновление."})
+
+    def _emit(self, event_type: str, payload: dict, priority: str = "normal") -> None:
+        self.event_bus.publish(AppEvent(event_type, "task_engine", payload, priority))
+
+    # Existing reminders
+    def check_due_tasks(self) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        for task in self.db.get_due_tasks(now):
+            self.db.complete_task(task["id"])
+            event = AppEvent("task.reminder_due", "task_engine", {"task_id": task["id"], "title": task["title"]}, "high")
+            self.event_bus.publish(event)
+            self.reminder_due.emit(task["id"], task["title"])
+
+    # Agent tasks / DAG
+    def create_agent_task(
+        self, title: str, description: str = "", priority: str = "normal",
+        dependencies: list[str] | None = None, idempotency_key: str | None = None,
+        max_retries: int = 3,
+    ) -> str:
+        if not title.strip():
+            raise ValueError("Название задачи не может быть пустым.")
+        task_key = idempotency_key or str(uuid4())
+        existing = self.db.get_agent_task_by_idempotency_key(task_key)
+        if existing:
+            return existing["id"]
+        for dependency_id in dependencies or []:
+            if not self.db.get_agent_task(dependency_id):
+                raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
+        task_id = self.db.create_agent_task(
+            title.strip(), description.strip(), priority,
+            idempotency_key=task_key, max_retries=max_retries,
+        )
+        for dependency_id in dependencies or []:
+            self.add_task_dependency(task_id, dependency_id)
+        all_dependencies = self.db.get_task_dependencies(task_id)
+        status = "waiting_dependency" if all_dependencies and not self.db.dependencies_completed(task_id) else "created"
+        current = self.db.get_agent_task(task_id)
+        if current and current["status"] == "created" and status != "created":
+            self.db.update_agent_task(task_id, status)
+        self._emit("agent_task.created", {"task_id": task_id, "title": title, "dependencies": all_dependencies})
+        self.agent_tasks_changed.emit()
+        return task_id
+
+    def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
+        if not self.db.get_agent_task(task_id):
+            raise ValueError(f"Задача не найдена: {task_id}")
+        if not self.db.get_agent_task(depends_on_task_id):
+            raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
+        if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
+            raise ValueError("Зависимости образуют цикл. Создать такую связь нельзя.")
+        self.db.add_task_dependency(task_id, depends_on_task_id)
+        task = self._require_task(task_id)
+        if not self.db.dependencies_completed(task_id) and task["status"] == "created":
+            self.db.update_agent_task(task_id, "waiting_dependency")
+        self._emit("agent_task.dependency_added", {
+            "task_id": task_id, "depends_on_task_id": depends_on_task_id,
+        })
+        self.agent_tasks_changed.emit()
+
+    def _has_path(self, start_id: str, target_id: str) -> bool:
+        """Проверяет, существует ли путь start -> ... -> target в DAG зависимостей."""
+        visited: set[str] = set()
+        stack = [start_id]
+        while stack:
+            current = stack.pop()
+            if current == target_id:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            stack.extend(self.db.get_task_dependencies(current))
+        return False
+
+    def start_agent_task(self, task_id: str) -> None:
+        task = self._require_task(task_id)
+        retry_at = task.get("next_retry_at")
+        if retry_at:
+            retry_datetime = datetime.fromisoformat(retry_at)
+            if datetime.now(timezone.utc) < retry_datetime:
+                raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
+        if not self.db.dependencies_completed(task_id):
+            self.db.update_agent_task(task_id, "waiting_dependency")
+            self.agent_tasks_changed.emit()
+            raise ValueError("Сначала должны завершиться все зависимые задачи.")
+        self._transition(task, "running")
+
+    def complete_agent_task(self, task_id: str) -> None:
+        task = self._require_task(task_id)
+        self._transition(task, "completed")
+        self._unlock_dependents(task_id)
+
+    def cancel_agent_task(self, task_id: str) -> None:
+        task = self._require_task(task_id)
+        self._transition(task, "cancelled")
+
+    def set_waiting_approval(self, task_id: str) -> None:
+        task = self._require_task(task_id)
+        self._transition(task, "waiting_approval", priority="high")
+
+    def set_waiting_resource(self, task_id: str) -> None:
+        task = self._require_task(task_id)
+        self._transition(task, "waiting_resource")
+
+    def fail_agent_task(self, task_id: str, error_message: str) -> None:
+        task = self._require_task(task_id)
+        if task["status"] != "running":
+            raise ValueError("Ошибка можно зафиксировать только у выполняющейся задачи.")
+        next_retry = None
+        next_status = "failed"
+        if task["retry_count"] < task["max_retries"]:
+            delay_seconds = min(3600, 2 ** (task["retry_count"] + 1) * 15)
+            next_retry = (datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)).isoformat()
+            next_status = "scheduled"
+        self.db.update_agent_task(
+            task_id, next_status, error_message=error_message,
+            next_retry_at=next_retry, increment_retry=True,
+        )
+        self._emit("agent_task.failed" if next_status == "failed" else "agent_task.retry_scheduled",
+                   {"task_id": task_id, "error": error_message, "next_retry_at": next_retry}, "high")
+        self.agent_tasks_changed.emit()
+
+    def save_checkpoint(self, task_id: str, key: str, data: dict) -> None:
+        task = self._require_task(task_id)
+        if task["status"] != "running":
+            raise ValueError("Чекпоинт можно сохранить только для выполняющейся задачи.")
+        self.db.save_task_checkpoint(task_id, key, data)
+        self._emit("agent_task.checkpoint_saved", {"task_id": task_id, "checkpoint": key})
+
+    def _require_task(self, task_id: str) -> dict:
+        task = self.db.get_agent_task(task_id)
+        if not task:
+            raise ValueError("Задача не найдена.")
+        return task
+
+    def _transition(self, task: dict, target: str, priority: str = "normal") -> None:
+        current = task["status"]
+        if target not in self.ALLOWED_TRANSITIONS.get(current, set()):
+            raise ValueError(f"Недопустимый переход задачи: {current} → {target}.")
+        self.db.update_agent_task(task["id"], target)
+        self._emit(f"agent_task.{target}", {"task_id": task["id"], "title": task["title"]}, priority)
+        self.agent_tasks_changed.emit()
+
+    def _unlock_dependents(self, completed_task_id: str) -> None:
+        for task in self.db.list_agent_tasks():
+            if task["status"] == "waiting_dependency" and completed_task_id in self.db.get_task_dependencies(task["id"]):
+                if self.db.dependencies_completed(task["id"]):
+                    self.db.update_agent_task(task["id"], "scheduled")
+                    self._emit("agent_task.dependencies_satisfied", {"task_id": task["id"]})
+        self.agent_tasks_changed.emit()

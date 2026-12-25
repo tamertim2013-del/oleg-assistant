@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src qrc:; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Олег — рабочее пространство</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-row">
+      <div class="brand-mark"><span>О</span></div>
+      <div class="brand-copy"><strong>Олег</strong><small>PERSONAL AI WORKSPACE</small></div>
+      <button class="icon-btn sidebar-collapse" id="sidebarCollapse" title="Свернуть панель" aria-label="Свернуть панель"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h10M4 19h16M17 9l-3 3 3 3"/></svg></button>
+    </div>
+
+    <button class="new-task-btn" id="newChatBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Новая задача</span><kbd>Ctrl N</kbd></button>
+    <button class="side-action" id="searchBtn"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg><span>Поиск</span><kbd>Ctrl K</kbd></button>
+    <input class="sidebar-search-input" id="sidebarSearch" placeholder="Найти диалог…" aria-label="Поиск диалогов" hidden>
+
+    <div class="side-section-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+    <nav class="nav-list" aria-label="Разделы">
+      <button class="nav-item active" data-page="chat"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-4A7.5 7.5 0 1 1 20 11.5Z"/></svg><span>Агент-сессии</span></button>
+      <button class="nav-item" data-page="tasks"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg><span>Задачи</span><span class="nav-count" id="taskCount">0</span></button>
+      <button class="nav-item" data-page="reminders"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg><span>Напоминания</span></button>
+      <button class="nav-item" data-page="library"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5zM4 6h16M8 9h8M8 13h7"/></svg><span>Библиотека</span></button>
+    </nav>
+
+    <div class="side-section-label section-spaced">ПОСЛЕДНИЕ СЕССИИ</div>
+    <div class="conversation-list" id="conversationList"></div>
+
+    <div class="side-section-label section-spaced">МАТЕРИАЛЫ И ПАМЯТЬ</div>
+    <nav class="nav-list">
+      <button class="nav-item" data-page="notes"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg><span>Заметки</span></button>
+      <button class="nav-item" data-page="memory"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-5 2 3 3 0 0 0 0 5 3 3 0 0 0 2 5 3 3 0 0 0 5 3M15 4a3 3 0 0 1 5 2 3 3 0 0 1 0 5 3 3 0 0 1-2 5 3 3 0 0 1-5 3M12 3v18M8 9h4m4 4h-4"/></svg><span>Память Олега</span></button>
+      <button class="nav-item" data-page="activity"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h17M7 15l4-4 3 2 6-7"/></svg><span>История действий</span></button>
+      <button class="nav-item" data-page="security"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 7.7 7.5 9.5 4.3-1.8 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg><span>Безопасность</span></button>
+    </nav>
+
+    <div class="side-section-label section-spaced">АГЕНТ И ИНСТРУМЕНТЫ</div>
+    <nav class="nav-list">
+      <button class="nav-item" data-page="tools"><svg viewBox="0 0 24 24"><path d="m14 7 3-3 3 3-3 3M4 20l9-9M5 5l4-1 3 3-1 4-4 1-3-3zM14 14l5 5"/></svg><span>Инструменты</span></button>
+      <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M5.6 5.6l3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5"/><circle cx="12" cy="12" r="3"/></svg><span>Скиллы и плагины</span></button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="local-status"><span class="status-dot"></span><div><strong>Локальное ядро</strong><small id="sidebarStatus">Ollama · GigaAM v4</small></div></div>
+      <button class="profile-button" id="settingsBtn"><div class="profile-avatar">Т</div><div class="profile-copy"><strong>Профиль пользователя</strong><small>Настройки Олега</small></div><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="breadcrumbs"><span id="workspaceName">Личное пространство</span><span class="crumb-sep">/</span><strong id="pageHeading">Агент-сессии</strong></div>
+      <div class="topbar-actions">
+        <div class="connection-pill" id="connectionPill"><span class="status-dot"></span><span>Локально</span></div>
+        <select class="model-select" id="modelSelect" aria-label="Модель"><option>Загрузка моделей…</option></select>
+        <button class="icon-btn" id="speechToggleBtn" title="Озвучивание ответов выключено" aria-label="Включить озвучивание ответов" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path d="M16 9a5 5 0 0 1 0 6M18.5 6.5a9 9 0 0 1 0 11"/></svg></button>
+        <button class="icon-btn" id="speechStopBtn" title="Остановить озвучивание" aria-label="Остановить озвучивание" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+        <button class="icon-btn" id="topRefresh" title="Обновить состояние" aria-label="Обновить"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/></svg></button>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <section class="content-column" id="contentColumn">
+        <section class="page-view active" id="page-chat">
+          <div class="chat-scroll" id="chatScroll">
+            <div class="welcome-block" id="welcomeBlock">
+              <div class="welcome-hero">
+                <div class="welcome-copy">
+                  <div class="welcome-kicker"><span class="sparkle">✦</span> OLEG · AUTONOMOUS INTELLIGENCE</div>
+                  <h1>Система готова.<br><em>Что поручим сегодня?</em></h1>
+                  <p>Опиши желаемый результат. Олег спланирует работу, подключит инструменты и проверит каждый выполненный шаг.</p>
+                  <div class="welcome-system-line"><span class="status-dot"></span><span>ЛОКАЛЬНОЕ ЯДРО АКТИВНО</span><i>SECURE CHANNEL · 4.2</i></div>
+                </div>
+                <div class="welcome-hologram" aria-label="Объёмная голограмма Олега">
+                  <div class="holo-orbit holo-orbit-a"></div>
+                  <div class="holo-orbit holo-orbit-b"></div>
+                  <canvas id="welcomeAvatarCanvas" width="520" height="520" aria-hidden="true"></canvas>
+                  <div class="holo-caption"><span></span> OLEG / ONLINE</div>
+                  <div class="holo-coordinate">AI CORE · LOCAL INSTANCE</div>
+                </div>
+              </div>
+              <div class="suggestion-grid">
+                <button class="suggestion-card" data-prompt="Открой браузер и найди информацию по моей задаче"><span class="suggestion-icon blue">⌕</span><strong>Исследовать тему</strong><small>Найти, сравнить и структурировать информацию</small></button>
+                <button class="suggestion-card" data-prompt="Помоги организовать файлы в рабочей папке"><span class="suggestion-icon violet">▤</span><strong>Разобрать файлы</strong><small>Проанализировать и организовать материалы</small></button>
+                <button class="suggestion-card" data-prompt="Создай план выполнения моего проекта"><span class="suggestion-icon amber">◫</span><strong>Составить план</strong><small>Разбить большую работу на понятные этапы</small></button>
+                <button class="suggestion-card" data-prompt="Покажи мои активные задачи и напоминания"><span class="suggestion-icon green">✓</span><strong>Проверить задачи</strong><small>Посмотреть текущую работу и сроки</small></button>
+              </div>
+            </div>
+            <div class="messages" id="messages" aria-live="polite"></div>
+            <div class="working-indicator" id="workingIndicator" hidden><span class="spinner"></span><span>Олег работает над запросом…</span></div>
+          </div>
+          <div class="composer-area">
+            <div class="composer" id="composer">
+              <textarea id="messageInput" rows="1" placeholder="Сообщение Олегу · /план для многоэтапной задачи" aria-label="Сообщение Олегу"></textarea>
+              <div class="composer-toolbar">
+                <div class="composer-left">
+                  <button class="composer-icon" id="quickToolsBtn" title="Быстрые действия" aria-label="Быстрые действия"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+                  <span class="composer-hint">Enter — отправить · Shift+Enter — новая строка</span>
+                </div>
+                <div class="composer-right">
+                  <button class="composer-icon mic-action" id="voiceBtn" title="Голосовой режим" aria-label="Голосовой режим"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg></button>
+                  <button class="send-button" id="sendBtn" aria-label="Отправить сообщение" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <p class="composer-disclaimer">Олег может ошибаться. Проверяй важные действия и результаты.</p>
+          </div>
+        </section>
+
+        <section class="page-view" id="page-tasks"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h1>Задачи</h1><p>Канбан-доска: перемещай задачи по этапам, редактируй и удаляй.</p></div><button class="primary-action" id="createAgentTaskBtn">＋ Создать задачу</button></div><div class="kanban-board" id="tasksList"></div></div></section>
+        <section class="page-view" id="page-reminders"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСПИСАНИЕ</span><h1>Напоминания</h1><p>Локальные напоминания и запланированные действия.</p></div><button class="primary-action" id="createReminderBtn">＋ Создать напоминание</button></div><div class="data-list" id="remindersList"></div></div></section>
+        <section class="page-view" id="page-library"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Библиотека</h1><p>Заметки, память и результаты работы Олега в одном месте.</p></div><div class="library-cards"><button data-page="notes" class="library-card"><span>▤</span><strong>Заметки</strong><small>Сохранённые записи и идеи</small></button><button data-page="memory" class="library-card"><span>✧</span><strong>Память Олега</strong><small>Факты и контекст о проектах</small></button><button data-page="activity" class="library-card"><span>↗</span><strong>История действий</strong><small>События и ход выполнения</small></button></div></div></section>
+        <section class="page-view" id="page-notes"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Заметки</h1><p>Твои локально сохранённые заметки.</p></div><div class="data-list" id="notesList"></div></div></section>
+        <section class="page-view" id="page-memory"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">КОНТЕКСТ</span><h1>Память Олега</h1><p>Информация, которую Олег сохраняет по твоей команде.</p></div><button class="primary-action" id="createMemoryBtn">＋ Добавить запись</button></div><div class="data-list" id="memoryList"></div></div></section>
+        <section class="page-view" id="page-activity"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">ПРОЗРАЧНОСТЬ</span><h1>История действий</h1><p>Журнал событий, планов и результатов выполнения.</p></div><div class="data-list" id="activityList"></div></div></section>
+        <section class="page-view" id="page-security"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">КОНТРОЛЬ</span><h1>Безопасность</h1><p>Решения Security Manager и ожидающие подтверждения.</p></div><div class="security-summary" id="securitySummary"></div><div class="data-list" id="securityList"></div></div></section>
+        <section class="page-view" id="page-tools"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">АГЕНТ</span><h1>Инструменты</h1><p>Встроенные инструменты и пользовательский каталог. Записи каталога — метаданные, не исполняемые плагины.</p></div><button class="primary-action" id="createToolBtn">＋ Добавить</button></div><div class="tool-grid" id="toolGrid"></div></div></section>
+        <section class="page-view" id="page-skills"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСШИРЕНИЯ</span><h1>Скиллы и плагины</h1><p>Каталог расширений. Сейчас это записи-описания; установка и запуск сторонних пакетов требуют отдельного менеджера.</p></div><button class="primary-action" id="createExtensionBtn">＋ Добавить</button></div><div class="data-list" id="extensionsList"></div></div></section>
+      </section>
+
+      <aside class="inspector" id="inspector">
+        <div class="inspector-head"><div><span class="page-eyebrow">ПАНЕЛЬ АГЕНТА</span><h2>Ход работы</h2></div><button class="icon-btn subtle" id="inspectorRefresh" title="Обновить"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/></svg></button></div>
+        <div class="inspector-card run-card"><div class="card-heading"><span class="live-indicator"></span><strong id="runStatusTitle">Готов к работе</strong></div><p id="runStatusText">Опиши задачу — Олег подготовит план и выберет подходящие инструменты.</p><div class="run-steps" id="runSteps"><div class="run-step muted"><i>1</i><span>Анализ запроса</span></div><div class="run-step muted"><i>2</i><span>Выбор инструментов</span></div><div class="run-step muted"><i>3</i><span>Проверка результата</span></div></div></div>
+        <div class="inspector-section"><div class="inspector-section-title"><strong>Последние задачи</strong><button class="text-button" data-page="tasks">Все</button></div><div id="recentTasks" class="mini-list"></div></div>
+        <div class="inspector-section"><div class="inspector-section-title"><strong>Среда выполнения</strong></div><div class="runtime-list"><div><span class="runtime-icon">◈</span><span>Языковая модель</span><b id="runtimeModel">Ollama</b></div><div><span class="runtime-icon">◌</span><span>Распознавание речи</span><b>GigaAM v4</b></div><div><span class="runtime-icon">⌘</span><span>Память</span><b>SQLite</b></div><div><span class="runtime-icon">◉</span><span>Безопасность</span><b>Активна</b></div></div></div>
+        <div class="inspector-foot"><span class="status-dot"></span><span>Данные остаются на этом компьютере</span></div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div class="voice-overlay" id="voiceOverlay" aria-hidden="true">
+  <header class="voice-top"><button class="voice-back" id="voiceBack"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg><span>Вернуться к рабочему пространству</span></button><span class="voice-mode-tag">ГОЛОСОВОЙ РЕЖИМ</span></header>
+  <div class="voice-content">
+    <div class="voice-copy"><span class="page-eyebrow">ОЛЕГ · ЛОКАЛЬНЫЙ ГОЛОСОВОЙ КАНАЛ</span><h1 id="voiceTitle">Я слушаю</h1><p id="voiceSubtitle">Микрофон включится автоматически. Запись завершится после короткой паузы.</p></div>
+    <div class="voice-orb-wrap" id="voiceOrbWrap" role="button" tabindex="0" aria-label="Показать или скрыть расшифровку разговора" aria-pressed="false" title="Нажми, чтобы показать расшифровку"><canvas id="voiceCanvas" width="760" height="520"></canvas><div class="voice-orb-caption" id="voiceOrbCaption">Готов к разговору · нажми на облако, чтобы открыть текст</div></div>
+    <div class="voice-transcript" id="voiceTranscript" aria-live="polite"><div class="transcript-label">РАСШИФРОВКА РАЗГОВОРА</div><div class="transcript-body" id="voiceTranscriptMessages"><p class="transcript-empty">Здесь появится расшифровка диалога.</p></div></div>
+    <div class="voice-controls"><button class="voice-control secondary" id="transcriptToggle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></svg><span>Текст</span></button><button class="voice-control mic-control" id="voiceRecordBtn"><span class="mic-pulse"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg></span><span id="voiceRecordLabel">Начать говорить</span></button><button class="voice-control secondary" id="voiceEndBtn"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Завершить</span></button></div>
+    <div class="voice-local-note"><span class="status-dot"></span> GigaAM v4 · локальное распознавание · озвучивание ответов управляется переключателем</div>
+    <select class="voice-model-select" id="voiceModelSelect"><option value="gigaam">GigaAM v4 · основной</option><option value="whisper-small">Whisper Small · резервный вручную</option></select>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+</body>
+</html>
