@@ -51,14 +51,24 @@ if errorlevel 1 goto fail
 
 if not exist "%DIST_DIR%\Олег\Олег.exe" goto fail
 
+set "ISCC_EXE="
 where ISCC >nul 2>&1
-if errorlevel 1 goto no_inno_setup
-ISCC Oleg_Setup.iss
-if errorlevel 1 goto fail
+if not errorlevel 1 set "ISCC_EXE=ISCC"
+if defined ISCC_EXE goto build_installer
+if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" set "ISCC_EXE=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+if defined ISCC_EXE goto build_installer
+if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC_EXE=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if defined ISCC_EXE goto build_installer
+if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC_EXE=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if defined ISCC_EXE goto build_installer
+
+echo Inno Setup not found. Portable folder is ready; installer step skipped.
 goto build_complete
 
-:no_inno_setup
-echo Inno Setup not found. Portable folder is ready; installer step skipped.
+:build_installer
+echo Building Windows installer with: %ISCC_EXE%
+"%ISCC_EXE%" Oleg_Setup.iss
+if errorlevel 1 goto fail
 goto build_complete
 
 :no_launcher
