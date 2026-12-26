@@ -57,7 +57,8 @@ async def test_workflow_resume_skips_completed_steps(tmp_path):
         calls.append(step.step_id)
         assert "a" in context.completed_outputs
         return {"resumed": True}
-    assert await engine.resume(plan.workflow_id, second_run) is WorkflowState.COMPLETED
+    restarted_engine = WorkflowEngine(store)
+    assert await restarted_engine.resume(plan.workflow_id, second_run) is WorkflowState.COMPLETED
     assert calls == ["a", "b", "b"]
 
 @pytest.mark.asyncio
