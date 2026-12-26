@@ -11,6 +11,7 @@ from app.core.event_bus import AppEvent, EventBus
 if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
 from app.core.tool_registry import ToolExecutionError, ToolRegistry
+from app.core.task_spec import TaskSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +191,8 @@ class AgentOrchestrator:
             title=title, description=goal, priority=priority,
             idempotency_key=f"agent-plan:{plan_id}", max_retries=0,
         )
+        task_spec = TaskSpec.from_plan(title, goal, [step.to_dict() for step in validated])
+        self.db.save_agent_task_payload(task_id, "task_spec", task_spec.to_dict())
         payload = {
             "schema_version": 1,
             "plan_id": plan_id,
@@ -216,9 +219,18 @@ class AgentOrchestrator:
                 "status": state.get("status", "pending") if state else "pending",
                 "result": state.get("result") if state else None,
             })
+        saved_spec = self.db.get_agent_task_payload(task_id).get("task_spec")
+        if isinstance(saved_spec, dict):
+            task_spec = TaskSpec.from_dict(saved_spec).to_dict()
+        else:
+            # Backward compatibility for plans created before TaskSpec persistence.
+            task_spec = TaskSpec.from_plan(
+                task["title"], checkpoint["goal"], checkpoint["steps"],
+            ).to_dict()
         return {
             "task_id": task_id, "plan_id": checkpoint["plan_id"], "title": task["title"],
             "goal": checkpoint["goal"], "status": task["status"], "steps": completed,
+            "task_spec": task_spec,
         }
 
     def execute_plan(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:

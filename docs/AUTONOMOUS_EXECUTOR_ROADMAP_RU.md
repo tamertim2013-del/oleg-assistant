@@ -112,3 +112,12 @@
 - P5: контролируемый цикл извлечения навыков, sandbox-тестирования и версионирования ещё не завершён.
 
 Проверка dev19: полный pytest — 188 passed, 2 skipped; Python compileall и JavaScript syntax check — PASS.
+
+## Статус реализации на dev20 (26.12.2026)
+
+- P1: добавлен типизированный TaskSpec с goal, title, parameters, expected_artifact, constraints, risk_level, acceptance_criteria и schema_version.
+- P1: TaskSpec сохраняется в существующем agent_tasks.payload_json под ключом task_spec; схема SQLite не требует миграции.
+- P1: inspect_plan возвращает TaskSpec; для старых планов без payload предусмотрено обратносовместимое восстановление из plan checkpoint.
+- P1: выбор стиля из Clarification Engine переносится в TaskSpec.parameters.style; тип ожидаемого артефакта для документов определяется консервативным правилом.
+- Целевые проверки TaskSpec и AgentOrchestrator: 24 passed; полный регрессионный набор dev20: 198 passed, 2 skipped. Python compileall и JavaScript syntax check: PASS.
+- Отдельная таблица жизненного цикла clarifying и универсальный фоновый dispatcher пока не реализованы.

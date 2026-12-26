@@ -341,6 +341,39 @@ class Database:
             row = conn.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
         return dict(row) if row else None
 
+    def get_agent_task_payload(self, task_id: str) -> dict[str, Any]:
+        task = self.get_agent_task(task_id)
+        if not task:
+            return {}
+        try:
+            payload = json.loads(task.get("payload_json") or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def save_agent_task_payload(self, task_id: str, key: str, value: Any) -> None:
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Ключ payload не может быть пустым.")
+        try:
+            encoded_value = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Payload должен быть JSON-совместимым.") from exc
+        with self.connection() as conn:
+            row = conn.execute("SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            if not row:
+                raise ValueError("Задача не найдена.")
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            payload[key] = json.loads(encoded_value)
+            conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=?",
+                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+            )
+
     def get_agent_task_by_idempotency_key(self, key: str) -> dict[str, Any] | None:
         with self.connection() as conn:
             row = conn.execute("SELECT * FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()

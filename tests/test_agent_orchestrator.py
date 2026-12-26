@@ -83,12 +83,34 @@ def test_create_inspect_and_execute_persistent_plan(tmp_path):
     preview = orchestrator.inspect_plan(task_id)
     assert preview["status"] == "created"
     assert [step["status"] for step in preview["steps"]] == ["pending", "pending"]
+    assert preview["task_spec"]["goal"] == "Вычислить пример"
+    assert preview["task_spec"]["expected_artifact"]["type"] == "execution_result"
+    assert db.get_agent_task_payload(task_id)["task_spec"] == preview["task_spec"]
+    reopened_db = Database(tmp_path / "oleg.sqlite3")
+    assert reopened_db.get_agent_task_payload(task_id)["task_spec"] == preview["task_spec"]
 
     result = orchestrator.execute_plan(task_id)
     assert result == {"status": "completed", "task_id": task_id, "completed_steps": 2}
     assert len(tools.calls) == 2
     assert db.get_agent_task(task_id)["status"] == "completed"
     assert [step["status"] for step in orchestrator.inspect_plan(task_id)["steps"]] == ["completed", "completed"]
+
+
+def test_plan_persists_document_artifact_and_selected_style_in_task_spec(tmp_path):
+    db, _tasks, orchestrator, _tools = make_orchestrator(tmp_path)
+    goal = "Подготовить статью о климате\\nВыбранный жанр/стиль: аналитический"
+    task_id = orchestrator.create_plan("Статья о климате", goal, [
+        {"tool": "calculate", "arguments": {"expression": "1+1"}},
+    ])
+
+    spec = orchestrator.inspect_plan(task_id)["task_spec"]
+
+    assert spec["parameters"] == {"style": "аналитический"}
+    assert spec["expected_artifact"]["type"] == "document"
+    assert spec["risk_level"] == "unassessed"
+    assert spec["constraints"]
+    assert spec["acceptance_criteria"]
+    assert db.get_agent_task_payload(task_id)["task_spec"] == spec
 
 
 def test_plan_rejects_unknown_tool_and_invalid_arguments(tmp_path):
