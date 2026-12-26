@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 from dataclasses import dataclass
 
 
@@ -62,14 +61,15 @@ class ResourceLease:
 
 
 class ResourceManager:
-    """FIFO reservations with live budget updates and outstanding-lease accounting."""
+    """Priority scheduler; higher priorities run first, FIFO is preserved within a priority."""
 
     def __init__(self, budget: ResourceBudget) -> None:
         self.budget = budget
         self._used = {"ram_mb": 0, "vram_mb": 0, "cpu_slots": 0}
         self._available = {key: getattr(budget, key) for key in self._used}
         self._condition = asyncio.Condition()
-        self._waiters: deque[object] = deque()
+        self._waiters: list[tuple[int, int, object]] = []
+        self._sequence = 0
 
     def _validate(self, request: ResourceRequest) -> None:
         for key in self._used:
@@ -93,18 +93,26 @@ class ResourceManager:
             self._condition.notify_all()
 
     async def acquire(
-        self, request: ResourceRequest, *, timeout_seconds: float | None = None
+        self,
+        request: ResourceRequest,
+        *,
+        timeout_seconds: float | None = None,
+        priority: int = 0,
     ) -> ResourceLease:
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if not isinstance(priority, int):
+            raise ValueError("priority must be an integer")
         ticket = object()
         async with self._condition:
             self._validate(request)
-            self._waiters.append(ticket)
+            self._sequence += 1
+            self._waiters.append((priority, self._sequence, ticket))
+            self._waiters.sort(key=lambda item: (-item[0], item[1]))
             try:
                 async def wait_until_available() -> None:
                     await self._condition.wait_for(
-                        lambda: self._waiters[0] is ticket and (
+                        lambda: self._waiters[0][2] is ticket and (
                             any(getattr(request, key) > getattr(self.budget, key)
                                 for key in self._available)
                             or all(self._available[key] >= getattr(request, key)
@@ -120,7 +128,7 @@ class ResourceManager:
                     raise ResourceWaitTimeout("Timed out waiting for local resources") from exc
 
                 self._validate(request)
-                self._waiters.popleft()
+                self._waiters = [item for item in self._waiters if item[2] is not ticket]
                 for key in self._available:
                     amount = getattr(request, key)
                     self._available[key] -= amount
@@ -128,9 +136,8 @@ class ResourceManager:
                 self._condition.notify_all()
                 return ResourceLease(self, request)
             except BaseException:
-                if ticket in self._waiters:
-                    self._waiters.remove(ticket)
-                    self._condition.notify_all()
+                self._waiters = [item for item in self._waiters if item[2] is not ticket]
+                self._condition.notify_all()
                 raise
 
     async def _release(self, request: ResourceRequest) -> None:
