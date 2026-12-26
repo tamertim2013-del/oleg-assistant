@@ -145,3 +145,34 @@ async def test_model_queue_timeout_removes_waiter_without_leaking_activity():
     await first
     assert registry.active_models == frozenset()
     assert registry.active_model is None
+
+@pytest.mark.asyncio
+async def test_cancelled_model_queue_waiter_is_removed():
+    registry = ModelActivityRegistry()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold():
+        async with registry.schedule("active-model"):
+            entered.set()
+            await release.wait()
+
+    async def wait_for_other():
+        async with registry.schedule("queued-model"):
+            pytest.fail("cancelled waiter must never enter")
+
+    active = asyncio.create_task(hold())
+    await entered.wait()
+    queued = asyncio.create_task(wait_for_other())
+    await asyncio.sleep(0)
+    assert registry.queue_depth == 1
+
+    queued.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await queued
+
+    assert registry.queue_depth == 0
+    assert registry.active_models == frozenset({"active-model"})
+    release.set()
+    await active
+    assert registry.active_models == frozenset()
