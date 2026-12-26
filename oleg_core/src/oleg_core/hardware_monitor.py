@@ -101,10 +101,14 @@ class WindowsMemoryProbe:
 
         class MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [
-                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
                 ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
             ]
 
@@ -130,10 +134,16 @@ class NvidiaSmiProbe:
     def read(self) -> MemoryReading:
         try:
             result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.total,memory.free",
-                 "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, check=True,
-                timeout=self.timeout_seconds, shell=False,
+                [
+                    "nvidia-smi",
+                    "--query-gpu=memory.total,memory.free",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=self.timeout_seconds,
+                shell=False,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise HardwareProbeError(f"Unable to query NVIDIA GPU memory: {exc}") from exc
@@ -151,10 +161,15 @@ class HardwareMonitor:
     """Collects telemetry and translates it into a conservative scheduler budget."""
 
     def __init__(
-        self, resource_manager: ResourceManager, *,
-        memory_probe: MemoryProbe | None = None, gpu_probe: GpuMemoryProbe | None = None,
+        self,
+        resource_manager: ResourceManager,
+        *,
+        memory_probe: MemoryProbe | None = None,
+        gpu_probe: GpuMemoryProbe | None = None,
         cpu_probe: CpuUsageProbe | None = None,
-        ram_reserve_mb: int = 2048, vram_reserve_mb: int = 512, cpu_reserve: int = 1,
+        ram_reserve_mb: int = 2048,
+        vram_reserve_mb: int = 512,
+        cpu_reserve: int = 1,
     ) -> None:
         if min(ram_reserve_mb, vram_reserve_mb, cpu_reserve) < 0:
             raise ValueError("Reserves must be non-negative")
@@ -168,7 +183,8 @@ class HardwareMonitor:
 
     def sample(self) -> HardwareSnapshot:
         return HardwareSnapshot(
-            ram=self.memory_probe.read(), vram=self.gpu_probe.read(),
+            ram=self.memory_probe.read(),
+            vram=self.gpu_probe.read(),
             cpu_count=os.cpu_count() or 1,
             cpu_usage_percent=self.cpu_probe.read(),
         )
