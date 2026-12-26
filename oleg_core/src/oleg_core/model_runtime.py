@@ -53,6 +53,7 @@ class GenerationRequest:
     max_output_tokens: int | None = None
     temperature: float | None = None
     timeout_seconds: float = 90.0
+    resource_priority: int = 50
 
     def __post_init__(self) -> None:
         if not self.capability.strip() or not self.messages:
@@ -63,6 +64,8 @@ class GenerationRequest:
             raise ValueError("temperature must be between 0 and 2")
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if not isinstance(self.resource_priority, int):
+            raise ValueError("resource_priority must be an integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +180,8 @@ class ModelRouter:
                 if self.resource_manager is None:
                     return await self.provider.generate(profile.model, request, profile)
                 async with await self.resource_manager.acquire(
-                    profile.resources, timeout_seconds=request.timeout_seconds
+                    profile.resources, timeout_seconds=request.timeout_seconds,
+                    priority=request.resource_priority,
                 ):
                     return await self.provider.generate(profile.model, request, profile)
             except (ModelRuntimeError, ResourceError) as exc:
