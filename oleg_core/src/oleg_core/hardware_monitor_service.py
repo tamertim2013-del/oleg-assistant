@@ -52,6 +52,7 @@ class HardwareMonitorService:
         self.last_snapshot: HardwareSnapshot | None = None
         self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
+        self.last_notification_error: str | None = None
 
     @property
     def running(self) -> bool:
@@ -78,9 +79,13 @@ class HardwareMonitorService:
     async def _notify(self, health: HardwareHealth) -> None:
         if self.on_health_change is None:
             return
-        result = self.on_health_change(health)
-        if inspect.isawaitable(result):
-            await result
+        try:
+            result = self.on_health_change(health)
+            if inspect.isawaitable(result):
+                await result
+            self.last_notification_error = None
+        except Exception as exc:  # noqa: BLE001 - notification failures must not stop monitoring
+            self.last_notification_error = str(exc)
 
     def _assess(self, snapshot: HardwareSnapshot) -> HardwareHealth:
         warnings: list[str] = []
