@@ -15,6 +15,7 @@ from .hardware_monitor import (
 from .hardware_monitor_service import HardwareHealth, HardwareMonitorService
 from .model_activity import ModelActivityRegistry
 from .model_lifecycle import ModelLifecycleManager, ModelPreparation
+from .model_resource_estimator import ModelResourceEstimator, ModelResourceObservation
 from .model_runtime import (
     ChatMessage,
     GenerationRequest,
@@ -61,6 +62,8 @@ __all__ = [
     "ModelLifecycleManager",
     "ModelPreparation",
     "ModelProfile",
+    "ModelResourceEstimator",
+    "ModelResourceObservation",
     "ModelRouter",
     "NvidiaSmiProbe",
     "OllamaProvider",
