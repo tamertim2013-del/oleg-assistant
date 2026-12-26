@@ -106,15 +106,19 @@ class HardwareMonitorService:
             return HardwareHealth("critical", "; ".join(critical), snapshot)
         if warnings:
             return HardwareHealth("warning", "; ".join(warnings), snapshot)
-        return HardwareHealth("healthy", "Hardware resources are within configured thresholds", snapshot)
+        return HardwareHealth(
+            "healthy", "Hardware resources are within configured thresholds", snapshot
+        )
 
     async def run_once(self) -> HardwareHealth:
         try:
             snapshot = await self.monitor.refresh()
         except Exception as exc:  # noqa: BLE001 - telemetry failure must not kill the service
             health = HardwareHealth(
-                "degraded", "Hardware telemetry failed; keeping the last known resource budget",
-                self.last_snapshot, str(exc),
+                "degraded",
+                "Hardware telemetry failed; keeping the last known resource budget",
+                self.last_snapshot,
+                str(exc),
             )
         else:
             self.last_snapshot = snapshot
