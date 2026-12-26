@@ -1,9 +1,10 @@
-import asyncio
-
 import pytest
 
 from oleg_core.hardware_monitor import (
-    HardwareMonitor, HardwareProbeError, MemoryReading, NvidiaSmiProbe,
+    HardwareMonitor,
+    HardwareProbeError,
+    MemoryReading,
+    NvidiaSmiProbe,
 )
 from oleg_core.resource_manager import ResourceBudget, ResourceManager, ResourceRequest
 
@@ -11,6 +12,7 @@ from oleg_core.resource_manager import ResourceBudget, ResourceManager, Resource
 class FakeProbe:
     def __init__(self, reading):
         self.reading = reading
+
     def read(self):
         return self.reading
 
@@ -21,7 +23,9 @@ def test_budget_uses_free_memory_and_keeps_safety_reserves():
         manager,
         memory_probe=FakeProbe(MemoryReading(16000, 7000)),
         gpu_probe=FakeProbe(MemoryReading(6000, 4000)),
-        ram_reserve_mb=2048, vram_reserve_mb=512, cpu_reserve=2,
+        ram_reserve_mb=2048,
+        vram_reserve_mb=512,
+        cpu_reserve=2,
     )
     budget = monitor.budget_for(monitor.sample())
     assert budget.ram_mb == 4952
@@ -37,7 +41,8 @@ async def test_refresh_updates_manager_without_losing_active_lease():
         manager,
         memory_probe=FakeProbe(MemoryReading(16000, 4096)),
         gpu_probe=FakeProbe(MemoryReading(6000, 1024)),
-        ram_reserve_mb=1024, vram_reserve_mb=256,
+        ram_reserve_mb=1024,
+        vram_reserve_mb=256,
     )
     await monitor.refresh()
     assert manager.snapshot()["ram_mb"] == 72
@@ -50,9 +55,11 @@ async def test_refresh_updates_manager_without_losing_active_lease():
 def test_nvidia_smi_parses_selected_gpu(monkeypatch):
     class Result:
         stdout = "6144, 4096\n8192, 7000\n"
+
     def run(*args, **kwargs):
         assert kwargs["shell"] is False
         return Result()
+
     monkeypatch.setattr("oleg_core.hardware_monitor.subprocess.run", run)
     assert NvidiaSmiProbe(gpu_index=1).read() == MemoryReading(8192, 7000)
 
@@ -60,6 +67,7 @@ def test_nvidia_smi_parses_selected_gpu(monkeypatch):
 def test_nvidia_smi_rejects_missing_gpu(monkeypatch):
     class Result:
         stdout = "6144, 4096\n"
+
     monkeypatch.setattr("oleg_core.hardware_monitor.subprocess.run", lambda *a, **k: Result())
     with pytest.raises(HardwareProbeError, match="not found"):
         NvidiaSmiProbe(gpu_index=2).read()
