@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .resource_manager import ResourceError, ResourceManager, ResourceRequest
@@ -36,6 +36,9 @@ class ModelProfile:
     max_output_tokens: int = 1024
     temperature: float = 0.2
     resources: ResourceRequest = field(default_factory=ResourceRequest)
+    inference_resources: ResourceRequest = field(default_factory=ResourceRequest)
+    keep_alive: str | int | None = "5m"
+    think: bool | str | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.model.strip() or not self.capabilities:
@@ -44,6 +47,14 @@ class ModelProfile:
             raise ValueError("Model token limits must be positive")
         if not 0 <= self.temperature <= 2:
             raise ValueError("temperature must be between 0 and 2")
+        if self.keep_alive is not None and not isinstance(self.keep_alive, (str, int)):
+            raise TypeError("keep_alive must be a string, integer, or None")
+        if isinstance(self.keep_alive, str) and not self.keep_alive.strip():
+            raise ValueError("keep_alive cannot be an empty string")
+        if self.think is not None and not isinstance(self.think, (bool, str)):
+            raise TypeError("think must be a boolean, level string, or None")
+        if isinstance(self.think, str) and self.think not in {"low", "medium", "high", "max"}:
+            raise ValueError("think level must be low, medium, high, or max")
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +76,7 @@ class GenerationRequest:
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         if not isinstance(self.resource_priority, int):
-            raise ValueError("resource_priority must be an integer")
+            raise TypeError("resource_priority must be an integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,23 +90,52 @@ class GenerationResult:
 
 
 Transport = Callable[[str, Mapping[str, Any], float], Awaitable[Mapping[str, Any]]]
+GetTransport = Callable[[str, float], Awaitable[Mapping[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class RunningModel:
+    name: str
+    size_bytes: int = 0
+    size_vram_bytes: int = 0
+    expires_at: str | None = None
+
+
+class ModelLifecycle(Protocol):
+    async def prepare_for(
+        self,
+        model: str,
+        load_resources: ResourceRequest,
+        inference_resources: ResourceRequest,
+        active_models: frozenset[str],
+    ) -> Any: ...
 
 
 class OllamaProvider:
     """Local Ollama HTTP adapter. By default it only permits loopback endpoints."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:11434", transport: Transport | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:11434",
+        transport: Transport | None = None,
+        get_transport: GetTransport | None = None,
+    ) -> None:
         parsed = urlparse(base_url)
         if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("Ollama endpoint must be an HTTP loopback address")
         self.base_url = base_url.rstrip("/")
         self._transport = transport or self._urllib_transport
+        self._get_transport = get_transport or self._urllib_get_transport
 
     @staticmethod
-    async def _urllib_transport(url: str, payload: Mapping[str, Any], timeout: float) -> Mapping[str, Any]:
+    async def _urllib_transport(
+        url: str, payload: Mapping[str, Any], timeout: float
+    ) -> Mapping[str, Any]:
         def request() -> Mapping[str, Any]:
             body = json.dumps(payload).encode("utf-8") if payload else None
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(
+                url, data=body, headers={"Content-Type": "application/json"}
+            )
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as response:
                     decoded = json.loads(response.read().decode("utf-8"))
@@ -106,14 +146,42 @@ class OllamaProvider:
             if not isinstance(decoded, dict):
                 raise ModelRuntimeError("Ollama returned a non-object response")
             return decoded
+
         return await asyncio.to_thread(request)
 
-    async def _post(self, path: str, payload: Mapping[str, Any], timeout: float = 10.0) -> Mapping[str, Any]:
+    @staticmethod
+    async def _urllib_get_transport(url: str, timeout: float) -> Mapping[str, Any]:
+        def request() -> Mapping[str, Any]:
+            req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    decoded = json.loads(response.read().decode("utf-8"))
+            except urllib.error.URLError as exc:
+                raise ModelUnavailableError(f"Ollama request failed: {exc}") from exc
+            except (TimeoutError, json.JSONDecodeError) as exc:
+                raise ModelRuntimeError(f"Invalid or timed-out Ollama response: {exc}") from exc
+            if not isinstance(decoded, dict):
+                raise ModelRuntimeError("Ollama returned a non-object response")
+            return decoded
+
+        return await asyncio.to_thread(request)
+
+    async def _get(self, path: str, timeout: float = 10.0) -> Mapping[str, Any]:
+        try:
+            return await self._get_transport(f"{self.base_url}{path}", timeout)
+        except ModelRuntimeError:
+            raise
+        except Exception as exc:
+            raise ModelUnavailableError(str(exc)) from exc
+
+    async def _post(
+        self, path: str, payload: Mapping[str, Any], timeout: float = 10.0
+    ) -> Mapping[str, Any]:
         try:
             return await self._transport(f"{self.base_url}{path}", payload, timeout)
         except ModelRuntimeError:
             raise
-        except Exception as exc:  # noqa: BLE001 - normalize transport failures
+        except Exception as exc:
             raise ModelUnavailableError(str(exc)) from exc
 
     async def list_models(self) -> tuple[str, ...]:
@@ -127,11 +195,50 @@ class OllamaProvider:
                 names.append(item["name"])
         return tuple(names)
 
+    async def list_running_models(self) -> tuple[RunningModel, ...]:
+        response = await self._get("/api/ps", timeout=10.0)
+        models = response.get("models", [])
+        if not isinstance(models, list):
+            raise ModelRuntimeError("Ollama /api/ps response has an invalid models field")
+        running: list[RunningModel] = []
+        for item in models:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                continue
+            try:
+                size = int(item.get("size", 0) or 0)
+                size_vram = int(item.get("size_vram", 0) or 0)
+            except (TypeError, ValueError) as exc:
+                raise ModelRuntimeError("Ollama /api/ps returned invalid model sizes") from exc
+            expires_at = item.get("expires_at")
+            running.append(
+                RunningModel(
+                    name=item["name"],
+                    size_bytes=size,
+                    size_vram_bytes=size_vram,
+                    expires_at=expires_at if isinstance(expires_at, str) else None,
+                )
+            )
+        return tuple(running)
+
+    async def unload_model(self, model: str) -> Mapping[str, Any]:
+        if not model.strip():
+            raise ValueError("model name cannot be empty")
+        response = await self._post(
+            "/api/chat",
+            {"model": model, "messages": [], "keep_alive": 0, "stream": False},
+            timeout=30.0,
+        )
+        if response.get("done") is False:
+            raise ModelRuntimeError(f"Ollama did not confirm unloading model {model}")
+        return response
+
     async def health(self) -> bool:
         await self.list_models()
         return True
 
-    async def generate(self, model: str, request: GenerationRequest, profile: ModelProfile) -> GenerationResult:
+    async def generate(
+        self, model: str, request: GenerationRequest, profile: ModelProfile
+    ) -> GenerationResult:
         payload = {
             "model": model,
             "messages": [{"role": item.role, "content": item.content} for item in request.messages],
@@ -139,17 +246,26 @@ class OllamaProvider:
             "options": {
                 "num_ctx": profile.context_window,
                 "num_predict": request.max_output_tokens or profile.max_output_tokens,
-                "temperature": profile.temperature if request.temperature is None else request.temperature,
+                "temperature": profile.temperature
+                if request.temperature is None
+                else request.temperature,
             },
         }
+        if profile.keep_alive is not None:
+            payload["keep_alive"] = profile.keep_alive
+        if profile.think is not None:
+            payload["think"] = profile.think
         response = await self._post("/api/chat", payload, timeout=request.timeout_seconds)
         message = response.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), str):
             raise ModelRuntimeError("Ollama /api/chat response is missing message.content")
         return GenerationResult(
-            text=message["content"], model=model, provider="ollama",
+            text=message["content"],
+            model=model,
+            provider="ollama",
             prompt_tokens=response.get("prompt_eval_count"),
-            completion_tokens=response.get("eval_count"), raw=response,
+            completion_tokens=response.get("eval_count"),
+            raw=response,
         )
 
 
@@ -157,19 +273,41 @@ class ModelRouter:
     """Capability-based model selection with ordered fallback profiles."""
 
     def __init__(
-        self, provider: OllamaProvider, profiles: tuple[ModelProfile, ...],
+        self,
+        provider: OllamaProvider,
+        profiles: tuple[ModelProfile, ...],
         resource_manager: ResourceManager | None = None,
+        lifecycle_manager: ModelLifecycle | None = None,
     ) -> None:
         self.provider = provider
         self.resource_manager = resource_manager
+        self.lifecycle_manager = lifecycle_manager
+        if lifecycle_manager is not None and resource_manager is None:
+            raise ValueError("lifecycle_manager requires a resource_manager")
+        self._active_models: dict[str, int] = {}
         self.profiles = tuple(sorted(profiles, key=lambda item: item.priority))
         if len({profile.name for profile in self.profiles}) != len(self.profiles):
             raise ValueError("Model profile names must be unique")
 
+    @property
+    def active_models(self) -> frozenset[str]:
+        return frozenset(name for name, count in self._active_models.items() if count > 0)
+
+    def _mark_active(self, model: str, delta: int) -> None:
+        count = self._active_models.get(model, 0) + delta
+        if count <= 0:
+            self._active_models.pop(model, None)
+        else:
+            self._active_models[model] = count
+
     async def generate(self, request: GenerationRequest) -> GenerationResult:
-        candidates = [profile for profile in self.profiles if request.capability in profile.capabilities]
+        candidates = [
+            profile for profile in self.profiles if request.capability in profile.capabilities
+        ]
         if not candidates:
-            raise ModelUnavailableError(f"No model profile supports capability: {request.capability}")
+            raise ModelUnavailableError(
+                f"No model profile supports capability: {request.capability}"
+            )
         available = set(await self.provider.list_models())
         errors: list[str] = []
         for profile in candidates:
@@ -177,13 +315,34 @@ class ModelRouter:
                 errors.append(f"{profile.name}: model {profile.model} is not installed")
                 continue
             try:
+                resources = profile.resources
+                if self.lifecycle_manager is not None:
+                    preparation = await self.lifecycle_manager.prepare_for(
+                        profile.model,
+                        profile.resources,
+                        profile.inference_resources,
+                        self.active_models,
+                    )
+                    if preparation.model_was_loaded:
+                        resources = profile.inference_resources
+
                 if self.resource_manager is None:
-                    return await self.provider.generate(profile.model, request, profile)
+                    self._mark_active(profile.model, 1)
+                    try:
+                        return await self.provider.generate(profile.model, request, profile)
+                    finally:
+                        self._mark_active(profile.model, -1)
+
                 async with await self.resource_manager.acquire(
-                    profile.resources, timeout_seconds=request.timeout_seconds,
+                    resources,
+                    timeout_seconds=request.timeout_seconds,
                     priority=request.resource_priority,
                 ):
-                    return await self.provider.generate(profile.model, request, profile)
+                    self._mark_active(profile.model, 1)
+                    try:
+                        return await self.provider.generate(profile.model, request, profile)
+                    finally:
+                        self._mark_active(profile.model, -1)
             except (ModelRuntimeError, ResourceError) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
