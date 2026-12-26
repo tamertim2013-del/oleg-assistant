@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
+from datetime import datetime, timezone
+from typing import Any
+
+
+class AgentTaskDispatcher:
+    """Persistent, opt-in queue for validated AgentOrchestrator plans."""
+
+    def __init__(
+        self, orchestrator: Any, *, max_concurrent: int = 1, poll_interval: float = 0.5,
+    ) -> None:
+        self.orchestrator = orchestrator
+        self.db = orchestrator.db
+        self.task_engine = orchestrator.task_engine
+        self.max_concurrent = max(1, min(int(max_concurrent), 4))
+        self.poll_interval = max(0.1, float(poll_interval))
+        self._lock = threading.RLock()
+        self._executor = ThreadPoolExecutor(
+            max_workers=self.max_concurrent, thread_name_prefix="oleg-agent-task",
+        )
+        self._futures: dict[str, Future] = {}
+        self._cancel_events: dict[str, threading.Event] = {}
+        self._pause_events: dict[str, threading.Event] = {}
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._poll_loop, name="oleg-agent-dispatcher", daemon=True,
+            )
+            self._thread.start()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._stop_event.set()
+        with self._lock:
+            thread = self._thread
+        if thread and thread.is_alive():
+            thread.join(max(0.0, timeout))
+        active: list[Future] = []
+        with self._lock:
+            for task_id, future in self._futures.items():
+                if future.cancel():
+                    # Work that never began is safe to pick up on the next launch.
+                    self._set_dispatch_state(task_id, "queued")
+                elif not future.done():
+                    pause_event = self._pause_events.get(task_id)
+                    if pause_event:
+                        pause_event.set()
+                    active.append(future)
+        for future in active:
+            try:
+                future.result(timeout=max(0.0, timeout))
+            except TimeoutError:
+                pass
+            except Exception:
+                pass
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _poll_loop(self) -> None:
+        while not self._stop_event.wait(self.poll_interval):
+            try:
+                self.dispatch_once()
+            except Exception as exc:
+                self.orchestrator._emit("agent_dispatcher.error", "", {"error": str(exc)}, "high")
+
+    def enqueue(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:
+        task = self.db.get_agent_task(task_id)
+        if not task:
+            raise ValueError("Задача не найдена.")
+        if task["status"] not in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            raise ValueError("Задача пока не может быть поставлена в очередь.")
+        plan = self.orchestrator._get_plan_checkpoint(task_id)
+        payload = self.db.get_agent_task_payload(task_id)
+        state = payload.get("dispatcher_state")
+        if state in {"queued", "running"}:
+            with self._lock:
+                active_future = self._futures.get(task_id)
+            if active_future is not None and not active_future.done():
+                return {"task_id": task_id, "status": state}
+            if state == "running" and task["status"] == "running":
+                raise ValueError("Задача ещё числится выполняющейся; дождись восстановления состояния после перезапуска.")
+            # A stale queued/running marker with no local worker is recoverable only
+            # when no step has an ambiguous side effect; the checks below enforce it.
+        if state in {"completed", "cancelled", "failed"}:
+            raise ValueError(f"Задача уже имеет конечное состояние диспетчера: {state}.")
+        if task["status"] == "waiting_resource":
+            step_states = [
+                self.orchestrator._get_step_checkpoint(task_id, index)
+                for index in range(1, len(plan["steps"]) + 1)
+            ]
+            if any(item and item.get("status") in {"running", "interrupted"} for item in step_states):
+                raise ValueError("Сначала проверь неоднозначный шаг и явно разреши его через inspect/resolve.")
+        if max_steps is not None:
+            max_steps = max(1, min(int(max_steps), self.orchestrator.MAX_STEPS))
+        payload["dispatcher_state"] = "queued"
+        payload["dispatcher_enqueued_at"] = self._now()
+        payload["dispatcher_max_steps"] = max_steps
+        self._save_payload(task_id, payload)
+        self.orchestrator._emit("agent_dispatcher.queued", task_id, {
+            "title": task["title"], "max_steps": max_steps,
+        })
+        self.dispatch_once()
+        return {"task_id": task_id, "status": "queued"}
+
+    def dispatch_once(self) -> list[str]:
+        started: list[str] = []
+        with self._lock:
+            active = sum(not future.done() for future in self._futures.values())
+            slots = max(0, self.max_concurrent - active)
+            if not slots:
+                return started
+            for task in self.db.list_agent_tasks():
+                if slots <= 0:
+                    break
+                task_id = task["id"]
+                if task["status"] not in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+                    continue
+                payload = self.db.get_agent_task_payload(task_id)
+                if payload.get("dispatcher_state") != "queued":
+                    continue
+                if task["status"] == "waiting_resource":
+                    plan = self.orchestrator._get_plan_checkpoint(task_id)
+                    states = [
+                        self.orchestrator._get_step_checkpoint(task_id, index)
+                        for index in range(1, len(plan["steps"]) + 1)
+                    ]
+                    if any(item and item.get("status") in {"running", "interrupted"} for item in states):
+                        payload["dispatcher_state"] = "interrupted"
+                        self._save_payload(task_id, payload)
+                        self.orchestrator._emit(
+                            "agent_dispatcher.blocked_ambiguous_step", task_id, {}, "high",
+                        )
+                        continue
+                if not self.db.dependencies_completed(task_id):
+                    continue
+                cancel_event = threading.Event()
+                pause_event = threading.Event()
+                payload["dispatcher_state"] = "running"
+                payload["dispatcher_started_at"] = self._now()
+                self._save_payload(task_id, payload)
+                future = self._executor.submit(
+                    self._execute, task_id, payload.get("dispatcher_max_steps"),
+                    cancel_event, pause_event,
+                )
+                self._futures[task_id] = future
+                self._cancel_events[task_id] = cancel_event
+                self._pause_events[task_id] = pause_event
+                started.append(task_id)
+                slots -= 1
+        return started
+
+    def _execute(
+        self, task_id: str, max_steps: int | None,
+        cancel_event: threading.Event, pause_event: threading.Event,
+    ) -> dict[str, Any]:
+        try:
+            result = self.orchestrator.execute_plan(
+                task_id, max_steps=max_steps, cancel_event=cancel_event,
+                pause_event=pause_event,
+            )
+        except Exception as exc:
+            result = {"status": "failed", "task_id": task_id, "error": str(exc)}
+        state = {
+            "completed": "completed",
+            "waiting_approval": "waiting_approval",
+            "paused": "paused",
+            "interrupted": "interrupted",
+            "cancelled": "cancelled",
+            "failed": "failed",
+        }.get(str(result.get("status")), "failed")
+        payload = self.db.get_agent_task_payload(task_id)
+        payload["dispatcher_state"] = state
+        payload["dispatcher_finished_at"] = self._now()
+        payload["dispatcher_result"] = result
+        self._save_payload(task_id, payload)
+        self.orchestrator._emit("agent_dispatcher.finished", task_id, {
+            "status": state, "result": result,
+        }, "high" if state in {"failed", "interrupted", "waiting_approval"} else "normal")
+        return result
+
+    def run_and_wait(
+        self, task_id: str, *, max_steps: int | None = None, timeout: float | None = None,
+    ) -> dict[str, Any]:
+        queued = self.enqueue(task_id, max_steps=max_steps)
+        with self._lock:
+            future = self._futures.get(task_id)
+        if future is None:
+            self.dispatch_once()
+            with self._lock:
+                future = self._futures.get(task_id)
+        if future is None:
+            return {"status": queued["status"], "task_id": task_id}
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            return {"status": "running", "task_id": task_id, "message": "Задача продолжает выполняться в фоне."}
+
+    def cancel(self, task_id: str) -> dict[str, Any]:
+        with self._lock:
+            future = self._futures.get(task_id)
+            cancel_event = self._cancel_events.get(task_id)
+            if future and future.cancel():
+                task = self.db.get_agent_task(task_id)
+                if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+                    self.task_engine.cancel_agent_task(task_id)
+                self._set_dispatch_state(task_id, "cancelled")
+                return {"task_id": task_id, "status": "cancelled"}
+            if cancel_event and future and not future.done():
+                cancel_event.set()
+                return {"task_id": task_id, "status": "cancellation_requested"}
+        task = self.db.get_agent_task(task_id)
+        if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            self.orchestrator._get_plan_checkpoint(task_id)
+            self.task_engine.cancel_agent_task(task_id)
+            self._set_dispatch_state(task_id, "cancelled")
+            return {"task_id": task_id, "status": "cancelled"}
+        return {"task_id": task_id, "status": "not_cancellable"}
+
+    def wait_for_task(self, task_id: str, timeout: float | None = None) -> dict[str, Any]:
+        with self._lock:
+            future = self._futures.get(task_id)
+        if future:
+            try:
+                return future.result(timeout=timeout)
+            except TimeoutError:
+                return {"task_id": task_id, "status": "running"}
+        payload = self.db.get_agent_task_payload(task_id)
+        result = payload.get("dispatcher_result")
+        if isinstance(result, dict):
+            return result
+        return {"task_id": task_id, "status": payload.get("dispatcher_state", "not_queued")}
+
+    def _set_dispatch_state(self, task_id: str, state: str) -> None:
+        payload = self.db.get_agent_task_payload(task_id)
+        payload["dispatcher_state"] = state
+        payload["dispatcher_finished_at"] = self._now()
+        self._save_payload(task_id, payload)
+
+    def _save_payload(self, task_id: str, payload: dict[str, Any]) -> None:
+        # Atomic merge preserves TaskSpec and concurrent task metadata updates.
+        self.db.merge_agent_task_payload(task_id, payload)

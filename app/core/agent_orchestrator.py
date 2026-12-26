@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
 from app.core.tool_registry import ToolExecutionError, ToolRegistry
 from app.core.task_spec import TaskSpec
+from app.core.agent_dispatcher import AgentTaskDispatcher
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +42,7 @@ class AgentOrchestrator:
     PLAN_CHECKPOINT = "agent_plan_v1"
     STEP_CHECKPOINT_PREFIX = "agent_plan_step_"
     MAX_STEPS = 20
-    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step"})
+    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step", "cancel_agent_plan"})
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
@@ -53,6 +54,7 @@ class AgentOrchestrator:
             item["function"]["name"]: item["function"]["parameters"]
             for item in tools.definitions()
         }
+        self.dispatcher = AgentTaskDispatcher(self, max_concurrent=1)
 
     def validate_steps(self, steps: list[PlanStep | dict[str, Any]]) -> list[PlanStep]:
         if not isinstance(steps, list) or not steps:
@@ -233,10 +235,17 @@ class AgentOrchestrator:
             "task_spec": task_spec,
         }
 
-    def execute_plan(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:
+    def execute_plan(
+        self, task_id: str, *, max_steps: int | None = None,
+        cancel_event: threading.Event | None = None,
+        pause_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
         # Prevent two chat requests in this process from executing the same plan concurrently.
         with self._execution_lock:
-            return self._execute_plan_locked(task_id, max_steps=max_steps)
+            return self._execute_plan_locked(
+                task_id, max_steps=max_steps, cancel_event=cancel_event,
+                pause_event=pause_event,
+            )
 
     def resolve_interrupted_step(
         self, task_id: str, step_index: int, resolution: str,
@@ -282,7 +291,11 @@ class AgentOrchestrator:
                 "message": "Состояние шага обновлено по решению пользователя. План можно продолжить.",
             }
 
-    def _execute_plan_locked(self, task_id: str, *, max_steps: int | None = None) -> dict[str, Any]:
+    def _execute_plan_locked(
+        self, task_id: str, *, max_steps: int | None = None,
+        cancel_event: threading.Event | None = None,
+        pause_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
         plan = self._get_plan_checkpoint(task_id)
         task = self.db.get_agent_task(task_id)
         if not task:
@@ -334,6 +347,21 @@ class AgentOrchestrator:
             previous = self._get_step_checkpoint(task_id, index)
             if previous and previous.get("status") == "completed":
                 continue
+            if cancel_event is not None and cancel_event.is_set():
+                self.task_engine.cancel_agent_task(task_id)
+                self._emit("agent_plan.cancelled", task_id, {"next_step": index}, "high")
+                return {
+                    "status": "cancelled", "task_id": task_id,
+                    "completed_steps": completed_now, "next_step": index,
+                }
+            if pause_event is not None and pause_event.is_set():
+                self.task_engine.set_waiting_resource(task_id)
+                self._emit("agent_plan.paused_for_shutdown", task_id, {"next_step": index}, "high")
+                return {
+                    "status": "paused", "task_id": task_id,
+                    "completed_steps": completed_now, "next_step": index,
+                    "message": "Остановлено на безопасной границе для завершения приложения.",
+                }
             if completed_now >= limit:
                 self.task_engine.set_waiting_resource(task_id)
                 return {"status": "paused", "task_id": task_id, "completed_steps": completed_now,
@@ -360,6 +388,13 @@ class AgentOrchestrator:
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": str(exc)}
 
             if result.get("status") == "approval_required":
+                if cancel_event is not None and cancel_event.is_set():
+                    self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
+                        "status": "cancelled", "tool": step["tool"], "attempt_id": attempt_id,
+                    })
+                    self.task_engine.cancel_agent_task(task_id)
+                    self._emit("agent_plan.cancelled", task_id, {"next_step": index}, "high")
+                    return {"status": "cancelled", "task_id": task_id, "next_step": index}
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                     "status": "waiting_approval", "tool": step["tool"], "attempt_id": attempt_id,
                     "approval_id": result.get("approval_id"), "message": result.get("message", ""),

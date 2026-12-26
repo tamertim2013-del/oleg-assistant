@@ -429,6 +429,31 @@ class Database:
                 (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
             )
 
+    def merge_agent_task_payload(self, task_id: str, values: dict[str, Any]) -> None:
+        if not isinstance(values, dict):
+            raise ValueError("Payload должен быть объектом.")
+        try:
+            encoded_values = json.dumps(values, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Payload должен быть JSON-совместимым.") from exc
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Задача не найдена.")
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            payload.update(json.loads(encoded_values))
+            conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=?",
+                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+            )
+
     def get_agent_task_by_idempotency_key(self, key: str) -> dict[str, Any] | None:
         with self.connection() as conn:
             row = conn.execute("SELECT * FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()

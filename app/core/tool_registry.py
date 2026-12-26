@@ -438,6 +438,13 @@ class ToolRegistry:
                     "required": ["task_id"]},
             }},
             {"type": "function", "function": {
+                "name": "cancel_agent_plan",
+                "description": "Отменить явно запущенный план Agent Core. Если инструмент уже выполняет один шаг, дождись его безопасного завершения; следующие шаги запускаться не будут.",
+                "parameters": {"type": "object", "properties": {
+                    "task_id": {"type": "string"}},
+                    "required": ["task_id"]},
+            }},
+            {"type": "function", "function": {
                 "name": "list_workspace_files",
                 "description": "Показать пути и размеры файлов внутри настроенной рабочей папки Олега. Скрытые, vendor, build, базы и секретные каталоги исключаются. Путь задаётся относительно workspace.",
                 "parameters": {"type": "object", "properties": {
@@ -801,8 +808,13 @@ class ToolRegistry:
             max_steps = arguments.get("max_steps")
             if max_steps is not None and (isinstance(max_steps, bool) or not isinstance(max_steps, int) or not 1 <= max_steps <= 20):
                 raise ToolExecutionError("max_steps должен быть целым числом от 1 до 20.")
-            execution = self.orchestrator.execute_plan(task_id, max_steps=max_steps)
+            execution = self.orchestrator.dispatcher.run_and_wait(
+                task_id, max_steps=max_steps,
+            )
             result = {"success": execution.get("status") == "completed", **execution}
+        elif name == "cancel_agent_plan":
+            task_id = self._require_text(arguments.get("task_id"), "task_id", 80)
+            result = {"success": True, **self.orchestrator.dispatcher.cancel(task_id)}
         elif name == "list_workspace_files":
             result = self.developer.list_files(arguments.get("path", "."), arguments.get("max_entries", 100))
         elif name == "read_workspace_file":

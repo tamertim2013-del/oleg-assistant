@@ -176,7 +176,7 @@ class AgentPlanExecutionWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = self.orchestrator.execute_plan(self.task_id)
+            result = self.orchestrator.dispatcher.run_and_wait(self.task_id)
             self.completed.emit(json.dumps(result, ensure_ascii=False))
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Олег 4.2.0-dev21")
+        self.setWindowTitle("Олег 4.2.0-dev22")
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None
         if available is not None:
@@ -308,7 +308,8 @@ class MainWindow(QMainWindow):
         self.voice_model_name = saved_voice_backend
 
         self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
-        self.agent_orchestrator = AgentOrchestrator(self.task_engine, self.tool_registry, self.bus)
+        self.agent_orchestrator = self.tool_registry.orchestrator
+        self.agent_orchestrator.dispatcher.start()
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
         self.developer_workspace = ""
         self.developer_runtime = None
@@ -1374,6 +1375,8 @@ class MainWindow(QMainWindow):
             self.tray.hide()
         if getattr(self, "engine_manager", None) is not None:
             self.engine_manager.stop_all()
+        if getattr(self, "agent_orchestrator", None) is not None:
+            self.agent_orchestrator.dispatcher.stop()
         if getattr(self, "tool_registry", None) is not None:
             self.tool_registry.shutdown()
         event.accept()
