@@ -79,3 +79,6 @@ build_log.txt
 /dev*_*.png
 /voice_menu_dev*_preview.png
 /app/**/*.bak
+
+# Local release archives
+/Oleg_4.2.0-dev*.zip
