@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
+from .resource_manager import ResourceError, ResourceManager, ResourceRequest
+
 
 class ModelRuntimeError(RuntimeError):
     pass
@@ -33,6 +35,7 @@ class ModelProfile:
     context_window: int = 8192
     max_output_tokens: int = 1024
     temperature: float = 0.2
+    resources: ResourceRequest = field(default_factory=ResourceRequest)
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.model.strip() or not self.capabilities:
@@ -150,8 +153,12 @@ class OllamaProvider:
 class ModelRouter:
     """Capability-based model selection with ordered fallback profiles."""
 
-    def __init__(self, provider: OllamaProvider, profiles: tuple[ModelProfile, ...]) -> None:
+    def __init__(
+        self, provider: OllamaProvider, profiles: tuple[ModelProfile, ...],
+        resource_manager: ResourceManager | None = None,
+    ) -> None:
         self.provider = provider
+        self.resource_manager = resource_manager
         self.profiles = tuple(sorted(profiles, key=lambda item: item.priority))
         if len({profile.name for profile in self.profiles}) != len(self.profiles):
             raise ValueError("Model profile names must be unique")
@@ -167,7 +174,12 @@ class ModelRouter:
                 errors.append(f"{profile.name}: model {profile.model} is not installed")
                 continue
             try:
-                return await self.provider.generate(profile.model, request, profile)
-            except ModelRuntimeError as exc:
+                if self.resource_manager is None:
+                    return await self.provider.generate(profile.model, request, profile)
+                async with await self.resource_manager.acquire(
+                    profile.resources, timeout_seconds=request.timeout_seconds
+                ):
+                    return await self.provider.generate(profile.model, request, profile)
+            except (ModelRuntimeError, ResourceError) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
