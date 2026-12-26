@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from .hardware_monitor import HardwareMonitor, HardwareSnapshot
 from .model_activity import ModelActivityRegistry
+from .model_resource_estimator import ModelResourceEstimator
 from .model_runtime import OllamaProvider
 from .resource_manager import ResourceRequest
 
@@ -19,9 +20,15 @@ class ModelPreparation:
 class ModelLifecycleManager:
     """Evicts idle Ollama models only when a requested model needs more headroom."""
 
-    def __init__(self, provider: OllamaProvider, monitor: HardwareMonitor) -> None:
+    def __init__(
+        self,
+        provider: OllamaProvider,
+        monitor: HardwareMonitor,
+        resource_estimator: ModelResourceEstimator | None = None,
+    ) -> None:
         self.provider = provider
         self.monitor = monitor
+        self.resource_estimator = resource_estimator or ModelResourceEstimator()
         registry = getattr(provider, "activity_registry", None)
         self.activity_registry = registry or ModelActivityRegistry()
         self._lock = self.activity_registry.lifecycle_lock
@@ -34,6 +41,15 @@ class ModelLifecycleManager:
             and available["cpu_slots"] >= request.cpu_slots
         )
 
+    async def record_observations(self) -> bool:
+        """Capture the resident footprint after a model has had a chance to load."""
+        try:
+            running = await self.provider.list_running_models()
+            self.resource_estimator.observe_running_models(running)
+        except (OSError, RuntimeError, ValueError):
+            return False
+        return True
+
     async def prepare_for(
         self,
         model: str,
@@ -44,9 +60,14 @@ class ModelLifecycleManager:
         async with self._lock:
             snapshot = await self.monitor.refresh()
             running = await self.provider.list_running_models()
+            self.resource_estimator.observe_running_models(running)
             loaded_names = {item.name for item in running}
             model_was_loaded = model in loaded_names
-            required = inference_resources if model_was_loaded else load_resources
+            required = (
+                inference_resources
+                if model_was_loaded
+                else self.resource_estimator.estimate_load(model, load_resources)
+            )
             available = self.monitor.resource_manager.snapshot()
 
             if self._fits(available, required):
