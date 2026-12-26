@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
-from .model_activity import ModelActivityRegistry
+from .model_activity import ModelActivityRegistry, ModelQueueTimeout
 from .model_performance import ModelPerformanceTracker
 from .resource_manager import ResourceError, ResourceManager, ResourceRequest
 
@@ -367,7 +367,11 @@ class ModelRouter:
                 errors.append(f"{profile.name}: model {profile.model} is not installed")
                 continue
             try:
-                async with self.activity_registry.track(profile.model):
+                async with self.activity_registry.schedule(
+                    profile.model,
+                    priority=request.resource_priority,
+                    timeout_seconds=request.timeout_seconds,
+                ):
                     resources = profile.resources
                     if self.lifecycle_manager is not None:
                         preparation = await self.lifecycle_manager.prepare_for(
@@ -392,6 +396,6 @@ class ModelRouter:
                         priority=request.resource_priority,
                     ):
                         return await self._generate_and_observe(profile.model, request, profile)
-            except (ModelRuntimeError, ResourceError) as exc:
+            except (ModelRuntimeError, ResourceError, ModelQueueTimeout) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
