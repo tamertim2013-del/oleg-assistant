@@ -296,6 +296,16 @@ class ModelRouter:
     def active_models(self) -> frozenset[str]:
         return self.activity_registry.active_models
 
+    async def _generate_and_observe(
+        self, model: str, request: GenerationRequest, profile: ModelProfile
+    ) -> GenerationResult:
+        try:
+            return await self.provider.generate(model, request, profile)
+        finally:
+            observer = getattr(self.lifecycle_manager, "record_observations", None)
+            if callable(observer):
+                await observer()
+
     async def generate(self, request: GenerationRequest) -> GenerationResult:
         candidates = [
             profile for profile in self.profiles if request.capability in profile.capabilities
@@ -328,14 +338,14 @@ class ModelRouter:
                             resources = profile.inference_resources
 
                     if self.resource_manager is None:
-                        return await self.provider.generate(profile.model, request, profile)
+                        return await self._generate_and_observe(profile.model, request, profile)
 
                     async with await self.resource_manager.acquire(
                         resources,
                         timeout_seconds=request.timeout_seconds,
                         priority=request.resource_priority,
                     ):
-                        return await self.provider.generate(profile.model, request, profile)
+                        return await self._generate_and_observe(profile.model, request, profile)
             except (ModelRuntimeError, ResourceError) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
