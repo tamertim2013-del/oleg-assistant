@@ -29,6 +29,13 @@ class HardwareSnapshot:
     ram: MemoryReading
     vram: MemoryReading
     cpu_count: int
+    cpu_usage_percent: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.cpu_count < 1:
+            raise ValueError("cpu_count must be positive")
+        if self.cpu_usage_percent is not None and not 0 <= self.cpu_usage_percent <= 100:
+            raise ValueError("cpu_usage_percent must be between 0 and 100")
 
 
 class MemoryProbe(Protocol):
@@ -37,6 +44,52 @@ class MemoryProbe(Protocol):
 
 class GpuMemoryProbe(Protocol):
     def read(self) -> MemoryReading: ...
+
+
+class CpuUsageProbe(Protocol):
+    def read(self) -> float | None: ...
+
+
+class SystemCpuProbe:
+    """Best-effort CPU utilization probe without a mandatory third-party dependency."""
+
+    def __init__(self) -> None:
+        self._previous: tuple[int, int, int] | None = None
+
+    def read(self) -> float | None:
+        if os.name == "nt":
+            return self._read_windows()
+        if hasattr(os, "getloadavg"):
+            try:
+                load = os.getloadavg()[0]
+                return min(100.0, max(0.0, load / (os.cpu_count() or 1) * 100.0))
+            except OSError:
+                return None
+        return None
+
+    def _read_windows(self) -> float | None:
+        class FILETIME(ctypes.Structure):
+            _fields_ = [("low", ctypes.c_ulong), ("high", ctypes.c_ulong)]
+
+        idle, kernel, user = FILETIME(), FILETIME(), FILETIME()
+        if not ctypes.windll.kernel32.GetSystemTimes(
+            ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)
+        ):
+            raise HardwareProbeError("GetSystemTimes failed")
+
+        def ticks(value: FILETIME) -> int:
+            return (value.high << 32) | value.low
+
+        current = (ticks(idle), ticks(kernel), ticks(user))
+        previous = self._previous
+        self._previous = current
+        if previous is None:
+            return None
+        idle_delta = current[0] - previous[0]
+        total_delta = (current[1] - previous[1]) + (current[2] - previous[2])
+        if total_delta <= 0 or idle_delta < 0:
+            return None
+        return min(100.0, max(0.0, (1 - idle_delta / total_delta) * 100.0))
 
 
 class WindowsMemoryProbe:
@@ -100,6 +153,7 @@ class HardwareMonitor:
     def __init__(
         self, resource_manager: ResourceManager, *,
         memory_probe: MemoryProbe | None = None, gpu_probe: GpuMemoryProbe | None = None,
+        cpu_probe: CpuUsageProbe | None = None,
         ram_reserve_mb: int = 2048, vram_reserve_mb: int = 512, cpu_reserve: int = 1,
     ) -> None:
         if min(ram_reserve_mb, vram_reserve_mb, cpu_reserve) < 0:
@@ -107,6 +161,7 @@ class HardwareMonitor:
         self.resource_manager = resource_manager
         self.memory_probe = memory_probe or WindowsMemoryProbe()
         self.gpu_probe = gpu_probe or NvidiaSmiProbe()
+        self.cpu_probe = cpu_probe or SystemCpuProbe()
         self.ram_reserve_mb = ram_reserve_mb
         self.vram_reserve_mb = vram_reserve_mb
         self.cpu_reserve = cpu_reserve
@@ -115,6 +170,7 @@ class HardwareMonitor:
         return HardwareSnapshot(
             ram=self.memory_probe.read(), vram=self.gpu_probe.read(),
             cpu_count=os.cpu_count() or 1,
+            cpu_usage_percent=self.cpu_probe.read(),
         )
 
     def budget_for(self, snapshot: HardwareSnapshot) -> ResourceBudget:
