@@ -47,6 +47,18 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_messages_conversation
                     ON messages(conversation_id, created_at);
+                CREATE TABLE IF NOT EXISTS clarification_sessions (
+                    conversation_id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL CHECK(status IN ('pending', 'resolved', 'cancelled', 'expired')),
+                    original_goal TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    answer TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_clarification_sessions_status
+                    ON clarification_sessions(status, updated_at);
                 CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -208,6 +220,49 @@ class Database:
                 (conversation_id, limit),
             ).fetchall()
         return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
+
+    def save_clarification_session(
+        self, conversation_id: str, original_goal: str, question: str,
+    ) -> None:
+        if not conversation_id or not original_goal.strip() or not question.strip():
+            raise ValueError("Для уточнения нужны ID диалога, исходная цель и вопрос.")
+        now = self.now()
+        with self.connection() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM conversations WHERE id=?", (conversation_id,),
+            ).fetchone()
+            if not exists:
+                raise ValueError("Диалог для сохранения уточнения не найден.")
+            conn.execute(
+                """INSERT INTO clarification_sessions
+                   (conversation_id,status,original_goal,question,answer,created_at,updated_at)
+                   VALUES (?, 'pending', ?, ?, '', ?, ?)
+                   ON CONFLICT(conversation_id) DO UPDATE SET
+                   status='pending', original_goal=excluded.original_goal,
+                   question=excluded.question, answer='', updated_at=excluded.updated_at""",
+                (conversation_id, original_goal.strip(), question.strip(), now, now),
+            )
+
+    def get_clarification_session(self, conversation_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM clarification_sessions WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def finish_clarification_session(
+        self, conversation_id: str, status: str, answer: str = "",
+    ) -> bool:
+        if status not in {"resolved", "cancelled", "expired"}:
+            raise ValueError("Недопустимый конечный статус уточнения.")
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """UPDATE clarification_sessions SET status=?, answer=?, updated_at=?
+                   WHERE conversation_id=? AND status='pending'""",
+                (status, str(answer or "").strip(), self.now(), conversation_id),
+            )
+            return cursor.rowcount == 1
 
     # ------------------------------------------------------------------
     # Заметки и напоминания (старые таблицы сохранены)

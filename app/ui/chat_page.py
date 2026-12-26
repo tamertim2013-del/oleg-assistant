@@ -23,13 +23,14 @@ class OllamaWorker(QThread):
 
     def __init__(
         self, action: str, model: str = "", messages: list[dict[str, Any]] | None = None,
-        agent_runtime: AgentRuntime | None = None,
+        agent_runtime: AgentRuntime | None = None, conversation_id: str | None = None,
     ):
         super().__init__()
         self.action = action
         self.model = model
         self.messages = messages or []
         self.agent_runtime = agent_runtime
+        self.conversation_id = conversation_id
 
     def run(self) -> None:
         client = OllamaClient()
@@ -39,6 +40,7 @@ class OllamaWorker(QThread):
             elif self.action == "agent" and self.agent_runtime is not None:
                 answer = self.agent_runtime.run(
                     self.model, self.messages, client=client, on_progress=self.progress.emit,
+                    conversation_id=self.conversation_id,
                 )
                 self.finished_text.emit(answer)
             else:

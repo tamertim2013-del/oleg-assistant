@@ -126,3 +126,93 @@ def test_runtime_resumes_original_request_after_user_selects_style(tmp_path):
     assert "Выбранный жанр/стиль: аналитический" in client.latest_user_message
     assert "42" in answer
     assert db.list_agent_tasks()[0]["status"] == "completed"
+
+
+def test_clarification_session_survives_restart_and_resolves_original_goal(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    db = Database(db_path)
+    conversation_id = db.create_conversation("Уточнение")
+    db.add_message(conversation_id, "user", "Подготовь статью о робототехнике")
+    runtime = AgentRuntime(MemoryManager(db))
+
+    class MustNotCallModel:
+        def chat(self, model, messages):
+            raise AssertionError("Clarification must happen before model inference")
+
+        def chat_with_tools(self, model, messages, tools, options=None):
+            raise AssertionError("Clarification must happen before tool execution")
+
+    question = runtime.run(
+        "qwen2.5:7b", db.get_messages(conversation_id),
+        client=MustNotCallModel(), conversation_id=conversation_id,
+    )
+    assert question.startswith(ClarificationEngine.QUESTION_PREFIX)
+    db.add_message(conversation_id, "assistant", question)
+    db.add_message(conversation_id, "user", "2")
+
+    reopened = Database(db_path)
+    session = reopened.get_clarification_session(conversation_id)
+    assert session["status"] == "pending"
+    assert session["original_goal"] == "Подготовь статью о робототехнике"
+    assert session["question"] == question
+
+    bus = EventBus()
+    registry = ToolRegistry(reopened, FakeTaskEngine(reopened), bus)
+    resumed_runtime = AgentRuntime(MemoryManager(reopened), registry, bus)
+
+    class PlanClient:
+        def __init__(self):
+            self.latest_user_message = ""
+
+        def chat_with_tools(self, model, messages, tools, options=None):
+            self.latest_user_message = next(
+                str(item["content"]) for item in reversed(messages) if item.get("role") == "user"
+            )
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "create_agent_plan", "arguments": {
+                    "title": "План после перезапуска",
+                    "goal": "Проверка сохранённого уточнения",
+                    "steps": [{"tool": "calculate", "arguments": {"expression": "6*7"}}],
+                }}}
+            ]}}
+
+    client = PlanClient()
+    answer = resumed_runtime.run(
+        "qwen2.5:7b",
+        [{"role": "system", "content": "System prompt"}] + reopened.get_messages(conversation_id),
+        client=client,
+        conversation_id=conversation_id,
+    )
+
+    assert "Подготовь статью о робототехнике" in client.latest_user_message
+    assert "Выбранный жанр/стиль: аналитический" in client.latest_user_message
+    assert "42" in answer
+    assert reopened.get_clarification_session(conversation_id)["status"] == "resolved"
+
+
+def test_clarification_session_can_be_cancelled_after_restart(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    conversation_id = db.create_conversation("Отмена уточнения")
+    db.save_clarification_session(
+        conversation_id,
+        "Напиши доклад о робототехнике",
+        ClarificationEngine.QUESTION_PREFIX + "\\nКакой стиль выбрать?",
+    )
+    runtime = AgentRuntime(MemoryManager(Database(db.db_path)))
+
+    class MustNotCallModel:
+        def chat(self, model, messages):
+            raise AssertionError("Cancelled clarification must not call model inference")
+
+        def chat_with_tools(self, model, messages, tools, options=None):
+            raise AssertionError("Cancelled clarification must not call tools")
+
+    answer = runtime.run(
+        "qwen2.5:7b",
+        [{"role": "user", "content": "Отмена"}],
+        client=MustNotCallModel(),
+        conversation_id=conversation_id,
+    )
+
+    assert "отменил" in answer.lower()
+    assert Database(db.db_path).get_clarification_session(conversation_id)["status"] == "cancelled"

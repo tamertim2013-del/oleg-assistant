@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Олег 4.2.0-dev20")
+        self.setWindowTitle("Олег 4.2.0-dev21")
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None
         if available is not None:
@@ -957,7 +957,10 @@ class MainWindow(QMainWindow):
         system_prompt = self.agent_runtime.build_system_prompt(text)
         messages = [{"role": "system", "content": system_prompt}] + history
         self.chat_page.send_button.setEnabled(False)
-        self.worker = OllamaWorker("agent", self.model_name, messages, self.agent_runtime)
+        self.worker = OllamaWorker(
+            "agent", self.model_name, messages, self.agent_runtime,
+            conversation_id=self.conversation_id,
+        )
         self.worker.progress.connect(self._agent_progress)
         self.worker.finished_text.connect(self._chat_finished)
         self.worker.failed.connect(self._chat_failed)

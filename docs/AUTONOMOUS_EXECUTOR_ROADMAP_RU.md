@@ -121,3 +121,14 @@
 - P1: выбор стиля из Clarification Engine переносится в TaskSpec.parameters.style; тип ожидаемого артефакта для документов определяется консервативным правилом.
 - Целевые проверки TaskSpec и AgentOrchestrator: 24 passed; полный регрессионный набор dev20: 198 passed, 2 skipped. Python compileall и JavaScript syntax check: PASS.
 - Отдельная таблица жизненного цикла clarifying и универсальный фоновый dispatcher пока не реализованы.
+
+
+## Статус реализации на dev21 (26.12.2026)
+
+- P1: добавлена таблица clarification_sessions с состояниями pending/resolved/cancelled/expired, исходной целью, вопросом, ответом и временными метками.
+- P1: AgentRuntime сохраняет уточнение по ID диалога; после перезапуска восстанавливает незавершённый вопрос и продолжает исходное поручение после ответа.
+- P1: явная отмена закрывает сессию; новый запрос на создание материала заменяет старое незавершённое уточнение вместо ошибочного принятия его за ответ.
+- P1: conversation_id передаётся от MainWindow через OllamaWorker в AgentRuntime.
+- Проверка dev21: полный pytest — 200 passed, 2 skipped; Python compileall, JavaScript node --check и git diff --check — PASS.
+- P2: универсальный фоновый dispatcher с очередью, отменой, лимитами параллельности и восстановлением ещё не реализован.
+- Сквозной сценарий browser research → документ → проверка → предложение открыть в Блокноте по-прежнему требует GUI-проверки.

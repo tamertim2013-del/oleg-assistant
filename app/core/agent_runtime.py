@@ -22,6 +22,7 @@ class AgentRuntime:
         self, memory: MemoryManager, tools: ToolRegistry | None = None, event_bus: EventBus | None = None,
     ) -> None:
         self.memory = memory
+        self.db = memory.db
         self.tools = tools
         self.event_bus = event_bus or EventBus()
 
@@ -676,11 +677,52 @@ class AgentRuntime:
     def run(
         self, model: str, messages: list[dict[str, Any]], *, client: OllamaClient | None = None,
         on_progress: Callable[[str], None] | None = None,
+        conversation_id: str | None = None,
     ) -> str:
         client = client or OllamaClient()
         correlation_id = str(uuid4())
         working_messages = [dict(item) for item in messages]
-        clarification = ClarificationEngine.inspect(working_messages)
+        latest_user_text = next(
+            (str(item.get("content") or "").strip() for item in reversed(working_messages)
+             if item.get("role") == "user"),
+            "",
+        )
+        clarification = None
+        if conversation_id:
+            pending = self.db.get_clarification_session(conversation_id)
+            if pending and pending.get("status") == "pending" and latest_user_text:
+                # A fresh material request replaces the unanswered clarification instead
+                # of being misinterpreted as a style choice for the previous request.
+                if (ClarificationEngine.MATERIAL_RE.search(latest_user_text)
+                        and not ClarificationEngine.STYLE_RE.search(latest_user_text)):
+                    clarification = ClarificationEngine.inspect([
+                        {"role": "user", "content": latest_user_text},
+                    ])
+                    if clarification and clarification.get("status") == "question":
+                        self.db.save_clarification_session(
+                            conversation_id, latest_user_text, clarification["question"],
+                        )
+                        return clarification["question"]
+                if ClarificationEngine.CANCEL_RE.match(latest_user_text):
+                    self.db.finish_clarification_session(
+                        conversation_id, "cancelled", latest_user_text,
+                    )
+                    return "Хорошо, отменил подготовку материала. Никакие действия не запускались."
+                resolved_goal = (
+                    f"{pending['original_goal']}\nВыбранный жанр/стиль: "
+                    f"{ClarificationEngine.STYLE_OPTIONS.get(latest_user_text, latest_user_text)}"
+                )
+                if not self.db.finish_clarification_session(
+                    conversation_id, "resolved", latest_user_text,
+                ):
+                    raise RuntimeError("Состояние уточнения изменилось параллельно. Повтори ответ.")
+                clarification = {"status": "resolved", "goal": resolved_goal}
+        if clarification is None:
+            clarification = ClarificationEngine.inspect(working_messages)
+            if clarification and clarification.get("status") == "question" and conversation_id and latest_user_text:
+                self.db.save_clarification_session(
+                    conversation_id, latest_user_text, clarification["question"],
+                )
         if clarification:
             if clarification.get("status") == "question":
                 return clarification["question"]
