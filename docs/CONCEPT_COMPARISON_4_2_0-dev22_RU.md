@@ -46,4 +46,8 @@
 - Целевые тесты dispatcher/orchestrator/clarification: 31 passed.
 - Полный pytest: 208 passed, 2 skipped.
 - Python compileall, JavaScript node --check и git diff --check: PASS.
-- PyInstaller и smoke-тест dev22: ожидают выполнения.
+- PyInstaller: PASS; EXE 67 142 405 байт.
+- SHA-256: `4236FDD09E994CF0561A1DFDA033BEA757207C3F5B48110F3974833A2965F1FC`.
+- Smoke-тест: PASS; заголовок окна «Олег 4.2.0-dev22» подтверждён.
+- Архив: `Oleg_4.2.0-dev22.rar`, 686 043 883 байт; тест целостности WinRAR: PASS.
+- SHA-256 архива: `94BB414A8535E65F4BD0E978999291D96A5B1185DD773A6765DA3943B8822E52`.

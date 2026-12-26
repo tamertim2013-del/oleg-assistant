@@ -141,5 +141,5 @@
 - P2: планы, созданные в режиме «только план», не подхватываются диспетчером без явного enqueue/execute.
 - P2: добавлены отмена на безопасной границе шага, пауза при завершении приложения, восстановление безопасно поставленных в очередь задач и запрет автоматического повтора неоднозначных шагов.
 - P2: execute_agent_plan, ручной запуск из интерфейса и AgentRuntime используют единый диспетчер; добавлен инструмент cancel_agent_plan.
-- Целевые тесты dispatcher/orchestrator/clarification: 30 passed. Полный регрессионный набор dev22 и сборка ожидают проверки.
+- Целевые тесты dispatcher/orchestrator/clarification: 31 passed; полный регрессионный набор dev22: 208 passed, 2 skipped. Python compileall, JavaScript syntax, PyInstaller и smoke-тест: PASS.
 - Важно: при восстановлении после аварии задача со step checkpoint running/interrupted остаётся на ручной проверке; dispatcher не повторяет её самостоятельно.

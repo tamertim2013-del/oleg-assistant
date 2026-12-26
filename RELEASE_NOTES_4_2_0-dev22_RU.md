@@ -22,7 +22,14 @@
 - Python compileall: PASS.
 - JavaScript node --check: PASS.
 - git diff --check: PASS.
-- PyInstaller и smoke-тест dev22: ожидают выполнения.
+- PyInstaller: PASS; комплект собран в `dist_dev22/Олег/Олег.exe`.
+- Smoke-тест: PASS; окно «Олег 4.2.0-dev22» появилось, процесс штатно закрылся.
+- EXE: 67 142 405 байт.
+- SHA-256: `4236FDD09E994CF0561A1DFDA033BEA757207C3F5B48110F3974833A2965F1FC`.
+- Комплект: 7 619 файлов, 1 844 327 521 байт (около 1,72 GiB).
+- Архив: `Oleg_4.2.0-dev22.rar`, 686 043 883 байт.
+- SHA-256 архива: `94BB414A8535E65F4BD0E978999291D96A5B1185DD773A6765DA3943B8822E52`.
+- Проверка архива WinRAR: PASS (тест целостности, код выхода 0).
 
 ## Следующий этап
 
