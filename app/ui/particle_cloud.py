@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient, QBrush
+from PySide6.QtGui import QColor, QBrush, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 
@@ -15,82 +15,144 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 @dataclass(frozen=True)
-class CloudPoint:
+class FacePoint:
     x: float
     y: float
     z: float
     size: float
     phase: float
     brightness: float
+    feature: str = "skin"
 
 
 class ParticleCloudWidget(QWidget):
-    """A lightweight 3-D particle cloud that reacts to live microphone amplitude.
+    """Animated bald male holographic head made from a volumetric point cloud.
 
-    It intentionally contains no face/avatar. The point cloud grows brighter and expands
-    with the user's voice level; it settles to a quiet, dim cloud when the microphone is
-    idle or the user pauses. Rendering is CPU-only through QPainter.
+    CPU-only QPainter rendering. Facial landmarks, eyelids and mouth are separate
+    particle groups so expressions can animate without a raster face texture.
     """
 
-    def __init__(self, parent: QWidget | None = None, point_count: int = 980) -> None:
+    def __init__(self, parent: QWidget | None = None, point_count: int = 1450) -> None:
         super().__init__(parent)
         self.setMinimumSize(360, 320)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
-        self._rng = random.Random(20261219)
-        self._points = self._make_points(max(400, min(1800, point_count)))
+        self._rng = random.Random(20261226)
+        self._points = self._make_points(max(700, min(2200, point_count)))
         self._state = "idle"
         self._audio_target = 0.0
         self._audio_level = 0.0
         self._started = time.monotonic()
         self._last_tick = self._started
         self._rotation = 0.0
+        self._blink = 0.0
+        self._blink_target = 0.0
+        self._next_blink = self._started + 2.0
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # ~30 fps, modest CPU use.
+        self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
-    def _make_points(self, count: int) -> list[CloudPoint]:
-        points: list[CloudPoint] = []
-        golden_angle = math.pi * (3.0 - math.sqrt(5.0))
-        for index in range(count):
-            # Fibonacci sphere with a little volumetric noise: a cloud, not a wireframe.
-            y = 1.0 - (index / max(1, count - 1)) * 2.0
-            ring = math.sqrt(max(0.0, 1.0 - y * y))
-            angle = golden_angle * index
-            radius = self._rng.uniform(0.68, 1.02)
-            x = math.cos(angle) * ring * radius
-            z = math.sin(angle) * ring * radius
-            y *= radius
-            # A small central population makes the cloud feel volumetric rather than hollow.
-            if index % 5 == 0:
-                x *= self._rng.uniform(0.24, 0.70)
-                y *= self._rng.uniform(0.24, 0.70)
-                z *= self._rng.uniform(0.24, 0.70)
-            points.append(CloudPoint(
-                x=x,
-                y=y,
-                z=z,
-                size=self._rng.uniform(0.65, 2.2),
-                phase=self._rng.uniform(0.0, math.tau),
-                brightness=self._rng.uniform(0.35, 1.0),
-            ))
+    def _add(self, out: list[FacePoint], x: float, y: float, z: float,
+             feature: str = "skin", size: float | None = None) -> None:
+        out.append(FacePoint(
+            x=x, y=y, z=z,
+            size=size if size is not None else self._rng.uniform(0.7, 1.9),
+            phase=self._rng.uniform(0.0, math.tau),
+            brightness=self._rng.uniform(0.38, 1.0),
+            feature=feature,
+        ))
 
-        # Add sparse motes around the main sphere for a soft projected-cloud silhouette.
-        for _ in range(max(100, count // 4)):
-            angle = self._rng.uniform(0.0, math.tau)
-            z_angle = self._rng.uniform(-1.0, 1.0)
-            ring = math.sqrt(max(0.0, 1.0 - z_angle * z_angle))
-            radius = self._rng.uniform(0.94, 1.28)
-            points.append(CloudPoint(
-                x=math.cos(angle) * ring * radius,
-                y=z_angle * radius,
-                z=math.sin(angle) * ring * radius,
-                size=self._rng.uniform(0.35, 1.25),
-                phase=self._rng.uniform(0.0, math.tau),
-                brightness=self._rng.uniform(0.15, 0.55),
-            ))
-        return points
+    def _make_points(self, count: int) -> list[FacePoint]:
+        pts: list[FacePoint] = []
+        # Bald cranium and tapered jaw: layered latitude rings form a recognisable head.
+        rings = 58
+        around = max(30, count // rings)
+        for row in range(rings):
+            v = -0.98 + 1.96 * row / (rings - 1)
+            ring = math.sqrt(max(0.0, 1.0 - v * v))
+            jaw = 0.73 + 0.27 * _clamp((v + 0.72) / 0.85, 0.0, 1.0)
+            width = 0.70 * ring * jaw
+            depth = 0.59 * ring * (0.94 + 0.06 * jaw)
+            for col in range(around):
+                a = math.tau * col / around
+                x = width * math.cos(a)
+                z = depth * math.sin(a)
+                y = v * 0.98
+                # Front-facing particles are denser around cheeks, brow and chin.
+                if z < 0:
+                    for _ in range(1 if self._rng.random() < 0.34 else 0):
+                        self._add(pts, x, y, z - 0.006, "skin")
+                self._add(pts, x, y, z, "skin")
+
+        # Facial landmarks lie on the front surface (camera faces negative Z).
+        def line(points, feature: str, count_per_segment: int = 7, size: float = 1.15):
+            for (x1, y1, z1), (x2, y2, z2) in zip(points, points[1:]):
+                for j in range(count_per_segment):
+                    t = j / max(1, count_per_segment - 1)
+                    self._add(pts, x1 + (x2-x1)*t, y1 + (y2-y1)*t,
+                              z1 + (z2-z1)*t, feature, size)
+
+        # Brows and expressive orbital contours.
+        for sign in (-1, 1):
+            cx = sign * 0.285
+            line([(cx-sign*0.17, 0.245, -0.505),
+                  (cx-sign*0.09, 0.285, -0.535),
+                  (cx, 0.292, -0.545),
+                  (cx+sign*0.10, 0.275, -0.53),
+                  (cx+sign*0.16, 0.245, -0.50)], "brow", 8, 1.25)
+            # Eye upper/lower arcs; animated blink compresses their vertical axis.
+            for arc in range(2):
+                coords = []
+                for j in range(25):
+                    t = math.pi * j / 24
+                    x = cx + 0.145 * math.cos(t)
+                    y = 0.145 + (0.052 if arc == 0 else -0.043) * math.sin(t)
+                    z = -0.545 + 0.018 * abs(math.cos(t))
+                    coords.append((x, y, z))
+                line(coords, "eye", 3, 1.0)
+            # Iris and pupil are tiny concentric point rings.
+            for radius, feature in ((0.026, "iris"), (0.011, "pupil")):
+                for j in range(18):
+                    a = math.tau * j / 18
+                    self._add(pts, cx + radius*math.cos(a), 0.145 + radius*0.72*math.sin(a),
+                              -0.558, feature, 1.35 if feature == "pupil" else 1.0)
+
+        # Nose bridge, tip and nostril wings.
+        line([(0.0, 0.245, -0.54), (-0.018, 0.12, -0.585),
+              (0.0, 0.025, -0.625), (0.035, -0.015, -0.60)], "nose", 9, 1.15)
+        for sign in (-1, 1):
+            line([(0.025, -0.012, -0.602), (sign*0.065, -0.045, -0.57),
+                  (sign*0.095, -0.035, -0.545)], "nose", 5, 1.0)
+
+        # Mouth contour: relaxed closed mouth, opened dynamically while speaking.
+        line([(-0.18, -0.205, -0.535), (-0.105, -0.188, -0.56),
+              (0.0, -0.198, -0.575), (0.105, -0.188, -0.56),
+              (0.18, -0.205, -0.535)], "mouth", 8, 1.2)
+        line([(-0.12, -0.235, -0.55), (0.0, -0.248, -0.57),
+              (0.12, -0.235, -0.55)], "mouth", 7, 0.9)
+
+        # Ears and cheekbone accents.
+        for sign in (-1, 1):
+            ear = []
+            for j in range(31):
+                a = math.tau * j / 30
+                ear.append((sign*(0.67 + 0.045*math.cos(a)),
+                            0.015 + 0.14*math.sin(a), -0.02 - 0.025*math.sin(a)))
+            line(ear, "ear", 3, 0.95)
+            line([(sign*0.18, -0.04, -0.56), (sign*0.30, -0.105, -0.54),
+                  (sign*0.43, -0.13, -0.47)], "contour", 8, 0.8)
+
+        # Sparse floating motes around the skull, not hair.
+        for _ in range(max(130, count // 5)):
+            a = self._rng.uniform(0, math.tau)
+            y = self._rng.uniform(-1.08, 1.08)
+            ring = math.sqrt(max(0.0, 1.0 - min(0.99, y*y)))
+            radius = self._rng.uniform(0.73, 0.94)
+            self._add(pts, math.cos(a)*ring*radius, y,
+                      math.sin(a)*ring*radius, "mote",
+                      self._rng.uniform(0.35, 1.0))
+        return pts
 
     @property
     def audio_level(self) -> float:
@@ -101,116 +163,127 @@ class ParticleCloudWidget(QWidget):
         return self._state
 
     def set_state(self, state: str) -> None:
-        if state not in {"idle", "listening", "thinking", "error"}:
+        if state not in {"idle", "listening", "thinking", "speaking", "error"}:
             state = "idle"
         self._state = state
-        if state != "listening":
+        if state not in {"listening", "speaking"}:
             self._audio_target = 0.0
         self.update()
 
     def set_audio_level(self, level: float) -> None:
-        """Accept a normalized 0..1 microphone level from the PortAudio callback."""
         try:
             value = float(level)
         except (TypeError, ValueError):
             value = 0.0
-        self._audio_target = _clamp(value, 0.0, 1.0) if self._state == "listening" else 0.0
+        self._audio_target = _clamp(value, 0.0, 1.0) if self._state in {"listening", "speaking"} else 0.0
 
     def _tick(self) -> None:
         now = time.monotonic()
         dt = min(0.08, now - self._last_tick)
         self._last_tick = now
         elapsed = now - self._started
-        self._audio_level += (self._audio_target - self._audio_level) * min(1.0, dt * 11.0)
-        if self._state == "listening":
-            self._rotation += dt * (0.18 + self._audio_level * 0.42)
+        if self._state == "speaking":
+            # SpeechOutput exposes completion, not PCM frames; synthesize a speech-like envelope.
+            pulse = abs(math.sin(elapsed * 8.7) * math.sin(elapsed * 2.15))
+            self._audio_target = 0.10 + pulse * 0.38
+        self._audio_level += (self._audio_target - self._audio_level) * min(1.0, dt * 10.0)
+        if self._state in {"listening", "speaking"}:
+            self._rotation += dt * (0.10 + self._audio_level * 0.24)
         elif self._state == "thinking":
-            self._rotation += dt * 0.12
+            self._rotation += dt * 0.075
         else:
-            self._rotation += dt * 0.045
+            self._rotation += dt * 0.025
+        if now >= self._next_blink and self._blink_target == 0.0:
+            self._blink_target = 1.0
+            self._next_blink = now + self._rng.uniform(2.2, 4.8)
+        if self._blink_target:
+            self._blink = min(1.0, self._blink + dt * 11.0)
+            if self._blink >= 1.0:
+                self._blink_target = 0.0
+        else:
+            self._blink = max(0.0, self._blink - dt * 8.0)
         self.update()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
-
-        width, height = self.width(), self.height()
-        cx, cy = width * 0.5, height * 0.49
-        base_scale = min(width, height) * 0.305
+        w, h = self.width(), self.height()
+        cx, cy = w * 0.5, h * 0.50
+        scale = min(w, h) * 0.385
         elapsed = time.monotonic() - self._started
-        audio = self._audio_level if self._state == "listening" else 0.0
-        idle_breath = (0.5 + 0.5 * math.sin(elapsed * 1.25)) if self._state == "idle" else 0.0
-        energy = audio if self._state == "listening" else (0.10 if self._state == "thinking" else 0.025)
-        global_pulse = (0.012 * idle_breath) + (0.105 * audio)
-        scale = base_scale * (0.90 + global_pulse + (0.035 if self._state == "thinking" else 0.0))
-
-        # Soft cyan-blue aura grows with the real-time mic level.
-        aura_radius = base_scale * (1.22 + audio * 0.28 + idle_breath * 0.025)
+        audio = self._audio_level if self._state in {"listening", "speaking"} else 0.0
+        breathe = 0.5 + 0.5 * math.sin(elapsed * 1.1)
+        energy = audio if self._state in {"listening", "speaking"} else (0.12 if self._state == "thinking" else 0.04)
+        aura_radius = scale * (1.48 + audio * 0.22)
         aura = QRadialGradient(QPointF(cx, cy), aura_radius)
-        aura.setColorAt(0.0, QColor(55, 165, 255, int(7 + 35 * energy + 3 * idle_breath)))
-        aura.setColorAt(0.48, QColor(27, 111, 215, int(5 + 16 * energy)))
-        aura.setColorAt(1.0, QColor(8, 24, 52, 0))
+        aura.setColorAt(0.0, QColor(45, 158, 255, int(13 + 35*energy)))
+        aura.setColorAt(0.55, QColor(26, 103, 205, 10))
+        aura.setColorAt(1.0, QColor(5, 20, 46, 0))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(aura))
         painter.drawEllipse(QPointF(cx, cy), aura_radius, aura_radius)
 
-        cos_a, sin_a = math.cos(self._rotation), math.sin(self._rotation)
-        projected: list[tuple[float, QPointF, float, float, float]] = []
-        for point in self._points:
-            # Gentle independent drift prevents a rigid geometric sphere.
-            drift = math.sin(elapsed * 1.35 + point.phase) * (0.006 + audio * 0.028)
-            x = point.x * (1.0 + global_pulse) + drift
-            y = point.y * (1.0 + global_pulse) + math.cos(elapsed * 1.15 + point.phase) * (0.004 + audio * 0.018)
-            z = point.z
-            xr = x * cos_a - z * sin_a
-            zr = x * sin_a + z * cos_a
-            yr = y
-            # A small audio-reactive outward ripple travels through the cloud.
-            ripple = 1.0 + audio * 0.045 * math.sin(point.phase * 2.2 - elapsed * 5.2)
-            xr *= ripple
-            yr *= ripple
-            perspective = 3.5 / max(2.2, 3.5 - zr * 0.58)
-            px = cx + xr * scale * perspective
+        yaw = math.sin(elapsed * 0.31) * 0.105 + math.sin(elapsed * 0.13) * 0.045
+        yaw += math.sin(self._rotation) * (0.025 + audio * 0.08)
+        pitch = math.sin(elapsed * 0.47) * 0.018
+        ca, sa = math.cos(yaw + self._rotation * 0.12), math.sin(yaw + self._rotation * 0.12)
+        projected = []
+        mouth_open = (0.018 + audio * 0.105) if self._state in {"listening", "speaking"} else 0.012
+        for p in self._points:
+            x, y, z = p.x, p.y, p.z
+            if p.feature == "eye":
+                y = 0.145 + (y - 0.145) * (1.0 - 0.94*self._blink)
+            elif p.feature == "mouth":
+                y = -0.215 + (y + 0.215) * (1.0 + mouth_open*5.0)
+            xr = x * ca - z * sa
+            zr = x * sa + z * ca
+            yr = y * math.cos(pitch) - zr * math.sin(pitch)
+            zr2 = y * math.sin(pitch) + zr * math.cos(pitch)
+            drift = math.sin(elapsed*1.3 + p.phase) * (0.002 + audio*0.012)
+            perspective = 3.5 / max(2.2, 3.5 - zr2*0.50)
+            px = cx + (xr + drift) * scale * perspective
             py = cy - yr * scale * perspective
-            depth = _clamp((zr + 1.25) / 2.5, 0.0, 1.0)
-            flicker = 0.82 + 0.18 * math.sin(elapsed * 2.2 + point.phase)
-            brightness = point.brightness * flicker * (0.20 + 0.40 * depth + 0.58 * energy)
+            depth = _clamp((zr2 + 0.9) / 1.8, 0.0, 1.0)
+            flicker = 0.82 + 0.18*math.sin(elapsed*2.0 + p.phase)
+            bright = p.brightness * flicker * (0.34 + 0.44*depth + 0.48*energy)
+            if p.feature == "mote":
+                bright *= 0.42
             if self._state == "idle":
-                brightness *= 0.48 + idle_breath * 0.13
+                bright *= 0.70 + breathe*0.12
             elif self._state == "thinking":
-                brightness *= 0.68
+                bright *= 0.82
             if self._state == "error":
-                brightness *= 0.40
-            dot_size = point.size * (0.70 + depth * 0.55) * (1.0 + audio * 0.32)
-            projected.append((zr, QPointF(px, py), dot_size, brightness, point.phase))
-
-        # Draw far particles first; every point is independent, with no face or silhouette.
+                bright *= 0.42
+            size = p.size * (0.72 + depth*0.5) * (1.0 + audio*0.18)
+            projected.append((zr2, QPointF(px, py), size, bright, p.feature))
         projected.sort(key=lambda item: item[0])
-        for depth, point_pos, dot_size, brightness, phase in projected:
-            brightness = _clamp(brightness, 0.035, 1.0)
-            if self._state == "error":
-                color = QColor(246, 104, 132)
-            else:
-                color = QColor(
-                    int(68 + 70 * brightness),
-                    int(155 + 85 * brightness),
-                    255,
-                )
-            color.setAlpha(int(26 + 220 * brightness))
+        colors = {
+            "skin": QColor(93, 190, 255),
+            "brow": QColor(128, 213, 255),
+            "eye": QColor(174, 230, 255),
+            "iris": QColor(91, 220, 255),
+            "pupil": QColor(225, 249, 255),
+            "nose": QColor(119, 207, 255),
+            "mouth": QColor(117, 212, 255),
+            "ear": QColor(90, 179, 255),
+            "contour": QColor(79, 164, 242),
+            "mote": QColor(70, 159, 255),
+        }
+        for depth, pos, dot, bright, feature in projected:
+            bright = _clamp(bright, 0.04, 1.0)
+            color = QColor(246, 105, 133) if self._state == "error" else QColor(colors[feature])
+            color.setAlpha(int(25 + 220*bright))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(color))
-            painter.drawEllipse(point_pos, max(0.42, dot_size * 0.5), max(0.42, dot_size * 0.5))
-            if brightness > 0.62 and dot_size > 1.25:
-                halo = QColor(65, 174, 255, int(10 + 40 * brightness))
+            painter.drawEllipse(pos, max(0.4, dot*0.5), max(0.4, dot*0.5))
+            if bright > 0.67 and dot > 1.1:
+                halo = QColor(73, 174, 255, int(13 + 42*bright))
                 painter.setBrush(QBrush(halo))
-                painter.drawEllipse(point_pos, dot_size * (1.3 + audio * 0.3), dot_size * (1.3 + audio * 0.3))
+                painter.drawEllipse(pos, dot*1.35, dot*1.35)
 
-        # A faint outer orbit makes audio energy visually legible without drawing a face.
-        orbit_alpha = int(8 + 34 * audio + 4 * idle_breath)
-        painter.setPen(QPen(QColor(89, 190, 255, orbit_alpha), 0.8))
-        orbit_w = base_scale * (1.52 + audio * 0.15)
-        orbit_h = base_scale * (0.55 + audio * 0.08)
+        # Fine orbital halo around the head reinforces the holographic projection.
+        painter.setPen(QPen(QColor(86, 190, 255, int(10 + 24*energy)), 0.8))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(cx, cy), orbit_w, orbit_h)
+        painter.drawEllipse(QPointF(cx, cy), scale*0.94, scale*1.38)
         painter.end()

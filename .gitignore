@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 .build-venv/
 venv/
 __pycache__/
@@ -67,3 +67,8 @@ build_log.txt
 /dev6_release_screen.png
 /dev6_release_window.json
 /dev6_release_window.png
+
+# Isolated 4.2.0-dev7 build and visual smoke artifacts
+/build_dev7/
+/dist_dev7/
+/dev7_*.png
