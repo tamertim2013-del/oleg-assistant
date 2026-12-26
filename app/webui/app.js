@@ -245,8 +245,25 @@
         const card = el('article', 'kanban-card');
         card.appendChild(el('strong', 'kanban-card-title', task.title));
         if (task.description) card.appendChild(el('p', 'kanban-card-description', task.description));
-        card.appendChild(el('small', 'kanban-card-meta', `Приоритет: ${task.priority || 'normal'} · ${badgeText(task.status)}`));
+        card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
+        if (task.is_agent_plan) {
+          const labels = {not_queued:'Не запущен',queued:'В очереди',running:'Исполняется',paused:'Приостановлен',waiting_approval:'Ждёт подтверждения',waiting_resource:'Ждёт ресурс',completed:'Готово',failed:'Ошибка',cancelled:'Отменён',interrupted:'Нужна проверка'};
+          card.appendChild(el('div', 'kanban-card-meta', 'Шаги: ' + (task.completed_steps || 0) + '/' + (task.step_count || 0) + ' · ' + (labels[task.dispatcher_state] || task.dispatcher_state)));
+          if (task.current_step) card.appendChild(el('small', 'kanban-card-meta', 'Текущий шаг: ' + task.current_step));
+        }
         const actions = el('div', 'card-actions');
+        if (task.is_agent_plan && ['not_queued','paused','waiting_resource','waiting_approval'].includes(task.dispatcher_state)) {
+          const queue = el('button','mini-action','В очередь');
+          queue.addEventListener('click', () => state.bridge.queueAgentPlan(task.id));
+          actions.appendChild(queue);
+        }
+        if (task.is_agent_plan && ['queued','running'].includes(task.dispatcher_state)) {
+          const stop = el('button','mini-action danger','Отменить выполнение');
+          stop.addEventListener('click', () => {
+            if (confirm('Отменить выполнение плана? Активный шаг завершится до безопасной точки.')) state.bridge.cancelAgentPlan(task.id);
+          });
+          actions.appendChild(stop);
+        }
         if (['created','scheduled','failed','waiting_resource','waiting_approval','waiting_dependency'].includes(task.status)) {
           const run = el('button','mini-action','Начать'); run.addEventListener('click', () => state.bridge.startAgentTask(task.id)); actions.appendChild(run);
         } else if (task.status === 'running') {

@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Олег 4.2.0-dev22")
+        self.setWindowTitle("Олег 4.2.0-dev23")
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None
         if available is not None:
@@ -310,6 +310,10 @@ class MainWindow(QMainWindow):
         self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
         self.agent_orchestrator = self.tool_registry.orchestrator
         self.agent_orchestrator.dispatcher.start()
+        self.dispatcher_ui_timer = QTimer(self)
+        self.dispatcher_ui_timer.setInterval(1000)
+        self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
+        self.dispatcher_ui_timer.start()
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
         self.developer_workspace = ""
         self.developer_runtime = None
@@ -1208,7 +1212,7 @@ class MainWindow(QMainWindow):
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
-            "agent_tasks": self.db.list_agent_tasks(),
+            "agent_tasks": self._agent_task_ui_rows(),
             "reminders": self.db.list_tasks(),
             "notes": self.db.list_notes(),
             "memories": self.db.list_memories(),
@@ -1225,6 +1229,47 @@ class MainWindow(QMainWindow):
             "custom_extensions": self._get_catalog("custom_extensions"),
         }
         return json.dumps(state, ensure_ascii=False, default=str)
+
+    def _refresh_dispatcher_ui_if_active(self) -> None:
+        if self.current_page_name == "tasks":
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _agent_task_ui_rows(self) -> list[dict]:
+        rows = []
+        for task in self.db.list_agent_tasks():
+            row = dict(task)
+            try:
+                plan = self.agent_orchestrator.inspect_plan(task["id"])
+            except (ValueError, KeyError, TypeError):
+                plan = None
+            if plan:
+                payload = self.db.get_agent_task_payload(task["id"])
+                steps = plan.get("steps", [])
+                row["is_agent_plan"] = True
+                row["dispatcher_state"] = payload.get("dispatcher_state", "not_queued")
+                row["step_count"] = len(steps)
+                row["completed_steps"] = sum(1 for step in steps if step.get("status") == "completed")
+                row["current_step"] = next((step.get("label") or step.get("tool") for step in steps if step.get("status") in {"running", "interrupted"}), "")
+            else:
+                row.update({"is_agent_plan": False, "dispatcher_state": "", "step_count": 0, "completed_steps": 0, "current_step": ""})
+            rows.append(row)
+        return rows
+
+    def queue_agent_plan_from_ui(self, task_id: str) -> None:
+        try:
+            result = self.agent_orchestrator.dispatcher.enqueue(task_id)
+            self.web_bridge.toastRequested.emit("План добавлен в очередь", str(result.get("status", "queued")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось поставить план в очередь", str(exc))
+        self._refresh_workspace_data()
+
+    def cancel_agent_plan_from_ui(self, task_id: str) -> None:
+        try:
+            result = self.agent_orchestrator.dispatcher.cancel(task_id)
+            self.web_bridge.toastRequested.emit("Отмена плана", str(result.get("status", "unknown")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
+        self._refresh_workspace_data()
 
     def _agent_tasks_changed(self) -> None:
         self.agent_tasks_page.refresh()

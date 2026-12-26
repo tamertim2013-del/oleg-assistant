@@ -95,6 +95,14 @@ class OlegWebBridge(QObject):
         self.searchRequested.emit()
 
     @Slot(str)
+    def queueAgentPlan(self, task_id: str) -> None:
+        self.main_window.queue_agent_plan_from_ui(str(task_id or ""))
+
+    @Slot(str)
+    def cancelAgentPlan(self, task_id: str) -> None:
+        self.main_window.cancel_agent_plan_from_ui(str(task_id or ""))
+
+    @Slot(str)
     def startAgentTask(self, task_id: str) -> None:
         try:
             self.main_window.task_engine.start_agent_task(str(task_id or ""))
