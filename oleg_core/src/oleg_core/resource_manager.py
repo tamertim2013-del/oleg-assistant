@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from typing import Self
 
 
 class ResourceError(RuntimeError):
@@ -53,7 +54,7 @@ class ResourceLease:
                 await self._manager._release(self.request)
                 self._released = True
 
-    async def __aenter__(self) -> ResourceLease:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> None:
@@ -87,9 +88,7 @@ class ResourceManager:
         """Apply a new measured budget without invalidating existing reservations."""
         async with self._condition:
             self.budget = budget
-            self._available = {
-                key: getattr(budget, key) - self._used[key] for key in self._used
-            }
+            self._available = {key: getattr(budget, key) - self._used[key] for key in self._used}
             self._condition.notify_all()
 
     async def acquire(
@@ -102,7 +101,7 @@ class ResourceManager:
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         if not isinstance(priority, int):
-            raise ValueError("priority must be an integer")
+            raise TypeError("priority must be an integer")
         ticket = object()
         async with self._condition:
             self._validate(request)
@@ -110,15 +109,24 @@ class ResourceManager:
             self._waiters.append((priority, self._sequence, ticket))
             self._waiters.sort(key=lambda item: (-item[0], item[1]))
             try:
+
                 async def wait_until_available() -> None:
                     await self._condition.wait_for(
-                        lambda: self._waiters[0][2] is ticket and (
-                            any(getattr(request, key) > getattr(self.budget, key)
-                                for key in self._available)
-                            or all(self._available[key] >= getattr(request, key)
-                                   for key in self._available)
+                        lambda: (
+                            self._waiters[0][2] is ticket
+                            and (
+                                any(
+                                    getattr(request, key) > getattr(self.budget, key)
+                                    for key in self._available
+                                )
+                                or all(
+                                    self._available[key] >= getattr(request, key)
+                                    for key in self._available
+                                )
+                            )
                         )
                     )
+
                 try:
                     if timeout_seconds is None:
                         await wait_until_available()
