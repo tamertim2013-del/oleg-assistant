@@ -5,8 +5,12 @@ from dataclasses import dataclass
 from .hardware_monitor import HardwareMonitor, HardwareSnapshot
 from .model_activity import ModelActivityRegistry
 from .model_resource_estimator import ModelResourceEstimator
-from .model_runtime import OllamaProvider
-from .resource_manager import ResourceRequest
+from .model_runtime import OllamaProvider, RunningModel
+from .resource_manager import ResourceError, ResourceRequest
+
+
+class ModelLifecycleError(ResourceError):
+    """Raised when model state cannot be inspected or safely reconciled."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +19,7 @@ class ModelPreparation:
     enough_resources: bool
     unloaded_models: tuple[str, ...]
     snapshot: HardwareSnapshot
+    unload_errors: tuple[str, ...] = ()
 
 
 class ModelLifecycleManager:
@@ -41,6 +46,17 @@ class ModelLifecycleManager:
             and available["cpu_slots"] >= request.cpu_slots
         )
 
+    async def _read_state(
+        self, stage: str
+    ) -> tuple[HardwareSnapshot, tuple[RunningModel, ...]]:
+        try:
+            snapshot = await self.monitor.refresh()
+            running = await self.provider.list_running_models()
+            self.resource_estimator.observe_running_models(running)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ModelLifecycleError(f"Unable to {stage}: {exc}") from exc
+        return snapshot, running
+
     async def record_observations(self) -> bool:
         """Capture the resident footprint after a model has had a chance to load."""
         try:
@@ -58,9 +74,7 @@ class ModelLifecycleManager:
         active_models: frozenset[str],
     ) -> ModelPreparation:
         async with self._lock:
-            snapshot = await self.monitor.refresh()
-            running = await self.provider.list_running_models()
-            self.resource_estimator.observe_running_models(running)
+            snapshot, running = await self._read_state("inspect running model state")
             loaded_names = {item.name for item in running}
             model_was_loaded = model in loaded_names
             required = (
@@ -79,12 +93,40 @@ class ModelLifecycleManager:
                 key=lambda item: item.expires_at or "",
             )
             unloaded: list[str] = []
+            unload_errors: list[str] = []
             for candidate in candidates:
-                await self.provider.unload_model(candidate.name)
-                unloaded.append(candidate.name)
-                snapshot = await self.monitor.refresh()
+                unload_error: str | None = None
+                try:
+                    await self.provider.unload_model(candidate.name)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    unload_error = str(exc)
+
+                snapshot, running = await self._read_state(
+                    f"reconcile model state after unloading {candidate.name}"
+                )
+                remaining_names = {item.name for item in running}
+                if candidate.name not in remaining_names:
+                    unloaded.append(candidate.name)
+                elif unload_error is None:
+                    unload_error = "Ollama acknowledged unload but model remains loaded"
+
+                if unload_error is not None:
+                    unload_errors.append(f"{candidate.name}: {unload_error}")
+
                 available = self.monitor.resource_manager.snapshot()
                 if self._fits(available, required):
-                    return ModelPreparation(model_was_loaded, True, tuple(unloaded), snapshot)
+                    return ModelPreparation(
+                        model_was_loaded,
+                        True,
+                        tuple(unloaded),
+                        snapshot,
+                        tuple(unload_errors),
+                    )
 
-            return ModelPreparation(model_was_loaded, False, tuple(unloaded), snapshot)
+            return ModelPreparation(
+                model_was_loaded,
+                False,
+                tuple(unloaded),
+                snapshot,
+                tuple(unload_errors),
+            )
