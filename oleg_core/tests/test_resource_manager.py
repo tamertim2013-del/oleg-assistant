@@ -83,3 +83,16 @@ def test_invalid_budgets_and_requests_are_rejected():
         ResourceBudget(ram_mb=-1, vram_mb=0)
     with pytest.raises(ValueError):
         ResourceRequest(cpu_slots=0)
+
+
+@pytest.mark.asyncio
+async def test_budget_shrink_rejects_waiter_that_can_no_longer_fit():
+    manager = ResourceManager(ResourceBudget(ram_mb=1024, vram_mb=0, cpu_slots=1))
+    held = await manager.acquire(ResourceRequest(ram_mb=1024))
+    waiting = asyncio.create_task(manager.acquire(ResourceRequest(ram_mb=512)))
+    await asyncio.sleep(0)
+    await manager.update_budget(ResourceBudget(ram_mb=256, vram_mb=0, cpu_slots=1))
+    with pytest.raises(ResourceRequestTooLarge):
+        await waiting
+    await held.release()
+    assert manager.snapshot()["ram_mb"] == 256
