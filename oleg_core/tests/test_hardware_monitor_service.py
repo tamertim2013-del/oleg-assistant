@@ -98,3 +98,17 @@ async def test_async_health_callback_is_supported():
     service = HardwareMonitorService(monitor, on_health_change=callback)
     await service.run_once()
     assert alerts == ["critical"]
+
+
+@pytest.mark.asyncio
+async def test_alert_callback_failure_does_not_break_monitoring():
+    _, monitor = make_monitor(ram_free=500)
+
+    def broken_callback(_health):
+        raise RuntimeError("notification offline")
+
+    service = HardwareMonitorService(monitor, on_health_change=broken_callback)
+    health = await service.run_once()
+    assert health.status == "critical"
+    assert service.last_notification_error == "notification offline"
+    assert (await service.run_once()).status == "critical"
