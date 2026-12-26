@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable, Mapping
@@ -10,6 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .model_activity import ModelActivityRegistry
+from .model_performance import ModelPerformanceTracker
 from .resource_manager import ResourceError, ResourceManager, ResourceRequest
 
 
@@ -40,6 +42,8 @@ class ModelProfile:
     inference_resources: ResourceRequest = field(default_factory=ResourceRequest)
     keep_alive: str | int | None = "5m"
     think: bool | str | None = None
+    quality_score: float = 0.5
+    speed_score: float = 0.5
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.model.strip() or not self.capabilities:
@@ -48,6 +52,8 @@ class ModelProfile:
             raise ValueError("Model token limits must be positive")
         if not 0 <= self.temperature <= 2:
             raise ValueError("temperature must be between 0 and 2")
+        if any(not math.isfinite(score) or not 0 <= score <= 1 for score in (self.quality_score, self.speed_score)):
+            raise ValueError("quality_score and speed_score must be between 0 and 1")
         if self.keep_alive is not None and not isinstance(self.keep_alive, (str, int)):
             raise TypeError("keep_alive must be a string, integer, or None")
         if isinstance(self.keep_alive, str) and not self.keep_alive.strip():
@@ -66,6 +72,7 @@ class GenerationRequest:
     temperature: float | None = None
     timeout_seconds: float = 90.0
     resource_priority: int = 50
+    required_context_tokens: int | None = None
 
     def __post_init__(self) -> None:
         if not self.capability.strip() or not self.messages:
@@ -78,6 +85,8 @@ class GenerationRequest:
             raise ValueError("timeout_seconds must be positive")
         if not isinstance(self.resource_priority, int):
             raise TypeError("resource_priority must be an integer")
+        if self.required_context_tokens is not None and self.required_context_tokens < 1:
+            raise ValueError("required_context_tokens must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +290,7 @@ class ModelRouter:
         profiles: tuple[ModelProfile, ...],
         resource_manager: ResourceManager | None = None,
         lifecycle_manager: ModelLifecycle | None = None,
+        performance_tracker: ModelPerformanceTracker | None = None,
     ) -> None:
         self.provider = provider
         self.resource_manager = resource_manager
@@ -288,6 +298,7 @@ class ModelRouter:
         if lifecycle_manager is not None and resource_manager is None:
             raise ValueError("lifecycle_manager requires a resource_manager")
         self.activity_registry = provider.activity_registry
+        self.performance_tracker = performance_tracker or ModelPerformanceTracker()
         self.profiles = tuple(sorted(profiles, key=lambda item: item.priority))
         if len({profile.name for profile in self.profiles}) != len(self.profiles):
             raise ValueError("Model profile names must be unique")
@@ -296,11 +307,28 @@ class ModelRouter:
     def active_models(self) -> frozenset[str]:
         return self.activity_registry.active_models
 
+    def _selection_score(
+        self, profile: ModelProfile, request: GenerationRequest
+    ) -> float:
+        context_score = (
+            0.5
+            if request.required_context_tokens is None
+            else min(request.required_context_tokens / profile.context_window, 1.0)
+        )
+        speed_score = self.performance_tracker.speed_score(profile.model, profile.speed_score)
+        return (
+            0.60 * profile.quality_score
+            + 0.25 * speed_score
+            + 0.15 * context_score
+        )
+
     async def _generate_and_observe(
         self, model: str, request: GenerationRequest, profile: ModelProfile
     ) -> GenerationResult:
         try:
-            return await self.provider.generate(model, request, profile)
+            result = await self.provider.generate(model, request, profile)
+            self.performance_tracker.observe(result)
+            return result
         finally:
             observer = getattr(self.lifecycle_manager, "record_observations", None)
             if callable(observer):
@@ -314,7 +342,25 @@ class ModelRouter:
             raise ModelUnavailableError(
                 f"No model profile supports capability: {request.capability}"
             )
+        if request.required_context_tokens is not None:
+            candidates = [
+                profile for profile in candidates
+                if profile.context_window >= request.required_context_tokens
+            ]
+            if not candidates:
+                raise ModelUnavailableError(
+                    f"No model profile has sufficient context for "
+                    f"{request.required_context_tokens} tokens"
+                )
         available = set(await self.provider.list_models())
+        candidates = sorted(
+            candidates,
+            key=lambda profile: (
+                -self._selection_score(profile, request),
+                profile.priority,
+                profile.name,
+            ),
+        )
         errors: list[str] = []
         for profile in candidates:
             if profile.model not in available:
