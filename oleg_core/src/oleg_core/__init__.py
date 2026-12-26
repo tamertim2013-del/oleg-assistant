@@ -19,5 +19,12 @@ __all__ = [
     "OllamaProvider", "AuditRecord", "AuditStore", "BrokerResult", "ToolBroker",
     "ToolContext", "ToolRegistry", "SkillManifest", "SkillRegistry", "SkillRunner", "SkillStep",
     "ResourceBudget", "ResourceLease", "ResourceManager", "ResourceRequest",
-    "ResourceRequestTooLarge", "ResourceWaitTimeout",
+    "ResourceRequestTooLarge", "ResourceWaitTimeout", "HardwareMonitor",
+    "HardwareProbeError", "HardwareSnapshot", "MemoryReading", "NvidiaSmiProbe",
+    "WindowsMemoryProbe",
 ]
+
+from .hardware_monitor import (
+    HardwareMonitor, HardwareProbeError, HardwareSnapshot, MemoryReading,
+    NvidiaSmiProbe, WindowsMemoryProbe,
+)
