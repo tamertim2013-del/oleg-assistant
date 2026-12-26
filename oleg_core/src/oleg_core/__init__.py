@@ -13,6 +13,7 @@ from .hardware_monitor import (
     WindowsMemoryProbe,
 )
 from .hardware_monitor_service import HardwareHealth, HardwareMonitorService
+from .model_activity import ModelActivityRegistry
 from .model_lifecycle import ModelLifecycleManager, ModelPreparation
 from .model_runtime import (
     ChatMessage,
@@ -56,6 +57,7 @@ __all__ = [
     "HardwareProbeError",
     "HardwareSnapshot",
     "MemoryReading",
+    "ModelActivityRegistry",
     "ModelLifecycleManager",
     "ModelPreparation",
     "ModelProfile",
