@@ -60,33 +60,35 @@ class ResourceLease:
 
 
 class ResourceManager:
-    """FIFO resource reservations for local model and tool workloads.
-
-    The configured budget is an application policy, not a live hardware probe.
-    A platform-specific monitor should refresh it using measured free RAM/VRAM.
-    """
+    """FIFO reservations with live budget updates and outstanding-lease accounting."""
 
     def __init__(self, budget: ResourceBudget) -> None:
         self.budget = budget
-        self._available = {
-            "ram_mb": budget.ram_mb,
-            "vram_mb": budget.vram_mb,
-            "cpu_slots": budget.cpu_slots,
-        }
+        self._used = {"ram_mb": 0, "vram_mb": 0, "cpu_slots": 0}
+        self._available = {key: getattr(budget, key) for key in self._used}
         self._condition = asyncio.Condition()
         self._waiters: deque[object] = deque()
 
     def _validate(self, request: ResourceRequest) -> None:
-        for key in ("ram_mb", "vram_mb", "cpu_slots"):
+        for key in self._used:
             if getattr(request, key) > getattr(self.budget, key):
                 raise ResourceRequestTooLarge(
-                    f"Requested {key}={getattr(request, key)} exceeds "
-                    f"budget {getattr(self.budget, key)}"
+                    f"Requested {key}={getattr(request, key)} exceeds budget "
+                    f"{getattr(self.budget, key)}"
                 )
 
     def snapshot(self) -> dict[str, int]:
-        """Return a consistent-enough read-only-by-copy view of free capacity."""
+        """Return free capacity; values may be negative after a budget shrink."""
         return dict(self._available)
+
+    async def update_budget(self, budget: ResourceBudget) -> None:
+        """Apply a new measured budget without invalidating existing reservations."""
+        async with self._condition:
+            self.budget = budget
+            self._available = {
+                key: getattr(budget, key) - self._used[key] for key in self._used
+            }
+            self._condition.notify_all()
 
     async def acquire(
         self, request: ResourceRequest, *, timeout_seconds: float | None = None
@@ -105,7 +107,6 @@ class ResourceManager:
                             for key in self._available
                         )
                     )
-
                 try:
                     if timeout_seconds is None:
                         await wait_until_available()
@@ -116,7 +117,9 @@ class ResourceManager:
 
                 self._waiters.popleft()
                 for key in self._available:
-                    self._available[key] -= getattr(request, key)
+                    amount = getattr(request, key)
+                    self._available[key] -= amount
+                    self._used[key] += amount
                 self._condition.notify_all()
                 return ResourceLease(self, request)
             except BaseException:
@@ -127,8 +130,10 @@ class ResourceManager:
 
     async def _release(self, request: ResourceRequest) -> None:
         async with self._condition:
-            for key in self._available:
-                self._available[key] += getattr(request, key)
-                if self._available[key] > getattr(self.budget, key):
-                    raise RuntimeError(f"Resource accounting overflow: {key}")
+            for key in self._used:
+                amount = getattr(request, key)
+                if amount > self._used[key]:
+                    raise RuntimeError(f"Resource accounting underflow: {key}")
+                self._used[key] -= amount
+                self._available[key] += amount
             self._condition.notify_all()
