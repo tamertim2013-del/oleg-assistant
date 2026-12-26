@@ -46,11 +46,13 @@ class ResourceLease:
         self._manager = manager
         self.request = request
         self._released = False
+        self._release_lock = asyncio.Lock()
 
     async def release(self) -> None:
-        if not self._released:
-            self._released = True
-            await self._manager._release(self.request)
+        async with self._release_lock:
+            if not self._released:
+                await self._manager._release(self.request)
+                self._released = True
 
     async def __aenter__(self) -> ResourceLease:
         return self
@@ -93,18 +95,20 @@ class ResourceManager:
     async def acquire(
         self, request: ResourceRequest, *, timeout_seconds: float | None = None
     ) -> ResourceLease:
-        self._validate(request)
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         ticket = object()
         async with self._condition:
+            self._validate(request)
             self._waiters.append(ticket)
             try:
                 async def wait_until_available() -> None:
                     await self._condition.wait_for(
-                        lambda: self._waiters[0] is ticket and all(
-                            self._available[key] >= getattr(request, key)
-                            for key in self._available
+                        lambda: self._waiters[0] is ticket and (
+                            any(getattr(request, key) > getattr(self.budget, key)
+                                for key in self._available)
+                            or all(self._available[key] >= getattr(request, key)
+                                   for key in self._available)
                         )
                     )
                 try:
@@ -115,6 +119,7 @@ class ResourceManager:
                 except TimeoutError as exc:
                     raise ResourceWaitTimeout("Timed out waiting for local resources") from exc
 
+                self._validate(request)
                 self._waiters.popleft()
                 for key in self._available:
                     amount = getattr(request, key)
