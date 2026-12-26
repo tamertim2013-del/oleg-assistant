@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+from .model_activity import ModelActivityRegistry
 from .resource_manager import ResourceError, ResourceManager, ResourceRequest
 
 
@@ -119,6 +120,7 @@ class OllamaProvider:
         base_url: str = "http://127.0.0.1:11434",
         transport: Transport | None = None,
         get_transport: GetTransport | None = None,
+        activity_registry: ModelActivityRegistry | None = None,
     ) -> None:
         parsed = urlparse(base_url)
         if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -126,6 +128,7 @@ class OllamaProvider:
         self.base_url = base_url.rstrip("/")
         self._transport = transport or self._urllib_transport
         self._get_transport = get_transport or self._urllib_get_transport
+        self.activity_registry = activity_registry or ModelActivityRegistry()
 
     @staticmethod
     async def _urllib_transport(
@@ -284,21 +287,14 @@ class ModelRouter:
         self.lifecycle_manager = lifecycle_manager
         if lifecycle_manager is not None and resource_manager is None:
             raise ValueError("lifecycle_manager requires a resource_manager")
-        self._active_models: dict[str, int] = {}
+        self.activity_registry = provider.activity_registry
         self.profiles = tuple(sorted(profiles, key=lambda item: item.priority))
         if len({profile.name for profile in self.profiles}) != len(self.profiles):
             raise ValueError("Model profile names must be unique")
 
     @property
     def active_models(self) -> frozenset[str]:
-        return frozenset(name for name, count in self._active_models.items() if count > 0)
-
-    def _mark_active(self, model: str, delta: int) -> None:
-        count = self._active_models.get(model, 0) + delta
-        if count <= 0:
-            self._active_models.pop(model, None)
-        else:
-            self._active_models[model] = count
+        return self.activity_registry.active_models
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
         candidates = [
@@ -315,34 +311,31 @@ class ModelRouter:
                 errors.append(f"{profile.name}: model {profile.model} is not installed")
                 continue
             try:
-                resources = profile.resources
-                if self.lifecycle_manager is not None:
-                    preparation = await self.lifecycle_manager.prepare_for(
-                        profile.model,
-                        profile.resources,
-                        profile.inference_resources,
-                        self.active_models,
-                    )
-                    if preparation.model_was_loaded:
-                        resources = profile.inference_resources
+                async with self.activity_registry.track(profile.model):
+                    resources = profile.resources
+                    if self.lifecycle_manager is not None:
+                        preparation = await self.lifecycle_manager.prepare_for(
+                            profile.model,
+                            profile.resources,
+                            profile.inference_resources,
+                            self.active_models,
+                        )
+                        if not preparation.enough_resources:
+                            raise ResourceError(
+                                f"Insufficient resources for model {profile.model}"
+                            )
+                        if preparation.model_was_loaded:
+                            resources = profile.inference_resources
 
-                if self.resource_manager is None:
-                    self._mark_active(profile.model, 1)
-                    try:
+                    if self.resource_manager is None:
                         return await self.provider.generate(profile.model, request, profile)
-                    finally:
-                        self._mark_active(profile.model, -1)
 
-                async with await self.resource_manager.acquire(
-                    resources,
-                    timeout_seconds=request.timeout_seconds,
-                    priority=request.resource_priority,
-                ):
-                    self._mark_active(profile.model, 1)
-                    try:
+                    async with await self.resource_manager.acquire(
+                        resources,
+                        timeout_seconds=request.timeout_seconds,
+                        priority=request.resource_priority,
+                    ):
                         return await self.provider.generate(profile.model, request, profile)
-                    finally:
-                        self._mark_active(profile.model, -1)
             except (ModelRuntimeError, ResourceError) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
