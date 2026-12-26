@@ -195,3 +195,83 @@ async def test_lifecycle_protects_models_active_in_shared_registry():
         "target-model",
         "busy-in-other-router",
     }
+
+@pytest.mark.asyncio
+async def test_manager_recovers_from_unload_error_and_tries_next_candidate():
+    class FlakyProvider(FakeProvider):
+        async def unload_model(self, model):
+            if model == "idle-old":
+                self.unloaded.append(model)
+                raise TimeoutError("simulated unload timeout")
+            return await super().unload_model(model)
+
+    old = RunningModel("idle-old", expires_at="2026-12-26T11:00:00Z")
+    new = RunningModel("idle-new", expires_at="2026-12-26T12:00:00Z")
+    provider = FlakyProvider(
+        [new, old],
+        release_by_model={"idle-new": (200, 200)},
+    )
+    monitor = FakeMonitor(provider, ram_free=200, vram_free=100)
+    manager = ModelLifecycleManager(provider, monitor)
+
+    result = await manager.prepare_for(
+        "target-model",
+        ResourceRequest(ram_mb=350, vram_mb=250),
+        ResourceRequest(ram_mb=100, vram_mb=50),
+        active_models=frozenset(),
+    )
+
+    assert result.enough_resources is True
+    assert result.unloaded_models == ("idle-new",)
+    assert len(result.unload_errors) == 1
+    assert "idle-old" in result.unload_errors[0]
+    assert {item.name for item in provider.models} == {"idle-old"}
+
+
+@pytest.mark.asyncio
+async def test_manager_does_not_trust_unload_ack_without_state_change():
+    class NoOpUnloadProvider(FakeProvider):
+        async def unload_model(self, model):
+            self.unloaded.append(model)
+            return {"done": True}
+
+    provider = NoOpUnloadProvider([RunningModel("still-loaded")])
+    monitor = FakeMonitor(provider, ram_free=10, vram_free=10)
+    manager = ModelLifecycleManager(provider, monitor)
+
+    result = await manager.prepare_for(
+        "target-model",
+        ResourceRequest(ram_mb=500, vram_mb=400),
+        ResourceRequest(ram_mb=300, vram_mb=200),
+        active_models=frozenset(),
+    )
+
+    assert result.enough_resources is False
+    assert result.unloaded_models == ()
+    assert "still-loaded" in result.unload_errors[0]
+    assert {item.name for item in provider.models} == {"still-loaded"}
+
+
+@pytest.mark.asyncio
+async def test_manager_wraps_initial_telemetry_failure_as_lifecycle_error():
+    from oleg_core.model_lifecycle import ModelLifecycleError
+
+    class BrokenMonitor:
+        def __init__(self):
+            self.resource_manager = ResourceManager(
+                ResourceBudget(ram_mb=1000, vram_mb=1000, cpu_slots=2)
+            )
+
+        async def refresh(self):
+            raise OSError("telemetry device unavailable")
+
+    provider = FakeProvider([])
+    manager = ModelLifecycleManager(provider, BrokenMonitor())
+
+    with pytest.raises(ModelLifecycleError, match="inspect running model state"):
+        await manager.prepare_for(
+            "target-model",
+            ResourceRequest(ram_mb=100, vram_mb=100),
+            ResourceRequest(ram_mb=50, vram_mb=50),
+            active_models=frozenset(),
+        )
