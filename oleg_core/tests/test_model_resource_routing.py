@@ -106,3 +106,33 @@ async def test_router_falls_back_to_model_that_fits_current_resource_budget():
     assert result.model == "small-model"
     assert calls == ["small-model"]
     assert manager.snapshot() == {"ram_mb": 1024, "vram_mb": 512, "cpu_slots": 1}
+
+
+@pytest.mark.asyncio
+async def test_router_releases_queue_and_falls_back_after_generation_failure():
+    calls = []
+
+    async def transport(url, payload, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "primary-model"}, {"name": "fallback-model"}]}
+        calls.append(payload["model"])
+        if payload["model"] == "primary-model":
+            raise TimeoutError("primary model timed out during load")
+        return {"message": {"content": "fallback answer"}}
+
+    profiles = (
+        ModelProfile("primary", "primary-model", frozenset({"chat"}), priority=1),
+        ModelProfile("fallback", "fallback-model", frozenset({"chat"}), priority=2),
+    )
+    router = ModelRouter(OllamaProvider(transport=transport), profiles)
+
+    result = await router.generate(
+        GenerationRequest("chat", (ChatMessage("user", "hello"),))
+    )
+
+    assert result.model == "fallback-model"
+    assert result.text == "fallback answer"
+    assert calls == ["primary-model", "fallback-model"]
+    assert router.active_models == frozenset()
+    assert router.activity_registry.active_model is None
+    assert router.activity_registry.queue_depth == 0
