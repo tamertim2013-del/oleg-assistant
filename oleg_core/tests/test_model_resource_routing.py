@@ -60,3 +60,29 @@ async def test_model_router_rejects_profile_that_exceeds_live_budget():
     with pytest.raises(Exception, match="All candidate models failed"):
         await router.generate(GenerationRequest("chat", (ChatMessage("user", "hi"),)))
     assert manager.snapshot() == {"ram_mb": 512, "vram_mb": 256, "cpu_slots": 1}
+
+
+@pytest.mark.asyncio
+async def test_router_falls_back_to_model_that_fits_current_resource_budget():
+    manager = ResourceManager(ResourceBudget(ram_mb=1024, vram_mb=512, cpu_slots=1))
+    calls = []
+
+    async def transport(url, payload, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "large-model"}, {"name": "small-model"}]}
+        calls.append(payload["model"])
+        return {"message": {"content": payload["model"]}}
+
+    large = ModelProfile(
+        "large", "large-model", frozenset({"chat"}), priority=1,
+        resources=ResourceRequest(ram_mb=2048, vram_mb=1024),
+    )
+    small = ModelProfile(
+        "small", "small-model", frozenset({"chat"}), priority=2,
+        resources=ResourceRequest(ram_mb=512, vram_mb=256),
+    )
+    router = ModelRouter(OllamaProvider(transport=transport), (large, small), manager)
+    result = await router.generate(GenerationRequest("chat", (ChatMessage("user", "hello"),)))
+    assert result.model == "small-model"
+    assert calls == ["small-model"]
+    assert manager.snapshot() == {"ram_mb": 1024, "vram_mb": 512, "cpu_slots": 1}
