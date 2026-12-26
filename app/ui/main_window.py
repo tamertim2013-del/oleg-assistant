@@ -7,7 +7,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel,
     QStackedWidget, QFrame, QSystemTrayIcon, QMessageBox, QMenu, QApplication, QStyle,
-    QListWidget, QListWidgetItem, QToolButton, QLineEdit,
+    QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog,
 )
 
 from app.core.database import Database
@@ -30,6 +30,9 @@ from app.ui.voice_page import VoicePage
 from app.ui.icons import icon
 from app.ui.web_bridge import OlegWebBridge
 from app.ui.html_app import HtmlAppPage
+from app.core.developer_mode import create_developer_runtime, run_developer_task, resume_developer_task
+from app.core.developer_inspector import inspect_git_workspace, run_project_tests
+from app.core.developer_terminal import run_developer_command
 
 
 STYLES = """
@@ -179,14 +182,86 @@ class AgentPlanExecutionWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class DeveloperTaskWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, runtime, task: str = "", session_id: str = "", approved: bool | None = None) -> None:
+        super().__init__()
+        self.runtime = runtime
+        self.task = task
+        self.session_id = session_id
+        self.approved = approved
+
+    def run(self) -> None:
+        try:
+            if self.session_id:
+                self.completed.emit(resume_developer_task(self.runtime, self.session_id, bool(self.approved)))
+            else:
+                self.completed.emit(run_developer_task(self.runtime, self.task))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class DeveloperToolsWorker(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str, str)
+
+    def __init__(self, action: str, workspace: str) -> None:
+        super().__init__()
+        self.action = action
+        self.workspace = workspace
+
+    def run(self) -> None:
+        try:
+            if self.action == "git":
+                import json
+                result = json.dumps(inspect_git_workspace(self.workspace).to_dict(), ensure_ascii=False)
+            elif self.action == "tests":
+                result = run_project_tests(self.workspace)
+            else:
+                raise ValueError("Неизвестное действие среды разработки.")
+            self.completed.emit(self.action, result)
+        except Exception as exc:
+            self.failed.emit(self.action, str(exc))
+
+
+class DeveloperCommandWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, workspace: str, command_id: str) -> None:
+        super().__init__()
+        self.workspace = workspace
+        self.command_id = command_id
+
+    def run(self) -> None:
+        try:
+            self.completed.emit(json.dumps(
+                run_developer_command(self.workspace, self.command_id),
+                ensure_ascii=False,
+            ))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Олег — персональное рабочее пространство")
-        self.resize(1520, 940)
-        self.setMinimumSize(1050, 700)
+        self.setWindowTitle("Олег 4.2.0-dev18")
+        screen = QApplication.primaryScreen()
+        available = screen.availableGeometry() if screen else None
+        if available is not None:
+            dpr = max(1.0, float(screen.devicePixelRatio()))
+            target_width = max(900, int((available.width() / dpr) * 0.97))
+            target_height = max(560, int((available.height() / dpr) * 0.98))
+            self.setMinimumSize(min(900, target_width), min(560, target_height))
+            self.resize(target_width, target_height)
+        else:
+            self.setMinimumSize(900, 560)
+            self.resize(1280, 760)
 
         data_dir = get_data_dir()
         self.db = Database(data_dir / "oleg.sqlite3")
@@ -235,6 +310,23 @@ class MainWindow(QMainWindow):
         self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
         self.agent_orchestrator = AgentOrchestrator(self.task_engine, self.tool_registry, self.bus)
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
+        self.developer_workspace = ""
+        self.developer_runtime = None
+        self.developer_worker: DeveloperTaskWorker | None = None
+        self.developer_result = ""
+        self.developer_inventory = ""
+        self.developer_pending_session = ""
+        self.developer_pending_tool = ""
+        self.developer_busy = False
+        self.developer_tools_busy = False
+        self.developer_tools_worker: DeveloperToolsWorker | None = None
+        self.developer_git_state: dict = {}
+        self.developer_tests_output = ""
+        self.developer_command_worker: DeveloperCommandWorker | None = None
+        self.developer_console_busy = False
+        self.developer_console_output = "Выбери безопасную команду из списка."
+        self.developer_console_events: list[dict[str, str]] = []
+        self.developer_status = "Выбери папку проекта для начала работы."
 
         # Keep the existing Qt pages as hidden compatibility adapters for the mature
         # business logic. The visible application is now HTML/CSS/JS in Qt WebEngine.
@@ -398,6 +490,230 @@ class MainWindow(QMainWindow):
         self.refresh_conversation_list()
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
+    def choose_developer_workspace(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Выбрать проект для Олега")
+        if path:
+            self.set_developer_workspace(path)
+
+    def set_developer_workspace(self, path: str) -> None:
+        try:
+            root = Path(path).expanduser().resolve(strict=True)
+            if not root.is_dir():
+                raise ValueError("Выбранный путь не является папкой.")
+            runtime = create_developer_runtime(root, self.model_name)
+            inventory = runtime.inventory()
+            self.developer_workspace = str(root)
+            self.developer_runtime = runtime
+            self.developer_inventory = inventory
+            self.developer_result = ""
+            self.developer_status = f"Проект подключён · {len(inventory.splitlines())} элементов в обзоре"
+        except Exception as exc:
+            self.developer_status = f"Не удалось открыть проект: {exc}"
+        self._emit_developer_state()
+
+    def refresh_developer_workspace(self) -> None:
+        if not self.developer_runtime:
+            self.developer_status = "Сначала выбери папку проекта."
+        else:
+            try:
+                self.developer_inventory = self.developer_runtime.inventory()
+                self.developer_status = "Структура проекта обновлена."
+            except Exception as exc:
+                self.developer_status = f"Ошибка чтения проекта: {exc}"
+        self._emit_developer_state()
+
+    def run_developer_task(self, task: str) -> None:
+        task = task.strip()
+        if not self.developer_runtime:
+            self.developer_status = "Сначала выбери папку проекта."
+            self._emit_developer_state()
+            return
+        if not task:
+            self.developer_status = "Опиши задачу для Coding Agent."
+            self._emit_developer_state()
+            return
+        if self.developer_worker and self.developer_worker.isRunning():
+            self.developer_status = "Олег уже выполняет задачу."
+            self._emit_developer_state()
+            return
+        self.developer_status = "Олег анализирует проект и выполняет задачу…"
+        self._emit_developer_state()
+        self.developer_worker = DeveloperTaskWorker(self.developer_runtime, task)
+        self.developer_worker.completed.connect(self._developer_task_completed)
+        self.developer_worker.failed.connect(self._developer_task_failed)
+        self.developer_busy = True
+        self.developer_worker.start()
+        self._emit_developer_state()
+
+    def approve_developer_action(self, approved: bool) -> None:
+        if not self.developer_runtime or not self.developer_pending_session:
+            self.developer_status = "Нет ожидающего подтверждения действия."
+            self._emit_developer_state()
+            return
+        if self.developer_worker and self.developer_worker.isRunning():
+            return
+        self.developer_status = "Продолжаю выполнение после решения пользователя…"
+        self._emit_developer_state()
+        self.developer_worker = DeveloperTaskWorker(
+            self.developer_runtime, session_id=self.developer_pending_session, approved=approved
+        )
+        self.developer_worker.completed.connect(self._developer_task_completed)
+        self.developer_worker.failed.connect(self._developer_task_failed)
+        self.developer_busy = True
+        self.developer_worker.start()
+        self._emit_developer_state()
+
+    def _developer_task_completed(self, result: str) -> None:
+        self.developer_busy = False
+        self.developer_result = result
+        try:
+            payload = json.loads(result)
+            if payload.get("pending_approval"):
+                self.developer_pending_session = str(payload.get("session_id") or "")
+                self.developer_pending_tool = str(payload.get("pending_tool") or "инструмент")
+                self.developer_status = f"Требуется разрешение на действие: {self.developer_pending_tool}"
+            else:
+                self.developer_pending_session = ""
+                self.developer_pending_tool = ""
+                self.developer_status = f"Выполнение завершено · {payload.get('state', 'результат получен')}"
+        except (json.JSONDecodeError, TypeError):
+            self.developer_status = "Олег вернул результат. Проверь отчёт."
+        self._emit_developer_state()
+
+    def _developer_task_failed(self, error: str) -> None:
+        self.developer_busy = False
+        self.developer_pending_session = ""
+        self.developer_pending_tool = ""
+        self.developer_result = error
+        self.developer_status = f"Задача завершилась с ошибкой: {error}"
+        self._emit_developer_state()
+
+    def _emit_developer_state(self) -> None:
+        payload = {
+            "workspace": self.developer_workspace,
+            "status": self.developer_status,
+            "result": self.developer_result,
+            "inventory": self.developer_inventory,
+            "pending_approval": bool(self.developer_pending_session),
+            "pending_tool": self.developer_pending_tool,
+            "busy": self.developer_busy,
+            "tools_busy": self.developer_tools_busy,
+            "git": self.developer_git_state,
+            "tests_output": self.developer_tests_output,
+            "console_output": self.developer_console_output,
+            "console_events": self.developer_console_events,
+            "console_busy": self.developer_console_busy,
+        }
+        self.web_bridge.developerStateChanged.emit(json.dumps(payload, ensure_ascii=False))
+
+    def refresh_developer_git(self) -> None:
+        self._start_developer_tool("git")
+
+    def run_developer_tests(self) -> None:
+        self._start_developer_tool("tests")
+
+    def _start_developer_tool(self, action: str) -> None:
+        if not self.developer_workspace:
+            self.developer_status = "Сначала выбери папку проекта."
+            self._emit_developer_state()
+            return
+        if self.developer_tools_worker and self.developer_tools_worker.isRunning():
+            self.developer_status = "Инструмент среды разработки уже выполняется."
+            self._emit_developer_state()
+            return
+        self.developer_tools_busy = True
+        self.developer_status = "Читаю состояние Git…" if action == "git" else "Запускаю тесты проекта…"
+        self._emit_developer_state()
+        self.developer_tools_worker = DeveloperToolsWorker(action, self.developer_workspace)
+        self.developer_tools_worker.completed.connect(self._developer_tools_completed)
+        self.developer_tools_worker.failed.connect(self._developer_tools_failed)
+        self.developer_tools_worker.start()
+
+    def _developer_tools_completed(self, action: str, result: str) -> None:
+        self.developer_tools_busy = False
+        if action == "git":
+            try:
+                self.developer_git_state = json.loads(result)
+                self.developer_status = "Состояние Git обновлено."
+            except json.JSONDecodeError:
+                self.developer_git_state = {"available": False, "error": "Не удалось разобрать ответ Git."}
+        else:
+            self.developer_tests_output = result
+            self.developer_status = "Проверка тестов завершена."
+        self._emit_developer_state()
+
+    def _developer_tools_failed(self, action: str, error: str) -> None:
+        self.developer_tools_busy = False
+        if action == "git":
+            self.developer_git_state = {"available": False, "error": error}
+        else:
+            self.developer_tests_output = error
+        self.developer_status = f"Ошибка инструмента: {error}"
+        self._emit_developer_state()
+
+
+    def run_developer_command(self, command_id: str) -> None:
+        allowed = {"pytest", "compileall", "node_check", "git_status", "git_diff"}
+        if command_id not in allowed:
+            self.developer_console_output = "Команда отклонена: её нет в безопасном списке."
+            self._emit_developer_state()
+            return
+        if not self.developer_workspace:
+            self.developer_status = "Сначала выбери папку проекта."
+            self._emit_developer_state()
+            return
+        if self.developer_console_busy or self.developer_tools_busy:
+            self.developer_console_output = "Дождись завершения текущей команды."
+            self._emit_developer_state()
+            return
+        if self.developer_command_worker and self.developer_command_worker.isRunning():
+            return
+        self.developer_console_busy = True
+        self.developer_console_output = f"Запускаю: {command_id}…"
+        self._record_developer_event("Запуск команды", command_id, "running")
+        self._emit_developer_state()
+        self.developer_command_worker = DeveloperCommandWorker(self.developer_workspace, command_id)
+        self.developer_command_worker.completed.connect(self._developer_command_completed)
+        self.developer_command_worker.failed.connect(self._developer_command_failed)
+        self.developer_command_worker.start()
+
+    def _record_developer_event(self, title: str, detail: str, status: str) -> None:
+        from datetime import datetime
+        self.developer_console_events.insert(0, {
+            "time": datetime.now().astimezone().strftime("%H:%M:%S"),
+            "title": title[:100], "detail": detail[:220], "status": status,
+        })
+        self.developer_console_events = self.developer_console_events[:30]
+
+    def _developer_command_completed(self, payload: str) -> None:
+        self.developer_console_busy = False
+        try:
+            result = json.loads(payload)
+            status = "success" if result.get("success") else "failed"
+            self.developer_console_output = (
+                f"$ {result.get('command', '')}\n"
+                f"Код завершения: {result.get('exit_code')} · "
+                f"{result.get('duration_seconds', 0)} с\n\n"
+                f"{result.get('output') or '(нет вывода)'}"
+            )
+            self._record_developer_event(
+                "Команда завершена" if status == "success" else "Команда завершилась с ошибкой",
+                f"{result.get('command_id')} · exit {result.get('exit_code')}",
+                status,
+            )
+            self.developer_status = "Команда выполнена." if status == "success" else "Команда завершилась с ошибкой."
+        except (ValueError, TypeError) as exc:
+            self.developer_console_output = f"Не удалось разобрать результат: {exc}"
+            self._record_developer_event("Ошибка результата", str(exc), "failed")
+        self._emit_developer_state()
+
+    def _developer_command_failed(self, error: str) -> None:
+        self.developer_console_busy = False
+        self.developer_console_output = error
+        self._record_developer_event("Ошибка запуска команды", error, "failed")
+        self.developer_status = "Не удалось выполнить команду."
+        self._emit_developer_state()
+
     def navigate_page(self, page_id: str) -> None:
         page_id = (page_id or "chat").strip().lower()
         mapping = {
@@ -416,6 +732,8 @@ class MainWindow(QMainWindow):
             self.voice_mode_active = False
             self.current_page_name = page_id
             self.web_bridge.pageChanged.emit(page_id)
+            if page_id == "developer":
+                self._emit_developer_state()
 
     def open_voice_mode(self) -> None:
         self.voice_session_active = True

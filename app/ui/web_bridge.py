@@ -24,6 +24,7 @@ class OlegWebBridge(QObject):
     speechPlaybackChanged = Signal(bool)
     sidebarToggleRequested = Signal()
     searchRequested = Signal()
+    developerStateChanged = Signal(str)
 
     def __init__(self, main_window: Any) -> None:
         super().__init__()
@@ -149,7 +150,39 @@ class OlegWebBridge(QObject):
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
 
-    @Slot(str, str)
+    @Slot()
+    def chooseDeveloperWorkspace(self) -> None:
+        self.main_window.choose_developer_workspace()
+
+    @Slot(str)
+    def setDeveloperWorkspace(self, path: str) -> None:
+        self.main_window.set_developer_workspace(str(path or ""))
+
+    @Slot()
+    def refreshDeveloperWorkspace(self) -> None:
+        self.main_window.refresh_developer_workspace()
+
+    @Slot(str)
+    def runDeveloperTask(self, task: str) -> None:
+        self.main_window.run_developer_task(str(task or ""))
+
+    @Slot(bool)
+    def approveDeveloperAction(self, approved: bool) -> None:
+        self.main_window.approve_developer_action(bool(approved))
+
+    @Slot()
+    def refreshDeveloperGit(self) -> None:
+        self.main_window.refresh_developer_git()
+
+    @Slot()
+    def runDeveloperTests(self) -> None:
+        self.main_window.run_developer_tests()
+
+    @Slot(str)
+    def runDeveloperCommand(self, command_id: str) -> None:
+        self.main_window.run_developer_command(str(command_id or ""))
+
+    @Slot(str)
     def showToast(self, title: str, message: str) -> None:
         # HTML may request only a presentation toast; no privileged action is exposed.
         self.toastRequested.emit(str(title or "Олег"), str(message or ""))

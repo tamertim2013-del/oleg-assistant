@@ -63,12 +63,12 @@ def test_webengine_shell_blocks_external_navigation_and_remote_requests():
     assert "requested == app_root or app_root in requested.parents" in source
 
 
-def test_voice_transcript_toggle_is_accessible_from_orb_and_button():
+def test_voice_transcript_toggle_is_accessible_from_voice_panel():
     html = (WEBUI / "index.html").read_text(encoding="utf-8")
     js = (WEBUI / "app.js").read_text(encoding="utf-8")
-    assert 'id="voiceOrbWrap" role="button" tabindex="0"' in html
+    assert 'id="transcriptToggle"' in html
+    assert 'id="voiceTranscript"' in html
     assert "addEventListener('click', toggleVoiceTranscript)" in js
-    assert "addEventListener('keydown'" in js
     assert "transcript-entry" in js
 
 

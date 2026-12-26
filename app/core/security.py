@@ -72,6 +72,8 @@ class SecurityManager:
         "inspect_window_controls": {"risk": "safe", "decision": "Разрешено читать имена видимых UIA-элементов; значения полей не читаются"},
         "set_desktop_text": {"risk": "sensitive", "decision": "Разрешено изменять только явно выбранное Edit-поле; парольные поля запрещены"},
         "activate_desktop_control": {"risk": "dangerous", "decision": "Активация элементов интерфейса всегда требует подтверждения"},
+        "click_desktop_control": {"risk": "dangerous", "decision": "Физический щелчок мышью по элементу интерфейса требует одноразового подтверждения"},
+        "press_desktop_key": {"risk": "dangerous", "decision": "Ввод клавиши или сочетания клавиш в окно требует одноразового подтверждения"},
         "open_controlled_browser": {"risk": "sensitive", "decision": "Разрешён запуск изолированного профиля Playwright Chromium"},
         "navigate_controlled_browser": {"risk": "sensitive", "decision": "Разрешена навигация только HTTP(S)"},
         "inspect_controlled_browser_page": {"risk": "safe", "decision": "Разрешено читать видимый текст текущей страницы по запросу"},

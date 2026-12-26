@@ -317,6 +317,13 @@ class DesktopAutomation:
         "Button", "Hyperlink", "MenuItem", "TabItem", "ListItem", "TreeItem",
         "RadioButton", "CheckBox", "ComboBox",
     }
+    KEY_ACTIONS = {
+        "ENTER": "{ENTER}", "TAB": "{TAB}", "ESC": "{ESC}",
+        "CTRL+S": "^s", "CTRL+A": "^a", "CTRL+F": "^f",
+        "CTRL+N": "^n", "CTRL+O": "^o", "CTRL+Z": "^z", "CTRL+Y": "^y",
+        "HOME": "{HOME}", "END": "{END}", "UP": "{UP}", "DOWN": "{DOWN}",
+        "LEFT": "{LEFT}", "RIGHT": "{RIGHT}", "PAGEUP": "{PGUP}", "PAGEDOWN": "{PGDN}",
+    }
 
     def __init__(self, browser_profile_dir: str | Path, *, is_windows: bool | None = None,
                  desktop_factory: Any | None = None, browser: BrowserSession | None = None) -> None:
@@ -471,6 +478,45 @@ class DesktopAutomation:
         return {"success": True, "window_title": window.window_text(),
                 "control_name": str(getattr(control.element_info, "name", "") or ""),
                 "control_type": control_type}
+
+    def click_control_input(self, title_contains: str, control_id: str) -> dict[str, Any]:
+        """Perform a real mouse click at the centre of a freshly inspected UIA control."""
+        window, control, control_type = self._find_control(title_contains, control_id)
+        if control_type not in self.ALLOWED_ACTIVATION_TYPES:
+            raise DesktopAutomationError(
+                f"Щелчок мышью по элементу типа {control_type or 'unknown'} не разрешён."
+            )
+        if not control.is_enabled() or not control.is_visible():
+            raise DesktopAutomationError("Элемент недоступен для нажатия мышью.")
+        click = getattr(control, "click_input", None)
+        if not callable(click):
+            raise DesktopAutomationError("Элемент не поддерживает физический щелчок мышью через UI Automation.")
+        click()
+        return {
+            "success": True, "window_title": window.window_text(),
+            "control_name": str(getattr(control.element_info, "name", "") or ""),
+            "control_type": control_type, "input_method": "mouse_click",
+        }
+
+    def press_key(self, title_contains: str, key: str) -> dict[str, Any]:
+        """Send one allow-listed key or shortcut to one uniquely identified visible window."""
+        action = str(key or "").strip().upper()
+        sequence = self.KEY_ACTIONS.get(action)
+        if not sequence:
+            raise DesktopAutomationError(
+                f"Клавиша/сочетание не входит в разрешённый список: {', '.join(self.KEY_ACTIONS)}."
+            )
+        window = self._find_window(title_contains)
+        focus = getattr(window, "set_focus", None)
+        send = getattr(window, "type_keys", None)
+        if not callable(focus) or not callable(send):
+            raise DesktopAutomationError("Окно не поддерживает безопасный ввод клавиш через UI Automation.")
+        focus()
+        send(sequence, set_foreground=True, with_spaces=True)
+        return {
+            "success": True, "window_title": window.window_text(),
+            "key": action, "input_method": "keyboard",
+        }
 
     def shutdown(self) -> None:
         self.browser.shutdown()

@@ -32,13 +32,13 @@ class ParticleCloudWidget(QWidget):
     particle groups so expressions can animate without a raster face texture.
     """
 
-    def __init__(self, parent: QWidget | None = None, point_count: int = 1450) -> None:
+    def __init__(self, parent: QWidget | None = None, point_count: int = 4200) -> None:
         super().__init__(parent)
         self.setMinimumSize(360, 320)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
         self._rng = random.Random(20261226)
-        self._points = self._make_points(max(700, min(2200, point_count)))
+        self._points = self._make_points(max(700, min(5200, point_count)))
         self._state = "idle"
         self._audio_target = 0.0
         self._audio_level = 0.0
@@ -65,6 +65,35 @@ class ParticleCloudWidget(QWidget):
 
     def _make_points(self, count: int) -> list[FacePoint]:
         pts: list[FacePoint] = []
+        # Dense front-facing facial volume. Point density and depth follow anatomical planes.
+        # The face is intentionally sampled with varied particle radii, not a wireframe.
+        face_count = max(2600, int(count * 1.5))
+        made = 0
+        while made < face_count:
+            y = self._rng.uniform(-0.91, 0.91)
+            yn = y / 0.91
+            jaw = 0.78 + 0.22 * _clamp((yn + 0.55) / 1.1, 0.0, 1.0)
+            half_width = 0.62 * math.sqrt(max(0.0, 1.0 - yn * yn)) * jaw
+            x = self._rng.uniform(-half_width, half_width)
+            # Front surface with projecting nose, cheekbones and brow ridge.
+            z = -0.43 - 0.16 * math.sqrt(max(0.0, 1.0 - (x / max(0.01, half_width))**2))
+            z -= 0.045 * math.exp(-((abs(x)-0.29)/0.16)**2) * math.exp(-((y+0.02)/0.22)**2)
+            z -= 0.075 * math.exp(-(x/0.085)**2) * math.exp(-((y-0.02)/0.30)**2)
+            z -= 0.035 * math.exp(-(x/0.20)**2) * math.exp(-((y-0.29)/0.10)**2)
+            feature = "skin"
+            # Distinct beard field along cheeks, jaw and chin.
+            if y < -0.31 + 0.10 * abs(x):
+                feature = "beard"
+            elif abs(x) < 0.12 and -0.14 < y < 0.08:
+                feature = "nose"
+            elif abs(x) < 0.22 and -0.27 < y < -0.16:
+                feature = "mouth"
+            elif 0.06 < abs(x) < 0.47 and 0.06 < y < 0.24:
+                feature = "skin"
+            size = self._rng.choices([0.45, 0.7, 1.0, 1.45, 2.0], [12, 27, 34, 21, 6])[0]
+            self._add(pts, x, y, z, feature, size)
+            made += 1
+
         # Bald cranium and tapered jaw: layered latitude rings form a recognisable head.
         rings = 58
         around = max(30, count // rings)
@@ -260,6 +289,7 @@ class ParticleCloudWidget(QWidget):
         projected.sort(key=lambda item: item[0])
         colors = {
             "skin": QColor(93, 190, 255),
+            "beard": QColor(35, 105, 172),
             "brow": QColor(128, 213, 255),
             "eye": QColor(174, 230, 255),
             "iris": QColor(91, 220, 255),

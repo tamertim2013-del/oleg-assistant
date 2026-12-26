@@ -270,6 +270,28 @@ class ToolRegistry:
             {
                 "type": "function",
                 "function": {
+                    "name": "click_desktop_control",
+                    "description": "Perform a real mouse click at the centre of one freshly inspected native UI Automation control. Always requires user approval. Inspect the exact window immediately before clicking.",
+                    "parameters": {"type": "object", "properties": {
+                        "window_title": {"type": "string"},
+                        "control_id": {"type": "string"}},
+                        "required": ["window_title", "control_id"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "press_desktop_key",
+                    "description": "Send one allow-listed keyboard key or shortcut to one uniquely identified native Windows window. Always requires user approval. Allowed keys: ENTER, TAB, ESC, CTRL+S, CTRL+A, CTRL+F, CTRL+N, CTRL+O, CTRL+Z, CTRL+Y, HOME, END, UP, DOWN, LEFT, RIGHT, PAGEUP, PAGEDOWN. Never accepts arbitrary text or key sequences.",
+                    "parameters": {"type": "object", "properties": {
+                        "window_title": {"type": "string"},
+                        "key": {"type": "string", "enum": ["ENTER", "TAB", "ESC", "CTRL+S", "CTRL+A", "CTRL+F", "CTRL+N", "CTRL+O", "CTRL+Z", "CTRL+Y", "HOME", "END", "UP", "DOWN", "LEFT", "RIGHT", "PAGEUP", "PAGEDOWN"]}},
+                        "required": ["window_title", "key"]},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
                     "name": "open_controlled_browser",
                     "description": "Open Oleg's isolated, persistent Playwright Chromium browser. This browser profile is separate from the user's normal Chrome/Edge profile; the user may sign in manually.",
                     "parameters": {"type": "object", "properties": {}, "required": []},
@@ -693,6 +715,14 @@ class ToolRegistry:
             title = self._require_text(arguments.get("window_title"), "window_title", 160)
             control_id = self._require_text(arguments.get("control_id"), "control_id", 32)
             result = self.automation.activate_control(title, control_id)
+        elif name == "click_desktop_control":
+            title = self._require_text(arguments.get("window_title"), "window_title", 160)
+            control_id = self._require_text(arguments.get("control_id"), "control_id", 32)
+            result = self.automation.click_control_input(title, control_id)
+        elif name == "press_desktop_key":
+            title = self._require_text(arguments.get("window_title"), "window_title", 160)
+            key = self._require_text(arguments.get("key"), "key", 24)
+            result = self.automation.press_key(title, key)
         elif name == "open_controlled_browser":
             result = self.automation.browser.open()
         elif name == "navigate_controlled_browser":

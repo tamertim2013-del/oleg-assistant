@@ -5,6 +5,7 @@
   const state = {
     bridge: null,
     page: 'chat',
+    developer: { workspace: '', status: 'Выбери папку проекта для начала работы.', result: '', inventory: '', busy: false, pending_approval: false, pending_tool: '', console_output: '', console_events: [], console_busy: false },
     conversationId: '',
     messages: [],
     conversations: [],
@@ -21,6 +22,7 @@
     model: '',
     voiceModel: 'gigaam',
     speechOutputEnabled: false,
+    voiceVisualizationEnabled: true,
     busy: false,
     voiceState: 'idle',
     audioLevel: 0,
@@ -31,7 +33,7 @@
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины',
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки'
   };
 
   function safeDate(value) {
@@ -60,7 +62,7 @@
     if (!PAGE_TITLES[page] && page !== 'voice') return;
     state.page = page;
     document.querySelectorAll('.page-view').forEach(node => node.classList.toggle('active', node.id === `page-${page}`));
-    document.querySelectorAll('.nav-item').forEach(node => node.classList.toggle('active', node.dataset.page === page));
+    document.querySelectorAll('.nav-item, .voice-nav-item').forEach(node => node.classList.toggle('active', node.dataset.page === (page === 'voice' ? 'chat' : page)));
     $('pageHeading').textContent = PAGE_TITLES[page] || (page === 'voice' ? 'Голосовой режим' : 'Рабочее пространство');
     if (page === 'voice') {
       $('voiceOverlay').classList.add('visible');
@@ -75,11 +77,78 @@
     renderPageData();
   }
 
+  let activeProgress = null;
+
+  function beginProgress(message = 'Анализирую запрос и подбираю способ выполнения.') {
+    const messages = $('messages');
+    if (activeProgress && activeProgress.isConnected) return activeProgress;
+    const row = el('article', 'message assistant task-progress');
+    row.appendChild(el('div', 'avatar', 'О'));
+    const details = document.createElement('details');
+    details.className = 'task-progress-details';
+    details.open = true;
+    const summary = document.createElement('summary');
+    summary.appendChild(el('span', 'task-progress-title', 'Ход выполнения'));
+    summary.appendChild(el('span', 'task-progress-state', 'В процессе'));
+    const current = el('div', 'task-progress-current', message);
+    const list = el('ol', 'task-progress-events');
+    details.append(summary, current, list);
+    row.appendChild(details);
+    messages.appendChild(row);
+    activeProgress = row;
+    appendProgressEvent(message);
+    return row;
+  }
+
+  function appendProgressEvent(message) {
+    if (!activeProgress || !activeProgress.isConnected) beginProgress(message);
+    const details = activeProgress.querySelector('details');
+    const current = activeProgress.querySelector('.task-progress-current');
+    const list = activeProgress.querySelector('.task-progress-events');
+    const text = String(message || '').trim();
+    if (!text) return;
+    current.textContent = text;
+    const previous = list.lastElementChild;
+    if (previous && previous.textContent === text) return;
+    list.appendChild(el('li', '', text));
+    while (list.children.length > 24) list.removeChild(list.firstElementChild);
+    details.open = true;
+    updateRunProgress(text);
+  }
+
+  function finishProgress() {
+    if (!activeProgress || !activeProgress.isConnected) return;
+    const details = activeProgress.querySelector('details');
+    const count = activeProgress.querySelectorAll('.task-progress-events li').length;
+    activeProgress.querySelector('.task-progress-state').textContent = 'Завершено · ' + count + ' этапов';
+    activeProgress.classList.add('completed');
+    details.open = false;
+    activeProgress = null;
+  }
+
+  function scrollToAnswerStart(row) {
+    const scroller = $('chatScroll');
+    if (!row || !scroller) return;
+    requestAnimationFrame(() => {
+      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 14;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    });
+  }
+
   function renderMessage(role, content, append = true) {
     const messages = $('messages');
     const wasAtBottom = $('chatScroll').scrollHeight - $('chatScroll').scrollTop - $('chatScroll').clientHeight < 130;
-    if (!append) messages.replaceChildren();
-    const row = el('article', `message ${role === 'assistant' ? 'assistant' : role === 'user' ? 'user' : 'system'}`);
+    if (!append) {
+      messages.replaceChildren();
+      activeProgress = null;
+    }
+    if (role === 'system' && state.busy) {
+      appendProgressEvent(content);
+      return;
+    }
+    if (role === 'assistant') finishProgress();
+    const kind = role === 'assistant' ? 'assistant' : role === 'user' ? 'user' : 'system';
+    const row = el('article', 'message ' + kind);
     if (role === 'assistant') row.appendChild(el('div', 'avatar', 'О'));
     const body = el('div', 'message-body', content);
     row.appendChild(body);
@@ -89,13 +158,14 @@
       $('runStatusTitle').textContent = 'Результат готов';
       $('runStatusText').textContent = 'Олег завершил текущий ответ. Проверь результат и уточни детали при необходимости.';
       setStepState(3);
+      scrollToAnswerStart(row);
     }
     if (role === 'user') {
       $('runStatusTitle').textContent = 'Запрос получен';
       $('runStatusText').textContent = 'Олег анализирует задачу и выбирает доступные инструменты.';
       setStepState(1);
     }
-    if (wasAtBottom || role === 'user') $('chatScroll').scrollTo({ top: $('chatScroll').scrollHeight, behavior: 'smooth' });
+    if (role === 'user' || (wasAtBottom && role !== 'assistant')) $('chatScroll').scrollTo({ top: $('chatScroll').scrollHeight, behavior: 'smooth' });
   }
 
   function setStepState(step) {
@@ -332,6 +402,55 @@
     if (!recent.childElementCount) recent.appendChild(el('div', 'data-meta', 'Нет активных задач'));
   }
 
+  function renderDeveloperState(next) {
+    if (!next) return;
+    state.developer = { ...state.developer, ...next };
+    $('developerWorkspacePath').value = state.developer.workspace || '';
+    $('developerStatus').textContent = state.developer.status || '';
+    $('developerRunState').textContent = state.developer.busy ? 'Выполняется' : 'Ожидание';
+    $('developerApproval').hidden = !state.developer.pending_approval || !!state.developer.busy;
+    $('developerApprovalText').textContent = 'Инструмент: ' + (state.developer.pending_tool || 'неизвестно') + '. Разрешение требуется перед выполнением изменения или команды.';
+    $('developerRunBtn').disabled = !!state.developer.busy || !state.developer.workspace;
+    $('developerRunBtn').textContent = state.developer.busy ? 'Олег работает…' : 'Запустить Coding Agent';
+    $('developerResult').textContent = state.developer.result || 'Здесь появится план и результат выполнения задачи.';
+    $('developerFileList').textContent = state.developer.workspace
+      ? (state.developer.inventory || 'Нажми «Обновить», чтобы прочитать структуру проекта.')
+      : 'Сначала выбери папку проекта.';
+    $('developerProjectMeta').textContent = state.developer.workspace ? 'Рабочая область подключена · файлы ограничены выбранной папкой' : 'Проект не выбран';
+    const git = state.developer.git || {};
+    $('developerGitBranch').textContent = git.available ? ('Ветка: ' + (git.branch || 'detached / без имени')) : 'Git не обнаружен или недоступен';
+    $('developerGitStatus').textContent = git.available ? (git.status || 'Рабочее дерево чистое.') : (git.error || 'Нажми «Обновить Git».');
+    $('developerGitDiff').textContent = git.diff || 'Нет незакоммиченных изменений или diff ещё не загружен.';
+    $('developerTestsOutput').textContent = state.developer.tests_output || 'Тесты ещё не запускались.';
+    $('developerGitRefreshBtn').disabled = !!state.developer.tools_busy || !state.developer.workspace;
+    $('developerTestsRunBtn').disabled = !!state.developer.tools_busy || !state.developer.workspace;
+    $('developerGitRefreshBtn').textContent = state.developer.tools_busy ? 'Подожди…' : 'Обновить Git';
+    $('developerTestsRunBtn').textContent = state.developer.tools_busy ? 'Выполняется…' : 'Запустить тесты';
+    const consoleBusy = !!state.developer.console_busy;
+    $('developerConsoleState').textContent = consoleBusy ? 'Выполняется…' : 'Готов';
+    $('developerCommandRunBtn').disabled = consoleBusy || !!state.developer.tools_busy || !state.developer.workspace;
+    $('developerCommandRunBtn').textContent = consoleBusy ? 'Выполняется…' : 'Выполнить';
+    $('developerCommandSelect').disabled = consoleBusy || !state.developer.workspace;
+    $('developerConsoleOutput').textContent = state.developer.console_output || 'Выбери команду и нажми «Выполнить».';
+    const events = Array.isArray(state.developer.console_events) ? state.developer.console_events : [];
+    $('developerEventCount').textContent = String(events.length);
+    const eventLog = $('developerEventLog');
+    eventLog.replaceChildren();
+    if (!events.length) {
+      eventLog.appendChild(el('div', 'developer-event-empty', 'События появятся после первого запуска.'));
+    } else {
+      events.forEach(item => {
+        const row = el('div', 'developer-event ' + (item.status || 'normal'));
+        const top = el('div', 'developer-event-top');
+        top.appendChild(el('strong', '', item.title || 'Событие'));
+        top.appendChild(el('time', '', item.time || ''));
+        row.appendChild(top);
+        row.appendChild(el('small', '', item.detail || ''));
+        eventLog.appendChild(row);
+      });
+    }
+  }
+
   function renderPageData() {
     renderTaskList(); renderReminders(); renderNotes(); renderMemory(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
   }
@@ -381,9 +500,12 @@
     $('workingIndicator').hidden = !state.busy;
     $('sendBtn').disabled = state.busy || !$('messageInput').value.trim();
     if (state.busy) {
+      beginProgress('Анализирую запрос и выбираю инструменты.');
       $('runStatusTitle').textContent = 'Олег работает';
       $('runStatusText').textContent = 'Выполняется анализ запроса и выбор инструментов.';
       setStepState(2);
+    } else if (activeProgress) {
+      finishProgress();
     }
   }
 
@@ -428,9 +550,8 @@
     $('voiceTranscript').classList.toggle('visible', state.showTranscript);
     $('transcriptToggle').classList.toggle('selected', state.showTranscript);
     $('transcriptToggle').setAttribute('aria-pressed', String(state.showTranscript));
-    $('voiceOrbWrap').classList.toggle('transcript-open', state.showTranscript);
-    $('voiceOrbWrap').setAttribute('aria-pressed', String(state.showTranscript));
-    $('voiceOrbWrap').title = state.showTranscript ? 'Нажми, чтобы скрыть расшифровку' : 'Нажми, чтобы показать расшифровку';
+    if ($('voiceOrbWrap')) { $('voiceOrbWrap').classList.toggle('transcript-open', state.showTranscript); $('voiceOrbWrap').setAttribute('aria-pressed', String(state.showTranscript)); $('voiceOrbWrap').title = state.showTranscript ? 'Нажми, чтобы скрыть расшифровку' : 'Нажми, чтобы показать расшифровку'; }
+    if ($('transcriptToggle')) $('transcriptToggle').textContent = state.showTranscript ? 'Скрыть расшифровку' : 'Показать расшифровку';
     if (state.showTranscript) renderVoiceTranscriptFromState();
   }
 
@@ -440,11 +561,13 @@
     const thinking = state.voiceState === 'thinking';
     const speaking = state.voiceState === 'speaking';
     $('voiceOverlay').dataset.state = state.voiceState;
-    $('voiceTitle').textContent = listening ? 'Я слушаю' : thinking ? 'Обрабатываю речь' : speaking ? 'Олег отвечает' : state.voiceState === 'error' ? 'Не удалось выполнить распознавание' : 'Голосовой режим';
-    $('voiceSubtitle').textContent = listening ? 'Микрофон включён. Говори свободно, запись завершится после короткой паузы.' : thinking ? 'Преобразую запись в текст и подготавливаю ответ.' : speaking ? 'Голографический аватар сопровождает голосовой ответ.' : (status || 'Готов к разговору. Нажми кнопку, чтобы начать.');
-    $('voiceOrbCaption').textContent = listening ? 'Голограмма Олега реагирует на голос' : thinking ? 'Обрабатываю запись' : speaking ? 'Голосовой канал активен' : 'Готов к разговору · нажми на голограмму, чтобы открыть текст';
+    if ($('voiceTitle')) $('voiceTitle').textContent = listening ? 'Я слушаю' : thinking ? 'Обрабатываю речь' : speaking ? 'Олег отвечает' : state.voiceState === 'error' ? 'Не удалось выполнить распознавание' : 'Голосовой режим';
+    $('voiceSubtitle').textContent = listening ? 'Говорите с Олегом. Он вас слушает...' : thinking ? 'Олег обрабатывает вашу речь...' : speaking ? 'Олег отвечает голосом...' : (status || 'Говорите с Олегом. Он вас слушает...');
+    if ($('voiceStageStatus')) $('voiceStageStatus').textContent = listening ? 'СЛУШАЮ ВАШ ГОЛОС' : thinking ? 'ОБРАБАТЫВАЮ ЗАПРОС' : speaking ? 'ОЛЕГ ОТВЕЧАЕТ' : 'ОЛЕГ НА СВЯЗИ';
+    if ($('voiceGreetingText')) $('voiceGreetingText').textContent = listening ? 'Я внимательно слушаю.' : thinking ? 'Секунду, обрабатываю запрос.' : speaking ? 'Сейчас отвечу.' : 'Я на связи. Чем могу помочь?';
+    if ($('voiceOrbCaption')) $('voiceOrbCaption').textContent = listening ? 'Голограмма Олега реагирует на голос' : thinking ? 'Обрабатываю запись' : speaking ? 'Голосовой канал активен' : 'Готов к разговору';
     $('voiceRecordBtn').classList.toggle('recording', listening);
-    $('voiceRecordLabel').textContent = listening ? 'Завершить запись' : thinking ? 'Обрабатываю…' : speaking ? 'Олег отвечает' : 'Начать говорить';
+    if ($('voiceRecordLabel')) $('voiceRecordLabel').textContent = listening ? 'Завершить запись' : thinking ? 'Обрабатываю…' : speaking ? 'Олег отвечает' : 'Начать говорить';
     $('voiceRecordBtn').disabled = thinking || speaking;
     $('voiceBack').disabled = false;
     $('voiceEndBtn').disabled = false;
@@ -509,6 +632,24 @@
       }
     }
 
+    // Hair cap: dense, irregular particles follow the crown and upper temples.
+    // The silhouette stays close to the reference design instead of a smooth bald dome.
+    for (let i = 0; i < 1450; i += 1) {
+      const y = 0.34 + Math.random() * 0.64;
+      const radius = Math.sqrt(Math.max(0.01, 1 - y * y));
+      const angle = Math.random() * Math.PI * 2;
+      const x = Math.cos(angle) * radius * 0.735;
+      const z = Math.sin(angle) * radius * 0.565;
+      const front = z > 0.12;
+      if (front && y < 0.67) continue;
+      hologram.points.push({
+        x, y: y * 1.035, z,
+        group: 'hair',
+        size: [0.38, 0.52, 0.68, 0.9, 1.18, 1.5][(i * 7) % 6],
+        phase: i * 0.31,
+      });
+    }
+
     // Front facial surface, with a narrower jaw and a softly shaped chin.
     const rows = 29, cols = 27;
     const faceGrid = [];
@@ -530,6 +671,38 @@
         hologram.points.push(point);
       }
       faceGrid.push(rowPoints);
+    }
+
+    // High-density facial particles: soft anatomical relief, beard and skin grain.
+    // Particle radii vary deliberately to create depth rather than a uniform wireframe.
+    for (let i = 0; i < 3400; i += 1) {
+      const v = Math.random() * 1.84 - 0.92;
+      const jaw = 0.80 + 0.20 * Math.max(0, Math.min(1, (v + 0.52) / 1.12));
+      const half = 0.67 * Math.sqrt(Math.max(0.012, 1 - v * v)) * jaw;
+      const u = (Math.random() * 2 - 1) * half;
+      const nx = u / Math.max(0.01, half);
+      const x = u;
+      const y = v * 1.02;
+      const cheek = Math.exp(-Math.pow((Math.abs(nx) - 0.58) / 0.25, 2) - Math.pow((v + 0.12) / 0.25, 2));
+      const brow = Math.exp(-Math.pow((Math.abs(nx) - 0.34) / 0.24, 2) - Math.pow((v - 0.30) / 0.12, 2));
+      const bridge = Math.exp(-Math.pow(nx / 0.15, 2) - Math.pow((v - 0.02) / 0.30, 2));
+      const noseTip = Math.exp(-Math.pow(nx / 0.22, 2) - Math.pow((v + 0.18) / 0.10, 2));
+      const z = 0.105 + 0.30 * Math.sqrt(Math.max(0, 1 - nx * nx)) +
+        cheek * 0.075 + brow * 0.045 + bridge * 0.11 + noseTip * 0.10;
+      let group = 'face-grain';
+      if (v < -0.34 + Math.abs(nx) * 0.18) group = 'beard';
+      if (Math.abs(nx) < 0.17 && v > -0.20 && v < 0.19) group = 'nose-grain';
+      if (Math.abs(nx) < 0.36 && v > -0.53 && v < -0.39) group = 'moustache';
+      if (Math.abs(nx) < 0.22 && v > -0.50 && v < -0.43) group = 'lip-grain';
+      const sizes = [0.34, 0.48, 0.62, 0.82, 1.08, 1.42, 1.85];
+      const weights = [8, 17, 24, 23, 16, 9, 3];
+      let pick = Math.random() * weights.reduce((a, b) => a + b, 0);
+      let size = sizes[0];
+      for (let k = 0; k < sizes.length; k += 1) {
+        pick -= weights[k];
+        if (pick <= 0) { size = sizes[k]; break; }
+      }
+      hologram.points.push({ x, y, z, group, size, phase: i * 0.73 });
     }
 
     // Fine facial mesh lines, sparse enough to preserve the point-cloud look.
@@ -601,7 +774,23 @@
       z: 0.514,
     })));
 
-    // The bald scalp flows directly into the forehead; no hairline is drawn.
+    // Additional ear cartilage and temple volume improve the 3D silhouette at oblique angles.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 180; i += 1) {
+        const t = i / 179;
+        const a = -Math.PI * 0.78 + t * Math.PI * 1.56;
+        const y = -0.01 + Math.sin(a) * 0.205;
+        const x = side * (0.69 + Math.cos(a) * 0.085);
+        const z = 0.105 + Math.cos(a) * 0.045;
+        hologram.points.push({ x, y, z, group: 'ear', size: 0.42 + (i % 7) * 0.13, phase: i * 0.17 });
+      }
+      for (let i = 0; i < 48; i += 1) {
+        const t = i / 47;
+        hologram.points.push({ x: side * (0.71 + Math.sin(t * Math.PI) * 0.025), y: -0.04 + t * 0.19, z: 0.145 + Math.sin(t * Math.PI) * 0.035, group: 'ear', size: 0.55 + (i % 4) * 0.12, phase: i * 0.23 });
+      }
+    }
+
+    // The scalp flows into the forehead; the hair cap remains a separate point layer.
     for (let i = 0; i < 170; i += 1) {
       const t = i / 169;
       const a = t * Math.PI * 2;
@@ -638,8 +827,8 @@
     const speaking = state.voiceState === 'speaking';
     const audio = listening ? state.audioLevel : 0;
     const talk = speaking ? 0.035 + 0.14 * (0.5 + 0.5 * Math.sin(time * 0.019)) : audio * 0.13;
-    const yaw = Math.sin(time * 0.00022) * 0.12 + (listening ? audio * 0.035 : 0);
-    const pitch = Math.sin(time * 0.00017) * 0.035;
+    const yaw = Math.sin(time * 0.000105) * 0.36 + (listening ? audio * 0.045 : 0);
+    const pitch = Math.sin(time * 0.00015) * 0.065;
     const blinkPhase = (time % 5100) / 5100;
     const blink = Math.max(
       Math.pow(Math.max(0, 1 - Math.abs(blinkPhase - 0.22) / 0.022), 2),
@@ -716,13 +905,23 @@
       const front = point.z > 0.03;
       let alpha = front ? 0.42 + (point.z + 0.5) * 0.27 : 0.10;
       if (point.group === 'face') alpha += 0.13;
+      if (point.group === 'face-grain') alpha += 0.18;
+      if (point.group === 'nose-grain') alpha += 0.24;
+      if (point.group === 'beard' || point.group === 'moustache') alpha += 0.11;
+      if (point.group === 'lip-grain') alpha += 0.20;
       if (point.group === 'scalp') alpha += 0.07;
+      if (point.group === 'hair') alpha += 0.16;
+      if (point.group === 'ear') alpha += 0.13;
       if (point.group === 'eye-dot') alpha = 0.94;
       if (point.group === 'shell-back') alpha *= 0.38;
       alpha = Math.min(0.96, Math.max(0.055, alpha * shimmer + audio * 0.08));
-      const color = point.group === 'eye-dot' ? '163,244,255' :
-        point.group === 'face' || point.group === 'iris' ? '82,211,255' :
-        point.group === 'scalp' ? '111,224,255' :
+      const color = point.group === 'eye-dot' ? '190,246,255' :
+        point.group === 'face' || point.group === 'iris' || point.group === 'nose-grain' ? '91,218,255' :
+        point.group === 'beard' || point.group === 'moustache' ? '42,126,192' :
+        point.group === 'lip-grain' ? '124,224,255' :
+        point.group === 'face-grain' ? '112,207,250' :
+        point.group === 'scalp' || point.group === 'hair' ? '83,177,238' :
+        point.group === 'ear' ? '89,190,239' :
         point.group === 'shell-back' ? '61,116,181' : '106,183,255';
       ctx.beginPath();
       ctx.arc(point.x, point.y, Math.max(0.55, point.size * dpr * (0.68 + (point.z + 0.5) * 0.22)), 0, Math.PI * 2);
@@ -786,6 +985,8 @@
     toggle.setAttribute('aria-pressed', state.speechOutputEnabled ? 'true' : 'false');
     toggle.title = state.speechOutputEnabled ? 'Озвучивание ответов включено' : 'Озвучивание ответов выключено';
     toggle.setAttribute('aria-label', state.speechOutputEnabled ? 'Выключить озвучивание ответов' : 'Включить озвучивание ответов');
+    const voiceToggle = $('voiceSpeechToggle');
+    if (voiceToggle) { voiceToggle.classList.toggle('on', state.speechOutputEnabled); voiceToggle.setAttribute('aria-checked', String(state.speechOutputEnabled)); }
   }
 
   function connectBridge() {
@@ -796,6 +997,7 @@
     new QWebChannel(qt.webChannelTransport, channel => {
       state.bridge = channel.objects.bridge;
       const bridge = state.bridge;
+      bridge.developerStateChanged.connect(payload => { try { renderDeveloperState(JSON.parse(payload)); } catch (_) {} });
       bridge.messageAdded.connect((role, content) => {
         if (role === 'user') $('welcomeBlock').hidden = true;
         renderMessage(role, content);
@@ -822,7 +1024,7 @@
         $('messageInput').dispatchEvent(new Event('input'));
         $('messageInput').focus();
       });
-      bridge.audioLevelChanged.connect(level => { state.audioLevel = Math.max(0, Math.min(1, Number(level) || 0)); });
+      bridge.audioLevelChanged.connect(level => { state.audioLevel = Math.max(0, Math.min(1, Number(level) || 0)); $('voiceOverlay').style.setProperty('--audio-level', String(state.audioLevel)); });
       bridge.busyChanged.connect(setBusy);
       bridge.speechPlaybackChanged.connect(playing => { $('speechStopBtn').hidden = !playing; });
       bridge.connectionChanged.connect(label => { $('connectionPill').lastElementChild.textContent = label; });
@@ -847,6 +1049,22 @@
     $('createMemoryBtn')?.addEventListener('click', createMemory);
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
     $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));
+    $('developerChooseBtn')?.addEventListener('click', () => state.bridge?.chooseDeveloperWorkspace());
+    $('developerRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshDeveloperWorkspace());
+    $('developerApproveBtn')?.addEventListener('click', () => state.bridge?.approveDeveloperAction(true));
+    $('developerDenyBtn')?.addEventListener('click', () => state.bridge?.approveDeveloperAction(false));
+    $('developerGitRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshDeveloperGit());
+    $('developerTestsRunBtn')?.addEventListener('click', () => state.bridge?.runDeveloperTests());
+    $('developerCommandRunBtn')?.addEventListener('click', () => {
+      const commandId = $('developerCommandSelect')?.value || '';
+      if (commandId) state.bridge?.runDeveloperCommand(commandId);
+    });
+    $('developerRunBtn')?.addEventListener('click', () => {
+      const task = $('developerTaskInput').value.trim();
+      if (task) state.bridge?.runDeveloperTask(task);
+      else showToast('Нужна задача', 'Опиши, что Олег должен сделать в проекте.');
+    });
+
     $('sidebarCollapse').addEventListener('click', toggleSidebar);
     $('searchBtn').addEventListener('click', focusSearch);
     $('sidebarSearch').addEventListener('input', renderConversations);
@@ -865,14 +1083,17 @@
     $('voiceEndBtn').addEventListener('click', () => state.bridge?.closeVoiceMode());
     $('voiceRecordBtn').addEventListener('click', () => state.bridge?.toggleVoiceRecording());
     $('transcriptToggle').addEventListener('click', toggleVoiceTranscript);
-    $('voiceOrbWrap').addEventListener('click', toggleVoiceTranscript);
-    $('voiceOrbWrap').addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleVoiceTranscript(); }
-    });
     $('voiceModelSelect').addEventListener('change', () => state.bridge?.setVoiceModel($('voiceModelSelect').value));
     $('modelSelect').addEventListener('change', () => { state.model = $('modelSelect').value; state.bridge?.setModel(state.model); });
     $('topRefresh').addEventListener('click', () => state.bridge?.refreshState());
     $('speechToggleBtn').addEventListener('click', () => state.bridge?.toggleSpeechOutput());
+    $('voiceSpeechToggle').addEventListener('click', () => state.bridge?.toggleSpeechOutput());
+    $('voiceVisualToggle').addEventListener('click', () => {
+      state.voiceVisualizationEnabled = !state.voiceVisualizationEnabled;
+      $('voiceVisualToggle').classList.toggle('on', state.voiceVisualizationEnabled);
+      $('voiceVisualToggle').setAttribute('aria-checked', String(state.voiceVisualizationEnabled));
+      $('voiceOverlay').classList.toggle('visualization-off', !state.voiceVisualizationEnabled);
+    });
     $('speechStopBtn').addEventListener('click', () => state.bridge?.stopSpeech());
     $('inspectorRefresh').addEventListener('click', () => state.bridge?.refreshState());
     $('settingsBtn').addEventListener('click', () => setPage('security'));

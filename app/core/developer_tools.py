@@ -342,6 +342,8 @@ class DeveloperTools:
         if not root.is_dir():
             raise DeveloperToolsError("Путь тестового проекта должен указывать на папку.")
         interpreter = Path(sys.executable)
+        interpreter_prefix: list[str] = []
+        project_interpreter = False
         for relative in (".build-venv/Scripts/python.exe", ".venv/Scripts/python.exe", "venv/Scripts/python.exe"):
             candidate = root / relative
             try:
@@ -351,9 +353,27 @@ class DeveloperTools:
                 continue
             if candidate.is_file():
                 interpreter = candidate
+                project_interpreter = True
                 break
+        if getattr(sys, "frozen", False) and not project_interpreter:
+            # Never invoke the frozen Oleg.exe with "-m pytest". Prefer the
+            # Windows Python launcher so the intended 3.12 runtime is explicit.
+            launcher = shutil.which("py")
+            external_python = shutil.which("python")
+            if launcher:
+                interpreter = Path(launcher)
+                interpreter_prefix = ["-3.12"]
+            elif external_python:
+                interpreter = Path(external_python)
+            else:
+                return {
+                    "success": False, "exit_code": None,
+                    "duration_seconds": 0.0,
+                    "output": "Для запуска тестов установи Python 3.12 или создай .venv в проекте.",
+                    "profile_isolated": False, "execution_sandbox": "none",
+                }
         test_target = root / "tests"
-        command = [str(interpreter), "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider"]
+        command = [str(interpreter), *interpreter_prefix, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider"]
         if test_target.is_dir():
             command.append(str(test_target))
         started = time.monotonic()
@@ -403,7 +423,8 @@ class DeveloperTools:
                     "output": output[-30000:],
                     "truncated": len(output) > 30000,
                     "redactions": redactions,
-                    "sandboxed_profile": True,
+                    "profile_isolated": True,
+                    "execution_sandbox": "none",
                 }
         except subprocess.TimeoutExpired as exc:
             output = self._decode(exc.stdout or b"") if isinstance(exc.stdout, bytes) else str(exc.stdout or "")
@@ -416,5 +437,6 @@ class DeveloperTools:
                 "output": output[-30000:],
                 "truncated": len(output) > 30000,
                 "redactions": redactions,
-                "sandboxed_profile": True,
+                "profile_isolated": True,
+                    "execution_sandbox": "none",
             }

@@ -44,6 +44,7 @@
     <div class="side-section-label section-spaced">АГЕНТ И ИНСТРУМЕНТЫ</div>
     <nav class="nav-list">
       <button class="nav-item" data-page="tools"><svg viewBox="0 0 24 24"><path d="m14 7 3-3 3 3-3 3M4 20l9-9M5 5l4-1 3 3-1 4-4 1-3-3zM14 14l5 5"/></svg><span>Инструменты</span></button>
+      <button class="nav-item" data-page="developer"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/></svg><span>Среда разработки</span></button>
       <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M5.6 5.6l3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5"/><circle cx="12" cy="12" r="3"/></svg><span>Скиллы и плагины</span></button>
     </nav>
 
@@ -120,6 +121,75 @@
         <section class="page-view" id="page-memory"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">КОНТЕКСТ</span><h1>Память Олега</h1><p>Информация, которую Олег сохраняет по твоей команде.</p></div><button class="primary-action" id="createMemoryBtn">＋ Добавить запись</button></div><div class="data-list" id="memoryList"></div></div></section>
         <section class="page-view" id="page-activity"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">ПРОЗРАЧНОСТЬ</span><h1>История действий</h1><p>Журнал событий, планов и результатов выполнения.</p></div><div class="data-list" id="activityList"></div></div></section>
         <section class="page-view" id="page-security"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">КОНТРОЛЬ</span><h1>Безопасность</h1><p>Решения Security Manager и ожидающие подтверждения.</p></div><div class="security-summary" id="securitySummary"></div><div class="data-list" id="securityList"></div></div></section>
+        <section class="page-view" id="page-developer">
+          <div class="section-page developer-page">
+            <div class="section-intro">
+              <span class="page-eyebrow">AUTONOMOUS SOFTWARE ENGINEERING</span>
+              <h1>Среда разработки</h1>
+              <p>Олег изучает структуру проекта, планирует изменения, редактирует файлы и возвращает отчёт о выполненной работе.</p>
+            </div>
+            <div class="developer-workspace-card">
+              <div class="developer-card-heading"><div><strong>Рабочий проект</strong><small id="developerStatus">Выбери папку проекта для начала работы.</small></div><span class="developer-status-dot"></span></div>
+              <div class="developer-path-row"><input id="developerWorkspacePath" type="text" placeholder="Папка проекта на этом компьютере" readonly><button class="primary-action" id="developerChooseBtn">Выбрать проект</button><button class="secondary-action" id="developerRefreshBtn">Обновить</button></div>
+              <div class="developer-project-meta" id="developerProjectMeta">Проект не выбран</div>
+            </div>
+            <div class="developer-grid">
+              <div class="developer-panel">
+                <div class="developer-panel-heading"><div><strong>Задача для Олега</strong><small>Опиши желаемый результат, а не последовательность ручных действий.</small></div></div>
+                <textarea id="developerTaskInput" rows="7" placeholder="Например: изучи проект, найди ошибки, исправь их, добавь тесты и подготовь отчёт."></textarea>
+                <div class="developer-actions"><span>Изменения выполняются только внутри выбранного проекта.</span><button class="primary-action" id="developerRunBtn">Запустить Coding Agent</button></div>
+              </div>
+              <div class="developer-panel developer-structure-panel">
+                <div class="developer-panel-heading"><div><strong>Структура проекта</strong><small>Файлы и папки, доступные агенту.</small></div></div>
+                <pre id="developerFileList">Здесь появится обзор проекта.</pre>
+              </div>
+            </div>
+            <div class="developer-panel developer-result-panel">
+              <div class="developer-panel-heading"><div><strong>Ход выполнения и отчёт</strong><small>Результат работы Coding Agent.</small></div><span id="developerRunState">Ожидание</span></div>
+              <div class="developer-approval" id="developerApproval" hidden><div><strong>Нужно подтверждение</strong><small id="developerApprovalText">Олег запрашивает разрешение на действие.</small></div><div class="developer-approval-actions"><button class="secondary-action" id="developerDenyBtn">Отклонить</button><button class="primary-action" id="developerApproveBtn">Разрешить действие</button></div></div>
+              <pre id="developerResult">Здесь появится план и результат выполнения задачи.</pre>
+            </div>
+            <div class="developer-tools-grid">
+              <div class="developer-panel">
+                <div class="developer-panel-heading"><div><strong>Git · изменения проекта</strong><small id="developerGitBranch">Ветка и рабочее дерево</small></div><button class="secondary-action" id="developerGitRefreshBtn">Обновить Git</button></div>
+                <pre id="developerGitStatus">Нажми «Обновить Git», чтобы проверить репозиторий.</pre>
+                <details class="developer-diff"><summary>Показать diff изменений</summary><pre id="developerGitDiff">Diff пока не загружен.</pre></details>
+              </div>
+              <div class="developer-panel">
+                <div class="developer-panel-heading"><div><strong>Проверка проекта</strong><small>Запуск pytest в выбранной рабочей папке</small></div><button class="primary-action" id="developerTestsRunBtn">Запустить тесты</button></div>
+                <pre id="developerTestsOutput">Тесты ещё не запускались.</pre>
+              </div>
+            </div>
+            <div class="developer-tools-grid developer-phase3-grid">
+              <div class="developer-panel">
+                <div class="developer-panel-heading"><div><strong>Терминал проекта</strong><small>Преднастроенные команды. Shell-ввод и цепочки команд отключены.</small></div><span id="developerConsoleState">Готов</span></div>
+                <div class="developer-terminal-controls">
+                  <select id="developerCommandSelect" aria-label="Команда проекта">
+                    <option value="pytest">pytest · тесты проекта</option>
+                    <option value="compileall">Python · проверка синтаксиса</option>
+                    <option value="node_check">JavaScript · node --check</option>
+                    <option value="git_status">Git · status</option>
+                    <option value="git_diff">Git · diff</option>
+                  </select>
+                  <button class="primary-action" id="developerCommandRunBtn">Выполнить</button>
+                </div>
+                <pre id="developerConsoleOutput">Выбери команду и нажми «Выполнить».</pre>
+              </div>
+              <div class="developer-panel">
+                <div class="developer-panel-heading"><div><strong>Поток событий</strong><small>Запуски, результаты и ошибки инструментов.</small></div><span id="developerEventCount">0</span></div>
+                <div class="developer-event-log" id="developerEventLog"><div class="developer-event-empty">События появятся после первого запуска.</div></div>
+              </div>
+            </div>
+            <div class="developer-panel developer-permissions-panel">
+              <div class="developer-panel-heading"><div><strong>Разрешения и границы безопасности</strong><small>Текущие ограничения среды разработки. Эта панель не расширяет полномочия автоматически.</small></div><span class="permission-lock">ЗАЩИЩЕНО</span></div>
+              <div class="developer-permission-grid">
+                <div class="permission-item permission-safe"><strong>Разрешено без отдельного подтверждения</strong><span>Чтение файлов проекта, просмотр Git status/diff, запуск фиксированных тестов и проверок синтаксиса в выбранной рабочей папке.</span></div>
+                <div class="permission-item permission-approval"><strong>Требует подтверждения</strong><span>Изменение файлов через агента, произвольные команды, установка пакетов, сетевые действия, публикация и операции вне рабочей папки.</span></div>
+                <div class="permission-item permission-denied"><strong>Заблокировано этим терминалом</strong><span>Свободный shell-ввод, цепочки команд, команды с перенаправлением, запуск произвольных исполняемых файлов и обход выбранной рабочей области.</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
         <section class="page-view" id="page-tools"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">АГЕНТ</span><h1>Инструменты</h1><p>Встроенные инструменты и пользовательский каталог. Записи каталога — метаданные, не исполняемые плагины.</p></div><button class="primary-action" id="createToolBtn">＋ Добавить</button></div><div class="tool-grid" id="toolGrid"></div></div></section>
         <section class="page-view" id="page-skills"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСШИРЕНИЯ</span><h1>Скиллы и плагины</h1><p>Каталог расширений. Сейчас это записи-описания; установка и запуск сторонних пакетов требуют отдельного менеджера.</p></div><button class="primary-action" id="createExtensionBtn">＋ Добавить</button></div><div class="data-list" id="extensionsList"></div></div></section>
       </section>
@@ -136,14 +206,43 @@
 </div>
 
 <div class="voice-overlay" id="voiceOverlay" aria-hidden="true">
-  <header class="voice-top"><button class="voice-back" id="voiceBack"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg><span>Вернуться к рабочему пространству</span></button><span class="voice-mode-tag">ГОЛОСОВОЙ РЕЖИМ</span></header>
-  <div class="voice-content">
-    <div class="voice-copy"><span class="page-eyebrow">ОЛЕГ · ЛОКАЛЬНЫЙ ГОЛОСОВОЙ КАНАЛ</span><h1 id="voiceTitle">Я слушаю</h1><p id="voiceSubtitle">Микрофон включится автоматически. Запись завершится после короткой паузы.</p></div>
-    <div class="voice-orb-wrap" id="voiceOrbWrap" role="button" tabindex="0" data-avatar="bald-male" aria-label="Показать или скрыть расшифровку разговора" aria-pressed="false" title="Нажми, чтобы показать расшифровку"><canvas id="voiceCanvas" width="760" height="520"></canvas><div class="voice-orb-caption" id="voiceOrbCaption">Готов к разговору · нажми на облако, чтобы открыть текст</div></div>
-    <div class="voice-transcript" id="voiceTranscript" aria-live="polite"><div class="transcript-label">РАСШИФРОВКА РАЗГОВОРА</div><div class="transcript-body" id="voiceTranscriptMessages"><p class="transcript-empty">Здесь появится расшифровка диалога.</p></div></div>
-    <div class="voice-controls"><button class="voice-control secondary" id="transcriptToggle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></svg><span>Текст</span></button><button class="voice-control mic-control" id="voiceRecordBtn"><span class="mic-pulse"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg></span><span id="voiceRecordLabel">Начать говорить</span></button><button class="voice-control secondary" id="voiceEndBtn"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Завершить</span></button></div>
-    <div class="voice-local-note"><span class="status-dot"></span> GigaAM v4 · локальное распознавание · озвучивание ответов управляется переключателем</div>
-    <select class="voice-model-select" id="voiceModelSelect"><option value="gigaam">GigaAM v4 · основной</option><option value="whisper-small">Whisper Small · резервный вручную</option></select>
+  <div class="voice-dashboard">
+    <aside class="voice-sidebar">
+      <div class="voice-brand"><div class="voice-brand-orb">✦</div><div><strong>Олег</strong><small>PERSONAL AI</small></div></div>
+      <nav class="voice-nav" aria-label="Основное меню">
+        <button class="voice-nav-item active" data-page="chat"><span class="voice-nav-icon">⌂</span>Главная</button>
+        <button class="voice-nav-item" data-page="tasks"><span class="voice-nav-icon">☑</span>Задачи</button>
+        <button class="voice-nav-item" data-page="reminders"><span class="voice-nav-icon">♧</span>Напоминания</button>
+        <button class="voice-nav-item" data-page="library"><span class="voice-nav-icon">▦</span>Библиотека</button>
+        <button class="voice-nav-item" data-page="memory"><span class="voice-nav-icon">◉</span>Память Олега</button>
+        <button class="voice-nav-item" data-page="activity"><span class="voice-nav-icon">⌁</span>История действий</button>
+        <button class="voice-nav-item" data-page="tools"><span class="voice-nav-icon">⚒</span>Инструменты</button>
+        <button class="voice-nav-item" data-page="skills"><span class="voice-nav-icon">✧</span>Скиллы и плагины</button>
+        <button class="voice-nav-item" data-page="security"><span class="voice-nav-icon">⚙</span>Настройки</button>
+      </nav>
+      <button class="voice-sidebar-mode" id="voiceBack"><span>◖))</span><span><strong>Голосовой режим</strong><small>Ctrl + V · активен</small></span></button>
+    </aside>
+    <main class="voice-stage">
+      <div class="voice-stage-status"><span class="status-dot"></span><span id="voiceStageStatus">ОЛЕГ НА СВЯЗИ</span></div>
+      <div class="voice-holo-scene">
+        <div class="voice-holo-ring ring-one"></div><div class="voice-holo-ring ring-two"></div><div class="voice-holo-ring ring-three"></div>
+        <canvas id="voiceCanvas" width="900" height="720" aria-label="Точечная 3D-голограмма Олега"></canvas>
+        <div class="voice-holo-base"><span></span></div>
+      </div>
+      <div class="voice-greeting"><div class="greeting-orb">✦</div><div><strong>Привет!</strong><p id="voiceGreetingText">Я на связи. Чем могу помочь?</p></div></div>
+    </main>
+    <aside class="voice-control-panel">
+      <div class="voice-panel-heading"><div class="voice-panel-mic">♩</div><div><h2>Голосовой режим</h2><p id="voiceSubtitle">Говорите с Олегом. Он вас слушает...</p></div><span class="voice-online"><i></i> Онлайн</span></div>
+      <div class="voice-mic-visual" id="voiceMicVisual"><div class="mic-halo halo-a"></div><div class="mic-halo halo-b"></div><button class="voice-big-mic" id="voiceRecordBtn" aria-label="Начать или остановить запись"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg></button></div>
+      <div class="voice-waveform" aria-hidden="true"><i style="--h:7px"></i><i style="--h:12px"></i><i style="--h:18px"></i><i style="--h:11px"></i><i style="--h:22px"></i><i style="--h:32px"></i><i style="--h:17px"></i><i style="--h:27px"></i><i style="--h:40px"></i><i style="--h:23px"></i><i style="--h:15px"></i><i style="--h:35px"></i><i style="--h:45px"></i><i style="--h:24px"></i><i style="--h:16px"></i><i style="--h:29px"></i><i style="--h:39px"></i><i style="--h:20px"></i><i style="--h:13px"></i><i style="--h:31px"></i><i style="--h:43px"></i><i style="--h:25px"></i><i style="--h:18px"></i><i style="--h:34px"></i><i style="--h:48px"></i><i style="--h:26px"></i><i style="--h:15px"></i><i style="--h:33px"></i><i style="--h:42px"></i><i style="--h:21px"></i><i style="--h:13px"></i><i style="--h:28px"></i><i style="--h:37px"></i><i style="--h:19px"></i><i style="--h:11px"></i><i style="--h:24px"></i><i style="--h:34px"></i><i style="--h:18px"></i><i style="--h:9px"></i><i style="--h:15px"></i><i style="--h:7px"></i><i style="--h:12px"></i></div>
+      <div class="voice-switch-row"><span class="switch-icon">◖))</span><span>Озвучивать ответы</span><button class="voice-switch" id="voiceSpeechToggle" role="switch" aria-checked="false"><i></i></button></div>
+      <div class="voice-switch-row"><span class="switch-icon">∿</span><span>Показывать голосовую визуализацию</span><button class="voice-switch on" id="voiceVisualToggle" role="switch" aria-checked="true"><i></i></button></div>
+      <label class="voice-select-row"><span>Модель STT</span><select id="voiceModelSelect"><option value="gigaam">GigaAM v4</option><option value="whisper-small">Whisper Small</option></select></label>
+      <label class="voice-select-row"><span>Модель TTS</span><select id="voiceTtsSelect"><option value="piper-dmitri">Piper (Dmitri)</option></select></label>
+      <button class="voice-stop-button" id="voiceEndBtn"><span>■</span><strong>Остановить</strong></button>
+      <div class="voice-transcript" id="voiceTranscript" aria-live="polite"><div class="transcript-label">РАСШИФРОВКА РАЗГОВОРА</div><div class="transcript-body" id="voiceTranscriptMessages"><p class="transcript-empty">Здесь появится расшифровка диалога.</p></div></div>
+      <button class="voice-transcript-toggle" id="transcriptToggle" aria-pressed="false">Показать расшифровку</button>
+    </aside>
   </div>
 </div>
 

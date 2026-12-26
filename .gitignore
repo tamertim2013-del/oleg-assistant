@@ -72,3 +72,10 @@ build_log.txt
 /build_dev7/
 /dist_dev7/
 /dev7_*.png
+
+# Development builds and visual smoke captures
+/build_dev*/
+/dist_dev*/
+/dev*_*.png
+/voice_menu_dev*_preview.png
+/app/**/*.bak

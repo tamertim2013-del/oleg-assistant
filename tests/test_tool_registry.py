@@ -357,19 +357,23 @@ def test_agent_plan_pauses_for_dangerous_step_and_resumes_after_approval(tmp_pat
 
 
 
-def test_workspace_test_runner_runs_only_after_approval_and_uses_temp_profile(tmp_path):
+def test_workspace_test_runner_runs_only_after_approval_and_uses_temp_profile(tmp_path, monkeypatch):
+    import subprocess
+    from app.core import developer_tools as developer_tools_module
+
     db, tools = make_tools(tmp_path)
     workspace = tools.security.workspace_dir
     tests_dir = workspace / "tests"
     tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_sandbox.py").write_text(
-        "import os\n"
-        "def test_profile_is_isolated():\n"
-        "    assert 'OlegWorkspaceTests_' in os.environ['LOCALAPPDATA']\n"
-        "    assert 'OlegWorkspaceTests_' in os.environ['USERPROFILE']\n",
-        encoding="utf-8",
-    )
+    (tests_dir / "test_profile.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
 
+    captured = {}
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(command, 0, stdout="1 passed", stderr="")
+
+    monkeypatch.setattr(developer_tools_module.subprocess, "run", fake_run)
     first = tools.execute(
         "run_workspace_tests", {"path": ".", "timeout_seconds": 30},
         correlation_id="approved-workspace-tests", call_index=1,
@@ -382,12 +386,14 @@ def test_workspace_test_runner_runs_only_after_approval_and_uses_temp_profile(tm
         "run_workspace_tests", {"path": ".", "timeout_seconds": 30},
         correlation_id="approved-workspace-tests", call_index=1,
     )
-    assert second["success"] is True
-    assert second["sandboxed_profile"] is True
-    assert "1 passed" in second["output"]
+    assert second["success"] is True, second
+    assert second["profile_isolated"] is True
+    assert second["execution_sandbox"] == "none"
+    assert "OlegWorkspaceTests_" in captured["env"]["LOCALAPPDATA"]
+    assert "OlegWorkspaceTests_" in captured["env"]["USERPROFILE"]
+    assert "pytest" in captured["command"]
     assert not (workspace / ".pytest_cache").exists()
     assert not list(workspace.rglob("__pycache__"))
-
 
 
 def test_workspace_directory_change_requires_approval_and_updates_scope(tmp_path):
@@ -406,7 +412,7 @@ def test_workspace_directory_change_requires_approval_and_updates_scope(tmp_path
         "set_workspace_directory", {"path": str(new_workspace)},
         correlation_id="workspace-change", call_index=1,
     )
-    assert second["success"] is True
+    assert second["success"] is True, second
     assert tools.security.workspace_dir == new_workspace.resolve()
     current = tools.execute("get_workspace_directory", {}, correlation_id="workspace-get", call_index=1)
     assert current["workspace_directory"] == str(new_workspace.resolve())
