@@ -10,6 +10,7 @@ from app.core.event_bus import AppEvent, EventBus
 from app.core.memory import MemoryManager
 from app.core.ollama_client import OllamaClient
 from app.core.tool_registry import ToolRegistry, ToolExecutionError
+from app.core.clarification import ClarificationEngine
 
 
 class AgentRuntime:
@@ -126,6 +127,8 @@ class AgentRuntime:
     @staticmethod
     def _requires_tool(user_message: str) -> str | None:
         text = user_message.casefold()
+        if ClarificationEngine.MATERIAL_RE.search(text):
+            return "многошаговая задача"
         checks = (
             (r"(?:создай|сделай|запиши|добавь|сохрани).{0,50}(?:заметк|note)", "создать заметку"),
             (r"(?:найди|покажи|отыщи).{0,50}(?:заметк|записк|note)", "найти заметку"),
@@ -677,11 +680,25 @@ class AgentRuntime:
         client = client or OllamaClient()
         correlation_id = str(uuid4())
         working_messages = [dict(item) for item in messages]
+        clarification = ClarificationEngine.inspect(working_messages)
+        if clarification:
+            if clarification.get("status") == "question":
+                return clarification["question"]
+            if clarification.get("status") == "cancelled":
+                return "Хорошо, отменил подготовку материала. Никакие действия не запускались."
+            if clarification.get("status") == "resolved":
+                for item in reversed(working_messages):
+                    if item.get("role") == "user":
+                        item["content"] = clarification["goal"]
+                        break
+
         latest_user_message = next(
             (str(item.get("content", "")) for item in reversed(working_messages) if item.get("role") == "user"),
             "",
         )
         required_action = self._requires_tool(latest_user_message)
+        if ClarificationEngine.MATERIAL_RE.search(latest_user_message):
+            required_action = "многошаговая задача"
         plan_only_request = self._is_plan_only_request(latest_user_message)
 
         if self._is_simple_greeting(latest_user_message):

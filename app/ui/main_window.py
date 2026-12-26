@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Олег 4.2.0-dev18")
+        self.setWindowTitle("Олег 4.2.0-dev19")
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None
         if available is not None:
