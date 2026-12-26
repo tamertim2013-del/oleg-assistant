@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from dataclasses import dataclass
+
+
+class ResourceError(RuntimeError):
+    """Base error for resource scheduling failures."""
+
+
+class ResourceRequestTooLarge(ResourceError):
+    """Raised when a request can never fit the configured budget."""
+
+
+class ResourceWaitTimeout(ResourceError):
+    """Raised when a request cannot obtain resources before its deadline."""
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceBudget:
+    ram_mb: int
+    vram_mb: int
+    cpu_slots: int = 1
+
+    def __post_init__(self) -> None:
+        if self.ram_mb < 0 or self.vram_mb < 0 or self.cpu_slots < 1:
+            raise ValueError("RAM/VRAM must be non-negative and cpu_slots must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceRequest:
+    ram_mb: int = 0
+    vram_mb: int = 0
+    cpu_slots: int = 1
+
+    def __post_init__(self) -> None:
+        if self.ram_mb < 0 or self.vram_mb < 0 or self.cpu_slots < 1:
+            raise ValueError("RAM/VRAM must be non-negative and cpu_slots must be positive")
+
+
+class ResourceLease:
+    """An idempotently releasable reservation."""
+
+    def __init__(self, manager: ResourceManager, request: ResourceRequest) -> None:
+        self._manager = manager
+        self.request = request
+        self._released = False
+
+    async def release(self) -> None:
+        if not self._released:
+            self._released = True
+            await self._manager._release(self.request)
+
+    async def __aenter__(self) -> ResourceLease:
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        await self.release()
+
+
+class ResourceManager:
+    """FIFO resource reservations for local model and tool workloads.
+
+    The configured budget is an application policy, not a live hardware probe.
+    A platform-specific monitor should refresh it using measured free RAM/VRAM.
+    """
+
+    def __init__(self, budget: ResourceBudget) -> None:
+        self.budget = budget
+        self._available = {
+            "ram_mb": budget.ram_mb,
+            "vram_mb": budget.vram_mb,
+            "cpu_slots": budget.cpu_slots,
+        }
+        self._condition = asyncio.Condition()
+        self._waiters: deque[object] = deque()
+
+    def _validate(self, request: ResourceRequest) -> None:
+        for key in ("ram_mb", "vram_mb", "cpu_slots"):
+            if getattr(request, key) > getattr(self.budget, key):
+                raise ResourceRequestTooLarge(
+                    f"Requested {key}={getattr(request, key)} exceeds "
+                    f"budget {getattr(self.budget, key)}"
+                )
+
+    def snapshot(self) -> dict[str, int]:
+        """Return a consistent-enough read-only-by-copy view of free capacity."""
+        return dict(self._available)
+
+    async def acquire(
+        self, request: ResourceRequest, *, timeout_seconds: float | None = None
+    ) -> ResourceLease:
+        self._validate(request)
+        if timeout_seconds is not None and timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        ticket = object()
+        async with self._condition:
+            self._waiters.append(ticket)
+            try:
+                async def wait_until_available() -> None:
+                    await self._condition.wait_for(
+                        lambda: self._waiters[0] is ticket and all(
+                            self._available[key] >= getattr(request, key)
+                            for key in self._available
+                        )
+                    )
+
+                try:
+                    if timeout_seconds is None:
+                        await wait_until_available()
+                    else:
+                        await asyncio.wait_for(wait_until_available(), timeout_seconds)
+                except TimeoutError as exc:
+                    raise ResourceWaitTimeout("Timed out waiting for local resources") from exc
+
+                self._waiters.popleft()
+                for key in self._available:
+                    self._available[key] -= getattr(request, key)
+                self._condition.notify_all()
+                return ResourceLease(self, request)
+            except BaseException:
+                if ticket in self._waiters:
+                    self._waiters.remove(ticket)
+                    self._condition.notify_all()
+                raise
+
+    async def _release(self, request: ResourceRequest) -> None:
+        async with self._condition:
+            for key in self._available:
+                self._available[key] += getattr(request, key)
+                if self._available[key] > getattr(self.budget, key):
+                    raise RuntimeError(f"Resource accounting overflow: {key}")
+            self._condition.notify_all()
