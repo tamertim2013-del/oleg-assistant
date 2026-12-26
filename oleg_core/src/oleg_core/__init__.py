@@ -9,6 +9,7 @@ from .model_runtime import ChatMessage, GenerationRequest, GenerationResult, Mod
 from .audit_store import AuditRecord, AuditStore
 from .tool_broker import BrokerResult, ToolBroker, ToolContext, ToolRegistry
 from .skills import SkillManifest, SkillRegistry, SkillRunner, SkillStep
+from .resource_manager import ResourceBudget, ResourceLease, ResourceManager, ResourceRequest, ResourceRequestTooLarge, ResourceWaitTimeout
 
 __all__ = [
     "ActionRisk", "Event", "EventBus", "PolicyEngine", "PolicyRequest", "PolicyVerdict",
@@ -17,4 +18,6 @@ __all__ = [
     "ChatMessage", "GenerationRequest", "GenerationResult", "ModelProfile", "ModelRouter",
     "OllamaProvider", "AuditRecord", "AuditStore", "BrokerResult", "ToolBroker",
     "ToolContext", "ToolRegistry", "SkillManifest", "SkillRegistry", "SkillRunner", "SkillStep",
+    "ResourceBudget", "ResourceLease", "ResourceManager", "ResourceRequest",
+    "ResourceRequestTooLarge", "ResourceWaitTimeout",
 ]
