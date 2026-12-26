@@ -13,7 +13,7 @@ from .hardware_monitor import (
     WindowsMemoryProbe,
 )
 from .hardware_monitor_service import HardwareHealth, HardwareMonitorService
-from .model_activity import ModelActivityRegistry
+from .model_activity import ModelActivityRegistry, ModelQueueTimeout
 from .model_lifecycle import ModelLifecycleManager, ModelPreparation
 from .model_performance import ModelPerformance, ModelPerformanceTracker
 from .model_resource_estimator import ModelResourceEstimator, ModelResourceObservation
@@ -65,6 +65,7 @@ __all__ = [
     "ModelPerformanceTracker",
     "ModelPreparation",
     "ModelProfile",
+    "ModelQueueTimeout",
     "ModelResourceEstimator",
     "ModelResourceObservation",
     "ModelRouter",
