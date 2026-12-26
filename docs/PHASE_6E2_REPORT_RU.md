@@ -33,4 +33,4 @@
 
 ## Решение
 
-**6E2 — DONE на уровне resident model footprint.** CI будет отмечен после отправки финального набора изменений.
+**6E2 — DONE на уровне resident model footprint.** Windows: 67 тестов пройдены; Ruff чистый. GitHub Actions run 51912503444 — success.
