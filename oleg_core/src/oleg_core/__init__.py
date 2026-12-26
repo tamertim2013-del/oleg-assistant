@@ -15,6 +15,7 @@ from .hardware_monitor import (
 from .hardware_monitor_service import HardwareHealth, HardwareMonitorService
 from .model_activity import ModelActivityRegistry
 from .model_lifecycle import ModelLifecycleManager, ModelPreparation
+from .model_performance import ModelPerformance, ModelPerformanceTracker
 from .model_resource_estimator import ModelResourceEstimator, ModelResourceObservation
 from .model_runtime import (
     ChatMessage,
@@ -60,6 +61,8 @@ __all__ = [
     "MemoryReading",
     "ModelActivityRegistry",
     "ModelLifecycleManager",
+    "ModelPerformance",
+    "ModelPerformanceTracker",
     "ModelPreparation",
     "ModelProfile",
     "ModelResourceEstimator",
