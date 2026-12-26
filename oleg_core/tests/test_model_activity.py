@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from oleg_core.model_activity import ModelActivityRegistry
+from oleg_core.model_activity import ModelActivityRegistry, ModelQueueTimeout
 from oleg_core.model_runtime import (
     ChatMessage,
     GenerationRequest,
@@ -57,7 +57,10 @@ async def test_routers_sharing_provider_see_each_others_active_models():
         await release.wait()
         return {"message": {"content": "ok"}}
 
-    provider = OllamaProvider(transport=transport)
+    provider = OllamaProvider(
+        transport=transport,
+        activity_registry=ModelActivityRegistry(max_parallel_per_model=2),
+    )
     profile = ModelProfile("shared", "shared-model", frozenset({"chat"}))
     first = ModelRouter(provider, (profile,))
     second = ModelRouter(provider, (profile,))
@@ -77,3 +80,68 @@ async def test_routers_sharing_provider_see_each_others_active_models():
     results = await asyncio.gather(*tasks)
     assert [result.text for result in results] == ["ok", "ok"]
     assert provider.activity_registry.active_models == frozenset()
+
+@pytest.mark.asyncio
+async def test_model_queue_runs_high_priority_switch_before_lower_priority_waiters():
+    registry = ModelActivityRegistry()
+    first_entered = asyncio.Event()
+    release_first = asyncio.Event()
+    events = []
+
+    async def hold_current_model():
+        async with registry.schedule("current-model", priority=1):
+            events.append("current-start")
+            first_entered.set()
+            await release_first.wait()
+            events.append("current-end")
+
+    async def run_model(model, priority):
+        async with registry.schedule(model, priority=priority):
+            events.append(model)
+
+    first = asyncio.create_task(hold_current_model())
+    await first_entered.wait()
+    medium = asyncio.create_task(run_model("medium-model", 5))
+    high = asyncio.create_task(run_model("high-model", 10))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    assert registry.queue_depth == 2
+    release_first.set()
+    await asyncio.gather(first, medium, high)
+
+    assert events == [
+        "current-start",
+        "current-end",
+        "high-model",
+        "medium-model",
+    ]
+    assert registry.active_model is None
+    assert registry.queue_depth == 0
+
+
+@pytest.mark.asyncio
+async def test_model_queue_timeout_removes_waiter_without_leaking_activity():
+    registry = ModelActivityRegistry()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold():
+        async with registry.schedule("busy-model"):
+            entered.set()
+            await release.wait()
+
+    first = asyncio.create_task(hold())
+    await entered.wait()
+
+    with pytest.raises(ModelQueueTimeout, match="other-model"):
+        async with registry.schedule("other-model", timeout_seconds=0.01):
+            pytest.fail("timed-out model request must not enter the queue")
+
+    assert registry.queue_depth == 0
+    assert registry.active_models == frozenset({"busy-model"})
+
+    release.set()
+    await first
+    assert registry.active_models == frozenset()
+    assert registry.active_model is None
