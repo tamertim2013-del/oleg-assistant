@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 
 from .hardware_monitor import HardwareMonitor, HardwareSnapshot
+from .model_activity import ModelActivityRegistry
 from .model_runtime import OllamaProvider
 from .resource_manager import ResourceRequest
 
@@ -22,7 +22,9 @@ class ModelLifecycleManager:
     def __init__(self, provider: OllamaProvider, monitor: HardwareMonitor) -> None:
         self.provider = provider
         self.monitor = monitor
-        self._lock = asyncio.Lock()
+        registry = getattr(provider, "activity_registry", None)
+        self.activity_registry = registry or ModelActivityRegistry()
+        self._lock = self.activity_registry.lifecycle_lock
 
     @staticmethod
     def _fits(available: dict[str, int], request: ResourceRequest) -> bool:
@@ -50,8 +52,9 @@ class ModelLifecycleManager:
             if self._fits(available, required):
                 return ModelPreparation(model_was_loaded, True, (), snapshot)
 
+            protected_models = active_models | self.activity_registry.active_models
             candidates = sorted(
-                (item for item in running if item.name != model and item.name not in active_models),
+                (item for item in running if item.name != model and item.name not in protected_models),
                 key=lambda item: item.expires_at or "",
             )
             unloaded: list[str] = []
