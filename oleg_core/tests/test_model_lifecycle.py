@@ -144,7 +144,7 @@ async def test_router_uses_incremental_reservation_for_loaded_model_and_tracks_a
     class AlreadyLoadedLifecycle:
         async def prepare_for(self, model, load_resources, inference_resources, active_models):
             assert model == "target-model"
-            assert active_models == frozenset()
+            assert active_models == frozenset({"target-model"})
             return SimpleNamespace(model_was_loaded=True, enough_resources=True)
 
     manager = ResourceManager(ResourceBudget(150, 100, cpu_slots=1))
@@ -168,3 +168,30 @@ async def test_router_uses_incremental_reservation_for_loaded_model_and_tracks_a
     assert observed_active == [frozenset({"target-model"})]
     assert router.active_models == frozenset()
     assert manager.snapshot() == {"ram_mb": 150, "vram_mb": 100, "cpu_slots": 1}
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_protects_models_active_in_shared_registry():
+    from oleg_core.model_activity import ModelActivityRegistry
+
+    provider = FakeProvider(
+        [RunningModel("target-model"), RunningModel("busy-in-other-router")]
+    )
+    provider.activity_registry = ModelActivityRegistry()
+    monitor = FakeMonitor(provider, ram_free=10, vram_free=10)
+    manager = ModelLifecycleManager(provider, monitor)
+
+    async with provider.activity_registry.track("busy-in-other-router"):
+        result = await manager.prepare_for(
+            "target-model",
+            ResourceRequest(ram_mb=500, vram_mb=400),
+            ResourceRequest(ram_mb=300, vram_mb=200),
+            active_models=frozenset(),
+        )
+
+    assert result.enough_resources is False
+    assert provider.unloaded == []
+    assert {item.name for item in provider.models} == {
+        "target-model",
+        "busy-in-other-router",
+    }
