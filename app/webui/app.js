@@ -442,7 +442,7 @@
     $('voiceOverlay').dataset.state = state.voiceState;
     $('voiceTitle').textContent = listening ? 'Я слушаю' : thinking ? 'Обрабатываю речь' : speaking ? 'Олег отвечает' : state.voiceState === 'error' ? 'Не удалось выполнить распознавание' : 'Голосовой режим';
     $('voiceSubtitle').textContent = listening ? 'Микрофон включён. Говори свободно, запись завершится после короткой паузы.' : thinking ? 'Преобразую запись в текст и подготавливаю ответ.' : speaking ? 'Голографический аватар сопровождает голосовой ответ.' : (status || 'Готов к разговору. Нажми кнопку, чтобы начать.');
-    $('voiceOrbCaption').textContent = listening ? 'Объёмная голограмма реагирует на голос' : thinking ? 'Обрабатываю запись' : speaking ? 'Голосовой канал активен' : 'Готов к разговору · нажми на голограмму, чтобы открыть текст';
+    $('voiceOrbCaption').textContent = listening ? 'Голограмма Олега реагирует на голос' : thinking ? 'Обрабатываю запись' : speaking ? 'Голосовой канал активен' : 'Готов к разговору · нажми на голограмму, чтобы открыть текст';
     $('voiceRecordBtn').classList.toggle('recording', listening);
     $('voiceRecordLabel').textContent = listening ? 'Завершить запись' : thinking ? 'Обрабатываю…' : speaking ? 'Олег отвечает' : 'Начать говорить';
     $('voiceRecordBtn').disabled = thinking || speaking;
@@ -459,7 +459,7 @@
     }
   }
 
-  // Volumetric holographic head: procedural point cloud, facial landmarks,
+  // Bald masculine holographic head: dense scalp point cloud, facial landmarks,
   // subtle idle motion, blinking and speech-synchronised mouth animation.
   let animationFrame = 0;
   let voiceCanvasStarted = false;
@@ -487,6 +487,26 @@
         size: 0.45 + ((i * 17) % 13) / 18,
         phase: i * 0.17,
       });
+    }
+
+    // Smooth bald crown: concentric point-cloud bands follow the skull dome.
+    // No hairline, hairstyle or hair points are generated.
+    const scalpRings = 13, scalpSegments = 64;
+    for (let ring = 1; ring <= scalpRings; ring += 1) {
+      const latitude = (ring / scalpRings) * 0.82;
+      const ringRadius = Math.sin(latitude);
+      const y = Math.cos(latitude) * 1.03;
+      for (let segment = 0; segment < scalpSegments; segment += 1) {
+        const angle = (segment / scalpSegments) * Math.PI * 2;
+        const x = Math.cos(angle) * ringRadius * 0.73;
+        const z = Math.sin(angle) * ringRadius * 0.56;
+        hologram.points.push({
+          x, y, z,
+          group: 'scalp',
+          size: 0.46 + ((ring * 11 + segment * 7) % 10) * 0.065,
+          phase: ring * 0.61 + segment * 0.23,
+        });
+      }
     }
 
     // Front facial surface, with a narrower jaw and a softly shaped chin.
@@ -581,11 +601,7 @@
       z: 0.514,
     })));
 
-    // Hairline and neck complete the bust silhouette.
-    addHoloLine('hair', curve(70, t => {
-      const a = Math.PI * (0.08 + t * 0.84);
-      return { x: Math.cos(a) * 0.70, y: 0.73 + Math.sin(a) * 0.19, z: Math.sin(a) * 0.25 + 0.24 };
-    }));
+    // The bald scalp flows directly into the forehead; no hairline is drawn.
     for (let i = 0; i < 170; i += 1) {
       const t = i / 169;
       const a = t * Math.PI * 2;
@@ -700,11 +716,13 @@
       const front = point.z > 0.03;
       let alpha = front ? 0.42 + (point.z + 0.5) * 0.27 : 0.10;
       if (point.group === 'face') alpha += 0.13;
+      if (point.group === 'scalp') alpha += 0.07;
       if (point.group === 'eye-dot') alpha = 0.94;
       if (point.group === 'shell-back') alpha *= 0.38;
       alpha = Math.min(0.96, Math.max(0.055, alpha * shimmer + audio * 0.08));
       const color = point.group === 'eye-dot' ? '163,244,255' :
         point.group === 'face' || point.group === 'iris' ? '82,211,255' :
+        point.group === 'scalp' ? '111,224,255' :
         point.group === 'shell-back' ? '61,116,181' : '106,183,255';
       ctx.beginPath();
       ctx.arc(point.x, point.y, Math.max(0.55, point.size * dpr * (0.68 + (point.z + 0.5) * 0.22)), 0, Math.PI * 2);
@@ -811,7 +829,11 @@
       bridge.toastRequested.connect(showToast);
       bridge.sidebarToggleRequested.connect(toggleSidebar);
       bridge.searchRequested.connect(focusSearch);
-      try { applyState(JSON.parse(bridge.getInitialState())); } catch (error) { showToast('Не удалось загрузить рабочее пространство', error.message); }
+      // Qt WebChannel slot results are delivered asynchronously via callback.
+      bridge.getInitialState(raw => {
+        try { applyState(JSON.parse(raw)); }
+        catch (error) { showToast('Не удалось загрузить рабочее пространство', error.message); }
+      });
     });
   }
 

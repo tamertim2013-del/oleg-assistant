@@ -27,3 +27,15 @@ def test_hologram_theme_is_dark_hud_and_keeps_mobile_sidebar_breakpoint():
     assert ".welcome-hologram" in css
     assert "grid-template-columns: 72px minmax(0, 1fr)" in css
     assert "prefers-reduced-motion" in css
+
+
+
+def test_avatar_is_bald_male_with_a_point_cloud_scalp_and_no_hairline():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    js = (WEB / "app.js").read_text(encoding="utf-8")
+    assert 'data-avatar="bald-male"' in html
+    assert "Объёмная голограмма лысой мужской головы Олега" in html
+    assert "const scalpRings = 13, scalpSegments = 64;" in js
+    assert "group: 'scalp'" in js
+    assert "addHoloLine('hair'" not in js
+    assert "No hairline, hairstyle or hair points are generated." in js

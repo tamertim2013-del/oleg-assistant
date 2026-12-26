@@ -87,3 +87,11 @@ def test_shared_opengl_context_is_enabled_before_qapplication_creation():
     attribute_position = source.index("QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)")
     app_creation_position = source.index("app = QApplication(sys.argv)")
     assert attribute_position < app_creation_position
+
+
+
+def test_initial_state_uses_qt_webchannel_async_callback():
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert "bridge.getInitialState(raw => {" in js
+    assert "JSON.parse(raw)" in js
+    assert "JSON.parse(bridge.getInitialState())" not in js
