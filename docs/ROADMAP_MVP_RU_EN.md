@@ -224,8 +224,8 @@ RU: Добавлен консервативный разбор русских г
 | 🟢 | SQLite graph schema and explicit node/edge CRUD / SQLite-схема графа и CRUD узлов/связей | `knowledge_nodes`, `knowledge_edges`; uniqueness, foreign keys, cascading edge cleanup; tests in `tests/test_knowledge_graph.py` |
 | 🟢 | Idempotent projection of memories, reminders, and agent tasks / Идемпотентное отображение памяти, напоминаний и задач агента | `KnowledgeGraphManager.sync_sources()`; repeated sync keeps one node per source record |
 | 🟢 | First interactive visual map / Первая интерактивная карта | SVG graph view, search, type filter, node inspector, explicit relation controls and safe deletion of manual nodes |
-| 🟡 | Live Windows UI acceptance and packaged-build verification / Приёмка UI на Windows и проверка сборки | Automated checks pass; no manual visual acceptance or new packaged build yet |
-| 🟡 | AI extraction with provenance, confidence and user approval / AI-извлечение с источником, уверенностью и подтверждением | Not implemented; no inferred links are created in phase one |
+| 🟡 | Live Windows UI acceptance / Приёмка UI на Windows | CI #114 and #117 both passed Windows tests and packaged feature-candidate builds; manual visual acceptance is still pending |
+| 🟢 | Evidence-backed exact and local semantic AI suggestions / Точные и AI-предложения связей с доказательствами | CI #117 passed; local qwen2.5:7b fixture smoke-test passed; suggestions require explicit review and never create edges automatically |
 | 🟡 | Document ingestion, graph navigation, pan/zoom and semantic relation discovery / Индексация документов, навигация, масштабирование и семантический поиск связей | Later phases |
 
 Architecture and constraints: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
@@ -238,8 +238,8 @@ Architecture and constraints: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.m
 | 🟢 | Index existing RAG documents as graph nodes / Отображение индексированных RAG-документов в графе | `rag_documents` and `rag_chunks` are projected into source-backed document nodes |
 | 🟢 | Propose exact document-mention links with evidence / Предложение связей по точным упоминаниям с доказательством | Suggestions retain source chunk ID, excerpt, and confidence; no edge is auto-created |
 | 🟢 | Explicit accept/reject review / Явное подтверждение или отклонение | Only accepted suggestions become graph edges; decisions are retained and deduplicated |
-| 🟡 | Local semantic AI extraction / Локальное семантическое AI-извлечение | Not implemented; exact-mention baseline only |
-| 🟡 | Manual live-app acceptance and packaged-build verification / Ручная приёмка и проверка EXE | Pending |
+| 🟢 | Local semantic AI extraction / Локальное семантическое AI-извлечение | Commit 591840437b4f13fc818e51ec9cd7df9af8c6d665; CI #117 passed; qwen2.5:7b smoke-test passed |
+| 🟡 | Manual live-app UI acceptance / Ручная приёмка интерфейса приложения | Packaged candidate passed CI #117; visual and interaction acceptance on the target PC is still pending |
 
 See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safety details.
 
@@ -259,3 +259,24 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 - CI #115: the phase-2 test job passed; its build job was still running when this entry was written.
 - Local phase-3 development: added an asynchronous Ollama-backed semantic extractor and a dedicated Knowledge Graph button. It validates node IDs, relationship allow-list and verbatim quotes, stores reviewable suggestions only, and never creates edges automatically.
 - Local verification: 278 passed, 2 skipped; compileall and JavaScript syntax checks passed. A real qwen2.5:7b smoke test passed on an isolated fixture: 1 chunk, 1 pending suggestion, 0 edges. Manual UI acceptance has not been performed.
+
+
+## 2026-12-27 — Knowledge Graph phase 3 CI and source projection / CI третьего этапа и расширение источников графа
+
+**RU**
+- CI #117 для commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 завершился полностью успешно: test-windows и build-windows-feature-candidate — success.
+- Windows artifact 17986100533, размер 645 003 843 байта, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865, истекает 03.01.2027.
+- PR #16 получил двуязычное обновление CI и остаётся Draft.
+- Следующий локальный этап расширил проекцию графа: заметки, заголовки диалогов, проектные воспоминания как project nodes и явные зависимости agent tasks.
+- Содержимое сообщений диалогов и финансовые операции не копируются в общий граф; внутренний event bus не считается календарём.
+- Локальная проверка после расширения источников: 279 passed, 2 skipped; compileall, JavaScript syntax и git diff check прошли. Новые тесты подтверждают отсутствие дублирования и отсутствие копирования текста сообщений в узлы диалогов.
+- Расширение источников ещё не прошло CI; ручная UI-приёмка остаётся pending.
+
+**EN**
+- CI #117 for commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 completed successfully: both test-windows and build-windows-feature-candidate passed.
+- Windows artifact 17986100533, 645,003,843 bytes, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865, expires 2027-01-03.
+- PR #16 received a bilingual CI update and remains Draft.
+- The next local phase expanded graph projection to notes, conversation titles, project-category memories as project nodes, and explicit agent-task dependencies.
+- Conversation message bodies and finance transactions are not copied into the general graph; the internal event bus is not treated as a calendar.
+- Local verification after source expansion: 279 passed, 2 skipped; compileall, JavaScript syntax and git diff checks passed. New tests confirm idempotency and that conversation message bodies are not copied into graph nodes.
+- The source-projection expansion has not yet passed CI; manual UI acceptance remains pending.

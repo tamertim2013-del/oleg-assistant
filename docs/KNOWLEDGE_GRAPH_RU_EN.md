@@ -1,114 +1,176 @@
-# Oleg Knowledge Graph / Граф знаний Олега
+# Oleg DEV29 user handoff / Передача DEV29 пользователю
 
-## RU — Назначение
+## RU — Получение и запуск
 
-Knowledge Graph — отдельный структурированный слой визуальной памяти. Он не заменяет SQLite memories, Vector Memory или RAG: векторы отвечают за семантический поиск, а граф хранит явные сущности и отношения между ними.
+**Это Windows feature candidate, а не финальный релиз MVP.**
 
-### Первый этап
+- GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows CI #91 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694
+- Inner ZIP SHA-256: 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F
+- Artifact size: 639,072,842 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
+- Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
+- Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+- Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-- Локальная SQLite-модель: `knowledge_nodes` и `knowledge_edges`.
-- Автоматическое отображение существующих записей памяти, напоминаний и задач агента как узлов.
-- Ручное создание узлов типов: проект, решение, идея, документ, этап, интеграция, навык, заметка.
-- Явное создание и удаление направленных связей.
-- Интерактивная SVG-карта: поиск, фильтр по типу, выбор узла, просмотр описания и связей.
-- Удаление автоматически созданного узла из карты не удаляет исходную запись. Исходные узлы синхронизируются из локальных таблиц.
+1. Скачайте [Windows CI #91 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694). Его внутренний ZIP имеет SHA-256 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F. Не используйте старый CI #85 artifact для Video Agent.
+2. Распакуйте архив полностью в отдельную папку.
+3. Запускайте Олег.exe из распакованной папки. Не переносите EXE отдельно от остальных файлов.
+4. Ollama остаётся отдельной службой Windows; локальные LLM-модели не входят в ZIP.
+5. Node.js, FFmpeg LGPL и Canvas включаются в feature candidate. Provisioning script scripts/provision_video_bundle.ps1 может восстановить эти runtime в %LOCALAPPDATA%\OlegAssistant\tools без прав администратора.
+6. Для озвученных видео нужен отдельный Python voice runtime. Скрипт scripts/setup_video_runtime.ps1 готовит его; локальные Piper/Whisper модели остаются пользовательскими данными и не входят в ZIP.
+7. Переключатель озвучивания ответов сохранён. Активный порядок синтеза: RHVoice SAPI5 → Piper Dmitri. На проверенном ПК RHVoice не установлен (запрос UAC был отменён), поэтому используется Piper.
+8. Piper voice model на текущем ПК расположена в %LOCALAPPDATA%\OlegAssistant\models\piper\ru_RU-dmitri-medium.onnx. На другом ПК модель нужно подготовить отдельно.
 
-### Модель данных
+## EN — Download and launch
 
-- `knowledge_nodes`: тип, заголовок, описание, источник, идентификатор источника, JSON-метаданные и временные метки.
-- `knowledge_edges`: исходный узел, целевой узел, тип связи, описание и дата создания.
-- Уникальность исходного узла обеспечивается парой `source_type + source_id`; повторная синхронизация обновляет запись, а не создаёт дубликат.
-- Удаление узла удаляет только его связи (foreign key cascade). Исходная задача или память не удаляется.
-- Автоматическая синхронизация не выводит связи по совпадению слов и не делает недоказанных предположений.
+**This is a Windows feature candidate, not the final MVP release.**
 
-### Безопасность и ограничения
+- GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows CI #91 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694
+- Inner ZIP SHA-256: 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F
+- Artifact size: 639,072,842 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
+- Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
+- Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+- Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-- Данные остаются в локальной SQLite-базе Олега.
-- Новые ручные узлы имеют ограниченный набор допустимых типов.
-- Связи создаются пользователем явно; будущая AI-экстракция должна показывать источник и уверенность и требовать подтверждения для неоднозначных связей.
-- В текущем этапе нет автоматического чтения всех документов, построения семантических связей, перезаписи памяти или облачной синхронизации.
-- Текущая раскладка карты детерминированная SVG-сетка; панорамирование, масштабирование и force-directed layout относятся к следующему UX-этапу.
+1. Download the [Windows CI #91 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694). Its inner ZIP SHA-256 is 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F. Do not use the older CI #85 artifact for Video Agent.
+2. Extract the complete archive into a dedicated folder.
+3. Launch Олег.exe from the extracted folder. Do not separate the EXE from the rest of the files.
+4. Ollama remains a separate Windows service; local LLM models are not included in the ZIP.
+5. Node.js, LGPL FFmpeg and Canvas are included in the feature candidate. scripts/provision_video_bundle.ps1 can restore these runtimes under %LOCALAPPDATA%\OlegAssistant\tools without administrator rights.
+6. Narrated videos require a separate Python voice runtime. scripts/setup_video_runtime.ps1 prepares it; local Piper/Whisper models remain user data and are not included in the ZIP.
+7. The speech-output toggle is preserved. Active synthesis order: RHVoice SAPI5 → Piper Dmitri. RHVoice is not installed on the validated PC yet (the UAC request was cancelled), so Piper is used.
+8. The Piper voice model exists on the current PC at %LOCALAPPDATA%\OlegAssistant\models\piper\ru_RU-dmitri-medium.onnx. Provision it separately on another PC.
 
-## EN — Purpose
+## Validation / Проверки
 
-Knowledge Graph is a separate structured visual-memory layer. It does not replace SQLite memories, Vector Memory, or RAG: vector retrieval handles semantic similarity, while the graph stores explicit entities and relationships.
+- Local Windows test suite: **253 passed, 2 skipped**.
+- Previous GitHub CI #85: **250 passed**, core-only artifact; it did not stage Video Agent runtime.
+- GitHub CI #91: **255 passed**; runtime provisioning, DeskDive MCP, pre-package and post-package Video Agent renders, PyInstaller, packaged-runtime/document checks and 15-second frozen-EXE smoke all passed. The bilingual concept comparison is included. [Artifact #17970078694](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694), inner ZIP SHA-256: 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F.
+- Local Node 26.15.1 + FFmpeg LGPL shared + Canvas 1.2.1 provisioned and verified by SHA-256 and runtime checks.
+- Silent Video Agent smoke render passed with H.264 via Windows Media Foundation h264_mf.
+- Narrated local smoke render passed with Piper Dmitri + Whisper word alignment: H.264/AAC MP4, 1920×1080, 2.048 s, SRT and poster generated; Russian subtitle text verified as UTF-8.
+- Packaged-runtime silent render passed using the frozen app's actual _internal folder.
+- Packaged-runtime narrated render also passed on the target PC using _internal Node/FFmpeg/Canvas plus AppData Piper/Whisper runtime: H.264/AAC MP4 1920×1080, 2.005333 s, UTF-8 SRT; encoder h264_mf.
+- The new local LGPL frozen EXE (67,197,232 bytes; SHA-256 DC6B0EC3ECF71604A9DD99AC33AB9B826ADABEE865652286DFA2F5B1E5FE0A1A) launched, showed a visible/responding window and remained alive for 15 seconds, then closed gracefully. CI #91 independently passed the frozen-EXE startup smoke.
+- RHVoice installation and RHVoice-specific playback remain unverified.
+- Full app E2E, clean-machine setup and Android companion acceptance are not complete.
 
-### Phase one
+## Remaining MVP gates / Что осталось до MVP
 
-- Local SQLite model: `knowledge_nodes` and `knowledge_edges`.
-- Existing memories, reminders, and agent tasks are projected into graph nodes.
-- Manual node creation for projects, decisions, ideas, documents, milestones, integrations, skills, and notes.
-- Explicit creation and deletion of directed relationships.
-- Interactive SVG map with search, type filtering, node selection, descriptions, and relationship inspection.
-- Removing an automatically sourced graph node never deletes its source record. Source nodes are synchronized from local tables.
+- Complete full Desktop Agent observe → act → verify and interruption/risk-confirmation E2E.
+- Validate narrated voice-runtime provisioning on a clean Windows profile; compare RHVoice with the verified Piper fallback.
+- Validate narrated-video setup on a clean Windows profile, including Python voice runtime and model provisioning.
+- Install RHVoice only after explicit local UAC approval; validate voice selection, sound quality and cancellation.
+- Complete Figma/Photoshop, finance/Sheets, mail/calendar, skills/plugins and Android acceptance.
+- Run the full release acceptance matrix before removing Draft status or calling this an MVP.
 
-### Data model
+## Desktop Agent smoke test / Smoke-тест Desktop Agent
 
-- `knowledge_nodes`: type, title, description, source, source identifier, JSON metadata, and timestamps.
-- `knowledge_edges`: source node, target node, relationship type, description, and creation time.
-- Source identity is unique by `source_type + source_id`; repeated sync updates the existing node instead of duplicating it.
-- Deleting a graph node cascades only to its graph edges; the original task or memory remains intact.
-- Automatic synchronization does not infer relationships from word overlap or make unsupported assumptions.
+**EN:** To run the prepared Notepad smoke test, open Oleg ? Security. Scroll to the bottom of the pending request card, choose Approve once, then confirm the native Python/Windows dialog. This authorizes only the exact one-time workflow; DeskDive still requires its own local Confirm/Stop safeguard. Temporary file: `%LOCALAPPDATA%\Temp\OlegDesktopSmoke\desktop-agent-smoke-20261227.txt`. Expired approvals cannot be reused.
 
-### Safety and current limitations
+**RU:** Чтобы выполнить подготовленный smoke-тест Блокнота, открой Олег → «Безопасность». Прокрути карточку запроса вниз, нажми «Одобрить на один вызов», затем подтверди действие в системном окне. Это разрешает только точный одноразовый сценарий; DeskDive всё равно потребует собственное локальное подтверждение Confirm/Stop. Временный файл: `%LOCALAPPDATA%\Temp\OlegDesktopSmoke\desktop-agent-smoke-20261227.txt`. Истёкшие запросы нельзя использовать повторно.
 
-- Data remains in Oleg's local SQLite database.
-- Manual nodes use an allow-list of supported types.
-- Relationships are user-authored. Future AI extraction must expose provenance and confidence and require confirmation for ambiguous relationships.
-- This phase does not automatically ingest every document, infer semantic links, rewrite memory, or sync to a cloud service.
-- The current layout is a deterministic SVG grid; pan/zoom and force-directed layout are later UX work.
+The Notepad action has not yet been executed. It remains behind the one-time Security approval and DeskDive's separate local confirmation. / Действие в Блокноте ещё не выполнялось: для него нужны одноразовое подтверждение в «Безопасности» и отдельное локальное подтверждение в DeskDive.
 
-## Delivery status / Статус поставки
+### Google Sheets integration / Интеграция Google Sheets
 
-- Structured storage, source synchronization, bridge methods, and the first visual UI are implemented in the feature branch.
-- Local verification: full pytest suite, Python compileall, JavaScript syntax check, and git diff whitespace check.
-- Manual live-app visual acceptance and Windows packaged-build verification remain open.
+- RU: В разделе «Финансы» добавлена кнопка Google Sheets. При первом подключении выберите OAuth Client JSON типа Desktop app из Google Cloud Console; Олег откроет браузер для авторизации, создаст таблицу и сохранит OAuth-токен локально. Последующая синхронизация заменяет лист полным снимком локальных операций. Инструкция: `docs/GOOGLE_SHEETS_SETUP_RU_EN.md`. Облачный E2E пока не выполнялся: OAuth client JSON не выбран, пользовательская авторизация не предоставлена.
+- EN: Finance now includes a Google Sheets button. On first use, select a Desktop-app OAuth Client JSON from Google Cloud Console; Oleg opens the browser for consent, creates a spreadsheet, and stores the OAuth token locally. Later syncs replace the worksheet with the full local transaction snapshot. Setup guide: `docs/GOOGLE_SHEETS_SETUP_RU_EN.md`. Cloud E2E has not been run because no OAuth client JSON has been selected and the user has not authorized the app.
 
-## Phase two — evidence-backed relationship review / Второй этап — проверка связей по источникам
+
+## CI #100 and finance voice-entry / CI #100
+EN: CI #100 passed end-to-end for commit 0a7d05bef48b6f2a0c07907d0a9e86f4326514d0. Artifact Oleg-Windows-Feature-Candidate (ID 17975306511), 644974520 bytes, SHA-256 digest 509901c3d61c7d121b7494982056a31cc85cfb3f1360fef04a4b1423b0f83695, expires 2027-01-03. Workflow: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52105528023.
+RU: CI #100 полностью прошёл для commit 0a7d05bef48b6f2a0c07907d0a9e86f4326514d0. Артефакт Oleg-Windows-Feature-Candidate (ID 17975306511), размер 644 974 520 байт, SHA-256 digest 509901c3d61c7d121b7494982056a31cc85cfb3f1360fef04a4b1423b0f83695, хранится до 03.01.2027.
+EN: Finance voice entry now parses conservative Russian utterances and fills a reviewable draft. Ambiguous phrases are rejected; nothing is saved until the user submits the form. Local suite: 264 passed, 2 skipped. Live microphone/UI acceptance remains open.
+RU: Голосовой ввод финансов разбирает консервативные русские фразы и заполняет проверяемый черновик. Неоднозначные фразы отклоняются; запись появляется только после отправки формы пользователем. Локальный набор: 264 теста прошли, 2 пропущены. Проверка реального микрофона и интерфейса остаётся незавершённой.
+
+
+## Latest verified Windows feature candidate — CI #102 / Последняя проверенная Windows-сборка
+
+**RU**
+CI #102 полностью завершился успешно для commit `179a2c0160d5af4813d28d743022aa45dc7ab097`. Локально на Windows / Python 3.12.10 подтверждено **264 passed, 2 skipped**. Build job проверил DeskDive MCP, Video Agent до и после упаковки, packaged runtimes и запуск frozen `Олег.exe`. ZIP/SHA256 созданы и артефакт загружен.
+
+Скачать: [Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52117277479/artifacts/17979896189)
+
+- Размер: 644 977 988 байт.
+- GitHub artifact digest: `sha256:a54b867e76b89382202ee5c6fba8107198e6729b4a5f6cd10311ae3bfc341530`.
+- Истекает: 03.01.2027.
+- Это feature candidate, не полный MVP. Ручная приёмка микрофона, Google OAuth, RHVoice, Desktop Agent E2E и Android остаются открытыми.
+
+**EN**
+CI #102 completed successfully for commit `179a2c0160d5af4813d28d743022aa45dc7ab097`. The full local Windows / Python 3.12.10 suite reported **264 passed, 2 skipped**. The build validated DeskDive MCP, Video Agent before and after packaging, packaged runtimes and frozen `Олег.exe` startup. ZIP/SHA256 were created and the artifact uploaded.
+
+Download: [Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52117277479/artifacts/17979896189)
+
+- Size: 644,977,988 bytes.
+- GitHub artifact digest: `sha256:a54b867e76b89382202ee5c6fba8107198e6729b4a5f6cd10311ae3bfc341530`.
+- Expires: 2027-01-03.
+- This is a feature candidate, not the complete MVP. Real microphone acceptance, Google OAuth, RHVoice, Desktop Agent E2E and Android remain open.
+
+## CI #110 — verified DEV29 feature candidate / проверенная сборка
+
+**RU**
+- CI #110 для commit `97591070f56a4ab3bf6c65a5a1a864f4dec49e59` завершился успешно: Windows tests и Windows build — success.
+- Build подтвердил DeskDive MCP initialize/tool discovery, silent Video Agent render, Windows packaging, packaged Video Agent runtimes, post-package render, запуск frozen `Олег.exe`, создание ZIP/SHA256 и загрузку артефакта.
+- Артефакт `Oleg-Windows-Feature-Candidate`, ID `17981266074`, размер `644 980 659` байт, digest `sha256:e2cbe0bdb244466692e17bd210ce6a2d2c184c2fdfe05dcd5323679c8f130090`; истекает `03.01.2027`.
+- CI: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52120753941
+- Дополнительно локально подтверждены `268 passed, 2 skipped`, compileall, JavaScript syntax и diff check для следующего исправления парсера. Оно публикуется отдельным последующим commit.
+
+**EN**
+- CI #110 for commit `97591070f56a4ab3bf6c65a5a1a864f4dec49e59` completed successfully: Windows tests and Windows build both passed.
+- The build verified DeskDive MCP initialize/tool discovery, silent Video Agent render, Windows packaging, packaged Video Agent runtimes, post-package render, frozen `Олег.exe` startup, ZIP/SHA256 creation and artifact upload.
+- Artifact `Oleg-Windows-Feature-Candidate`, ID `17981266074`, size `644,980,659` bytes, digest `sha256:e2cbe0bdb244466692e17bd210ce6a2d2c184c2fdfe05dcd5323679c8f130090`; expires `2027-01-03`.
+- CI: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52120753941
+- The next parser improvement was separately validated locally with `268 passed, 2 skipped`, compileall, JavaScript syntax and diff checks; it is published in a subsequent commit.
+
+## Finance voice amounts / Суммы в голосовом вводе финансов
+
+**RU:** Голосовой парсер финансов теперь поддерживает разделители тысяч обычным и неразрывным пробелом, включая десятичную запятую: например, `1 500 рублей` и `12 500,50 руб`. Значения остаются черновиком до проверки и отправки пользователем. Unit-тест покрывает оба варианта. Локальный полный набор: `268 passed, 2 skipped`.
+
+**EN:** The finance voice parser now accepts thousands separators using regular or non-breaking spaces, including decimal commas; for example, `1 500 rubles` and `12 500,50 RUB`. Values remain drafts until reviewed and submitted by the user. Unit coverage includes both separator forms. Full local suite: `268 passed, 2 skipped`.
+
+## Google Sheets localization and range fix / Исправление Google Sheets
+
+**RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
+
+**EN:** Fixed encoding-corrupted strings in the Google Sheets module: restored the “Олег — Финансы” spreadsheet title, “Операции” worksheet, Russian column headers and transaction labels. Clear and write ranges now explicitly target the “Операции” sheet and are URL-encoded for the Sheets API. Tests no longer preserve corrupted strings and validate the headers, worksheet title and both API ranges.
+
+## Knowledge Graph / Граф знаний
 
 ### RU
-
-- Индексированные RAG-документы синхронизируются в граф как узлы типа `document`; метаданные включают путь, SHA-256, число фрагментов и время индексации.
-- Команда «Найти упоминания в документах» ищет точные совпадения названий узлов в сохранённых фрагментах документов.
-- Результат — не готовая связь, а предложение со ссылкой на идентификатор исходного фрагмента, текстовым доказательством и оценкой уверенности.
-- Пользователь отдельно подтверждает или отклоняет каждое предложение. Только подтверждение создаёт ребро графа; отклонение сохраняется как решение.
-- Повторный запуск не создаёт дубликаты предложений. Удаление узлов очищает связанные предложения через каскадные внешние ключи.
-- Дополнительно доступен асинхронный AI-анализ индексированных фрагментов через выбранную локальную модель Ollama. Модель может предлагать только связи между существующим документом и существующим узлом; тип связи проверяется по allow-list, а цитата должна дословно присутствовать в исходном фрагменте. Невалидные ID, типы и цитаты отбрасываются. Результат маркируется как AI-предложение и требует отдельного решения пользователя. Автоматические рёбра не создаются. Поле confidence в SQLite пока служит нейтральным приоритетом очереди (0.5) для AI-предложений, а не вероятностью; UI не показывает его как процент.
+В отдельной feature-ветке добавлен первый срез визуальной памяти: локальные SQLite-узлы и связи, синхронизация существующих записей памяти/напоминаний/задач агента, SVG-карта с поиском, фильтрами и инспектором узла. Ручные связи создаются явно; удаление автоматически созданного узла не удаляет исходную запись. Для проверки в приложении откройте «Карта знаний». Автоматические тесты прошли, но ручная UI-приёмка и новая packaged-сборка ещё не выполнены.
 
 ### EN
+The separate feature branch contains the first visual-memory slice: local SQLite nodes and edges, projection of existing memories/reminders/agent tasks, and an SVG map with search, filters, and a node inspector. Relationships are user-authored; deleting a source-backed graph node does not delete its original record. Open “Карта знаний” in the app to inspect it. Automated tests pass, but manual UI acceptance and a new packaged build are still pending.
 
-- Indexed RAG documents are projected into the graph as `document` nodes; metadata includes path, SHA-256, chunk count, and indexing time.
-- “Find document mentions” searches indexed chunks for exact node-title matches.
-- A match creates a reviewable suggestion, not an accepted edge. Each suggestion stores the source chunk ID, evidence excerpt, and confidence score.
-- The user explicitly accepts or rejects each suggestion. Only acceptance creates a graph edge; rejection is retained as a review decision.
-- Repeated runs do not duplicate suggestions. Deleting a node cascades to its dependent suggestions.
-- An additional asynchronous AI analysis uses the selected local Ollama model on indexed chunks. The model may only propose links from an existing document to an existing graph node; relation types are allow-listed and the evidence quote must be a verbatim substring of the source chunk. Unknown IDs, relation types, and non-verbatim quotes are rejected. Results are marked as AI suggestions and require explicit user review; no edges are created automatically. The legacy SQLite confidence field is currently a neutral queue-ordering score (0.5) for AI suggestions, not a probability; the UI does not display it as a percentage.
+Architecture: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
 
 
-## Phase three — local semantic suggestions / Третий этап — локальные семантические предложения
+## Knowledge Graph — evidence-backed suggestions / Предложения связей с доказательствами
 
 ### RU
-- Кнопка «AI-анализ связей» запускает анализ в отдельном QThread и не блокирует интерфейс.
-- Используется выбранная в Олеге локальная модель Ollama; облачные API и внешние сервисы не вызываются.
-- Анализ ограничен 24 индексированными фрагментами за один запуск и 40 кандидатами-узлами, чтобы ограничивать нагрузку и размер контекста.
-- Модель возвращает только JSON-кандидаты. Код проверяет существование ID узлов, allow-list типов отношений и дословное присутствие цитаты в исходном фрагменте.
-- Источник помечается rag_chunk_ai, чтобы отличать AI-предложения от точных совпадений.
-- Любой результат остаётся pending suggestion. Принятие/отклонение выполняется пользователем; автоматическое создание рёбер запрещено.
-- Ошибка или недоступность Ollama не создаёт связи и учитывается в счётчике ошибок. При этом точный поиск упоминаний остаётся доступен независимо от AI.
-- Автотесты используют fake Ollama provider; реальная генерация выбранной моделью и ручная проверка UI остаются отдельными приёмочными шагами.
+Добавлен второй этап графа: индексированные RAG-документы становятся узлами `document`; команда поиска находит точные упоминания названий других узлов в текстовых фрагментах. Олег показывает источник (ID фрагмента), выдержку и оценку уверенности. Связь не появляется автоматически: каждое предложение нужно подтвердить или отклонить. Повторный поиск не дублирует предложения. Это не генеративное семантическое извлечение; оно остаётся следующим этапом.
 
 ### EN
-- “AI relationship analysis” runs in a dedicated QThread and does not block the UI.
-- It uses Oleg's selected local Ollama model; no cloud API or external service is called.
-- Each run is bounded to 24 indexed chunks and 40 candidate nodes to limit load and context size.
-- The model returns JSON candidates only. Code validates graph node IDs, the relationship allow-list, and verbatim evidence quotes against the source chunk.
-- AI provenance is marked as rag_chunk_ai, distinct from exact-mention matches.
-- Every result remains a pending suggestion. The user must accept or reject it; automatic edge creation is prohibited.
-- Ollama failures create no relationships and are counted. Exact-mention search remains available independently of AI.
-- Automated tests use a fake Ollama provider; real generation with the selected model and manual UI acceptance remain separate validation steps.
+The second graph phase projects indexed RAG documents as `document` nodes and finds exact mentions of other node titles in indexed text chunks. Oleg displays the source chunk ID, evidence excerpt, and confidence score. No relationship is created automatically: each suggestion must be accepted or rejected. Repeated scans do not duplicate suggestions. This is not generative semantic extraction; that remains a later phase.
 
 
-### Real local-model smoke test / Проверка реальной локальной модели
+## Knowledge Graph update — local semantic AI / Обновление графа — локальный AI
 
-- RU: На изолированной временной SQLite-базе выполнен smoke-test установленной модели qwen2.5:7b. Один fixture-фрагмент обработан без ошибок; модель вернула предложение связи «Fixture → SQLite» типа uses с дословной цитатой из фрагмента. Создано одно pending suggestion; число созданных рёбер осталось равным нулю. Пользовательские документы и рабочая база не затрагивались.
-- EN: A smoke test used the installed qwen2.5:7b model against an isolated temporary SQLite database. One fixture chunk was processed without model errors; the model returned a “Fixture → SQLite” uses suggestion with a verbatim source quote. One pending suggestion was created and the edge count remained zero. User documents and the production database were not touched.
+**RU:** В feature-ветке добавлена кнопка «AI-анализ связей». Она использует выбранную локальную Ollama-модель в фоновом потоке. Модель предлагает связи только между существующим документом и существующими узлами; код проверяет допустимый тип связи и дословную цитату из исходного фрагмента. Все результаты остаются предложениями на проверку. Облачные API не вызываются, рёбра автоматически не создаются. Проверено fake-provider тестами в составе локального набора: 278 passed, 2 skipped. Реальный smoke-test qwen2.5:7b на изолированном fixture прошёл (1 pending suggestion, 0 edges); ручная проверка окна пока не выполнена.
+
+**EN:** The feature branch now includes an “AI relationship analysis” button. It uses the selected local Ollama model in a background thread. The model can suggest links only between an existing document and existing graph nodes; code validates the relationship type and verbatim quote from the source chunk. All results remain reviewable suggestions. No cloud API is called and no edges are created automatically. Fake-provider tests pass as part of the local suite: 278 passed, 2 skipped. A real qwen2.5:7b smoke test passed on an isolated fixture (1 pending suggestion, 0 edges); manual UI verification is still pending.
+
+CI #114 phase-1 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130214735/artifacts/17984842212
+CI #115 phase-2: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130989135
+
+
+## Knowledge Graph CI #117 and broader source projection / CI #117 и расширение источников
+
+**RU:** Актуальный semantic-AI commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 прошёл оба Windows job CI #117. Артефакт 17986100533, 645 003 843 байта, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865. После этого локально расширена синхронизация графа: заметки, заголовки диалогов, project-category memories и явные зависимости задач агента. Тексты сообщений и финансы не копируются в граф. Новый набор: 279 passed, 2 skipped. Расширение источников ожидает отдельный CI.
+
+**EN:** The current semantic-AI commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 passed both Windows jobs in CI #117. Artifact 17986100533, 645,003,843 bytes, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865. Since then, graph synchronization was locally expanded to notes, conversation titles, project-category memories and explicit agent-task dependencies. Message bodies and finance records are excluded. New local suite: 279 passed, 2 skipped. The source expansion is awaiting its own CI run.
+
+CI #117: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52132162540
+Artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52132162540/artifacts/17986100533

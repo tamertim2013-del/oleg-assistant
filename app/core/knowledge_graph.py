@@ -12,11 +12,14 @@ class KnowledgeGraphManager:
         self.db = db
 
     def sync_sources(self) -> dict[str, int]:
-        counts = {"memories": 0, "reminders": 0, "agent_tasks": 0, "documents": 0}
+        counts = {
+            "memories": 0, "reminders": 0, "agent_tasks": 0, "documents": 0,
+            "notes": 0, "conversations": 0, "dependencies": 0,
+        }
 
         for item in self.db.list_memories(include_archived=True):
             self.db.upsert_knowledge_node(
-                node_type="memory",
+                node_type="project" if str(item.get("category") or "").lower() == "projects" else "memory",
                 title=item.get("title") or "Memory",
                 description=item.get("content") or "",
                 source_type="memory",
@@ -46,6 +49,36 @@ class KnowledgeGraphManager:
             )
             counts["reminders"] += 1
 
+        for item in self.db.list_notes():
+            self.db.upsert_knowledge_node(
+                node_type="note",
+                title=item.get("title") or "Note",
+                description=item.get("content") or "",
+                source_type="note",
+                source_id=str(item["id"]),
+                metadata={
+                    "created_at": item.get("created_at", ""),
+                    "updated_at": item.get("updated_at", ""),
+                },
+            )
+            counts["notes"] += 1
+
+        # Conversation titles and timestamps are projected, but message bodies
+        # are deliberately excluded from graph descriptions and metadata.
+        for item in self.db.list_conversations(limit=100):
+            self.db.upsert_knowledge_node(
+                node_type="conversation",
+                title=item.get("title") or "Conversation",
+                description="",
+                source_type="conversation",
+                source_id=str(item["id"]),
+                metadata={
+                    "created_at": item.get("created_at", ""),
+                    "updated_at": item.get("updated_at", ""),
+                },
+            )
+            counts["conversations"] += 1
+
         for item in self.db.list_rag_documents():
             self.db.upsert_knowledge_node(
                 node_type="document", title=item.get("title") or item.get("path") or "Indexed document",
@@ -70,6 +103,26 @@ class KnowledgeGraphManager:
                 },
             )
             counts["agent_tasks"] += 1
+
+        # Task dependency edges are deterministic relations already recorded
+        # by the task engine, not AI-inferred links.
+        agent_nodes = {
+            str(node["source_id"]): node
+            for node in self.db.list_knowledge_nodes()
+            if node["source_type"] == "agent_task"
+        }
+        for task_id in agent_nodes:
+            for dependency_id in self.db.get_task_dependencies(task_id):
+                dependency = agent_nodes.get(str(dependency_id))
+                if dependency is None:
+                    continue
+                self.db.create_knowledge_edge(
+                    source_id=str(agent_nodes[task_id]["id"]),
+                    target_id=str(dependency["id"]),
+                    relation_type="depends_on",
+                    description="Source: task_dependencies table (managed projection).",
+                )
+                counts["dependencies"] += 1
 
         return counts
 

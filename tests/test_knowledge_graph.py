@@ -34,7 +34,10 @@ def test_graph_source_sync_is_idempotent_and_tracks_existing_records(tmp_path):
     second = graph.sync_sources()
     second_snapshot = graph.snapshot()
 
-    assert first == {"memories": 1, "reminders": 1, "agent_tasks": 1, "documents": 0}
+    assert first == {
+        "memories": 1, "reminders": 1, "agent_tasks": 1, "documents": 0,
+        "notes": 0, "conversations": 0, "dependencies": 0,
+    }
     assert second == first
     assert len(first_snapshot["knowledge_nodes"]) == 3
     assert len(second_snapshot["knowledge_nodes"]) == 3
@@ -113,3 +116,42 @@ def test_rejected_document_mention_does_not_create_edge_and_proposals_are_idempo
     assert db.list_knowledge_edges() == []
     assert db.list_knowledge_edge_suggestions() == []
     assert db.list_knowledge_edge_suggestions(status="rejected")[0]["id"] == pending[0]["id"]
+
+
+def test_graph_sync_projects_notes_conversations_and_explicit_task_dependencies(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_note("Project brief", "Keep the architecture local and auditable.")
+    note = db.list_notes()[0]
+    conversation_id = db.create_conversation("Discuss project architecture")
+    db.add_message(conversation_id, "user", "A private message body must not be copied into graph metadata.")
+    prerequisite_id = db.create_agent_task(
+        "Prepare architecture", "Write the initial architecture", idempotency_key="kg-prereq"
+    )
+    dependent_id = db.create_agent_task(
+        "Implement graph", "Implement graph projection", idempotency_key="kg-dependent"
+    )
+    db.add_task_dependency(dependent_id, prerequisite_id)
+
+    graph = KnowledgeGraphManager(db)
+    counts = graph.sync_sources()
+    snapshot = graph.snapshot()
+    nodes = {(node["source_type"], node["source_id"]): node for node in snapshot["knowledge_nodes"]}
+
+    assert counts["notes"] == 1
+    assert counts["conversations"] == 1
+    assert counts["dependencies"] == 1
+    assert ("note", note["id"]) in nodes
+    assert nodes[("note", note["id"])]["description"] == "Keep the architecture local and auditable."
+    conversation = nodes[("conversation", conversation_id)]
+    assert conversation["title"] == "Discuss project architecture"
+    assert "private message body" not in str(conversation)
+    agent_nodes = {key[1]: value for key, value in nodes.items() if key[0] == "agent_task"}
+    dependency_edge = next(edge for edge in snapshot["knowledge_edges"]
+                           if edge["relation_type"] == "depends_on")
+    assert dependency_edge["source_id"] == agent_nodes[dependent_id]["id"]
+    assert dependency_edge["target_id"] == agent_nodes[prerequisite_id]["id"]
+
+    second = graph.sync_sources()
+    assert second["notes"] == 1 and second["conversations"] == 1
+    assert second["dependencies"] == 1
+    assert len([edge for edge in db.list_knowledge_edges() if edge["relation_type"] == "depends_on"]) == 1
