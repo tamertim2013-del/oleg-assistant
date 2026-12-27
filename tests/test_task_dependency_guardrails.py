@@ -294,7 +294,7 @@ def test_recovery_start_can_retry_after_subscriber_failure(engine):
 
 def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(engine):
     db = engine.db
-        bus = engine.event_bus
+    bus = engine.event_bus
     task_ids = [
         db.create_agent_task("Восстановить первую задачу", idempotency_key="recovery-batch-first"),
         db.create_agent_task("Восстановить вторую задачу", idempotency_key="recovery-batch-second"),
