@@ -67,8 +67,11 @@ class TaskEngine(QObject):
         # duplicate INSERT attempts or leave a partially-created task behind.
         dependencies = list(dict.fromkeys(dependencies or []))
         for dependency_id in dependencies:
-            if not self.db.get_agent_task(dependency_id):
+            dependency = self.db.get_agent_task(dependency_id)
+            if not dependency:
                 raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
+            if dependency["status"] == "cancelled":
+                raise ValueError("Нельзя добавлять зависимость от отменённой задачи.")
         task_id = self.db.create_agent_task(
             title.strip(), description.strip(), priority,
             idempotency_key=task_key, max_retries=max_retries,
