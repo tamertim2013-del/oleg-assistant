@@ -51,3 +51,9 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 
 - RU: События о восстановленных после аварии задачах отправляются не в конструкторе, а при `TaskEngine.start()`, после того как хост подключил подписчиков. Если обработчик падает, запуск остаётся повторяемым, а EventBus может доставить событие повторно.
 - EN: Events for tasks recovered after a crash are emitted by `TaskEngine.start()`, not by the constructor, after the host has connected subscribers. If a handler fails, startup remains retryable and EventBus can redeliver the event.
+
+
+## Recovery acknowledgement UI / Интерфейс подтверждения восстановления
+
+- RU: В разделе «Задачи агента» аварийно восстановленные задачи помечаются предупреждением с перечнем контрольных точек. Повторный запуск заблокирован, пока пользователь не подтвердит сверку внешних эффектов через отдельную кнопку и диалог подтверждения.
+- EN: In Agent Tasks, crash-recovered tasks display a warning and their checkpoint list. Restart remains disabled until the user confirms external-side-effect reconciliation through a dedicated button and confirmation dialog.
