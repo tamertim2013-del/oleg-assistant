@@ -174,14 +174,25 @@ jobs:
             "$root/tools/ffmpeg/bin/ffmpeg.exe",
             "$root/tools/ffmpeg/bin/ffprobe.exe",
             "$root/tools/ffmpeg/LICENSE.txt",
+            "$root/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
             "$root/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
             "$root/scripts/provision_video_bundle.ps1",
-            "$root/runtime/video-canvas/package-lock.json"
+            "$root/runtime/video-canvas/package-lock.json",
+            "$root/docs/DEV29_USER_HANDOFF_RU_EN.md",
+            "$root/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md",
+            "$root/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md"
           )
           foreach ($path in $required) {
             if (!(Test-Path -LiteralPath $path)) { throw "Missing packaged Video Agent runtime asset: $path" }
           }
           Write-Host "Packaged Node 26, LGPL FFmpeg, Canvas and runtime setup assets verified."
+
+      - name: Smoke-test packaged Video Agent render
+        env:
+          QT_QPA_PLATFORM: offscreen
+          OLEG_VIDEO_PROJECT_ROOT: dist/Олег/_internal
+          OLEG_VIDEO_RUNTIME_ROOT: dist/Олег/_internal
+        run: python scripts/smoke_video_runtime.py
 
       - name: Smoke-test frozen Windows application startup
         shell: pwsh

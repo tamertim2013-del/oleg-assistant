@@ -15,11 +15,13 @@ from app.skills.video_agent.engine import VideoEngine  # noqa: E402
 
 def main() -> int:
     work = Path(tempfile.mkdtemp(prefix="oleg-video-runtime-smoke-"))
+    project_root = Path(os.environ.get("OLEG_VIDEO_PROJECT_ROOT", str(ROOT))).resolve()
+    runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT", str(project_root))).resolve()
     engine = VideoEngine(
         work / "workspace",
         work / "data",
-        project_root=ROOT,
-        runtime_root=ROOT,
+        project_root=project_root,
+        runtime_root=runtime_root,
     )
     status = engine.status()
     if not status["ready_for_silent_video"]:

@@ -5,14 +5,14 @@
 **Это Windows feature candidate, а не финальный релиз MVP.**
 
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
-- Windows CI #86 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071
-- Inner ZIP SHA-256: A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB
-- Artifact size: 639,067,951 bytes; expires 2027-01-03.
+- Windows CI #87 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52085414597/artifacts/17966008493
+- Inner ZIP SHA-256: 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262
+- Artifact size: 639,069,532 bytes; outer digest: 37c53e9e3dd309a7364442be0da17c8194d05a1b0a43c5c8406eb97f71cf8739; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
 - Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-1. Скачайте [Windows CI #86 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071). Его внутренний ZIP имеет SHA-256 A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB. Не используйте старый CI #85 artifact для Video Agent.
+1. Скачайте [Windows CI #87 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52085414597/artifacts/17966008493). Его внутренний ZIP имеет SHA-256 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262. Не используйте старый CI #85 artifact для Video Agent.
 2. Распакуйте архив полностью в отдельную папку.
 3. Запускайте Олег.exe из распакованной папки. Не переносите EXE отдельно от остальных файлов.
 4. Ollama остаётся отдельной службой Windows; локальные LLM-модели не входят в ZIP.
@@ -26,14 +26,14 @@
 **This is a Windows feature candidate, not the final MVP release.**
 
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
-- Windows CI #86 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071
-- Inner ZIP SHA-256: A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB
-- Artifact size: 639,067,951 bytes; expires 2027-01-03.
+- Windows CI #87 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52085414597/artifacts/17966008493
+- Inner ZIP SHA-256: 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262
+- Artifact size: 639,069,532 bytes; outer digest: 37c53e9e3dd309a7364442be0da17c8194d05a1b0a43c5c8406eb97f71cf8739; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
 - Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-1. Download the [Windows CI #86 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071). Its inner ZIP SHA-256 is A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB. Do not use the older CI #85 artifact for Video Agent.
+1. Download the [Windows CI #87 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52085414597/artifacts/17966008493). Its inner ZIP SHA-256 is 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262. Do not use the older CI #85 artifact for Video Agent.
 2. Extract the complete archive into a dedicated folder.
 3. Launch Олег.exe from the extracted folder. Do not separate the EXE from the rest of the files.
 4. Ollama remains a separate Windows service; local LLM models are not included in the ZIP.
@@ -45,11 +45,14 @@
 ## Validation / Проверки
 
 - Local Windows test suite: **251 passed, 2 skipped**.
-- Previous GitHub CI #85: **250 passed**, core candidate built; it did not yet stage the Video Agent Node/FFmpeg/Canvas runtime.
+- Previous GitHub CI #85: **250 passed**, core-only artifact; it did not stage Video Agent runtime.
+- GitHub CI #87: **253 passed**; runtime provisioning, DeskDive MCP, silent Video Agent render, PyInstaller, packaged-runtime checks and 15-second frozen-EXE smoke all passed. The bilingual concept comparison is included. [Artifact #17966008493](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52085414597/artifacts/17966008493), inner ZIP SHA-256: 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262.
 - Local Node 26.15.1 + FFmpeg LGPL shared + Canvas 1.2.1 provisioned and verified by SHA-256 and runtime checks.
 - Silent Video Agent smoke render passed with H.264 via Windows Media Foundation h264_mf.
 - Narrated local smoke render passed with Piper Dmitri + Whisper word alignment: H.264/AAC MP4, 1920×1080, 2.048 s, SRT and poster generated; Russian subtitle text verified as UTF-8.
-- Local frozen EXE from the previous candidate remained alive and responsive for 15 seconds; a fresh build with LGPL runtimes is pending.
+- Packaged-runtime silent render passed using the frozen app's actual _internal folder.
+- Packaged-runtime narrated render also passed on the target PC using _internal Node/FFmpeg/Canvas plus AppData Piper/Whisper runtime: H.264/AAC MP4 1920×1080, 2.005333 s, UTF-8 SRT; encoder h264_mf.
+- The new local LGPL frozen EXE (67,197,232 bytes; SHA-256 DC6B0EC3ECF71604A9DD99AC33AB9B826ADABEE865652286DFA2F5B1E5FE0A1A) launched, showed a visible/responding window and remained alive for 15 seconds, then closed gracefully. CI #87 independently passed the frozen-EXE startup smoke.
 - RHVoice installation and RHVoice-specific playback remain unverified.
 - Full app E2E, clean-machine setup and Android companion acceptance are not complete.
 
