@@ -25,6 +25,7 @@ Python/PySide6 remains the control plane. Optional engines must have explicit ma
 - `dev/4.2.0-dev23-dispatcher-ui` — published development baseline with persistent task dispatcher and task UI.
 - `dev/4.2.0-dev24-video-desktop-agents` — local development work reported to include DeskDive Desktop Agent and Video Agent. This branch is **not yet published**; its exact source state must be imported and reviewed before it can be treated as the GitHub baseline.
 - `dev/4.2.0-dev25-architecture-hardening` — documentation and architecture preparation branch created from published dev23. It is **not a release build** and does not yet contain the unpublished dev24 implementation.
+- `dev/4.3.0-mvp-integration` — MVP integration candidate with dispatcher/engine lifecycle hardening and coordinated shutdown. Windows CI currently passes 223 tests. This branch is **not yet a complete MVP or release build**: it is based on dev25, does not yet contain unpublished dev24 Desktop/Video Agent source, and has not produced a verified packaged EXE.
 
 ## Текущие задачи / Current priorities
 
