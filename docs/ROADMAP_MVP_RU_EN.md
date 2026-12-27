@@ -68,7 +68,7 @@
 | 🟡 | Verify timezone correctness, notifications and Kanban UX on target PC / Проверить часовые пояса, уведомления и Kanban на целевом ПК | Manual Windows acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
-| 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional TTS / Упаковка голоса: GigaAM v4, Whisper Small и переключатель TTS | Local model/runtime paths and packaged app must be tested |
+| 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional TTS / Упаковка голоса: GigaAM v4, Whisper Small и переключатель TTS | DEV29 adds RHVoice SAPI5 primary candidate with Piper fallback and mocked tests; install, real Windows playback and frozen-EXE validation remain pending / DEV29 добавляет RHVoice SAPI5 как основной кандидат и Piper как резерв, тесты с заглушками; установка, реальное воспроизведение в Windows и проверка EXE остаются незавершёнными |
 | 🟡 | Figma full workflow E2E / Полный E2E сценарий Figma | Integration foundation exists; real design test pending |
 | 🟡 | Photoshop Agent / Агент Photoshop | Implementation and acceptance pending |
 | 🟡 | Excel and Google Sheets finance workflow / Финансовый сценарий Excel и Google Sheets | End-to-end implementation and provider validation pending |
