@@ -5,16 +5,14 @@ from pathlib import Path
 from typing import Sequence
 
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
-from app.core.managed_process import ManagedProcess
+from app.core.mcp_stdio import McpStdioClient
 
 
 class DeskDiveEngine:
-    """Lifecycle adapter for the bundled DeskDive executable.
+    """DeskDive MCP engine: process lifecycle plus MCP initialize/tools discovery.
 
-    This adapter supervises the native server process only. MCP stdio
-    negotiation, screen/UI-tree requests and action calls are deliberately
-    handled by a separate transport client and are not claimed as available
-    merely because the process is alive.
+    This adapter does not execute desktop actions automatically. A separate
+    allow-list and execution-time authorization layer must approve each call.
     """
 
     def __init__(
@@ -23,42 +21,61 @@ class DeskDiveEngine:
         *,
         args: Sequence[str] = (),
         working_directory: str | Path | None = None,
-        startup_grace: float = 0.25,
+        request_timeout: float = 10.0,
     ) -> None:
         self.manifest = EngineManifest(
             name="deskdive",
-            version="0.1.0",
+            version="0.2.0",
             runtime="process",
-            capabilities=("desktop.process_supervision",),
+            capabilities=("desktop.mcp_transport", "desktop.tools_discovery"),
             optional=True,
-            metadata={"transport": "MCP stdio", "protocol_client": "pending"},
+            metadata={"transport": "MCP stdio", "actions_require_authorization": True},
         )
-        self._process = ManagedProcess(
+        self._client = McpStdioClient(
             executable,
             args=args,
             cwd=working_directory,
-            startup_grace=startup_grace,
+            request_timeout=request_timeout,
         )
+        self._tools: list[dict] = []
         self._last_error = ""
 
     def start(self) -> None:
         try:
-            self._process.start()
+            self._client.start()
+            self._tools = self._client.list_tools()
             self._last_error = ""
         except Exception as exc:
             self._last_error = str(exc)[:500]
+            self._client.close()
             raise
 
     def stop(self) -> None:
-        if not self._process.stop():
-            raise RuntimeError("DeskDive process did not stop cleanly")
+        self._client.close()
+        self._tools = []
 
     def health(self) -> EngineHealth:
-        running = self._process.is_running()
+        running = self._client.pid is not None
         return EngineHealth(
             state=EngineState.RUNNING if running else EngineState.DEGRADED,
             checked_at=datetime.now(timezone.utc).isoformat(),
-            message="" if running else (self._last_error or "DeskDive process is not running"),
-            details={"pid": self._process.pid, "process_alive": running,
-                     "mcp_transport_ready": False},
+            message="" if running else (self._last_error or "DeskDive MCP server is not running"),
+            details={
+                "pid": self._client.pid,
+                "process_alive": running,
+                "mcp_transport_ready": running,
+                "tool_count": len(self._tools),
+                "tool_names": [str(tool.get("name", ""))[:128] for tool in self._tools[:100]],
+                "stderr_tail": list(self._client.stderr_tail),
+            },
         )
+
+    def list_tools(self) -> list[dict]:
+        """Return the discovered tool schemas; callers must enforce an allow-list."""
+        return [dict(tool) for tool in self._tools]
+
+    def call_tool(self, name: str, arguments: dict) -> dict:
+        """Transport-only call. Caller must authorize and validate arguments first."""
+        if name not in {str(tool.get("name", "")) for tool in self._tools}:
+            raise ValueError(f"DeskDive tool is not advertised by the server: {name}")
+        return self._client.call_tool(name, arguments)
