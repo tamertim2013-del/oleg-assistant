@@ -31,6 +31,8 @@ Python/PySide6 remains the control plane. Optional engines must have explicit ma
 
 - `docs/MVP_SCOPE_AND_RELEASE_GATES_RU_EN.md` — consolidated MVP feature inventory and hard release gates.
 - `docs/EVENING_WINDOWS_MVP_TEST_RU_EN.md` — bilingual Windows evening test checklist and evidence record.
+- Windows CI now has a second job that attempts to build and upload a 7-day Windows x64 **core candidate** ZIP after tests pass. It is not the full MVP package: dev24 Desktop/Video Agent sources and their portable runtime assets still need reconciliation.
+- Windows CI теперь содержит второй job: после успешных тестов он пытается собрать и загрузить на 7 дней ZIP **core candidate** для Windows x64. Это ещё не полный пакет MVP: исходники Desktop/Video Agent из dev24 и их переносимые runtime-ресурсы пока нужно синхронизировать.
 - [MVP delivery issue](https://github.com/tamertim2013-del/oleg-assistant/issues/6) — end-to-end implementation and tested handoff tracker.
 
 1. Publish and review the exact dev24 source changes without overwriting local work.
