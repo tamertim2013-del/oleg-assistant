@@ -18,7 +18,9 @@ from app.core.memory import MemoryManager
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.tool_registry import ToolRegistry
-from app.core.paths import get_data_dir
+from app.core.paths import get_data_dir, get_install_dir
+from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
+from app.skills.video_agent.runtime import VideoAgentEngine
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
 from app.core.task_engine import TaskEngine
@@ -269,6 +271,15 @@ class MainWindow(QMainWindow):
         self.bus = EventBus()
         self.bus.subscribe("*", self.db.save_event)
         self.engine_manager = EngineManager(self.bus)
+        install_dir = get_install_dir()
+        self.deskdive_engine = DeskDiveEngine(
+            install_dir / "tools" / "deskdive" / "deskdive.exe",
+            working_directory=install_dir,
+            request_timeout=45.0,
+        )
+        self.video_agent_engine = VideoAgentEngine(install_dir)
+        self.engine_manager.register(self.deskdive_engine)
+        self.engine_manager.register(self.video_agent_engine)
         self.conversation_id = self.db.ensure_conversation()
         self.model_name = self.db.get_setting("ollama_model", "qwen2.5:7b")
         if (self.model_name == "qwen2.5:3b"
@@ -308,7 +319,15 @@ class MainWindow(QMainWindow):
             self.db.set_setting("voice_stt_model", saved_voice_backend)
         self.voice_model_name = saved_voice_backend
 
-        self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
+        self.tool_registry = ToolRegistry(
+            self.db,
+            self.task_engine,
+            self.bus,
+            self.security_manager,
+            engine_manager=self.engine_manager,
+            deskdive_engine=self.deskdive_engine,
+            video_engine=self.video_agent_engine,
+        )
         self.agent_orchestrator = self.tool_registry.orchestrator
         self.agent_orchestrator.dispatcher.start()
         self.shutdown_coordinator = ShutdownCoordinator(
