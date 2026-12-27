@@ -400,3 +400,26 @@ def test_recovery_event_id_is_stable_per_cycle_but_unique_after_a_later_crash(tm
 
     assert second_event_id
     assert second_event_id != first_event_id
+
+def test_pending_recovery_notification_survives_restart_before_first_delivery(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить уведомление после сбоя", idempotency_key="pending-recovery-event")
+    db.update_agent_task(task_id, "running")
+
+    first_engine = TaskEngine(db, EventBus())
+    first_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_engine._recovered_task_ids == [task_id]
+
+    received = []
+    second_bus = EventBus()
+    second_bus.subscribe("agent_task.recovered", received.append)
+    second_engine = TaskEngine(db, second_bus)
+    assert second_engine._recovered_task_ids == [task_id]
+    assert db.get_agent_task_payload(task_id)["recovery_event_id"] == first_event_id
+
+    second_engine.start()
+    second_engine.stop()
+
+    assert len(received) == 1
+    assert received[0].event_id == first_event_id
+    assert db.list_pending_agent_task_recoveries() == []
