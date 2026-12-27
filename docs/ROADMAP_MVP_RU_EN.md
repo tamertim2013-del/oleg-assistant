@@ -6,6 +6,33 @@
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
 **Parallel workstreams / Параллельные потоки:** [Implementation Workstreams RU/EN](IMPLEMENTATION_WORKSTREAMS_RU_EN.md)
 
+## Product delivery target: 31 December 2026 / Цель выпуска: 31 декабря 2026
+
+**RU — цель, а не обещание:** целимся в полноценный Windows-релиз Олега до конца 2026 года. На 27 декабря остаётся четыре календарных дня. Текущий репозиторий содержит сильный feature candidate, но полноценный продукт ещё требует интеграции веток, повторного CI, приёмки на целевом ПК и пользовательских действий для OAuth/голоса. Поэтому нельзя честно гарантировать полный релиз к указанной дате. Я буду оптимизировать работу под максимально завершённый и проверенный релиз-кандидат к 31 декабря, не выдавая незакрытые проверки за готовность.
+
+**EN — target, not a promise:** the goal is a complete Oleg Windows release by the end of 2026. As of December 27, only four calendar days remain. The repository has a substantial feature candidate, but a full product still requires branch integration, fresh CI, target-PC acceptance, and user actions for OAuth/voice. A complete release by the target date cannot honestly be guaranteed. Work will be prioritized toward the most complete, verified release candidate by December 31 without treating unverified checks as done.
+
+### Critical path / Критический путь
+
+| Window / Срок | Parallel lanes / Параллельные потоки | Exit gate / Критерий выхода |
+|---|---|---|
+| Dec 27–28 | A: core contracts and CI recovery; B: tasks/reminders/calendar semantics; C: memory/RAG/Knowledge Graph consistency; E: finance/Sheets offline hardening | All candidate branches have focused tests and a runner-backed Windows CI result; no unreviewed schema break |
+| Dec 28–29 | D: voice input/output integration; F: Desktop Agent approval/interrupt/recovery; B+C+E: cross-feature scenarios | End-to-end tests for voice→draft→approval, task/reminder lifecycle, memory retrieval and graph projection |
+| Dec 29–30 | Packaging, clean-profile startup, logs, crash recovery, permissions, export/import and documentation | Fresh Windows build artifact, startup/readiness/shutdown checks, regression suite and SHA256 |
+| Dec 30–31 | Release candidate review, known-issues list, install/rollback instructions, user acceptance | Release only for features with evidence; unresolved external/user-dependent items remain explicitly listed |
+
+### Release scope / Объём релиза
+
+- **Must-have for Windows release:** reliable startup/shutdown, chat and local model routing, safe tool permissions, task/reminder lifecycle with correct timezone behavior, memory search, finance ledger and export, voice input/output with explicit toggle, recoverable local storage, diagnostics and installer/archive.
+- **Integration-dependent:** Google Sheets OAuth, mail/calendar providers, browser and Figma/Photoshop adapters. Code can be prepared in parallel, but live account authorization and provider acceptance require the user.
+- **Separate platform milestone:** Android companion requires its own app build, pairing/auth, sync and notification acceptance. It must not be declared complete from shared backend code alone.
+
+### Release rule / Правило выпуска
+
+A feature is release-ready only when its code is integrated, tests pass on a real CI runner, packaging succeeds where applicable, and required manual acceptance is recorded. Any item blocked by the user's physical presence or account authorization stays yellow until completed.
+
+Функция считается готовой к релизу только после интеграции кода, успешных тестов на реальном CI runner, успешной сборки (если применимо) и фиксации необходимой ручной приёмки. Всё, что требует присутствия пользователя или авторизации аккаунта, остаётся жёлтым до завершения.
+
 ## Status legend / Обозначения
 
 - 🟢 **Done / Готово** — implemented and supported by a recorded test or repository/CI evidence. This does not automatically mean full product-level acceptance.
