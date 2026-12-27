@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -8,7 +7,7 @@ from app.core.database import Database
 
 
 _SAVE_PREFIX = re.compile(
-    r"^\\s*(?:запомни(?:,\\s*что)?|сохрани\\s+в\\s+память|добавь\\s+в\\s+память|не\\s+забывай(?:,\\s*что)?)\\s*[:—-]?\\s*(.+?)\\s*$",
+    r"^\s*(?:запомни(?:,\s*что)?|сохрани\s+в\s+память|добавь\s+в\s+память|не\s+забывай(?:,\s*что)?)\s*[:—-]?\s*(.+?)\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _STOP_WORDS = {
@@ -48,7 +47,7 @@ class MemoryManager:
         match = _SAVE_PREFIX.match(text)
         if not match:
             return None
-        content = match.group(1).strip().strip(" .!\\n\\t")
+        content = match.group(1).strip().strip(" .!\n\t")
         if len(content) < 3:
             return None
         title = content[:72].strip().rstrip(".,:;—-")
@@ -175,7 +174,7 @@ class MemoryManager:
                     neighbor_line += f"; происхождение связи: {provenance[:140]}"
                 lines.append(neighbor_line)
 
-        result = "\\n".join(lines)
+        result = "\n".join(lines)
         if len(result) > max(200, max_chars):
             result = result[:max(200, max_chars - 1)].rstrip() + "…"
         return result
@@ -187,15 +186,15 @@ class MemoryManager:
             lines = ["Проверенные записи долговременной памяти пользователя (используй только их; не додумывай факты):"]
             for item in memories:
                 lines.append(f"- [{item['category']}] {item['content']}")
-            sections.append("\\n".join(lines))
+            sections.append("\n".join(lines))
 
         graph_context = self.graph_context_for(query)
         if graph_context:
             sections.append(graph_context)
-        return "\\n\\n".join(sections)
+        return "\n\n".join(sections)
 
     def all_memories_summary(self, limit: int = 20) -> str:
         memories = self.db.list_memories()[:limit]
         if not memories:
             return "Долговременная память пока пуста."
-        return "\\n".join(f"- {item['content']}" for item in memories)
+        return "\n".join(f"- {item['content']}" for item in memories)
