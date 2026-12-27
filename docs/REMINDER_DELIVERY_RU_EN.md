@@ -63,3 +63,11 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 Recovery events use a stable event ID derived from the recovered task ID. If a later subscriber fails while a batch is being delivered, retrying startup does not re-send notifications that were already handled successfully; only the failed event is retried.
 
 События восстановления используют стабильный ID на основе ID задачи. Если обработчик следующего события завершается ошибкой, повторный запуск не отправляет заново уже успешно обработанные уведомления — повторяется только событие, доставка которого завершилась ошибкой.
+
+### Crash-recovered agent tasks / Аварийно восстановленные задачи агента
+
+**RU:** При старте незавершённые задачи переводятся в `scheduled`, но в `payload_json` сохраняется флаг `recovery_required`. Движок запрещает повторный запуск такой задачи. В интерфейсе «Задачи агента» оператор видит предупреждение и контрольные точки, сверяет возможные внешние эффекты (например, отправку письма или публикацию), затем явно подтверждает безопасное возобновление. Подтверждение атомарно снимает блокировку и записывает время и тип подтверждения. Без него задача остаётся заблокированной даже после перезапуска приложения.
+
+**EN:** On startup, interrupted tasks return to `scheduled`, while `recovery_required` is persisted in `payload_json`. The engine blocks execution until the operator reviews checkpoints and possible external effects (such as sending an email or publishing), then explicitly acknowledges safe resumption in Agent Tasks. Acknowledgement atomically clears the gate and records its timestamp and type. The task remains blocked across app restarts until acknowledged.
+
+Regression coverage verifies persistence, blocked execution, checkpoint preservation, successful acknowledgement, and rejection of acknowledgement for ordinary tasks. Windows CI and manual UI acceptance remain pending.
