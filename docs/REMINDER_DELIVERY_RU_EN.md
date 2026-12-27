@@ -35,3 +35,10 @@ Malformed legacy dates remain visible but never fire notifications. New timestam
 ## Validation / Проверки
 
 Regression tests cover restart recovery, stable event IDs, subscriber failure and retry. Windows CI and manual UI acceptance remain pending.
+
+
+## Startup ordering / Порядок запуска
+
+**RU:** Планировщик не запускает таймер в конструкторе. Главное окно сначала подключает обработчик уведомлений и настраивает системный трей, затем вызывает `TaskEngine.start()`. При старте сразу выполняется проверка просроченных напоминаний, чтобы не ждать первый 15-секундный интервал. Это предотвращает потерю уведомления во время долгой инициализации UI.
+
+**EN:** The scheduler does not start its timer in the constructor. The main window first connects the notification handler and configures the system tray, then calls `TaskEngine.start()`. A due check runs immediately so overdue reminders do not wait for the first 15-second interval. This prevents a notification from being consumed while the UI is still initializing.
