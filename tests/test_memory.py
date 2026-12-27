@@ -64,7 +64,7 @@ def test_chat_context_includes_only_relevant_explicit_graph_neighbors(tmp_path):
     assert "CROWN REALM" in context
     assert "Construction simulation" in context
     assert "explicit user-created relationship" in context
-    assert "memory/project-crown" in context
+    assert "manual/project-crown" in context
     assert "decision/decision-build" in context
     assert "Unreviewed diplomacy model" not in context
     assert "Unreviewed AI hypothesis" not in context
