@@ -76,6 +76,10 @@ class SpeechOutput:
         return chunks
 
     @staticmethod
+    def _is_windows() -> bool:
+        return os.name == "nt"
+
+    @staticmethod
     def _rhvoice_powershell_script() -> str:
         # Text and output path arrive as JSON over stdin. They are never interpolated
         # into PowerShell source or a command-line expression.
@@ -104,7 +108,7 @@ finally {
 """
 
     def _synthesize_rhvoice_chunk(self, text: str, output_path: Path) -> str:
-        if os.name != "nt":
+        if not self._is_windows():
             raise SpeechOutputError("RHVoice SAPI5 доступен только в Windows.")
         powershell = shutil.which("powershell.exe") or shutil.which("powershell")
         if not powershell:
@@ -115,7 +119,7 @@ finally {
         ).decode("ascii")
         command = [
             powershell, "-NoLogo", "-NoProfile", "-NonInteractive",
-            "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded_script,
+            "-EncodedCommand", encoded_script,
         ]
         payload = json.dumps(
             {"text": text, "output_path": str(output_path)},
@@ -242,7 +246,7 @@ finally {
         self.last_backend = "not_started"
         self.last_voice = ""
         self.last_fallback_reason = ""
-        rhvoice_available = os.name == "nt"
+        rhvoice_available = self._is_windows()
 
         try:
             with tempfile.TemporaryDirectory(prefix="oleg-rhvoice-") as temp_dir:
