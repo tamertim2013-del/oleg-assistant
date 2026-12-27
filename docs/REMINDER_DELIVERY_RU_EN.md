@@ -57,3 +57,9 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 
 - RU: В разделе «Задачи агента» аварийно восстановленные задачи помечаются предупреждением с перечнем контрольных точек. Повторный запуск заблокирован, пока пользователь не подтвердит сверку внешних эффектов через отдельную кнопку и диалог подтверждения; в диалоге показываются данные контрольных точек.
 - EN: In Agent Tasks, crash-recovered tasks display a warning and their checkpoint list. Restart remains disabled until the user confirms external-side-effect reconciliation through a dedicated button and confirmation dialog; checkpoint data is shown in the dialog.
+
+### Recovery notification idempotency / Идемпотентность уведомлений восстановления
+
+Recovery events use a stable event ID derived from the recovered task ID. If a later subscriber fails while a batch is being delivered, retrying startup does not re-send notifications that were already handled successfully; only the failed event is retried.
+
+События восстановления используют стабильный ID на основе ID задачи. Если обработчик следующего события завершается ошибкой, повторный запуск не отправляет заново уже успешно обработанные уведомления — повторяется только событие, доставка которого завершилась ошибкой.
