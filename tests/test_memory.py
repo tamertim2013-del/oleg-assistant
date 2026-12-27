@@ -131,5 +131,6 @@ def test_chat_graph_context_excludes_stale_source_nodes(tmp_path):
     db.delete_note(note_id)
     KnowledgeGraphManager(db).sync_sources()
 
-    assert note["metadata"].get("projection_status") != "stale"
+    stale_note = next(node for node in db.list_knowledge_nodes() if node["id"] == note["id"])
+    assert stale_note["metadata"]["projection_status"] == "stale"
     assert MemoryManager(db).graph_context_for("CROWN REALM") == ""
