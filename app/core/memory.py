@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -7,7 +8,7 @@ from app.core.database import Database
 
 
 _SAVE_PREFIX = re.compile(
-    r"^\s*(?:запомни(?:,\s*что)?|сохрани\s+в\s+память|добавь\s+в\s+память|не\s+забывай(?:,\s*что)?)\s*[:—-]?\s*(.+?)\s*$",
+    r"^\\s*(?:запомни(?:,\\s*что)?|сохрани\\s+в\\s+память|добавь\\s+в\\s+память|не\\s+забывай(?:,\\s*что)?)\\s*[:—-]?\\s*(.+?)\\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _STOP_WORDS = {
@@ -15,6 +16,7 @@ _STOP_WORDS = {
     "мои", "мое", "твой", "твоя", "твои", "этот", "эта", "эти", "есть", "был",
     "будет", "чтобы", "пожалуйста", "запомни", "сохрани", "память", "надо", "нужно",
 }
+_GRAPH_EXCLUDED_TYPES = {"finance", "finance_transaction", "transaction", "financial_record"}
 
 
 class MemoryManager:
@@ -46,7 +48,7 @@ class MemoryManager:
         match = _SAVE_PREFIX.match(text)
         if not match:
             return None
-        content = match.group(1).strip().strip(" .!\n\t")
+        content = match.group(1).strip().strip(" .!\\n\\t")
         if len(content) < 3:
             return None
         title = content[:72].strip().rstrip(".,:;—-")
@@ -85,17 +87,115 @@ class MemoryManager:
         scored.sort(key=lambda pair: (pair[0], pair[1]["updated_at"]), reverse=True)
         return [item for _, item in scored[:limit]]
 
-    def context_for(self, query: str, limit: int = 8) -> str:
-        memories = self.search(query, limit=limit)
-        if not memories:
+    def graph_context_for(
+        self, query: str, max_anchors: int = 3, max_neighbors: int = 5, max_chars: int = 1600,
+    ) -> str:
+        """Return bounded, source-attributed context from explicit/accepted graph edges only.
+
+        Pending AI suggestions live in a separate table and are intentionally never read here.
+        """
+        query_tokens = self._tokens(query)
+        if not query_tokens:
             return ""
-        lines = ["Проверенные записи долговременной памяти пользователя (используй только их; не додумывай факты):"]
-        for item in memories:
-            lines.append(f"- [{item['category']}] {item['content']}")
-        return "\n".join(lines)
+
+        nodes = [
+            node for node in self.db.list_knowledge_nodes()
+            if str(node.get("node_type") or "").lower() not in _GRAPH_EXCLUDED_TYPES
+        ]
+        if not nodes:
+            return ""
+
+        by_id = {str(node["id"]): node for node in nodes}
+        scored: list[tuple[float, dict[str, Any]]] = []
+        query_lower = query.lower().strip()
+        for node in nodes:
+            title = str(node.get("title") or "")
+            description = str(node.get("description") or "")
+            metadata = node.get("metadata") or {}
+            searchable = " ".join((title, description, str(metadata.get("category") or ""),
+                                   str(metadata.get("tags") or "")))
+            overlap = len(query_tokens & self._tokens(searchable))
+            if overlap <= 0:
+                continue
+            score = float(overlap)
+            if query_lower and len(query_lower) > 4 and query_lower in searchable.lower():
+                score += 2.0
+            scored.append((score, node))
+
+        if not scored:
+            return ""
+        scored.sort(key=lambda pair: (pair[0], str(pair[1].get("updated_at") or "")), reverse=True)
+        anchors = [node for _, node in scored[:max(1, max_anchors)]]
+        anchor_ids = {str(node["id"]) for node in anchors}
+
+        # Only the canonical edge table is read. Pending suggestions are not edges.
+        adjacency: dict[str, list[tuple[dict[str, Any], dict[str, Any], str]]] = {}
+        for edge in self.db.list_knowledge_edges():
+            source_id, target_id = str(edge.get("source_id")), str(edge.get("target_id"))
+            source, target = by_id.get(source_id), by_id.get(target_id)
+            if source is None or target is None:
+                continue
+            relation = str(edge.get("relation_type") or "related")
+            adjacency.setdefault(source_id, []).append((target, edge, f"{relation} →"))
+            adjacency.setdefault(target_id, []).append((source, edge, f"← {relation}"))
+
+        lines = [
+            "Связанный контекст графа (явные или подтверждённые связи; неподтверждённые предложения исключены):"
+        ]
+        included_neighbors: set[str] = set()
+        neighbor_count = 0
+        for anchor in anchors:
+            anchor_id = str(anchor["id"])
+            source_type = str(anchor.get("source_type") or anchor.get("node_type") or "graph")
+            source_id = str(anchor.get("source_id") or anchor_id)
+            title = str(anchor.get("title") or "Без названия").strip()
+            description = " ".join(str(anchor.get("description") or "").split())
+            line = f"- Узел: {title} [источник: {source_type}/{source_id}]"
+            if description:
+                line += f" — {description[:220]}"
+            lines.append(line)
+
+            for neighbor, edge, direction in adjacency.get(anchor_id, []):
+                neighbor_id = str(neighbor["id"])
+                if neighbor_id in anchor_ids or neighbor_id in included_neighbors:
+                    continue
+                if neighbor_count >= max(0, max_neighbors):
+                    break
+                included_neighbors.add(neighbor_id)
+                neighbor_count += 1
+                neighbor_source = str(neighbor.get("source_type") or neighbor.get("node_type") or "graph")
+                neighbor_ref = str(neighbor.get("source_id") or neighbor_id)
+                neighbor_title = str(neighbor.get("title") or "Без названия").strip()
+                provenance = " ".join(str(edge.get("description") or "").split())
+                neighbor_line = (
+                    f"  {direction} {neighbor_title} "
+                    f"[источник: {neighbor_source}/{neighbor_ref}]"
+                )
+                if provenance:
+                    neighbor_line += f"; происхождение связи: {provenance[:140]}"
+                lines.append(neighbor_line)
+
+        result = "\\n".join(lines)
+        if len(result) > max(200, max_chars):
+            result = result[:max(200, max_chars - 1)].rstrip() + "…"
+        return result
+
+    def context_for(self, query: str, limit: int = 8) -> str:
+        sections: list[str] = []
+        memories = self.search(query, limit=limit)
+        if memories:
+            lines = ["Проверенные записи долговременной памяти пользователя (используй только их; не додумывай факты):"]
+            for item in memories:
+                lines.append(f"- [{item['category']}] {item['content']}")
+            sections.append("\\n".join(lines))
+
+        graph_context = self.graph_context_for(query)
+        if graph_context:
+            sections.append(graph_context)
+        return "\\n\\n".join(sections)
 
     def all_memories_summary(self, limit: int = 20) -> str:
         memories = self.db.list_memories()[:limit]
         if not memories:
             return "Долговременная память пока пуста."
-        return "\n".join(f"- {item['content']}" for item in memories)
+        return "\\n".join(f"- {item['content']}" for item in memories)
