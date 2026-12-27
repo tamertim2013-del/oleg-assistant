@@ -90,7 +90,13 @@ $utf8 = [System.Text.UTF8Encoding]::new($false)
 $payload = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $voice = New-Object -ComObject SAPI.SpVoice
 $tokens = @($voice.GetVoices())
-$token = $tokens | Where-Object { $_.GetDescription() -match 'RHVoice' } | Select-Object -First 1
+$token = $tokens | Where-Object {
+    $description = [string]$_.GetDescription()
+    $tokenId = [string]$_.Id
+    $language = [string]$_.GetAttribute('Language')
+    (($description + ' ' + $tokenId) -match 'RHVoice') -and
+        ($language -match '(?i)(^|[;,\s])0?419([;,\s]|$)')
+} | Select-Object -First 1
 if ($null -eq $token) {
     [Console]::Error.WriteLine('No installed RHVoice SAPI5 voice was found.')
     exit 21
