@@ -277,3 +277,31 @@ def test_recovery_events_are_delivered_after_subscribers_connect(tmp_path, qt_ap
 
     assert len(received) == 1
     assert received[0].payload["task_id"] == task_id
+
+
+
+def test_recovery_start_can_retry_after_subscriber_failure(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить после сбоя обработчика", idempotency_key="recovery-handler-retry")
+    db.update_agent_task(task_id, "running")
+
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    attempts = {"count": 0}
+
+    def flaky_handler(event):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary recovery notification failure")
+
+    bus.subscribe("agent_task.recovered", flaky_handler)
+
+    with pytest.raises(RuntimeError, match="temporary recovery notification failure"):
+        engine.start()
+
+    assert not engine._timer.isActive()
+    engine.start()
+    engine.stop()
+
+    assert attempts["count"] == 2
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
