@@ -1,5 +1,6 @@
 """Unit tests for task logic. A tiny QtCore stub is used only when PySide6 is absent."""
 
+import json
 import sys
 import types
 
