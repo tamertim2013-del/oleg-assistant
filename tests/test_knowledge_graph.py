@@ -159,7 +159,8 @@ def test_graph_sync_projects_notes_conversations_and_explicit_task_dependencies(
 
 def test_source_reconciliation_marks_missing_projection_stale_without_deleting_edges(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
-    note_id = db.create_note("Project note", "Original source content")
+    db.create_note("Project note", "Original source content")
+    note_id = db.list_notes()[0]["id"]
     graph = KnowledgeGraphManager(db)
     graph.sync_sources()
 
