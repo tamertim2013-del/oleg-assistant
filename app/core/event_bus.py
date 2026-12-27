@@ -36,8 +36,14 @@ class EventBus:
             self._seen.add(event.event_id)
             specific_handlers = list(self._handlers.get(event.event_type, []))
             wildcard_handlers = list(self._handlers.get("*", []))
-        for handler in specific_handlers:
-            handler(event)
-        for handler in wildcard_handlers:
-            handler(event)
+        try:
+            for handler in specific_handlers:
+                handler(event)
+            for handler in wildcard_handlers:
+                handler(event)
+        except Exception:
+            # A failed subscriber must not poison the event ID: durable producers may retry.
+            with self._lock:
+                self._seen.discard(event.event_id)
+            raise
         return True
