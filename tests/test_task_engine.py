@@ -308,8 +308,8 @@ def test_recovery_start_can_retry_after_subscriber_failure(tmp_path, qt_app):
 
 def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(tmp_path, qt_app):
     db = Database(tmp_path / "oleg.sqlite3")
-        bus = EventBus()
-        engine = TaskEngine(db, bus)
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
     task_ids = [
         db.create_agent_task("Восстановить первую задачу", idempotency_key="recovery-batch-first"),
         db.create_agent_task("Восстановить вторую задачу", idempotency_key="recovery-batch-second"),
