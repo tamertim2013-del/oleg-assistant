@@ -466,6 +466,7 @@ class MainWindow(QMainWindow):
         )
         self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.toastRequested.connect(self._show_web_toast)
+        self.bus.subscribe("agent_task.recovered", self._on_agent_task_recovered)
 
         self.show_page(0)
         self._restore_history()
@@ -1450,6 +1451,18 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
         self._refresh_workspace_data()
+
+    def _on_agent_task_recovered(self, event) -> None:
+        """Surface durable crash recovery notices and refresh the review/acknowledgement UI."""
+        task_id = str(event.payload.get("task_id") or "")
+        task = self.db.get_agent_task(task_id) if task_id else None
+        title = task["title"] if task else "Задача"
+        self.web_bridge.toastRequested.emit(
+            "Требуется проверка восстановления",
+            f"«{title}» была прервана при закрытии Олега. Проверь контрольную точку и возможные внешние действия, затем подтверди безопасное возобновление.",
+        )
+        self.agent_tasks_page.refresh()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
     def _agent_tasks_changed(self) -> None:
         self.agent_tasks_page.refresh()
