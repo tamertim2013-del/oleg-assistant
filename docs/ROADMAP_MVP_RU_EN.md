@@ -297,3 +297,10 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟡 | Safe stale-source reconciliation / Безопасная сверка устаревших источников | Missing projected nodes are marked stale, retained, and excluded from chat context; manual nodes/edges preserved. 15 targeted Windows tests passed; full suite and CI pending. |
+
+
+## Knowledge Graph phase 7 / Этап 7 графа знаний
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟡 | Stale node visualization / Визуализация устаревших узлов | Muted/dashed nodes, warning marker, stale filter, inspector status/date. Windows full suite 286 passed, 2 skipped; CI #140 and user visual acceptance pending. |
