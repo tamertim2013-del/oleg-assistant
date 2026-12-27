@@ -76,3 +76,16 @@ Parallel development is useful, but these current PRs are not all independently 
 - Изменения SQLite-схемы должны быть аддитивными и обратно совместимыми; миграции данных требуют отдельных тестов.
 - Интерфейсы между потоками документируются до параллельной реализации.
 - Ни один PR не объединяется без прямого указания пользователя.
+
+
+## Current integration overlap / Текущие пересечения веток
+
+| Branch / PR | Shared files / Общие файлы | Integration rule / Правило интеграции |
+|---|---|---|
+| `feat/knowledge-graph-visual-memory` / #16 | `app/core/database.py`, `app/ui/main_window.py`, `app/ui/web_bridge.py`, `app/webui/app.js`, `app/webui/index.html`, `app/webui/styles.css` | Integrate the graph/database changes before the reminder UI/database changes, then run combined graph + reminder tests. |
+| `fix/reminder-timezone-normalization` / #17 | `app/core/database.py`, `app/ui/main_window.py`, `app/webui/app.js`, `app/webui/index.html`, `app/webui/styles.css`; additionally `app/core/task_engine.py` for the durable outbox | Keep the reminder branch as the source of timezone/outbox semantics; rebase/resolve UI and DB overlaps after graph integration. |
+| `fix/task-dependency-state-guardrails` / #18 | `app/core/task_engine.py` | Integrate DAG guardrails with the reminder outbox changes in one coordinated TaskEngine pass; run both task DAG and reminder delivery tests together. |
+
+**RU:** Функциональные потоки развиваются параллельно, но интеграция должна быть последовательной там, где пересекаются общие файлы. Приоритет интеграции: базовые контракты → Knowledge Graph/DB → reminder/timezone/outbox UI → TaskEngine DAG/retry hardening → полный combined test suite. До разрешения конфликтов PR остаются Draft.
+
+**EN:** Feature streams proceed in parallel, but integration must be serialized where shared files overlap. Integration order: shared contracts → Knowledge Graph/database → reminder/timezone/outbox UI → TaskEngine DAG/retry hardening → combined test suite. PRs remain Draft until conflicts and combined tests are resolved.
