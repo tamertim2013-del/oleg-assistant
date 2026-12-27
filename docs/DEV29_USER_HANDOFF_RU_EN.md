@@ -1,0 +1,55 @@
+# Oleg DEV29 user handoff / Передача DEV29 пользователю
+
+## RU — Получение и запуск
+
+**Это Windows feature candidate, а не финальный релиз MVP.**
+
+- GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
+- Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+
+1. Скачайте актуальный Windows artifact из последнего успешного GitHub Actions run для PR #15. Не используйте устаревший artifact CI #85 для Video Agent: он был собран до добавления Node/FFmpeg/Canvas runtime.
+2. Распакуйте архив полностью в отдельную папку.
+3. Запускайте Олег.exe из распакованной папки. Не переносите EXE отдельно от остальных файлов.
+4. Ollama остаётся отдельной службой Windows; локальные LLM-модели не входят в ZIP.
+5. Node.js, FFmpeg LGPL и Canvas включаются в feature candidate. Provisioning script scripts/provision_video_bundle.ps1 может восстановить эти runtime в %LOCALAPPDATA%\OlegAssistant\tools без прав администратора.
+6. Для озвученных видео нужен отдельный Python voice runtime. Скрипт scripts/setup_video_runtime.ps1 готовит его; локальные Piper/Whisper модели остаются пользовательскими данными и не входят в ZIP.
+7. Переключатель озвучивания ответов сохранён. Активный порядок синтеза: RHVoice SAPI5 → Piper Dmitri. На проверенном ПК RHVoice не установлен (запрос UAC был отменён), поэтому используется Piper.
+8. Piper voice model на текущем ПК расположена в %LOCALAPPDATA%\OlegAssistant\models\piper\ru_RU-dmitri-medium.onnx. На другом ПК модель нужно подготовить отдельно.
+
+## EN — Download and launch
+
+**This is a Windows feature candidate, not the final MVP release.**
+
+- GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
+- Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+
+1. Download the latest successful Windows artifact from the GitHub Actions run for PR #15. Do not use the older CI #85 artifact for Video Agent: it was built before Node/FFmpeg/Canvas runtime provisioning was added.
+2. Extract the complete archive into a dedicated folder.
+3. Launch Олег.exe from the extracted folder. Do not separate the EXE from the rest of the files.
+4. Ollama remains a separate Windows service; local LLM models are not included in the ZIP.
+5. Node.js, LGPL FFmpeg and Canvas are included in the feature candidate. scripts/provision_video_bundle.ps1 can restore these runtimes under %LOCALAPPDATA%\OlegAssistant\tools without administrator rights.
+6. Narrated videos require a separate Python voice runtime. scripts/setup_video_runtime.ps1 prepares it; local Piper/Whisper models remain user data and are not included in the ZIP.
+7. The speech-output toggle is preserved. Active synthesis order: RHVoice SAPI5 → Piper Dmitri. RHVoice is not installed on the validated PC yet (the UAC request was cancelled), so Piper is used.
+8. The Piper voice model exists on the current PC at %LOCALAPPDATA%\OlegAssistant\models\piper\ru_RU-dmitri-medium.onnx. Provision it separately on another PC.
+
+## Validation / Проверки
+
+- Local Windows test suite: **251 passed, 2 skipped**.
+- Previous GitHub CI #85: **250 passed**, core candidate built; it did not yet stage the Video Agent Node/FFmpeg/Canvas runtime.
+- Local Node 26.15.1 + FFmpeg LGPL shared + Canvas 1.2.1 provisioned and verified by SHA-256 and runtime checks.
+- Silent Video Agent smoke render passed with H.264 via Windows Media Foundation h264_mf.
+- Narrated local smoke render passed with Piper Dmitri + Whisper word alignment: H.264/AAC MP4, 1920×1080, 2.048 s, SRT and poster generated; Russian subtitle text verified as UTF-8.
+- Local frozen EXE from the previous candidate remained alive and responsive for 15 seconds; a fresh build with LGPL runtimes is pending.
+- RHVoice installation and RHVoice-specific playback remain unverified.
+- Full app E2E, clean-machine setup and Android companion acceptance are not complete.
+
+## Remaining MVP gates / Что осталось до MVP
+
+- Complete full Desktop Agent observe → act → verify and interruption/risk-confirmation E2E.
+- Complete CI packaged Video Agent render smoke with the newly staged LGPL runtime and validate the resulting artifact.
+- Validate narrated-video setup on a clean Windows profile, including Python voice runtime and model provisioning.
+- Install RHVoice only after explicit local UAC approval; validate voice selection, sound quality and cancellation.
+- Complete Figma/Photoshop, finance/Sheets, mail/calendar, skills/plugins and Android acceptance.
+- Run the full release acceptance matrix before removing Draft status or calling this an MVP.

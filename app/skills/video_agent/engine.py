@@ -52,6 +52,7 @@ class VideoEngine:
         canvas_candidates = (portable_canvas, data_canvas, user_canvas)
         self.canvas_cache = next((path for path in canvas_candidates if (path / "node_modules" / "@napi-rs" / "canvas").is_dir()), portable_canvas)
         self.voice_script = Path(__file__).resolve().parent / "voice_pipeline.py"
+        self._video_encoder_cache: str | None = None
 
     def status(self) -> dict[str, Any]:
         models = self.data_dir / "models"
@@ -195,9 +196,34 @@ export default k => {
         return {"success": True, "project_id": project.name, "file_name": file_name,
                 "bytes_written": target.stat().st_size, "path": str(target)}
 
+    def _video_encoder(self) -> str:
+        if self._video_encoder_cache:
+            return self._video_encoder_cache
+        try:
+            result = subprocess.run(
+                [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
+                cwd=str(self.film_dir), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            available = (result.stdout + result.stderr) if result.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            available = ""
+        for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
+            if encoder in available:
+                self._video_encoder_cache = encoder
+                return encoder
+        self._video_encoder_cache = "mpeg4"
+        return self._video_encoder_cache
+
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
         env["PATH"] = str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+        env["FFMPEG_VIDEO_ENCODER"] = (
+            os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER")
+            or os.environ.get("FFMPEG_VIDEO_ENCODER")
+            or self._video_encoder()
+        )
         env["CANVAS_PATH"] = str(self.canvas_cache)
         # The voice worker emits Russian diagnostics; keep its subprocess
         # stdout/stderr UTF-8 so the parent can decode them without mojibake.

@@ -121,3 +121,39 @@ def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
         engine.write_project_file(project_id, "../../outside.txt", "no")
     with pytest.raises(VideoEngineError):
         engine.write_project_file(project_id, "score.json", "not json")
+
+
+
+def test_video_encoder_prefers_libx264_when_available(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.skills.video_agent import engine as video_engine_module
+
+    engine = make_engine(tmp_path)
+    monkeypatch.setattr(
+        video_engine_module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=" V....D libx264 H.264 encoder ", stderr=""),
+    )
+    assert engine._video_encoder() == "libx264"
+
+
+def test_video_encoder_uses_media_foundation_for_lgpl_build(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.skills.video_agent import engine as video_engine_module
+
+    engine = make_engine(tmp_path)
+    monkeypatch.setattr(
+        video_engine_module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=" V....D h264_mf H264 via MediaFoundation ", stderr=""),
+    )
+    assert engine._video_encoder() == "h264_mf"
+
+
+def test_video_encoder_can_be_overridden_without_probe(tmp_path, monkeypatch):
+    from app.skills.video_agent import engine as video_engine_module
+
+    engine = make_engine(tmp_path)
+    monkeypatch.setenv("OLEG_FFMPEG_VIDEO_ENCODER", "h264_mf")
+    monkeypatch.setattr(video_engine_module.subprocess, "run", lambda *args, **kwargs: pytest.fail("probe should not run"))
+    assert engine._env()["FFMPEG_VIDEO_ENCODER"] == "h264_mf"

@@ -17,6 +17,10 @@ video_voice_script = ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.p
 silero_voice_worker = ROOT / "app" / "core" / "silero_tts_worker.py"
 silero_setup_script = ROOT / "scripts" / "setup_silero_tts.ps1"
 video_setup_script = ROOT / "scripts" / "setup_video_runtime.ps1"
+video_bundle_script = ROOT / "scripts" / "provision_video_bundle.ps1"
+video_canvas_manifest = ROOT / "runtime" / "video-canvas"
+user_handoff = ROOT / "docs" / "DEV29_USER_HANDOFF_RU_EN.md"
+runtime_license_doc = ROOT / "docs" / "VIDEO_RUNTIME_LICENSES_RU_EN.md"
 video_requirements = ROOT / "requirements-video.txt"
 if video_skill.is_dir() and video_license.is_file() and video_guide.is_file():
     datas += [
@@ -32,6 +36,14 @@ if silero_setup_script.is_file():
     datas.append((str(silero_setup_script), "scripts"))
 if video_setup_script.is_file():
     datas.append((str(video_setup_script), "scripts"))
+if video_bundle_script.is_file():
+    datas.append((str(video_bundle_script), "scripts"))
+if video_canvas_manifest.is_dir():
+    datas.append((str(video_canvas_manifest), "runtime/video-canvas"))
+if user_handoff.is_file():
+    datas.append((str(user_handoff), "docs"))
+if runtime_license_doc.is_file():
+    datas.append((str(runtime_license_doc), "docs"))
 if video_requirements.is_file():
     datas.append((str(video_requirements), "."))
 
@@ -41,6 +53,16 @@ for source, destination in (
     (ROOT / "tools" / "video-node-cache" / "canvas", "tools/video-node-cache/canvas"),
 ):
     if source.is_dir():
+        datas.append((str(source), destination))
+
+# Preserve the FFmpeg LGPL notice and verified runtime manifest in the app bundle.
+for source in (
+    ROOT / "tools" / "ffmpeg" / "LICENSE.txt",
+    ROOT / "tools" / "ffmpeg" / "NOTICE_RU_EN.txt",
+    ROOT / "tools" / "VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
+):
+    if source.is_file():
+        destination = "tools/ffmpeg" if source.parent.name == "ffmpeg" else "tools"
         datas.append((str(source), destination))
 
 # The Windows CI build downloads and verifies the pinned DeskDive release.

@@ -92,3 +92,10 @@ build_log.txt
 # Local Video Agent render and desktop inspection artifacts
 /artifacts_dev29/
 /artifacts_dev29_window.png
+
+# Local editable-install metadata
+*.egg-info/
+
+# Local provisioned runtime bundles and generated Video Agent workspaces
+/tools/
+/workspace/
