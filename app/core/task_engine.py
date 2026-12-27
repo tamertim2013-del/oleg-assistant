@@ -34,13 +34,28 @@ class TaskEngine(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(15000)
         self._timer.timeout.connect(self.check_due_tasks)
-        self._timer.start()
+        # MainWindow starts the scheduler only after notification handlers are connected.
+        self._started = False
         recovered = self.db.recover_interrupted_agent_tasks()
         for task_id in recovered:
             self._emit("agent_task.recovered", {"task_id": task_id, "note": "Требуется безопасное возобновление."})
 
     def _emit(self, event_type: str, payload: dict, priority: str = "normal") -> None:
         self.event_bus.publish(AppEvent(event_type, "task_engine", payload, priority))
+
+    def start(self) -> None:
+        """Start reminder polling after the host has connected its delivery handlers."""
+        if self._started:
+            return
+        self._started = True
+        self._timer.start()
+        # Deliver overdue reminders immediately instead of waiting for the first interval.
+        self.check_due_tasks()
+
+    def stop(self) -> None:
+        """Stop periodic reminder polling during an orderly shutdown."""
+        self._started = False
+        self._timer.stop()
 
     # Existing reminders
     def check_due_tasks(self) -> None:
