@@ -155,11 +155,17 @@ class EngineManager:
                 # Do not let a late health result overwrite a concurrent stop.
                 current = self._states[name]
                 if current in {EngineState.RUNNING, EngineState.DEGRADED}:
-                    self._states[name] = live.state
+                    # Health polling is observational. It may downgrade a running
+                    # engine, but must not erase a lifecycle failure. Recovery is
+                    # an explicit start(), not an incidental health response.
                     if live.state == EngineState.DEGRADED:
-                        self._errors[name] = message[:500]
-                    elif live.state == EngineState.RUNNING:
-                        self._errors.pop(name, None)
+                        self._states[name] = EngineState.DEGRADED
+                        self._errors[name] = message[:500] or "Engine health is degraded."
+                    elif live.state == EngineState.RUNNING and current == EngineState.RUNNING:
+                        self._states[name] = EngineState.RUNNING
+                    elif live.state not in {EngineState.RUNNING, EngineState.DEGRADED}:
+                        self._states[name] = EngineState.DEGRADED
+                        self._errors[name] = message[:500] or f"Unexpected health state: {live.state.value}"
                     state = self._states[name]
                 else:
                     state = current
