@@ -1,14 +1,20 @@
 """Regression tests for safe dependency edits in the agent task DAG."""
 
 import pytest
+from PySide6.QtCore import QCoreApplication
 
 from app.core.database import Database
 from app.core.event_bus import EventBus
 from app.core.task_engine import TaskEngine
 
 
+@pytest.fixture(scope="module")
+def qt_app():
+    return QCoreApplication.instance() or QCoreApplication([])
+
+
 @pytest.fixture
-def engine(tmp_path):
+def engine(tmp_path, qt_app):
     db = Database(tmp_path / "oleg.sqlite3")
     return TaskEngine(db, EventBus())
 
