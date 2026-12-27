@@ -120,7 +120,8 @@ def test_chat_context_refreshes_source_projection_without_opening_graph_page(tmp
 
 def test_chat_graph_context_excludes_stale_source_nodes(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
-    note_id = db.create_note("CROWN REALM architecture", "The project uses visible construction stages.")
+    db.create_note("CROWN REALM architecture", "The project uses visible construction stages.")
+    note_id = db.list_notes()[0]["id"]
     from app.core.knowledge_graph import KnowledgeGraphManager
     KnowledgeGraphManager(db).sync_sources()
 
