@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from app.core.database import Database
 from app.core.event_bus import AppEvent, EventBus
 from app.core.engine_manager import EngineManager
+from app.core.shutdown_coordinator import ShutdownCoordinator
 from app.core.memory import MemoryManager
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
@@ -310,6 +311,11 @@ class MainWindow(QMainWindow):
         self.tool_registry = ToolRegistry(self.db, self.task_engine, self.bus, self.security_manager)
         self.agent_orchestrator = self.tool_registry.orchestrator
         self.agent_orchestrator.dispatcher.start()
+        self.shutdown_coordinator = ShutdownCoordinator(
+            self.agent_orchestrator.dispatcher,
+            self.engine_manager,
+            self.tool_registry,
+        )
         self.dispatcher_ui_timer = QTimer(self)
         self.dispatcher_ui_timer.setInterval(1000)
         self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
@@ -1418,10 +1424,19 @@ class MainWindow(QMainWindow):
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
-        if getattr(self, "engine_manager", None) is not None:
-            self.engine_manager.stop_all()
-        if getattr(self, "agent_orchestrator", None) is not None:
-            self.agent_orchestrator.dispatcher.stop()
-        if getattr(self, "tool_registry", None) is not None:
-            self.tool_registry.shutdown()
+        coordinator = getattr(self, "shutdown_coordinator", None)
+        if coordinator is not None:
+            result = coordinator.shutdown(timeout=5.0)
+            if not result.get("ready"):
+                stage = result.get("stage", "shutdown")
+                message = result.get("message") or result.get("error") or "Завершение компонентов ещё не подтверждено."
+                QMessageBox.warning(
+                    self,
+                    "Олег ещё завершает работу",
+                    f"Этап: {stage}.\\n{message}\\n\\n"
+                    "Зависимые ресурсы не будут закрыты, пока активные компоненты не остановятся. "
+                    "Повтори закрытие после завершения операции.",
+                )
+                event.ignore()
+                return
         event.accept()
