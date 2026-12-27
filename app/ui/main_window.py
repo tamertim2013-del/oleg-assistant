@@ -1750,6 +1750,14 @@ class MainWindow(QMainWindow):
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
+        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
+            # Keep the window alive until the synchronous Ollama request returns.
+            event.ignore()
+            self.statusBar().showMessage(
+                "????????? AI-?????? ????? ??? ???????????. ??????? ?????????? ? ?????? ????? ?????.",
+                8000,
+            )
+            return
         coordinator = getattr(self, "shutdown_coordinator", None)
         if coordinator is not None:
             result = coordinator.shutdown(timeout=5.0)
