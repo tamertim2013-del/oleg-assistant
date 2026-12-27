@@ -9,6 +9,10 @@ on:
       - dev/4.3.0-mvp-integration
   workflow_dispatch:
 
+concurrency:
+  group: oleg-windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
