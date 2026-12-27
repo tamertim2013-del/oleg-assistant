@@ -160,7 +160,7 @@ DEV29 опубликована в Draft PR [#15](https://github.com/tamertim2013
 ### Google Sheets integration / Интеграция Google Sheets
 
 - RU: Добавлен OAuth Desktop flow через браузер, локальное хранение токена и конфигурации в `%LOCALAPPDATA%\OlegAssistant`, создание таблицы «Oleg Finance» при первом подключении и полная замена листа «Операции» текущим снимком локального реестра. Пользователь выбирает OAuth client JSON из Google Cloud Console; учётные данные не хранятся в репозитории. Три unit-теста Google Sheets проходят. Живая авторизация и облачная синхронизация не проверены до получения JSON и согласия пользователя.
-- EN: Added the browser-based OAuth Desktop flow, local token/config storage under `%LOCALAPPDATA%\OlegAssistant`, first-run creation of an ?Oleg Finance? spreadsheet, and full replacement of the ?Operations? worksheet with the current local ledger snapshot. The user selects an OAuth client JSON downloaded from Google Cloud Console; credentials are not stored in the repository. Three Google Sheets unit tests pass. Live authorization and cloud sync remain unverified until an OAuth client JSON and user consent are provided.
+- EN: Added the browser-based OAuth Desktop flow, local token/config storage under `%LOCALAPPDATA%\OlegAssistant`, first-run creation of an “Oleg Finance” spreadsheet, and full replacement of the “Operations” worksheet with the current local ledger snapshot. The user selects an OAuth client JSON downloaded from Google Cloud Console; credentials are not stored in the repository. Three Google Sheets unit tests pass. Live authorization and cloud sync remain unverified until an OAuth client JSON and user consent are provided.
 
 
 ## CI #100 and finance voice-entry / CI #100
