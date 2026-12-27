@@ -25,8 +25,12 @@ for line in sys.stdin:
         result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
                   "serverInfo": {"name": "fake-deskdive", "version": "test"}}
     elif method == "tools/list":
-        result = {"tools": [{"name": "desktop_observe", "description": "Observe desktop",
-                             "inputSchema": {"type": "object", "properties": {}}}]}
+        result = {"tools": [
+            {"name": "desktop_observe", "description": "Observe desktop",
+             "inputSchema": {"type": "object", "properties": {}}},
+            {"name": "desktop_act", "description": "Act on desktop",
+             "inputSchema": {"type": "object", "properties": {}}}
+        ]}
     elif method == "tools/call":
         result = {"content": [{"type": "text", "text": "observed"}], "isError": False}
     elif method == "shutdown":
@@ -63,7 +67,7 @@ def test_managed_process_rejects_missing_executable(tmp_path: Path) -> None:
         process.start()
 
 
-def test_deskdive_engine_initializes_mcp_and_discovers_tools(tmp_path: Path) -> None:
+def test_deskdive_engine_initializes_mcp_and_enforces_allowlist(tmp_path: Path) -> None:
     server = tmp_path / "fake_mcp_server.py"
     _write_fake_mcp_server(server)
     engine = DeskDiveEngine(
@@ -77,12 +81,16 @@ def test_deskdive_engine_initializes_mcp_and_discovers_tools(tmp_path: Path) -> 
     assert health.state.value == "running"
     assert health.details["process_alive"] is True
     assert health.details["mcp_transport_ready"] is True
-    assert health.details["tool_count"] == 1
-    assert engine.list_tools()[0]["name"] == "desktop_observe"
+    assert health.details["tool_count"] == 2
+    assert {tool["name"] for tool in engine.list_tools()} == {"desktop_observe", "desktop_act"}
     result = engine.call_tool("desktop_observe", {})
     assert result["content"][0]["text"] == "observed"
-    with pytest.raises(ValueError, match="not advertised"):
-        engine.call_tool("unlisted_tool", {})
+    with pytest.raises(PermissionError, match="execution-time authorization"):
+        engine.call_tool("desktop_act", {})
+    result = engine.call_tool("desktop_act", {}, authorized=True)
+    assert result["isError"] is False
+    with pytest.raises(ValueError, match="not allow-listed"):
+        engine.call_tool("arbitrary_tool", {})
     engine.stop()
     assert engine.health().state.value == "degraded"
 
