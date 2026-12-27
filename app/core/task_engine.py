@@ -36,9 +36,7 @@ class TaskEngine(QObject):
         self._timer.timeout.connect(self.check_due_tasks)
         # MainWindow starts the scheduler only after notification handlers are connected.
         self._started = False
-        recovered = self.db.recover_interrupted_agent_tasks()
-        for task_id in recovered:
-            self._emit("agent_task.recovered", {"task_id": task_id, "note": "Требуется безопасное возобновление."})
+        self._recovered_task_ids = self.db.recover_interrupted_agent_tasks()
 
     def _emit(self, event_type: str, payload: dict, priority: str = "normal") -> None:
         self.event_bus.publish(AppEvent(event_type, "task_engine", payload, priority))
@@ -48,6 +46,11 @@ class TaskEngine(QObject):
         if self._started:
             return
         self._started = True
+        for task_id in self._recovered_task_ids:
+            self._emit("agent_task.recovered", {
+                "task_id": task_id, "note": "Требуется безопасное возобновление."
+            })
+        self._recovered_task_ids.clear()
         self._timer.start()
         # Deliver overdue reminders immediately instead of waiting for the first interval.
         self.check_due_tasks()
