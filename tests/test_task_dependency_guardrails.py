@@ -181,3 +181,51 @@ def test_recovery_acknowledgement_is_required_only_for_interrupted_tasks(engine)
 
     engine.start_agent_task(task_id)
     assert engine.db.get_agent_task(task_id)["status"] == "running"
+
+
+@pytest.mark.parametrize(
+    "preserved_status",
+    ["created", "scheduled", "waiting_dependency", "waiting_resource",
+     "waiting_approval", "failed", "completed", "cancelled"],
+)
+def test_crash_recovery_does_not_rewrite_non_running_task_states(engine, preserved_status):
+    task_id = engine.create_agent_task(
+        f"Сохранить статус {preserved_status}",
+        idempotency_key=f"preserve-{preserved_status}",
+    )
+    engine.db.update_agent_task(task_id, preserved_status)
+    before = engine.db.get_agent_task(task_id)
+
+    recovered = engine.db.recover_interrupted_agent_tasks()
+
+    after = engine.db.get_agent_task(task_id)
+    assert recovered == []
+    assert after["status"] == preserved_status
+    assert after["payload_json"] == before["payload_json"]
+    assert after["error_message"] == before["error_message"]
+
+
+def test_crash_recovery_is_idempotent_and_keeps_retry_schedule_and_dag(engine):
+    prerequisite = engine.create_agent_task(
+        "Выполнить внешний шаг", idempotency_key="recovery-idempotent-parent",
+    )
+    dependent = engine.create_agent_task(
+        "Продолжить после внешнего шага",
+        dependencies=[prerequisite],
+        idempotency_key="recovery-idempotent-child",
+    )
+    engine.start_agent_task(prerequisite)
+    retry_at = "2099-01-01T00:00:00+00:00"
+    engine.db.update_agent_task(prerequisite, "running", next_retry_at=retry_at)
+
+    first_recovery = engine.db.recover_interrupted_agent_tasks()
+    recovered_task = engine.db.get_agent_task(prerequisite)
+    second_recovery = engine.db.recover_interrupted_agent_tasks()
+
+    assert first_recovery == [prerequisite]
+    assert second_recovery == []
+    assert recovered_task["status"] == "scheduled"
+    assert recovered_task["next_retry_at"] == retry_at
+    assert engine.db.get_agent_task_payload(prerequisite)["recovery_required"] is True
+    assert engine.db.get_task_dependencies(dependent) == [prerequisite]
+    assert engine.db.get_agent_task(dependent)["status"] == "waiting_dependency"
