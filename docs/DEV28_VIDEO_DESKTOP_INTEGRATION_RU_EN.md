@@ -16,7 +16,7 @@ DEV28 переносит integration foundation двух внешних движ
 
 ## Ограничения этого этапа
 
-- MCP transport реализован и проверяется fake MCP server, но DeskDive v0.5.2 binary ещё не включён в сборку и не проверен на реальном скриншоте/UI tree или физическом действии.
+- MCP transport и semantic observation реализованы, но image-to-vision forwarding намеренно выключен: текущий AgentRuntime не передаёт image content из MCP в vision-модель. Реальный DeskDive v0.5.2 binary ещё не проверен на скриншоте/UI tree или физическом действии.
 - Video renderer не вызывается: точный API/CLI должен быть перенесён из dev24 и подтверждён исходным кодом, а не угадан.
 - UI-панель управления движками ещё не добавлена; команды доступны через ToolRegistry/AgentRuntime. Video renderer и project/render tools ещё не подключены к общему диспетчеру.
 - Нужны проверка PyInstaller datas/binaries, Windows CI, frozen EXE и последующий ручной E2E на ПК пользователя.
@@ -45,7 +45,7 @@ DEV28 brings the integration foundation for both external engines into Oleg's cu
 
 ## Current limitations
 
-- MCP transport is implemented and tested against a fake MCP server, but the DeskDive v0.5.2 binary is not bundled in the build yet and no real screenshot/UI-tree or physical action has been verified.
+- MCP transport and semantic observation are implemented, but image-to-vision forwarding is intentionally disabled: the current AgentRuntime does not pass MCP image content into a vision model. The real DeskDive v0.5.2 binary has not yet been verified against a screenshot/UI-tree or physical action.
 - The video renderer is not invoked: its exact API/CLI must be imported from dev24 and verified against source rather than guessed.
 - A dedicated engine-management UI is not added yet; the commands are available through ToolRegistry/AgentRuntime. Video renderer and project/render tools are not yet connected to the shared dispatcher.
 - PyInstaller resources, Windows CI, frozen EXE, and manual user-PC E2E validation remain required.
