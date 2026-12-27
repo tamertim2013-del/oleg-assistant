@@ -135,3 +135,13 @@ Download: [Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamer
 **RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
 
 **EN:** Fixed encoding-corrupted strings in the Google Sheets module: restored the “Олег — Финансы” spreadsheet title, “Операции” worksheet, Russian column headers and transaction labels. Clear and write ranges now explicitly target the “Операции” sheet and are URL-encoded for the Sheets API. Tests no longer preserve corrupted strings and validate the headers, worksheet title and both API ranges.
+
+## Knowledge Graph / Граф знаний
+
+### RU
+В отдельной feature-ветке добавлен первый срез визуальной памяти: локальные SQLite-узлы и связи, синхронизация существующих записей памяти/напоминаний/задач агента, SVG-карта с поиском, фильтрами и инспектором узла. Ручные связи создаются явно; удаление автоматически созданного узла не удаляет исходную запись. Для проверки в приложении откройте «Карта знаний». Автоматические тесты прошли, но ручная UI-приёмка и новая packaged-сборка ещё не выполнены.
+
+### EN
+The separate feature branch contains the first visual-memory slice: local SQLite nodes and edges, projection of existing memories/reminders/agent tasks, and an SVG map with search, filters, and a node inspector. Relationships are user-authored; deleting a source-backed graph node does not delete its original record. Open “Карта знаний” in the app to inspect it. Automated tests pass, but manual UI acceptance and a new packaged build are still pending.
+
+Architecture: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).

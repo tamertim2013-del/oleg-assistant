@@ -16,6 +16,9 @@
     financeSummary: { income_minor: 0, expense_minor: 0, balance_minor: 0 },
     notes: [],
     memories: [],
+    knowledgeNodes: [],
+    knowledgeEdges: [],
+    selectedKnowledgeNodeId: '',
     events: [],
     security: [],
     customTools: [],
@@ -34,7 +37,7 @@
 
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
-    notes: 'Заметки', memory: 'Память Олега', activity: 'История действий',
+    notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки'
   };
 
@@ -355,6 +358,124 @@
     state.bridge.createMemory(title.trim(),content,category,tags,'manual_ui');
   }
 
+  function createKnowledgeNode() {
+    const type = (prompt('Тип узла: project / decision / idea / document / milestone / integration / skill', 'project') || '').trim().toLowerCase();
+    if (!type) return;
+    const title = prompt('Название узла:');
+    if (!title || !title.trim()) return;
+    const description = prompt('Описание (необязательно):', '') || '';
+    state.bridge?.createKnowledgeNode(type, title.trim(), description.trim());
+  }
+
+  function connectKnowledgeNodes() {
+    const source = $('knowledgeSourceSelect')?.value || '';
+    const target = $('knowledgeTargetSelect')?.value || '';
+    if (!source || !target || source === target) {
+      showToast('Выбери два разных узла', 'Укажи источник и цель связи.');
+      return;
+    }
+    const relation = (prompt('Тип связи (например: contains, depends_on, supports, related_to):', 'related_to') || '').trim();
+    if (!relation) return;
+    const description = prompt('Пояснение к связи (необязательно):', '') || '';
+    state.bridge?.createKnowledgeEdge(source, target, relation, description.trim());
+  }
+
+  function renderKnowledgeGraph() {
+    const svg = $('knowledgeGraphSvg');
+    if (!svg) return;
+    const allNodes = Array.isArray(state.knowledgeNodes) ? state.knowledgeNodes : [];
+    const allEdges = Array.isArray(state.knowledgeEdges) ? state.knowledgeEdges : [];
+    const query = ($('knowledgeSearch')?.value || '').trim().toLocaleLowerCase('ru-RU');
+    const type = $('knowledgeTypeFilter')?.value || 'all';
+    const nodes = allNodes.filter(node => (type === 'all' || node.node_type === type) &&
+      (!query || [node.title, node.description, node.node_type].join(' ').toLocaleLowerCase('ru-RU').includes(query)));
+    const visibleIds = new Set(nodes.map(node => node.id));
+    const edges = allEdges.filter(edge => visibleIds.has(edge.source_id) && visibleIds.has(edge.target_id));
+    const positions = new Map();
+    const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
+    const rows = Math.max(1, Math.ceil(nodes.length / columns));
+    nodes.forEach((node, index) => {
+      const col = index % columns, row = Math.floor(index / columns);
+      const x = columns === 1 ? 550 : 110 + col * (880 / (columns - 1));
+      const y = rows === 1 ? 325 : 95 + row * (460 / (rows - 1));
+      positions.set(node.id, { x, y });
+    });
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const makeSvg = (tag, attrs = {}) => {
+      const item = document.createElementNS(ns, tag);
+      Object.entries(attrs).forEach(([key, value]) => item.setAttribute(key, String(value)));
+      return item;
+    };
+    svg.replaceChildren();
+    const defs = makeSvg('defs');
+    const marker = makeSvg('marker', { id: 'kgArrow', markerWidth: 8, markerHeight: 8, refX: 6, refY: 3, orient: 'auto', markerUnits: 'strokeWidth' });
+    marker.appendChild(makeSvg('path', { d: 'M0,0 L0,6 L6,3 z', fill: '#6886a8' }));
+    defs.appendChild(marker); svg.appendChild(defs);
+
+    edges.forEach(edge => {
+      const a = positions.get(edge.source_id), b = positions.get(edge.target_id);
+      if (!a || !b) return;
+      svg.appendChild(makeSvg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'kg-edge', 'marker-end': 'url(#kgArrow)' }));
+      const label = makeSvg('text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 7, class: 'kg-edge-label', 'text-anchor': 'middle' });
+      label.textContent = edge.relation_type.replaceAll('_', ' ');
+      svg.appendChild(label);
+    });
+
+    nodes.forEach(node => {
+      const point = positions.get(node.id);
+      const group = makeSvg('g', { transform: `translate(${point.x} ${point.y})`, class: `kg-node kg-${node.node_type}` + (node.id === state.selectedKnowledgeNodeId ? ' selected' : '') });
+      group.appendChild(makeSvg('rect', { x: -82, y: -27, width: 164, height: 54, rx: 12 }));
+      group.appendChild(makeSvg('circle', { cx: -63, cy: 0, r: 5 }));
+      const title = makeSvg('text', { x: -51, y: 4 });
+      const label = String(node.title || 'Без названия');
+      title.textContent = label.length > 19 ? label.slice(0, 18) + '…' : label;
+      group.appendChild(title);
+      const subtitle = makeSvg('text', { x: -51, y: 17, class: 'kg-node-subtitle' });
+      subtitle.textContent = node.node_type.replaceAll('_', ' ');
+      group.appendChild(subtitle);
+      const tip = makeSvg('title'); tip.textContent = node.title; group.appendChild(tip);
+      group.addEventListener('click', () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); });
+      svg.appendChild(group);
+    });
+
+    $('knowledgeGraphCount').textContent = `${nodes.length} узлов · ${edges.length} связей`;
+    $('knowledgeGraphEmpty').hidden = nodes.length > 0;
+    const sourceSelect = $('knowledgeSourceSelect'), targetSelect = $('knowledgeTargetSelect');
+    if (sourceSelect && targetSelect) {
+      const sourceValue = sourceSelect.value, targetValue = targetSelect.value;
+      sourceSelect.replaceChildren(new Option('Откуда', ''));
+      targetSelect.replaceChildren(new Option('К чему', ''));
+      allNodes.forEach(node => {
+        const label = `${node.title} · ${node.node_type}`;
+        sourceSelect.add(new Option(label, node.id));
+        targetSelect.add(new Option(label, node.id));
+      });
+      if (allNodes.some(node => node.id === sourceValue)) sourceSelect.value = sourceValue;
+      if (allNodes.some(node => node.id === targetValue)) targetSelect.value = targetValue;
+    }
+
+    const selected = allNodes.find(node => node.id === state.selectedKnowledgeNodeId);
+    $('knowledgeNodeTitle').textContent = selected?.title || 'Выбери узел на карте';
+    $('knowledgeNodeDescription').textContent = selected?.description || 'Здесь появятся описание, источник и связанные элементы.';
+    $('knowledgeNodeMeta').textContent = selected ? `Тип: ${selected.node_type} · Источник: ${selected.source_type}` : '';
+    $('deleteKnowledgeNodeBtn').hidden = !selected || selected.source_type !== 'manual';
+    const relationList = $('knowledgeNodeRelations');
+    relationList.replaceChildren();
+    if (selected) {
+      allEdges.filter(edge => edge.source_id === selected.id || edge.target_id === selected.id).forEach(edge => {
+        const otherId = edge.source_id === selected.id ? edge.target_id : edge.source_id;
+        const other = allNodes.find(node => node.id === otherId);
+        const row = el('div', 'knowledge-relation-row');
+        row.appendChild(el('span', '', `${edge.relation_type}: ${other?.title || 'узел'}`));
+        const remove = el('button', 'mini-action danger', '×');
+        remove.title = 'Удалить связь';
+        remove.addEventListener('click', () => state.bridge?.deleteKnowledgeEdge(edge.id));
+        row.appendChild(remove); relationList.appendChild(row);
+      });
+    }
+  }
+
   function renderActivity() {
     const list = $('activityList');
     list.replaceChildren();
@@ -508,7 +629,7 @@
   }
 
   function renderPageData() {
-    renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
+    renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderKnowledgeGraph(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
   }
 
   function applyState(next) {
@@ -522,6 +643,8 @@
     state.financeSummary = next.finance_summary || state.financeSummary;
     state.notes = next.notes || [];
     state.memories = next.memories || [];
+    state.knowledgeNodes = next.knowledge_nodes || [];
+    state.knowledgeEdges = next.knowledge_edges || [];
     state.events = next.events || [];
     state.security = next.security || [];
     state.customTools = next.custom_tools || [];
@@ -1137,6 +1260,15 @@
     $('financeExportXlsxBtn')?.addEventListener('click',() => state.bridge?.exportFinanceXlsx());
     $('financeGoogleSyncBtn')?.addEventListener('click',() => state.bridge?.syncFinanceGoogleSheets());
     $('createMemoryBtn')?.addEventListener('click', createMemory);
+    $('createKnowledgeBtn')?.addEventListener('click', createKnowledgeNode);
+    $('refreshKnowledgeBtn')?.addEventListener('click', () => state.bridge?.refreshKnowledgeGraph());
+    $('connectKnowledgeBtn')?.addEventListener('click', connectKnowledgeNodes);
+    $('knowledgeSearch')?.addEventListener('input', renderKnowledgeGraph);
+    $('knowledgeTypeFilter')?.addEventListener('change', renderKnowledgeGraph);
+    $('deleteKnowledgeNodeBtn')?.addEventListener('click', () => {
+      const node = state.knowledgeNodes.find(item => item.id === state.selectedKnowledgeNodeId);
+      if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
+    });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
     $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));
     $('developerChooseBtn')?.addEventListener('click', () => state.bridge?.chooseDeveloperWorkspace());

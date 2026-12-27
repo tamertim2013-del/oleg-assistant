@@ -15,6 +15,7 @@ from app.core.event_bus import AppEvent, EventBus
 from app.core.engine_manager import EngineManager
 from app.core.shutdown_coordinator import ShutdownCoordinator
 from app.core.memory import MemoryManager
+from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.tool_registry import ToolRegistry
@@ -308,6 +309,7 @@ class MainWindow(QMainWindow):
 
         data_dir = get_data_dir()
         self.db = Database(data_dir / "oleg.sqlite3")
+        self.knowledge_graph = KnowledgeGraphManager(self.db)
         self.bus = EventBus()
         self.bus.subscribe("*", self.db.save_event)
         self.engine_manager = EngineManager(self.bus)
@@ -836,6 +838,9 @@ class MainWindow(QMainWindow):
 
     def navigate_page(self, page_id: str) -> None:
         page_id = (page_id or "chat").strip().lower()
+        if page_id == "knowledge_graph":
+            self.knowledge_graph.sync_sources()
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
         mapping = {
             "chat": 0, "reminders": 1, "notes": 2, "tasks": 3,
             "memory": 4, "activity": 5, "security": 6, "voice": 7,
@@ -1353,7 +1358,10 @@ class MainWindow(QMainWindow):
         self.web_bridge.busyChanged.emit(False)
 
     def export_ui_state(self) -> str:
+        graph_state = self.knowledge_graph.snapshot()
         state = {
+            "knowledge_nodes": graph_state["knowledge_nodes"],
+            "knowledge_edges": graph_state["knowledge_edges"],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -1589,6 +1597,40 @@ class MainWindow(QMainWindow):
 
     def delete_memory_from_ui(self, memory_id: str) -> None:
         self.db.delete_memory(memory_id)
+        self._refresh_workspace_data()
+
+    def create_knowledge_node_from_ui(self, node_type: str, title: str, description: str) -> None:
+        try:
+            allowed_types = {"project", "decision", "idea", "document", "milestone", "integration", "skill", "note"}
+            if str(node_type or "").strip().lower() not in allowed_types:
+                raise ValueError("Unsupported knowledge node type")
+            self.db.upsert_knowledge_node(
+                node_type=node_type, title=title, description=description,
+                source_type="manual",
+            )
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", str(exc))
+
+    def create_knowledge_edge_from_ui(
+        self, source_id: str, target_id: str, relation_type: str, description: str = "",
+    ) -> None:
+        try:
+            self.db.create_knowledge_edge(source_id, target_id, relation_type, description)
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", str(exc))
+
+    def delete_knowledge_node_from_ui(self, node_id: str) -> None:
+        self.db.delete_knowledge_node(node_id)
+        self._refresh_workspace_data()
+
+    def delete_knowledge_edge_from_ui(self, edge_id: str) -> None:
+        self.db.delete_knowledge_edge(edge_id)
+        self._refresh_workspace_data()
+
+    def refresh_knowledge_graph_from_ui(self) -> None:
+        self.knowledge_graph.sync_sources()
         self._refresh_workspace_data()
 
     def _show_web_toast(self, title: str, message: str) -> None:
