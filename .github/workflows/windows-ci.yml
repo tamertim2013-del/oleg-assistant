@@ -65,10 +65,10 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
-  build-windows-core-candidate:
+  build-windows-feature-candidate:
     needs: test-windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -82,7 +82,7 @@ jobs:
       - name: Install application and packager
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[voice,automation]"
           python -m pip install "pyinstaller>=6.10,<7"
 
       - name: Build Windows desktop folder
@@ -94,7 +94,7 @@ jobs:
           $exe = "dist/Олег/Олег.exe"
           if (!(Test-Path $exe)) { throw "Expected executable not found: $exe" }
           $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $archive = "Oleg-$version-windows-x64-core-candidate.zip"
+          $archive = "Oleg-$version-windows-x64-feature-candidate.zip"
           Compress-Archive -Path "dist/Олег/*" -DestinationPath $archive -CompressionLevel Optimal
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
           "$hash  $archive" | Out-File -Encoding ascii "$archive.sha256"
@@ -104,7 +104,7 @@ jobs:
       - name: Upload Windows core candidate
         uses: actions/upload-artifact@v4
         with:
-          name: Oleg-Windows-Core-Candidate
+          name: Oleg-Windows-Feature-Candidate
           path: |
             Oleg-*-windows-x64-core-candidate.zip
             Oleg-*-windows-x64-core-candidate.zip.sha256
