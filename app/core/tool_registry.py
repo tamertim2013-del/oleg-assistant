@@ -646,10 +646,8 @@ class ToolRegistry:
                 raise ToolExecutionError("EngineManager не подключён.")
             result = {"engines": self.engine_manager.snapshot()}
         elif name == "video_engine_status":
-            if self.engine_manager is not None and self.video_engine is not None:
-                self.engine_manager.start("video-agent")
-                result = self.engine_manager.health("video-agent")
-            elif self.video_engine is not None:
+            if self.video_engine is not None:
+                # A status query is observational: do not start runtimes or mutate lifecycle state.
                 result = self.video_engine.health().to_dict()
             else:
                 raise ToolExecutionError("Video Agent не зарегистрирован.")
