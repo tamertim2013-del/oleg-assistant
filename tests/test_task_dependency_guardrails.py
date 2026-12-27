@@ -329,3 +329,19 @@ def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(engine)
     assert delivered == recovery_order
     assert attempts[recovery_order[0]] == 1
     assert attempts[recovery_order[1]] == 2
+
+def test_recovery_event_id_is_unique_for_each_crash_cycle(engine):
+    task_id = engine.create_agent_task("Повторное восстановление", idempotency_key="recovery-event-cycle")
+
+    engine.start_agent_task(task_id)
+    assert engine.db.recover_interrupted_agent_tasks() == [task_id]
+    first_event_id = engine.db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_event_id
+
+    engine.acknowledge_recovered_agent_task(task_id)
+    engine.start_agent_task(task_id)
+    assert engine.db.recover_interrupted_agent_tasks() == [task_id]
+    second_event_id = engine.db.get_agent_task_payload(task_id)["recovery_event_id"]
+
+    assert second_event_id
+    assert second_event_id != first_event_id
