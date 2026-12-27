@@ -11,7 +11,6 @@ import tempfile
 import threading
 import wave
 from pathlib import Path
-from typing import Any
 
 
 class SpeechOutputError(RuntimeError):
@@ -85,6 +84,9 @@ class SpeechOutput:
         # into PowerShell source or a command-line expression.
         return r"""
 $ErrorActionPreference = 'Stop'
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = $utf8
+[Console]::OutputEncoding = $utf8
 $payload = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $voice = New-Object -ComObject SAPI.SpVoice
 $tokens = @($voice.GetVoices())
@@ -248,37 +250,32 @@ finally {
         self.last_fallback_reason = ""
         rhvoice_available = self._is_windows()
 
-        try:
-            with tempfile.TemporaryDirectory(prefix="oleg-rhvoice-") as temp_dir:
-                for index, chunk in enumerate(self._chunks(cleaned)):
-                    if self._stop_event.is_set():
-                        break
-                    audio_bytes: bytes
-                    if rhvoice_available:
-                        wav_path = Path(temp_dir) / f"rhvoice-{index:04d}.wav"
-                        try:
-                            voice_name = self._synthesize_rhvoice_chunk(chunk, wav_path)
-                            if self._stop_event.is_set():
-                                break
-                            audio_bytes = wav_path.read_bytes()
-                            self.last_backend = "RHVoice SAPI5"
-                            self.last_voice = voice_name or self.last_voice
-                        except Exception as exc:
-                            if self._stop_event.is_set():
-                                break
-                            rhvoice_available = False
-                            self.last_fallback_reason = str(exc)[:500]
-                            audio_bytes = self._synthesize_piper_chunk(chunk)
-                            self.last_backend = "Piper fallback"
-                    else:
+        with tempfile.TemporaryDirectory(prefix="oleg-rhvoice-") as temp_dir:
+            for index, chunk in enumerate(self._chunks(cleaned)):
+                if self._stop_event.is_set():
+                    break
+                audio_bytes: bytes
+                if rhvoice_available:
+                    wav_path = Path(temp_dir) / f"rhvoice-{index:04d}.wav"
+                    try:
+                        voice_name = self._synthesize_rhvoice_chunk(chunk, wav_path)
+                        if self._stop_event.is_set():
+                            break
+                        audio_bytes = wav_path.read_bytes()
+                        self.last_backend = "RHVoice SAPI5"
+                        self.last_voice = voice_name or self.last_voice
+                    except Exception as exc:
+                        if self._stop_event.is_set():
+                            break
+                        rhvoice_available = False
+                        self.last_fallback_reason = str(exc)[:500]
                         audio_bytes = self._synthesize_piper_chunk(chunk)
                         self.last_backend = "Piper fallback"
-                        if not self.last_fallback_reason:
-                            self.last_fallback_reason = "RHVoice SAPI5 доступен только в Windows."
-                    if self._stop_event.is_set():
-                        break
-                    self._play_wav(audio_bytes)
-        finally:
-            # Leave the stop flag set only when stop() was called during playback.
-            # The next speak() call resets it before starting a new utterance.
-            pass
+                else:
+                    audio_bytes = self._synthesize_piper_chunk(chunk)
+                    self.last_backend = "Piper fallback"
+                    if not self.last_fallback_reason:
+                        self.last_fallback_reason = "RHVoice SAPI5 доступен только в Windows."
+                if self._stop_event.is_set():
+                    break
+                self._play_wav(audio_bytes)
