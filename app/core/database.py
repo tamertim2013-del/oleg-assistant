@@ -200,6 +200,50 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc
                     ON rag_chunks(doc_id, ordinal);
+                CREATE TABLE IF NOT EXISTS knowledge_nodes (
+                    id TEXT PRIMARY KEY,
+                    node_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    source_type TEXT NOT NULL DEFAULT 'manual',
+                    source_id TEXT NOT NULL DEFAULT '',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(source_type, source_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_nodes_type
+                    ON knowledge_nodes(node_type, updated_at);
+                CREATE TABLE IF NOT EXISTS knowledge_edges (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(source_id, target_id, relation_type),
+                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    CHECK(source_id != target_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source
+                    ON knowledge_edges(source_id);
+                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target
+                    ON knowledge_edges(target_id);
+                CREATE TABLE IF NOT EXISTS knowledge_edge_suggestions (
+                    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL, evidence_text TEXT NOT NULL,
+                    evidence_source_type TEXT NOT NULL, evidence_source_id TEXT NOT NULL,
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+                    created_at TEXT NOT NULL, reviewed_at TEXT,
+                    UNIQUE(source_id,target_id,relation_type,evidence_source_type,evidence_source_id),
+                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    CHECK(source_id != target_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_suggestions_status
+                    ON knowledge_edge_suggestions(status, confidence DESC, created_at);
             """)
 
     @staticmethod
@@ -311,6 +355,12 @@ class Database:
                 (max(1, min(int(limit), 100)),),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_all_conversation_ids(self) -> set[str]:
+        """Return every conversation ID for safe source-projection reconciliation."""
+        with self.connection() as conn:
+            rows = conn.execute("SELECT id FROM conversations").fetchall()
+        return {str(row["id"]) for row in rows}
 
     def title_conversation_from_first_message(self, conversation_id: str, message: str) -> None:
         """Set a useful title only while the conversation still has its default title."""
@@ -487,6 +537,209 @@ class Database:
     def delete_memory(self, memory_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+
+    # ------------------------------------------------------------------
+    # Knowledge Graph: explicit, reversible project and memory relations
+    # ------------------------------------------------------------------
+    def upsert_knowledge_node(
+        self, node_type: str, title: str, description: str = "",
+        source_type: str = "manual", source_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        clean_title = str(title or "").strip()
+        if not clean_title:
+            raise ValueError("Knowledge node title is required")
+        clean_type = str(node_type or "").strip().lower()
+        if not clean_type:
+            raise ValueError("Knowledge node type is required")
+        clean_source = str(source_type or "manual").strip().lower()
+        clean_source_id = str(source_id or uuid4())
+        clean_metadata = dict(metadata or {})
+        # A source that reappears after a temporary deletion/reconciliation gap
+        # becomes current again. Staleness is projection state, not source data.
+        clean_metadata.pop("projection_status", None)
+        clean_metadata.pop("stale_since", None)
+        encoded_metadata = json.dumps(clean_metadata, ensure_ascii=False, sort_keys=True)
+        now = self.now()
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT id FROM knowledge_nodes WHERE source_type=? AND source_id=?",
+                (clean_source, clean_source_id),
+            ).fetchone()
+            if row:
+                node_id = str(row["id"])
+                conn.execute(
+                    """UPDATE knowledge_nodes
+                       SET node_type=?,title=?,description=?,metadata_json=?,updated_at=?
+                       WHERE id=?""",
+                    (clean_type, clean_title, str(description or ""), encoded_metadata, now, node_id),
+                )
+            else:
+                node_id = str(uuid4())
+                conn.execute(
+                    """INSERT INTO knowledge_nodes
+                       (id,node_type,title,description,source_type,source_id,metadata_json,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?,?)""",
+                    (node_id, clean_type, clean_title, str(description or ""), clean_source,
+                     clean_source_id, encoded_metadata, now, now),
+                )
+        return node_id
+
+    def list_knowledge_nodes(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM knowledge_nodes ORDER BY node_type,title COLLATE NOCASE"
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+            except (TypeError, ValueError):
+                item["metadata"] = {}
+            result.append(item)
+        return result
+
+    def mark_stale_knowledge_nodes(
+        self, source_type: str, active_source_ids: set[str] | list[str],
+    ) -> int:
+        """Mark missing projected sources without deleting nodes or any user-authored edges."""
+        clean_source = str(source_type or "").strip().lower()
+        active = {str(value) for value in active_source_ids}
+        if not clean_source:
+            raise ValueError("A projected source type is required")
+        marked = 0
+        now = self.now()
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,source_id,metadata_json FROM knowledge_nodes WHERE source_type=?",
+                (clean_source,),
+            ).fetchall()
+            for row in rows:
+                if str(row["source_id"]) in active:
+                    continue
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, ValueError):
+                    metadata = {}
+                if metadata.get("projection_status") == "stale":
+                    continue
+                metadata["projection_status"] = "stale"
+                metadata["stale_since"] = now
+                conn.execute(
+                    "UPDATE knowledge_nodes SET metadata_json=?,updated_at=? WHERE id=?",
+                    (json.dumps(metadata, ensure_ascii=False, sort_keys=True), now, row["id"]),
+                )
+                marked += 1
+        return marked
+
+    def create_knowledge_edge(
+        self, source_id: str, target_id: str, relation_type: str,
+        description: str = "",
+    ) -> str:
+        source = str(source_id or "").strip()
+        target = str(target_id or "").strip()
+        relation = str(relation_type or "").strip().lower()
+        if not source or not target or not relation:
+            raise ValueError("Source, target and relation type are required")
+        if source == target:
+            raise ValueError("A knowledge node cannot be linked to itself")
+        edge_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO knowledge_edges
+                   (id,source_id,target_id,relation_type,description,created_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (edge_id, source, target, relation, str(description or ""), self.now()),
+            )
+            row = conn.execute(
+                """SELECT id FROM knowledge_edges
+                   WHERE source_id=? AND target_id=? AND relation_type=?""",
+                (source, target, relation),
+            ).fetchone()
+        if not row:
+            raise ValueError("Knowledge relation could not be created")
+        return str(row["id"])
+
+    def list_knowledge_edges(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM knowledge_edges ORDER BY created_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_knowledge_edge_suggestion(
+        self, source_id: str, target_id: str, relation_type: str, evidence_text: str,
+        evidence_source_type: str, evidence_source_id: str, confidence: float,
+    ) -> str:
+        source, target = str(source_id or '').strip(), str(target_id or '').strip()
+        relation = str(relation_type or '').strip().lower()
+        evidence = str(evidence_text or '').strip()
+        source_type, source_ref = str(evidence_source_type or '').strip().lower(), str(evidence_source_id or '').strip()
+        score = float(confidence)
+        if not source or not target or source == target or not relation:
+            raise ValueError('Valid distinct graph nodes and a relation are required')
+        if not evidence or not source_type or not source_ref or not 0 <= score <= 1:
+            raise ValueError('Evidence provenance and a confidence score are required')
+        suggestion_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO knowledge_edge_suggestions
+                   (id,source_id,target_id,relation_type,evidence_text,evidence_source_type,
+                    evidence_source_id,confidence,status,created_at)
+                   VALUES(?,?,?,?,?,?,?,?, 'pending', ?)""",
+                (suggestion_id,source,target,relation,evidence,source_type,source_ref,score,self.now()),
+            )
+            row = conn.execute(
+                """SELECT id FROM knowledge_edge_suggestions
+                   WHERE source_id=? AND target_id=? AND relation_type=?
+                     AND evidence_source_type=? AND evidence_source_id=?""",
+                (source,target,relation,source_type,source_ref),
+            ).fetchone()
+        if not row:
+            raise ValueError('Could not store knowledge suggestion')
+        return str(row['id'])
+
+    def list_knowledge_edge_suggestions(self, status: str | None = 'pending') -> list[dict[str, Any]]:
+        query = """SELECT s.*, a.title AS source_title, b.title AS target_title
+                   FROM knowledge_edge_suggestions s
+                   JOIN knowledge_nodes a ON a.id=s.source_id
+                   JOIN knowledge_nodes b ON b.id=s.target_id"""
+        params: tuple[Any, ...] = ()
+        if status:
+            query += ' WHERE s.status=?'; params = (status,)
+        query += ' ORDER BY s.confidence DESC, s.created_at DESC'
+        with self.connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def review_knowledge_edge_suggestion(self, suggestion_id: str, accept: bool) -> bool:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM knowledge_edge_suggestions WHERE id=? AND status='pending'",
+                (str(suggestion_id),),
+            ).fetchone()
+            if not row: return False
+            now = self.now()
+            if accept:
+                conn.execute(
+                    """INSERT OR IGNORE INTO knowledge_edges
+                       (id,source_id,target_id,relation_type,description,created_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (str(uuid4()),row['source_id'],row['target_id'],row['relation_type'],
+                     f"Accepted evidence: {row['evidence_text']}",now),
+                )
+            conn.execute("UPDATE knowledge_edge_suggestions SET status=?,reviewed_at=? WHERE id=?",
+                         ('accepted' if accept else 'rejected',now,str(suggestion_id)))
+            return True
+
+    def delete_knowledge_node(self, node_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM knowledge_nodes WHERE id=?", (str(node_id),))
+
+    def delete_knowledge_edge(self, edge_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM knowledge_edges WHERE id=?", (str(edge_id),))
 
     # ------------------------------------------------------------------
     # Задачи агента: DAG, идемпотентность, чекпоинты и повторы

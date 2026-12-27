@@ -216,3 +216,104 @@ RU: Добавлен консервативный разбор русских г
 **RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
 
 **EN:** Fixed encoding-corrupted strings in the Google Sheets module: restored the “Олег — Финансы” spreadsheet title, “Операции” worksheet, Russian column headers and transaction labels. Clear and write ranges now explicitly target the “Операции” sheet and are URL-encoded for the Sheets API. Tests no longer preserve corrupted strings and validate the headers, worksheet title and both API ranges.
+
+## Knowledge Graph / Граф знаний — first visual-memory slice
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟢 | SQLite graph schema and explicit node/edge CRUD / SQLite-схема графа и CRUD узлов/связей | `knowledge_nodes`, `knowledge_edges`; uniqueness, foreign keys, cascading edge cleanup; tests in `tests/test_knowledge_graph.py` |
+| 🟢 | Idempotent projection of memories, reminders, and agent tasks / Идемпотентное отображение памяти, напоминаний и задач агента | `KnowledgeGraphManager.sync_sources()`; repeated sync keeps one node per source record |
+| 🟢 | First interactive visual map / Первая интерактивная карта | SVG graph view, search, type filter, node inspector, explicit relation controls and safe deletion of manual nodes |
+| 🟡 | Live Windows UI acceptance / Приёмка UI на Windows | CI #114 and #117 both passed Windows tests and packaged feature-candidate builds; manual visual acceptance is still pending |
+| 🟢 | Evidence-backed exact and local semantic AI suggestions / Точные и AI-предложения связей с доказательствами | CI #117 passed; local qwen2.5:7b fixture smoke-test passed; suggestions require explicit review and never create edges automatically |
+| 🟡 | Document ingestion, graph navigation, pan/zoom and semantic relation discovery / Индексация документов, навигация, масштабирование и семантический поиск связей | Later phases |
+
+Architecture and constraints: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
+
+
+## Knowledge Graph phase two / Граф знаний — этап 2
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟢 | Index existing RAG documents as graph nodes / Отображение индексированных RAG-документов в графе | `rag_documents` and `rag_chunks` are projected into source-backed document nodes |
+| 🟢 | Propose exact document-mention links with evidence / Предложение связей по точным упоминаниям с доказательством | Suggestions retain source chunk ID, excerpt, and confidence; no edge is auto-created |
+| 🟢 | Explicit accept/reject review / Явное подтверждение или отклонение | Only accepted suggestions become graph edges; decisions are retained and deduplicated |
+| 🟢 | Local semantic AI extraction / Локальное семантическое AI-извлечение | Commit 591840437b4f13fc818e51ec9cd7df9af8c6d665; CI #117 passed; qwen2.5:7b smoke-test passed |
+| 🟡 | Manual live-app UI acceptance / Ручная приёмка интерфейса приложения | Packaged candidate passed CI #117; visual and interaction acceptance on the target PC is still pending |
+
+See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safety details.
+
+
+## 2026-12-27 — Knowledge Graph CI and local semantic analysis / CI графа знаний и локальный семантический анализ
+
+**RU**
+- CI #113: исправление локализации Google Sheets прошло полностью (Windows tests + build).
+- CI #114: Knowledge Graph phase 1 прошёл полностью. Windows tests и build успешны; проверены DeskDive MCP, Video Agent до/после упаковки, frozen Олег.exe, ZIP/SHA256 и загрузка артефакта 17984842212 (644 989 645 байт, digest sha256:4be2bcc1c8ccc615522fad8a0cbed9a321f003e661cb46d5a7b6a280ddfb8fe9, истекает 03.01.2027).
+- CI #115: phase 2 полностью прошёл — Windows tests и build успешны; artifact 17985152280 (644 994 703 bytes), digest sha256:eb46a0a3df74212a3b8287c58424689e6db7d9c8ade816d15c1113a467d13ae8, expires 2027-01-03.
+- Локальная разработка phase 3: добавлен асинхронный Ollama-backed semantic extractor и отдельная кнопка в Knowledge Graph. Он проверяет ID узлов, allow-list отношений и дословные цитаты, сохраняет только reviewable suggestions и не создаёт edges автоматически.
+- Локально: 278 passed, 2 skipped; compileall и JavaScript syntax check прошли. Реальный smoke-test qwen2.5:7b на изолированном fixture прошёл: 1 chunk, 1 pending suggestion, 0 edges. Ручная UI-приёмка не выполнялась.
+
+**EN**
+- CI #113: the Google Sheets localization fix passed fully (Windows tests + build).
+- CI #114: Knowledge Graph phase 1 passed fully. Windows tests and build succeeded; DeskDive MCP, pre/post-package Video Agent, frozen Олег.exe, ZIP/SHA256 and artifact upload were verified. Artifact 17984842212 (644,989,645 bytes; digest sha256:4be2bcc1c8ccc615522fad8a0cbed9a321f003e661cb46d5a7b6a280ddfb8fe9; expires 2027-01-03).
+- CI #115: phase 2 completed successfully — both Windows tests and build passed; artifact 17985152280 (644,994,703 bytes), digest sha256:eb46a0a3df74212a3b8287c58424689e6db7d9c8ade816d15c1113a467d13ae8, expires 2027-01-03.
+- Local phase-3 development: added an asynchronous Ollama-backed semantic extractor and a dedicated Knowledge Graph button. It validates node IDs, relationship allow-list and verbatim quotes, stores reviewable suggestions only, and never creates edges automatically.
+- Local verification: 278 passed, 2 skipped; compileall and JavaScript syntax checks passed. A real qwen2.5:7b smoke test passed on an isolated fixture: 1 chunk, 1 pending suggestion, 0 edges. Manual UI acceptance has not been performed.
+
+
+## 2026-12-27 — Knowledge Graph phase 3 CI and source projection / CI третьего этапа и расширение источников графа
+
+**RU**
+- CI #117 для commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 завершился полностью успешно: test-windows и build-windows-feature-candidate — success.
+- Windows artifact 17986100533, размер 645 003 843 байта, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865, истекает 03.01.2027.
+- PR #16 получил двуязычное обновление CI и остаётся Draft.
+- Следующий локальный этап расширил проекцию графа: заметки, заголовки диалогов, проектные воспоминания как project nodes и явные зависимости agent tasks.
+- Содержимое сообщений диалогов и финансовые операции не копируются в общий граф; внутренний event bus не считается календарём.
+- Локальная проверка после расширения источников: 279 passed, 2 skipped; compileall, JavaScript syntax и git diff check прошли. Новые тесты подтверждают отсутствие дублирования и отсутствие копирования текста сообщений в узлы диалогов.
+- Расширение источников ещё не прошло CI; ручная UI-приёмка остаётся pending.
+
+**EN**
+- CI #117 for commit 591840437b4f13fc818e51ec9cd7df9af8c6d665 completed successfully: both test-windows and build-windows-feature-candidate passed.
+- Windows artifact 17986100533, 645,003,843 bytes, SHA256 11d4dfa700707fdc04d131c295f3bc68870bcaee9342872888306e4f73d61865, expires 2027-01-03.
+- PR #16 received a bilingual CI update and remains Draft.
+- The next local phase expanded graph projection to notes, conversation titles, project-category memories as project nodes, and explicit agent-task dependencies.
+- Conversation message bodies and finance transactions are not copied into the general graph; the internal event bus is not treated as a calendar.
+- Local verification after source expansion: 279 passed, 2 skipped; compileall, JavaScript syntax and git diff checks passed. New tests confirm idempotency and that conversation message bodies are not copied into graph nodes.
+- The source-projection expansion has not yet passed CI; manual UI acceptance remains pending.
+
+
+## Knowledge Graph phase 4–5 status / Статус этапов 4–5 графа знаний
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟢 | Broader source projection / Расширенная проекция источников | Notes, conversation titles (latest 100), project memories and explicit task dependencies; CI #118 tests + build passed; artifact 17989457755 |
+| 🟢 | Notes and conversations graph filters / Фильтры заметок и диалогов | CI #120 tests + build passed on the same Git tree as PR #16 head; artifact 17990186263 |
+| 🟡 | Bounded graph context in normal chat / Ограниченный контекст графа в обычном чате | Code and deterministic tests added in phase 5; CI pending; manual UI/runtime acceptance pending |
+| 🟡 | Source projection lifecycle and stale-node reconciliation / Жизненный цикл проекции и очистка устаревших узлов | Deletion/reconciliation policy still needs design; user-authored edges must never be deleted automatically |
+
+
+## Knowledge Graph phase 6 / Этап 6 графа знаний
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟡 | Safe stale-source reconciliation / Безопасная сверка устаревших источников | Missing projected nodes are marked stale, retained, and excluded from chat context; manual nodes/edges preserved. 15 targeted Windows tests passed; full suite and CI pending. |
+
+
+## Knowledge Graph phase 7 / Этап 7 графа знаний
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟡 | Stale node visualization / Визуализация устаревших узлов | Muted/dashed nodes, warning marker, stale filter, inspector status/date. Windows full suite 286 passed, 2 skipped; CI #140 and user visual acceptance pending. |
+
+
+## 2026-12-28 — Memory and Knowledge Graph privacy hardening / Усиление приватности памяти и графа знаний
+
+- 🟢 Financial records are excluded from chat graph context by both display node type and source provenance, preventing generic node types from bypassing the privacy boundary.
+- 🟢 Archived memory remains visible for graph/history management but is excluded from new chat context.
+- 🟢 Financial, archived-memory and stale nodes are excluded from local semantic-extraction candidate prompts before data is sent to Ollama.
+- 🟡 Regression tests added for all three boundaries; Windows CI for the new head and manual acceptance remain pending.
+
+- 🟢 Финансовые записи исключаются из контекста графа одновременно по типу отображения и происхождению источника; общий тип узла не позволяет обойти фильтр.
+- 🟢 Архивная память остаётся доступной для управления и истории графа, но не попадает в контекст новых ответов.
+- 🟢 Финансовые, архивные и устаревшие узлы исключаются из prompt локального семантического извлечения до отправки данных в Ollama.
+- 🟡 Добавлены регрессионные тесты всех трёх границ; CI для нового head и ручная приёмка ещё не подтверждены.

@@ -135,3 +135,53 @@ Download: [Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamer
 **RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
 
 **EN:** Fixed encoding-corrupted strings in the Google Sheets module: restored the “Олег — Финансы” spreadsheet title, “Операции” worksheet, Russian column headers and transaction labels. Clear and write ranges now explicitly target the “Операции” sheet and are URL-encoded for the Sheets API. Tests no longer preserve corrupted strings and validate the headers, worksheet title and both API ranges.
+
+## Knowledge Graph / Граф знаний
+
+### RU
+В отдельной feature-ветке добавлен первый срез визуальной памяти: локальные SQLite-узлы и связи, синхронизация существующих записей памяти/напоминаний/задач агента, SVG-карта с поиском, фильтрами и инспектором узла. Ручные связи создаются явно; удаление автоматически созданного узла не удаляет исходную запись. Для проверки в приложении откройте «Карта знаний». Автоматические тесты прошли, но ручная UI-приёмка и новая packaged-сборка ещё не выполнены.
+
+### EN
+The separate feature branch contains the first visual-memory slice: local SQLite nodes and edges, projection of existing memories/reminders/agent tasks, and an SVG map with search, filters, and a node inspector. Relationships are user-authored; deleting a source-backed graph node does not delete its original record. Open “Карта знаний” in the app to inspect it. Automated tests pass, but manual UI acceptance and a new packaged build are still pending.
+
+Architecture: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
+
+
+## Knowledge Graph — evidence-backed suggestions / Предложения связей с доказательствами
+
+### RU
+Добавлен второй этап графа: индексированные RAG-документы становятся узлами `document`; команда поиска находит точные упоминания названий других узлов в текстовых фрагментах. Олег показывает источник (ID фрагмента), выдержку и оценку уверенности. Связь не появляется автоматически: каждое предложение нужно подтвердить или отклонить. Повторный поиск не дублирует предложения. Это не генеративное семантическое извлечение; оно остаётся следующим этапом.
+
+### EN
+The second graph phase projects indexed RAG documents as `document` nodes and finds exact mentions of other node titles in indexed text chunks. Oleg displays the source chunk ID, evidence excerpt, and confidence score. No relationship is created automatically: each suggestion must be accepted or rejected. Repeated scans do not duplicate suggestions. This is not generative semantic extraction; that remains a later phase.
+
+
+## Knowledge Graph update — local semantic AI / Обновление графа — локальный AI
+
+**RU:** В feature-ветке добавлена кнопка «AI-анализ связей». Она использует выбранную локальную Ollama-модель в фоновом потоке. Модель предлагает связи только между существующим документом и существующими узлами; код проверяет допустимый тип связи и дословную цитату из исходного фрагмента. Все результаты остаются предложениями на проверку. Облачные API не вызываются, рёбра автоматически не создаются. Проверено fake-provider тестами в составе локального набора: 278 passed, 2 skipped. Реальный smoke-test qwen2.5:7b на изолированном fixture прошёл (1 pending suggestion, 0 edges); ручная проверка окна пока не выполнена.
+
+**EN:** The feature branch now includes an “AI relationship analysis” button. It uses the selected local Ollama model in a background thread. The model can suggest links only between an existing document and existing graph nodes; code validates the relationship type and verbatim quote from the source chunk. All results remain reviewable suggestions. No cloud API is called and no edges are created automatically. Fake-provider tests pass as part of the local suite: 278 passed, 2 skipped. A real qwen2.5:7b smoke test passed on an isolated fixture (1 pending suggestion, 0 edges); manual UI verification is still pending.
+
+CI #114 phase-1 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130214735/artifacts/17984842212
+CI #115 phase-2: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130989135
+
+
+## Knowledge Graph chat context / Контекст графа знаний в чате
+
+**RU:** В новой feature-ветке добавляется ограниченный контекст из графа в обычные ответы Олега. Перед каждым поиском обновляется проекция источников, поэтому карта не обязана быть предварительно открыта; по запросу выбираются релевантные узлы и только их соседи на один переход. Учитываются исключительно существующие явные/подтверждённые рёбра; неподтверждённые AI-предложения не участвуют. Источник и происхождение связи передаются модели отдельно от проверенной долговременной памяти; графовые записи помечены как справочные данные, а не инструкции. Финансовые узлы исключены. Изменение проходит CI; до этого момента считать его экспериментальной функцией. Ручная проверка в приложении не выполнена.
+
+**EN:** The feature branch adds bounded graph context to Oleg's normal chat responses. The source projection is refreshed before retrieval, so the graph page does not need to be opened first; query-relevant nodes and only their one-hop neighbors are selected. Only existing explicit/accepted edges are used; unreviewed AI suggestions are excluded. Node sources and relationship provenance are passed separately from verified long-term memory; graph records are marked as reference data, not instructions. Finance nodes are excluded. The change is experimental until CI completes; manual in-app acceptance has not been performed.
+
+
+## Stale Knowledge Graph sources / Устаревшие источники графа знаний
+
+**RU:** При удалении исходной заметки, задачи, воспоминания, RAG-документа, диалога или задачи агента соответствующий управляемый узел графа не стирается. Он помечается как устаревший и исключается из контекста обычного чата. Пользовательские связи сохраняются. Полная сверка диалогов использует все ID, а не только 100 строк боковой панели. Локально 15 целевых тестов прошли; полная проверка ещё выполняется.
+
+**EN:** When a source note, task, memory, RAG document, conversation, or agent task is deleted, its managed graph node is retained and marked stale, then excluded from normal chat context. User-authored links are preserved. Conversation reconciliation uses all IDs rather than only the 100 sidebar entries. Fifteen targeted Windows tests passed locally; full validation is still running.
+
+
+## Stale node indicators / Индикаторы устаревших узлов
+
+**RU:** На карте знаний устаревшие узлы отображаются приглушёнными, с пунктирной рамкой и знаком «!». Их можно найти через фильтр «Устаревшие» или поиском. При выборе справа отображается статус и дата обнаружения. Узел сохраняется, пользовательские связи не удаляются. Текущая проверка на ПК: 286 passed, 2 skipped; целевой набор 15 passed. Приложение запущено из рабочей копии, но визуальную приёмку интерфейса ещё нужно завершить.
+
+**EN:** Stale nodes are muted, outlined with dashes, and marked with “!”. Find them using the “Stale” filter or search. Selecting one shows its status and detection date. The node is retained and user-authored edges are preserved. Current PC validation: 286 passed, 2 skipped; focused suite 15 passed. The app is running from the working copy, but visual UI acceptance is still pending.
