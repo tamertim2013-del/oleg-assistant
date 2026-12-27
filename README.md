@@ -44,6 +44,7 @@ See:
 - `docs/architecture/engine-manifest-v1.schema.json` — JSON Schema for engine manifests.
 - [Issue #3](https://github.com/tamertim2013-del/oleg-assistant/issues/3) — dev24 source import and verification blocker.
 - `docs/DEV23_CORE_AUDIT_RU_EN.md` — static review of dispatcher lifecycle, shutdown, concurrency and security invariants.
+- `docs/ENGINE_MANAGER_DESIGN_RU_EN.md` — isolated EngineManager lifecycle implementation and integration constraints.
 - [Issue #4](https://github.com/tamertim2013-del/oleg-assistant/issues/4) — dispatcher lifecycle and concurrency hardening.
 
 ## Сборка и проверки / Build and validation
