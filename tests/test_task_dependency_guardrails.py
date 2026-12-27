@@ -137,3 +137,44 @@ def test_prerequisite_cannot_be_cancelled_while_active_dependents_are_waiting(en
     engine.cancel_agent_task(dependent)
     engine.cancel_agent_task(prerequisite)
     assert engine.db.get_agent_task(prerequisite)["status"] == "cancelled"
+
+
+def test_crash_recovery_requires_explicit_ack_and_preserves_dag_and_checkpoint(engine):
+    prerequisite = engine.create_agent_task("Отправить отчёт", idempotency_key="crash-prerequisite")
+    dependent = engine.create_agent_task(
+        "Проверить отправленный отчёт",
+        dependencies=[prerequisite],
+        idempotency_key="crash-dependent",
+    )
+    engine.start_agent_task(prerequisite)
+    engine.save_checkpoint(prerequisite, "before_external_send", {"message_id": "draft-42"})
+
+    recovered = engine.db.recover_interrupted_agent_tasks()
+
+    assert recovered == [prerequisite]
+    task = engine.db.get_agent_task(prerequisite)
+    assert task["status"] == "scheduled"
+    assert engine.db.get_agent_task_payload(prerequisite)["recovery_required"] is True
+    assert engine.db.get_task_dependencies(dependent) == [prerequisite]
+    assert engine.db.get_task_checkpoints(prerequisite)[0]["data"] == {
+        "message_id": "draft-42"
+    }
+    assert engine.db.get_agent_task(dependent)["status"] == "waiting_dependency"
+
+    with pytest.raises(ValueError, match="явно подтвердите безопасное возобновление"):
+        engine.start_agent_task(prerequisite)
+
+    engine.acknowledge_recovered_agent_task(prerequisite)
+    assert "recovery_required" not in engine.db.get_agent_task_payload(prerequisite)
+    engine.start_agent_task(prerequisite)
+    assert engine.db.get_agent_task(prerequisite)["status"] == "running"
+
+
+def test_recovery_acknowledgement_is_required_only_for_interrupted_tasks(engine):
+    task_id = engine.create_agent_task("Обычная задача", idempotency_key="normal-task")
+
+    with pytest.raises(ValueError, match="нет ожидающего подтверждения"):
+        engine.acknowledge_recovered_agent_task(task_id)
+
+    engine.start_agent_task(task_id)
+    assert engine.db.get_agent_task(task_id)["status"] == "running"
