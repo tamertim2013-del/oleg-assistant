@@ -71,7 +71,7 @@
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟢 | Tasks/reminders CRUD foundation and tests / Основа CRUD задач и напоминаний | Included in MVP branch |
-| 🟡 | Verify timezone correctness, notifications and Kanban UX on target PC / Проверить часовые пояса, уведомления и Kanban на целевом ПК | Manual Windows acceptance pending |
+| 🟡 | Reminder/timezone workstream: normalize new timestamps to UTC and compare legacy offset timestamps as instants; verify notifications and Kanban UX / Поток напоминаний и часовых поясов: новые даты нормализуются в UTC, старые даты с offset сравниваются как моменты времени; проверить уведомления и Kanban | Implementation + regression tests added on `fix/reminder-timezone-normalization`; CI and manual Windows acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
 | 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional RHVoice SAPI5 → Piper TTS / Упаковка голоса: GigaAM v4, Whisper Small, RHVoice SAPI5 → Piper | 251 local tests pass; real Piper audio + Whisper alignment produced H.264/AAC MP4 and UTF-8 SRT; RHVoice UAC was cancelled, so RHVoice installation and RHVoice-specific playback remain pending |
