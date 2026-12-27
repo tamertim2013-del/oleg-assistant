@@ -15,12 +15,12 @@
 
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
-| 🟢 | Windows CI: Python 3.12, compileall, JS syntax, whitespace and full pytest / Windows CI и полный набор тестов | DEV28 run: [52058776660](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52058776660), 235 tests passed |
+| 🟢 | Windows CI: Python 3.12, compileall, JS syntax, whitespace and full pytest / Windows CI и полный набор тестов | DEV28 run [#63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015): **237 tests passed** in 32.93s; compileall, JS syntax and diff check passed |
 | 🟢 | Build Windows one-folder feature candidate / Сборка Windows-кандидата | Same run completed; artifact [17954983640](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52058776660/artifacts/17954983640) |
 | 🟢 | Verify DeskDive release download with pinned SHA-256 / Проверка скачивания DeskDive по SHA-256 | Verified in DEV28 build job |
-| 🟡 | Re-run CI after the latest MCP smoke-test and test commits / Повторно прогнать CI после последних изменений MCP | Commits `755ebb4` and `1dda50c` are newer than the recorded successful run |
-| 🟡 | Frozen EXE startup smoke test / Проверка запуска собранного EXE | Added to DEV28 workflow in `755ebb4`; must pass in a new CI run |
-| 🟡 | Real DeskDive MCP initialize + tools/list smoke test / Реальный MCP handshake и обнаружение инструментов DeskDive | Added to DEV28 workflow in `755ebb4`; must pass in a new CI run |
+| 🟢 | Re-run CI after the latest MCP test commit / Повторно прогнать CI после последних тестов MCP | Run [#63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015), test job passed; 237 tests passed |
+| 🟡 | Frozen EXE startup smoke test / Проверка запуска собранного EXE | Included in run [#63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015); build job is still running, result pending |
+| 🟡 | Real DeskDive MCP initialize + tools/list smoke test / Реальный MCP handshake и обнаружение инструментов DeskDive | DeskDive v0.5.2 download/hash verification passed in run #63; MCP initialize/tools/list step is still pending |
 | 🟡 | Collect startup logs, verify UI readiness and graceful shutdown / Сбор логов, готовность UI и корректное завершение | Current 15-second process-liveness check is intentionally not a UI-ready or graceful-close test |
 
 ## 2. Core architecture and safety / Архитектура и безопасность
@@ -42,7 +42,7 @@
 | 🟢 | MCP stdio transport and JSON-RPC handshake implementation / Реализация MCP stdio и JSON-RPC handshake | `app/core/mcp_stdio.py` |
 | 🟢 | DeskDive adapter, allow-list and authorization requirement for `desktop_act` / Адаптер DeskDive, allow-list и обязательное разрешение для `desktop_act` | `app/skills/desktop_agent/deskdive_engine.py` |
 | 🟢 | DeskDive v0.5.2 pinned download and hash verification / Закреплённая версия DeskDive и проверка хеша | DEV28 Windows build job |
-| 🟡 | New fake-server tests for handshake, discovery, calls and authorization / Новые тесты handshake, обнаружения, вызовов и авторизации | Added in `1dda50c`; new CI result pending |
+| 🟢 | New fake-server tests for handshake, discovery, calls and authorization / Новые тесты handshake, обнаружения, вызовов и авторизации | Included in run [#63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015); full suite passed, 237 tests |
 | 🟡 | Actual binary screenshot and semantic UI-tree observation / Скриншот и semantic UI tree реального бинарного файла | Not yet verified |
 | 🟡 | Image-to-vision forwarding / Передача изображения в vision-модель | Intentionally not implemented |
 | 🟡 | Confirm/act/verify workflow and physical-intervention stop / Цикл подтверждение-действие-проверка и остановка при вмешательстве пользователя | Real desktop E2E pending |
@@ -106,6 +106,6 @@ The full MVP is achieved only when the required Windows capabilities are integra
 
 ## CI rerun note / Примечание о повторном запуске CI
 
-**2026-12-27 verification update / Обновление проверки:** the workflow runs associated with commits `755ebb4` and `1dda50c` were created but cancelled during dependency setup (before compilation, pytest, DeskDive MCP smoke test, or frozen EXE startup smoke test). These cancellations are not passing results and are not product failures. The new MCP fake-server tests and the two real Windows smoke checks remain 🟡 until a complete run finishes.
+**2026-12-27 verification update / Обновление проверки:** earlier attempts were cancelled during dependency setup. A retry is now running as [Windows CI run #63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015). The test job completed successfully: **237 passed in 32.93s**; compileall, JavaScript syntax and diff whitespace checks also passed. DeskDive v0.5.2 download and SHA-256 verification passed. The build job is still in progress; real MCP initialize/tools/list and frozen EXE startup checks have not yet reported results.
 
-**Обновление проверки 2026-12-27:** запуски workflow для коммитов `755ebb4` и `1dda50c` были созданы, но отменены на этапе установки зависимостей — до компиляции, pytest, проверки DeskDive MCP и запуска замороженного EXE. Отмена не является ни успешным результатом, ни ошибкой продукта. Новые MCP-тесты и две реальные Windows smoke-проверки остаются 🟡 до завершения полного запуска.
+**Обновление проверки 2026-12-27:** предыдущие попытки были отменены на этапе установки зависимостей. Повторный запуск — [Windows CI №63](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52060458015). Этап тестирования успешно завершён: **237 тестов пройдены за 32,93 с**; compileall, проверка JavaScript и diff whitespace также прошли. Скачивание DeskDive v0.5.2 и проверка SHA-256 успешны. Сборка ещё выполняется; результаты реального MCP initialize/tools/list и запуска EXE пока не получены.
