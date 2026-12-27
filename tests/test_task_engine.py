@@ -344,3 +344,41 @@ def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(tmp_pat
     assert delivered == recovery_order
     assert attempts[recovery_order[0]] == 1
     assert attempts[recovery_order[1]] == 2
+
+def test_crash_recovery_requires_explicit_ack_and_preserves_checkpoint(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Отправить отчёт", idempotency_key="crash-recovery-ack")
+    engine.start_agent_task(task_id)
+    engine.save_checkpoint(task_id, "before_external_send", {"message_id": "draft-42"})
+
+    recovered = db.recover_interrupted_agent_tasks()
+
+    assert recovered == [task_id]
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
+    assert db.get_agent_task_payload(task_id)["recovery_required"] is True
+    assert db.get_task_checkpoints(task_id)[0]["data"] == {"message_id": "draft-42"}
+
+    with pytest.raises(ValueError, match="явно подтвердите безопасное возобновление"):
+        engine.start_agent_task(task_id)
+
+    engine.acknowledge_recovered_agent_task(task_id)
+    acknowledged_payload = db.get_agent_task_payload(task_id)
+    assert "recovery_required" not in acknowledged_payload
+    assert acknowledged_payload["recovery_acknowledged_at"]
+    assert acknowledged_payload["recovery_acknowledgement"] == "operator_confirmed_external_effects_review"
+
+    engine.start_agent_task(task_id)
+    assert db.get_agent_task(task_id)["status"] == "running"
+
+
+def test_recovery_acknowledgement_is_required_only_for_interrupted_tasks(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Обычная задача", idempotency_key="normal-task-recovery-ack")
+
+    with pytest.raises(ValueError, match="нет ожидающего подтверждения"):
+        engine.acknowledge_recovered_agent_task(task_id)
+
+    engine.start_agent_task(task_id)
+    assert db.get_agent_task(task_id)["status"] == "running"
