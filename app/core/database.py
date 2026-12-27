@@ -775,16 +775,78 @@ class Database:
         ]
 
     def recover_interrupted_agent_tasks(self) -> list[str]:
-        """Помечает незаконченные при закрытии задачи как запланированные, без автоповтора действий."""
+        """Переводит прерванные задачи в scheduled, блокируя повторный запуск до сверки."""
+        note = "Приложение было закрыто во время выполнения; проверьте внешние эффекты перед возобновлением."
+        recovered: list[str] = []
         with self.connection() as conn:
-            rows = conn.execute("SELECT id FROM agent_tasks WHERE status='running'").fetchall()
-            ids = [row["id"] for row in rows]
-            if ids:
-                conn.execute(
-                    "UPDATE agent_tasks SET status='scheduled',updated_at=?,error_message=? WHERE status='running'",
-                    (self.now(), "Приложение было закрыто во время выполнения; требуется безопасное возобновление."),
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='running'"
+            ).fetchall()
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                payload["recovery_required"] = True
+                cursor = conn.execute(
+                    """UPDATE agent_tasks
+                       SET status='scheduled',updated_at=?,error_message=?,payload_json=?
+                       WHERE id=? AND status='running'""",
+                    (self.now(), note, json.dumps(payload, ensure_ascii=False), row["id"]),
                 )
-        return ids
+                if cursor.rowcount == 1:
+                    recovered.append(row["id"])
+        return recovered
+
+    def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
+        """Снимает блокировку только после явной сверки возможных внешних эффектов."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict) or not payload.get("recovery_required"):
+                return False
+            payload.pop("recovery_required", None)
+            now = self.now()
+            payload["recovery_acknowledged_at"] = now
+            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), now, task_id),
+            )
+            return cursor.rowcount == 1
+
+    def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
+        """Снимает блокировку только после явной сверки возможных внешних эффектов."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict) or not payload.get("recovery_required"):
+                return False
+            payload.pop("recovery_required", None)
+            now = self.now()
+            payload["recovery_acknowledged_at"] = now
+            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), now, task_id),
+            )
+            return cursor.rowcount == 1
 
     # ------------------------------------------------------------------
     # События и настройки
