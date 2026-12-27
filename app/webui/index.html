@@ -264,6 +264,18 @@
   </div>
 </div>
 
+<dialog class="reminder-dialog" id="reminderDialog" aria-labelledby="reminderDialogTitle">
+  <form class="reminder-form" id="reminderForm">
+    <div class="reminder-dialog-heading"><h2 id="reminderDialogTitle">Новое напоминание</h2><button class="secondary-action" type="button" id="reminderCancelBtn" aria-label="Закрыть форму">×</button></div>
+    <input type="hidden" id="reminderId">
+    <label for="reminderTitle">Что напомнить?</label>
+    <input id="reminderTitle" type="text" maxlength="200" required autocomplete="off" placeholder="Например, позвонить клиенту">
+    <label for="reminderDueAt">Дата и время (по местному времени)</label>
+    <input id="reminderDueAt" type="datetime-local">
+    <p class="reminder-form-hint">Оставь дату пустой, если напоминание не привязано ко времени.</p>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="reminderCancelBtnSecondary" onclick="document.getElementById('reminderDialog').close()">Отмена</button><button class="primary-action" type="submit">Сохранить</button></div>
+  </form>
+</dialog>
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 </body>
 </html>
