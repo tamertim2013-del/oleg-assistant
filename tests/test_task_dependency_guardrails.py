@@ -89,3 +89,15 @@ def test_legacy_naive_retry_timestamp_uses_local_timezone(engine):
     engine.db.update_agent_task(task_id, "scheduled", next_retry_at=past_local.isoformat())
     engine.start_agent_task(task_id)
     assert engine.db.get_agent_task(task_id)["status"] == "running"
+
+
+def test_cancelled_task_cannot_be_added_as_a_dependency(engine):
+    cancelled = engine.create_agent_task("Отменённая задача", idempotency_key="cancelled-parent")
+    child = engine.create_agent_task("Зависимая задача", idempotency_key="child-of-cancelled")
+    engine.cancel_agent_task(cancelled)
+
+    with pytest.raises(ValueError, match="отменённой задачи"):
+        engine.add_task_dependency(child, cancelled)
+
+    assert engine.db.get_task_dependencies(child) == []
+    assert engine.db.get_agent_task(child)["status"] == "created"
