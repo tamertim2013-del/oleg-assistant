@@ -52,9 +52,18 @@ class SemanticKnowledgeExtractor:
 
         nodes = self.db.list_knowledge_nodes()
         documents = {str(n["source_id"]): n for n in nodes if n["source_type"] == "rag_document"}
+        excluded_types = {"finance", "finance_transaction", "transaction", "financial_record"}
         targets = [
             n for n in nodes
-            if n["source_type"] != "rag_document" and str(n.get("title") or "").strip()
+            if n["source_type"] != "rag_document"
+            and str(n.get("source_type") or "").lower() not in excluded_types
+            and str(n.get("node_type") or "").lower() not in excluded_types
+            and (n.get("metadata") or {}).get("projection_status") != "stale"
+            and not (
+                str(n.get("source_type") or "").lower() == "memory"
+                and bool((n.get("metadata") or {}).get("archived"))
+            )
+            and str(n.get("title") or "").strip()
         ][:MAX_TARGET_NODES]
         target_by_id = {str(n["id"]): n for n in targets}
         if not documents or not targets:
