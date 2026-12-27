@@ -110,8 +110,58 @@ jobs:
           python -m pip install -e ".[voice,automation]"
           python -m pip install "pyinstaller>=6.10,<7"
 
+      - name: Verify DeskDive MCP initialize and tool discovery
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
+
+          engine = DeskDiveEngine(
+              Path("tools/deskdive/deskdive.exe"),
+              working_directory=Path.cwd(),
+              request_timeout=20,
+          )
+          try:
+              engine.start()
+              names = {item.get("name") for item in engine.list_tools()}
+              required = {"desktop_observe", "desktop_act", "session_stop"}
+              missing = required - names
+              if missing:
+                  raise SystemExit(f"DeskDive MCP missing required tools: {sorted(missing)}")
+              print("DeskDive MCP initialize/tools/list OK:", sorted(names))
+          finally:
+              engine.stop()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build Windows desktop folder
         run: pyinstaller --noconfirm --clean oleg.spec
+
+      - name: Smoke-test frozen Windows application startup
+        shell: pwsh
+        run: |
+          $exe = Join-Path (Get-Location) "dist/Олег/Олег.exe"
+          if (!(Test-Path -LiteralPath $exe)) { throw "Expected executable not found: $exe" }
+          $process = $null
+          try {
+            $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+            Start-Sleep -Seconds 15
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Олег.exe exited during the 15-second startup smoke test (exit code $($process.ExitCode))."
+            }
+            Write-Host "Олег.exe remained alive for 15 seconds (PID $($process.Id))."
+          }
+          finally {
+            if ($null -ne $process) {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $process.WaitForExit(10000) | Out-Null
+              }
+            }
+          }
 
       - name: Verify executable and create archive with SHA256
         shell: pwsh
