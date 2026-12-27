@@ -864,7 +864,7 @@ class MainWindow(QMainWindow):
             self.stop_speech()
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
         label = "Озвучивание ответов включено" if self.speech_output_enabled else "Озвучивание ответов выключено"
-        self.web_bridge.toastRequested.emit(label, "Голосовые ответы Piper · локально")
+        self.web_bridge.toastRequested.emit(label, "RHVoice SAPI5 · Piper в резерве")
 
     def stop_speech(self) -> None:
         self.speech_output.stop()
