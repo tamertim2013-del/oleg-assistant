@@ -166,6 +166,7 @@ class TaskEngine(QObject):
             self.agent_tasks_changed.emit()
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
         self._transition(task, "running")
+
     def acknowledge_recovered_agent_task(self, task_id: str) -> None:
         """Явное подтверждение оператора после проверки возможных внешних эффектов."""
         task = self._require_task(task_id)
