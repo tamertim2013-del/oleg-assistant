@@ -423,3 +423,26 @@ def test_pending_recovery_notification_survives_restart_before_first_delivery(tm
     assert len(received) == 1
     assert received[0].event_id == first_event_id
     assert db.list_pending_agent_task_recoveries() == []
+
+def test_legacy_recovery_notice_gets_persisted_event_id_and_acknowledges(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Legacy recovery notice", idempotency_key="legacy-recovery-event-id")
+    db.update_agent_task(task_id, "running")
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+
+    payload = db.get_agent_task_payload(task_id)
+    payload.pop("recovery_event_id", None)
+    payload.pop("recovery_event_pending", None)
+    with db.connection() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET payload_json=? WHERE id=?",
+            (json.dumps(payload, ensure_ascii=False), task_id),
+        )
+
+    assert db.list_pending_agent_task_recoveries() == [task_id]
+    repaired = db.get_agent_task_payload(task_id)
+    event_id = repaired["recovery_event_id"]
+    assert event_id.startswith("agent-task-recovered:")
+    assert repaired["recovery_event_pending"] is True
+    assert db.mark_agent_task_recovery_event_delivered(task_id, event_id) is True
+    assert db.list_pending_agent_task_recoveries() == []
