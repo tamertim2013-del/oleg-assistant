@@ -68,6 +68,15 @@ class Database:
                     status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
                     completed_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS reminder_deliveries (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    delivered_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_pending
+                    ON reminder_deliveries(delivered_at, created_at);
                 CREATE TABLE IF NOT EXISTS finance_transactions (
                     id TEXT PRIMARY KEY,
                     kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
@@ -406,35 +415,126 @@ class Database:
             rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC").fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _normalize_task_due_at(value: str | None) -> str | None:
+        """Store reminder instants in UTC so offsets never affect ordering or due checks."""
+        if value is None or not str(value).strip():
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise ValueError("Дата напоминания должна быть корректной датой ISO 8601.") from exc
+        # A timezone-naive value is interpreted in the machine's local timezone.
+        return parsed.astimezone(timezone.utc).isoformat()
+
     def create_task(self, title: str, due_at: str | None) -> str:
         task_id = str(uuid4())
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
             conn.execute("INSERT INTO tasks (id,title,due_at,status,created_at) VALUES (?,?,?,'scheduled',?)",
-                         (task_id, title, due_at, self.now()))
+                         (task_id, title, normalized_due_at, self.now()))
         return task_id
 
     def list_tasks(self) -> list[dict[str, Any]]:
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, due_at"
+                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, created_at DESC"
             ).fetchall()
-        return [dict(row) for row in rows]
+        tasks = [dict(row) for row in rows]
+        def due_key(task: dict[str, Any]) -> tuple[int, datetime]:
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # Preserve visibility of malformed legacy values without breaking the list.
+                return (2, datetime.max.replace(tzinfo=timezone.utc))
+            return (1, datetime.max.replace(tzinfo=timezone.utc)) if due_at is None else (
+                0, datetime.fromisoformat(due_at)
+            )
+        return sorted(tasks, key=lambda task: (
+            0 if task["status"] == "scheduled" else 1,
+            *due_key(task),
+            task["created_at"],
+        ))
 
     def update_task(self, task_id: str, title: str, due_at: str | None) -> None:
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
-            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, due_at, task_id))
+            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, normalized_due_at, task_id))
 
     def delete_task(self, task_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
 
     def get_due_tasks(self, now_iso: str) -> list[dict[str, Any]]:
+        now = datetime.fromisoformat(self._normalize_task_due_at(now_iso) or self.now())
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL AND due_at<=?",
-                (now_iso,),
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL",
+            ).fetchall()
+        due = []
+        for row in rows:
+            task = dict(row)
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # A malformed legacy reminder stays visible but is never fired accidentally.
+                continue
+            if due_at and datetime.fromisoformat(due_at) <= now:
+                due.append(task)
+        return due
+
+    def claim_due_reminders(self, now_iso: str) -> list[dict[str, Any]]:
+        """Atomically complete due reminders and enqueue durable notification deliveries."""
+        normalized_now = self._normalize_task_due_at(now_iso)
+        now = datetime.fromisoformat(normalized_now or self.now())
+        claimed: list[dict[str, Any]] = []
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL"
+            ).fetchall()
+            for row in rows:
+                task = dict(row)
+                try:
+                    due_at = self._normalize_task_due_at(task.get("due_at"))
+                except ValueError:
+                    continue
+                if not due_at or datetime.fromisoformat(due_at) > now:
+                    continue
+                event_id = str(uuid4())
+                created_at = self.now()
+                changed = conn.execute(
+                    "UPDATE tasks SET status='completed', completed_at=? "
+                    "WHERE id=? AND status='scheduled'",
+                    (created_at, task["id"]),
+                ).rowcount
+                if not changed:
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_deliveries "
+                    "(id, task_id, title, created_at, delivered_at) VALUES (?, ?, ?, ?, NULL)",
+                    (event_id, task["id"], task["title"], created_at),
+                )
+                claimed.append({
+                    "id": event_id, "task_id": task["id"], "title": task["title"],
+                    "created_at": created_at, "delivered_at": None,
+                })
+        return claimed
+
+    def list_pending_reminder_deliveries(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminder_deliveries WHERE delivered_at IS NULL "
+                "ORDER BY created_at, id"
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def mark_reminder_delivery_delivered(self, event_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE reminder_deliveries SET delivered_at=? "
+                "WHERE id=? AND delivered_at IS NULL",
+                (self.now(), event_id),
+            )
 
     def complete_task(self, task_id: str) -> None:
         with self.connection() as conn:
@@ -675,16 +775,96 @@ class Database:
         ]
 
     def recover_interrupted_agent_tasks(self) -> list[str]:
-        """Помечает незаконченные при закрытии задачи как запланированные, без автоповтора действий."""
+        """Переводит прерванные задачи в scheduled, блокируя повторный запуск до сверки."""
+        note = "Приложение было закрыто во время выполнения; проверьте внешние эффекты перед возобновлением."
+        recovered: list[str] = []
         with self.connection() as conn:
-            rows = conn.execute("SELECT id FROM agent_tasks WHERE status='running'").fetchall()
-            ids = [row["id"] for row in rows]
-            if ids:
-                conn.execute(
-                    "UPDATE agent_tasks SET status='scheduled',updated_at=?,error_message=? WHERE status='running'",
-                    (self.now(), "Приложение было закрыто во время выполнения; требуется безопасное возобновление."),
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='running'"
+            ).fetchall()
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                payload["recovery_required"] = True
+                payload["recovery_event_id"] = f"agent-task-recovered:{row['id']}:{uuid4()}"
+                payload["recovery_event_pending"] = True
+                cursor = conn.execute(
+                    """UPDATE agent_tasks
+                       SET status='scheduled',updated_at=?,error_message=?,payload_json=?
+                       WHERE id=? AND status='running'""",
+                    (self.now(), note, json.dumps(payload, ensure_ascii=False), row["id"]),
                 )
-        return ids
+                if cursor.rowcount == 1:
+                    recovered.append(row["id"])
+        return recovered
+
+    def list_pending_agent_task_recoveries(self) -> list[str]:
+        """Return crash-recovered tasks whose recovery notification is still pending."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
+            ).fetchall()
+        pending = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if isinstance(payload, dict) and payload.get("recovery_required") and payload.get("recovery_event_pending", True):
+                pending.append(row["id"])
+        return pending
+
+    def mark_agent_task_recovery_event_delivered(self, task_id: str, event_id: str) -> bool:
+        """Mark a recovery notification delivered only if its persisted event ID still matches."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if (not isinstance(payload, dict) or not payload.get("recovery_required")
+                    or payload.get("recovery_event_id") != event_id):
+                return False
+            payload["recovery_event_pending"] = False
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+            )
+            return cursor.rowcount == 1
+
+    def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
+        """Снимает блокировку только после явной сверки возможных внешних эффектов."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict) or not payload.get("recovery_required"):
+                return False
+            payload.pop("recovery_required", None)
+            payload.pop("recovery_event_id", None)
+            payload.pop("recovery_event_pending", None)
+            now = self.now()
+            payload["recovery_acknowledged_at"] = now
+            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), now, task_id),
+            )
+            return cursor.rowcount == 1
 
     # ------------------------------------------------------------------
     # События и настройки

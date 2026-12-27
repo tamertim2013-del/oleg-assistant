@@ -229,7 +229,9 @@ class AgentTasksPage(QWidget):
         self.fail_button.clicked.connect(self.fail_selected)
         self.cancel_button = QPushButton("Отменить")
         self.cancel_button.clicked.connect(self.cancel_selected)
-        for button in (self.start_button, self.complete_button, self.fail_button, self.cancel_button):
+        self.recovery_button = QPushButton("Подтвердить безопасное возобновление")
+        self.recovery_button.clicked.connect(self.acknowledge_recovery_selected)
+        for button in (self.start_button, self.complete_button, self.fail_button, self.cancel_button, self.recovery_button):
             actions.addWidget(button)
         layout.addLayout(actions)
         self.engine.agent_tasks_changed.connect(self.refresh)
@@ -251,6 +253,11 @@ class AgentTasksPage(QWidget):
             label = f"{status}  ·  {task['title']}  ·  приоритет: {priority}"
             if task["next_retry_at"]:
                 label += f"\nПовтор после: {format_local_datetime(task['next_retry_at'])} (местное время)"
+            payload = self.db.get_agent_task_payload(task["id"])
+            if payload.get("recovery_required"):
+                checkpoints = self.db.get_task_checkpoints(task["id"])
+                checkpoint_names = ", ".join(item["key"] for item in checkpoints) or "нет сохранённых"
+                label += f"\n⚠ Требуется сверка внешних действий. Контрольные точки: {checkpoint_names}"
             if task["error_message"]:
                 label += f"\nПоследняя ошибка: {task['error_message'][:180]}"
             item = QListWidgetItem(label)
@@ -263,7 +270,14 @@ class AgentTasksPage(QWidget):
     def update_buttons(self, *_args) -> None:
         task = self._selected_task()
         status = task["status"] if task else ""
-        self.start_button.setEnabled(bool(task) and status in {"created", "scheduled", "failed", "waiting_resource", "waiting_approval", "waiting_dependency"})
+        recovery_required = bool(
+            task and self.db.get_agent_task_payload(task["id"]).get("recovery_required")
+        )
+        self.start_button.setEnabled(
+            bool(task) and not recovery_required
+            and status in {"created", "scheduled", "failed", "waiting_resource", "waiting_approval", "waiting_dependency"}
+        )
+        self.recovery_button.setEnabled(recovery_required)
         self.complete_button.setEnabled(bool(task) and status == "running")
         self.fail_button.setEnabled(bool(task) and status == "running")
         self.cancel_button.setEnabled(bool(task) and status not in {"completed", "cancelled"})
@@ -324,6 +338,30 @@ class AgentTasksPage(QWidget):
 
     def cancel_selected(self) -> None:
         self._run_action(self.engine.cancel_agent_task)
+
+    def acknowledge_recovery_selected(self) -> None:
+        task = self._selected_task()
+        if not task or not self.db.get_agent_task_payload(task["id"]).get("recovery_required"):
+            return
+        checkpoints = self.db.get_task_checkpoints(task["id"])
+        checkpoint_details = "\n".join(
+            f"- {item['key']}: {json.dumps(item['data'], ensure_ascii=False)[:500]}"
+            for item in checkpoints
+        ) or "Сохранённых контрольных точек нет."
+        answer = QMessageBox.question(
+            self,
+            "Безопасное возобновление задачи",
+            "Контрольные точки:\n"
+            + checkpoint_details
+            + "\n\nПеред подтверждением сверьте эти данные и внешние эффекты: "
+            "письмо могло быть отправлено, файл — сохранён, публикация — выполнена. "
+            "Подтверждение снимает защитную блокировку, но само действие не повторяет. "
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._run_action(self.engine.acknowledge_recovered_agent_task)
 
 
 class ActivityLogPage(QWidget):

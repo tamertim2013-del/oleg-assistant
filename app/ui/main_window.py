@@ -460,6 +460,8 @@ class MainWindow(QMainWindow):
         self._shortcut_search.activated.connect(self.toggle_search)
         self._shortcut_voice = QShortcut(QKeySequence("Ctrl+Shift+V"), self)
         self._shortcut_voice.activated.connect(self.open_voice_mode)
+        # Start only after the notification receiver, tray and window shortcuts are ready.
+        self.task_engine.start()
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
@@ -1493,14 +1495,22 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_data()
 
     def create_reminder_from_ui(self, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.create_task(title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось создать напоминание", str(exc))
 
     def edit_reminder_from_ui(self, task_id: str, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.update_task(task_id, title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить напоминание", str(exc))
 
     def delete_reminder_from_ui(self, task_id: str) -> None:
         self.db.delete_task(task_id)
@@ -1651,4 +1661,5 @@ class MainWindow(QMainWindow):
                 )
                 event.ignore()
                 return
+        self.task_engine.stop()
         event.accept()
