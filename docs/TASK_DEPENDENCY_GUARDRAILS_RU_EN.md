@@ -14,7 +14,7 @@
 - Перед подтверждением оператор должен сверить checkpoints и возможные внешние эффекты (например, отправленное письмо или опубликованный материал). Подтверждение не выполняет действие — оно только снимает защитную блокировку; время и тип подтверждения сохраняются в payload задачи.
 - Checkpoints, payload, retry metadata и связи DAG сохраняются при восстановлении. Зависимые задачи остаются в `waiting_dependency`, пока prerequisite не будет завершена.
 - Планировщик напоминаний не запускается в конструкторе: хост подключает обработчики уведомлений, затем вызывает `start()`; `stop()` безопасен и идемпотентен.
-- События `agent_task.recovered` также откладываются до `start()`, чтобы не потерять уведомления до подключения подписчиков.
+- События `agent_task.recovered` также откладываются до `start()`, чтобы не потерять уведомления до подключения подписчиков; при ошибке обработчика `start()` можно безопасно повторить.
 
 ## EN
 
@@ -30,7 +30,7 @@
 - Before acknowledging, the operator must inspect checkpoints and reconcile possible external side effects (for example, an email that may already have been sent). Acknowledgement does not execute the action; it only removes the safety gate. Its timestamp and confirmation type are retained in the task payload.
 - Checkpoints, payload, retry metadata, and DAG edges are preserved during recovery. Dependents remain in `waiting_dependency` until the prerequisite is completed.
 - The reminder scheduler does not start in the constructor: the host connects notification handlers first, then calls `start()`; `stop()` is safe and idempotent.
-- `agent_task.recovered` events are also deferred until `start()` so notifications are not lost before subscribers connect.
+- `agent_task.recovered` events are also deferred until `start()` so notifications are not lost before subscribers connect; if a handler fails, `start()` can be retried safely.
 
 ## Validation / Проверки
 
