@@ -13,7 +13,7 @@
 4. Если RHVoice не установлен, PowerShell/SAPI5 недоступен или синтез завершается ошибкой, Олег переключается на уже предусмотренный Piper Dmitri.
 5. Переключатель озвучки и остановка воспроизведения остаются частью существующего UI.
 
-RHVoice используется как независимо установленный SAPI5-провайдер и запускается отдельным процессом. Мы не копируем его runtime в репозиторий и не связываем его с Олегом. Лицензия проекта неоднородна: README помечает репозиторий GPL-2.0, а официальный License.md указывает LGPL-2.1+ для основной библиотеки и GPL-3.0+ для комбинации с MAGE. Лицензии голосовых пакетов отличаются; например, голоса RHVoice Lab распространяются по CC BY-NC-ND 4.0. Поэтому не встраивать и не распространять runtime/голоса вместе с Олегом без отдельной проверки лицензии конкретного компонента и сценария использования.
+RHVoice используется как независимо установленный SAPI5-провайдер и запускается отдельным процессом. Мы не копируем его runtime в репозиторий и не связываем его с Олегом. Лицензия проекта неоднородна: README помечает репозиторий GPL-2.0, а официальный License.md указывает LGPL-2.1+ для основной библиотеки и GPL-3.0+ для комбинации с MAGE. Лицензии голосовых пакетов отличаются; например, голоса RHVoice Lab распространяются по CC BY-NC-ND 4.0. Поэтому не встраивать и не распространять runtime/голоса вместе с Олегом без отдельной проверки лицензии конкретного компонента и сценария использования. Сам RHVoice использует статистический параметрический синтез: разработчики отмечают хорошую разборчивость, но меньшую естественность по сравнению с синтезом, склеивающим фрагменты записанной речи. Это лёгкий автономный вариант, а не прямой аналог качества ElevenLabs; качество нужно сравнить на слух.
 
 ### Установка на Windows
 
@@ -46,7 +46,7 @@ A local Windows SAPI5 speech-output adapter is added:
 4. If RHVoice, PowerShell or SAPI5 is unavailable, or synthesis fails, Oleg falls back to the existing Piper Dmitri backend.
 5. The existing speech-output toggle and stop behavior remain in place.
 
-RHVoice is consumed as an independently installed SAPI5 provider in a separate process. Its runtime is not copied into this repository or linked into Oleg. Licensing is layered: the repository README labels the project GPL-2.0, while the official License.md describes the core library as LGPL-2.1+ and the MAGE combination as GPL-3.0+. Voice-pack licenses differ; for example, RHVoice Lab voices are CC BY-NC-ND 4.0. Do not bundle or redistribute runtime/voices with Oleg without reviewing the exact component license and use case.
+RHVoice is consumed as an independently installed SAPI5 provider in a separate process. Its runtime is not copied into this repository or linked into Oleg. Licensing is layered: the repository README labels the project GPL-2.0, while the official License.md describes the core library as LGPL-2.1+ and the MAGE combination as GPL-3.0+. Voice-pack licenses differ; for example, RHVoice Lab voices are CC BY-NC-ND 4.0. Do not bundle or redistribute runtime/voices with Oleg without reviewing the exact component license and use case. RHVoice uses statistical parametric synthesis: the project describes its voices as intelligible but less natural than synthesizers that concatenate recorded speech segments. Treat it as a lightweight offline option, not an ElevenLabs-quality clone; compare the actual output by listening on the target PC.
 
 ### Windows setup
 
@@ -59,7 +59,7 @@ RHVoice is consumed as an independently installed SAPI5 provider in a separate p
 ### Boundaries and security
 
 - SAPI5/COM is Windows-only.
-- PowerShell is started with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand`. The script is fixed; user text is passed separately as JSON on stdin. No `shell=True`, arbitrary commands or remote code.
+- PowerShell is started with `-NoProfile -NonInteractive -EncodedCommand`. UTF-8 is explicitly configured for stdin/stdout; the fixed script receives user text separately as JSON on stdin. No `shell=True`, arbitrary commands or remote code.
 - Synthesis is bounded by a 180-second timeout; stop() attempts to terminate the active process and stop playback.
 - Audio is stored in a temporary directory and removed after the utterance.
 - RHVoice is the primary candidate; Piper is the fallback. An installed voice does not prove correct Russian pronunciation on a specific machine.
@@ -68,3 +68,10 @@ RHVoice is consumed as an independently installed SAPI5 provider in a separate p
 ### GitHub validation
 
 Isolated tests cover RHVoice selection, Piper fallback, non-Windows fallback, safe text transport and the WAV playback seam. They use mocks and do **not** prove RHVoice is installed or that real audio playback works.
+
+
+## Sources / Источники
+
+- [RHVoice official repository and synthesis/platform overview](https://github.com/RHVoice/RHVoice)
+- [Official Windows SAPI5 binaries and Russian voice list](https://github.com/RHVoice/RHVoice/blob/master/doc/ru/Binaries.md)
+- [Official licensing details](https://github.com/RHVoice/RHVoice/blob/master/doc/en/License.md)
