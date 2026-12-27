@@ -151,6 +151,20 @@ class TaskEngine(QObject):
 
     def cancel_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
+        # Do not strand queued/runnable dependents behind a prerequisite that
+        # can never complete. Resolve downstream tasks first, then cancel this one.
+        active_dependents = [
+            dependent for dependent in self.db.list_agent_tasks()
+            if task_id in self.db.get_task_dependencies(dependent["id"])
+            and dependent["status"] not in {"completed", "cancelled"}
+        ]
+        if active_dependents:
+            titles = ", ".join(item["title"] for item in active_dependents[:3])
+            suffix = "…" if len(active_dependents) > 3 else ""
+            raise ValueError(
+                "Нельзя отменить задачу: сначала завершите или отмените зависимые задачи "
+                f"({titles}{suffix})."
+            )
         self._transition(task, "cancelled")
 
     def set_waiting_approval(self, task_id: str) -> None:
