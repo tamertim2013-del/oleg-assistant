@@ -203,3 +203,28 @@ def test_source_reconciliation_does_not_mark_conversations_outside_sidebar_limit
     db.mark_stale_knowledge_nodes("conversation", db.list_all_conversation_ids())
     refreshed = next(node for node in db.list_knowledge_nodes() if node["id"] == old_node["id"])
     assert refreshed["metadata"].get("projection_status") != "stale"
+
+def test_reappearing_projected_source_clears_stale_state(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_note("Recoverable note", "Original source content")
+    note_id = db.list_notes()[0]["id"]
+    graph = KnowledgeGraphManager(db)
+    graph.sync_sources()
+
+    projected = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "note" and node["source_id"] == note_id
+    )
+    db.delete_note(note_id)
+    graph.sync_sources()
+    stale = next(node for node in db.list_knowledge_nodes() if node["id"] == projected["id"])
+    assert stale["metadata"]["projection_status"] == "stale"
+
+    restored_id = db.upsert_knowledge_node(
+        "note", "Recoverable note", "Restored source content",
+        source_type="note", source_id=note_id,
+        metadata={"updated_at": "2026-12-27T20:00:00+00:00"},
+    )
+    assert restored_id == projected["id"]
+    restored = next(node for node in db.list_knowledge_nodes() if node["id"] == projected["id"])
+    assert restored["metadata"] == {"updated_at": "2026-12-27T20:00:00+00:00"}
