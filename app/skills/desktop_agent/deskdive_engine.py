@@ -23,6 +23,8 @@ class DeskDiveEngine:
         working_directory: str | Path | None = None,
         request_timeout: float = 10.0,
     ) -> None:
+        # DeskDive exposes its stdio MCP server through the explicit "mcp" subcommand.
+        command_args = tuple(args) if args else ("mcp",)
         self.manifest = EngineManifest(
             name="deskdive",
             version="0.2.0",
@@ -33,7 +35,7 @@ class DeskDiveEngine:
         )
         self._client = McpStdioClient(
             executable,
-            args=args,
+            args=command_args,
             cwd=working_directory,
             request_timeout=request_timeout,
         )
