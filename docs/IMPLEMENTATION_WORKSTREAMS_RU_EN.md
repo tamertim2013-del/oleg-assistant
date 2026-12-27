@@ -34,6 +34,21 @@ These PRs are intentionally kept separate so the database/timezone work in #17 a
 
 Эти PR намеренно разделены: изменения базы/часовых поясов в #17 и изменения состояний DAG в #18 можно независимо проверять и принимать. Не объединять до завершения проверок и прямого разрешения пользователя.
 
+## Integration overlap and safe sequencing / Пересечения и безопасная интеграция
+
+Parallel development is useful, but these current PRs are not all independently mergeable because several touch shared integration files.
+
+| PR | Shared files / Общие файлы | Integration note / Примечание |
+|---|---|---|
+| #15 | `database.py`, `main_window.py`, `web_bridge.py`, `app.js`, `index.html`, `styles.css`, `test_web_ui.py`, roadmap | Foundation candidate; based on DEV28 and is the base for the DEV29 worktree line. |
+| #16 | `database.py`, `main_window.py`, `web_bridge.py`, `app.js`, `index.html`, `styles.css`, `test_web_ui.py`, roadmap | Shares integration surfaces with #15 and #17; requires sequential integration/rebase. |
+| #17 | `database.py`, `main_window.py`, `app.js`, `index.html`, `styles.css`, `test_web_ui.py`, roadmap | Shares database and UI surfaces with #15/#16; requires sequential integration/rebase. |
+| #18 | `task_engine.py`, dedicated tests and documentation | Production-code lane is isolated from #15–#17; can be reviewed in parallel, then rebased onto the final integration head. |
+
+**Safe sequence once approval and CI are available:** establish the DEV29 base from #15; integrate #16 and #17 one at a time with conflict review and full regression CI; then apply #18 to the resulting integration head. Do not merge any PR automatically. Keep the original PR branches intact until the integrated tree is validated.
+
+Параллельная разработка не означает одновременное слияние. PR #16 и #17 пересекаются по SQLite и UI-файлам; сначала нужно получить стабильную базу DEV29 из #15, затем последовательно интегрировать #16 и #17 с разрешением конфликтов и полным CI. PR #18 изолирован по production-коду и может проверяться параллельно, после чего переносится на итоговую интеграционную ветку. Исходные ветки сохраняются; автоматического merge нет.
+
 ## Dependency order / Порядок зависимостей
 
 1. Stabilize shared contracts in A: task lifecycle, event payloads, security decisions, storage ownership.
