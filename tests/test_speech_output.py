@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import os
 import wave
-from pathlib import Path
 
 from app.core.speech_output import SpeechOutput, SpeechOutputError
 
@@ -67,7 +65,7 @@ def test_rhvoice_is_preferred_and_reported(tmp_path, monkeypatch):
 def test_piper_is_used_when_rhvoice_is_unavailable(tmp_path, monkeypatch):
     engine = SpeechOutput(tmp_path)
     played = []
-    monkeypatch.setattr("app.core.speech_output.os.name", "nt")
+    monkeypatch.setattr(engine, "_is_windows", lambda: True)
 
     def fail_rhvoice(text, path):
         raise SpeechOutputError("RHVoice voice is not installed")
