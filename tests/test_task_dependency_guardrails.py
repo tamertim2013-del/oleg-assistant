@@ -253,7 +253,6 @@ def test_recovery_events_are_delivered_after_subscribers_connect(engine):
     engine.db.update_agent_task(task_id, "running")
 
     received = []
-    engine.db # Keep the engine fixture and its database alive while subscribers attach.
     engine.event_bus.subscribe("agent_task.recovered", received.append)
 
     # Recreate the engine to simulate startup recovery before the host attaches handlers.
