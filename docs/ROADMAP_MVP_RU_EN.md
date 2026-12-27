@@ -241,9 +241,9 @@ RU: Добавлен консервативный разбор русских г
 
 ## Reminder UX and timezone normalization / Интерфейс напоминаний и часовые пояса
 
-**RU:** Новые и редактируемые напоминания используют нативное поле даты/времени с локальным часовым поясом пользователя вместо ручного ввода ISO-строки. При отправке локальное время преобразуется в UTC ISO 8601; при повторном открытии сохранённый момент отображается обратно в местном времени. Пустая дата остаётся пустой. В SQLite новые значения нормализуются в UTC, а старые записи с offset сравниваются как моменты времени. Добавлены backend- и UI-regression tests. CI и ручная проверка Windows UI ещё ожидаются.
+**RU:** Новые и редактируемые напоминания используют нативное поле даты/времени с локальным часовым поясом пользователя вместо ручного ввода ISO-строки. При отправке локальное время преобразуется в UTC ISO 8601; при повторном открытии сохранённый момент отображается обратно в местном времени. Пустая дата остаётся пустой. В SQLite новые значения нормализуются в UTC, старые записи с offset сравниваются как моменты времени, а некорректные legacy-значения остаются видимыми, но не срабатывают и не ломают список. Добавлены backend- и UI-regression tests. CI и ручная проверка Windows UI ещё ожидаются.
 
-**EN:** New and edited reminders use a native local-time datetime input instead of requiring users to type ISO strings. On submit, local time is converted to UTC ISO 8601; on edit, the stored instant is displayed back in local time. An empty due date remains empty. SQLite normalizes new values to UTC and compares legacy offset-bearing records as actual instants. Backend and UI regression tests were added. CI and manual Windows UI acceptance are still pending.
+**EN:** New and edited reminders use a native local-time datetime input instead of requiring users to type ISO strings. On submit, local time is converted to UTC ISO 8601; on edit, the stored instant is displayed back in local time. An empty due date remains empty. SQLite normalizes new values to UTC and compares legacy offset-bearing records as actual instants; malformed legacy values remain visible but are not fired and do not break the list. Backend and UI regression tests were added. CI and manual Windows UI acceptance are still pending.
 
 ## Google Sheets localization and range fix / Исправление Google Sheets
 
