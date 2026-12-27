@@ -174,3 +174,33 @@ CI #115 phase-2: https://github.com/tamertim2013-del/oleg-assistant/actions/runs
 
 CI #117: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52132162540
 Artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52132162540/artifacts/17986100533
+
+
+## Knowledge Graph phase 4 — source projection and UI filters / Проекция источников и фильтры
+
+**RU**
+- Проекция графа расширена на заметки, заголовки последних 100 диалогов, воспоминания категории `projects` и явные зависимости задач агента.
+- Тексты сообщений диалогов не копируются; финансовые операции не включаются в общий граф.
+- Добавлены фильтры типов узлов «Заметки» и «Диалоги».
+- CI #118 для commit `e39559e92ec8f4f0197beadac72f1afe19a8ee20`: Windows tests и Windows build — success. Артефакт `17989457755`, 645 001 537 байт, digest `sha256:fa1cb1e01c5add76e5c334855d1b098f56435651c319a6640661b7405d789b49`.
+- CI #120 проверил тот же Git tree, что и текущий PR head (tree `227aa767c899e971697fc1a019e8b534f774ce66`): оба job — success. Артефакт `17990186263`, 645 003 877 байт, digest `sha256:8489cfe17a44b78ab6a20fe933b0c308b26235f5ad174a2b9d3bb6226f6cd2a3`.
+- Ручная проверка графа в упакованном приложении на целевом ПК остаётся открытой.
+
+**EN**
+- Graph projection now includes notes, titles of the latest 100 conversations, `projects` memories, and explicit agent-task dependencies.
+- Conversation message bodies are not copied; finance transactions remain outside the general graph.
+- Added graph type filters for Notes and Conversations.
+- CI #118 for commit `e39559e92ec8f4f0197beadac72f1afe19a8ee20`: Windows tests and Windows build both succeeded. Artifact `17989457755`, 645,001,537 bytes, digest `sha256:fa1cb1e01c5add76e5c334855d1b098f56435651c319a6640661b7405d789b49`.
+- CI #120 validated the same Git tree as the current PR head (tree `227aa767c899e971697fc1a019e8b534f774ce66`): both jobs succeeded. Artifact `17990186263`, 645,003,877 bytes, digest `sha256:8489cfe17a44b78ab6a20fe933b0c308b26235f5ad174a2b9d3bb6226f6cd2a3`.
+- Manual graph acceptance in the packaged app on the target PC remains open.
+
+CI #118: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52143514257
+CI #120: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52144125584
+
+## Knowledge Graph phase 5 — bounded chat context / Контекст графа в чате
+
+**RU**
+Добавлен код интеграции в `MemoryManager.context_for`: по словам запроса выбираются до трёх релевантных узлов и до пяти соседей по одному ребру. В контекст попадают только записи из канонической таблицы рёбер — ручные/явные связи, подтверждённые предложения и детерминированные зависимости задач. Pending AI suggestions не читаются и не влияют на ответы. Для узлов и рёбер передаётся источник/ID и описание происхождения; длина контекста ограничена. Финансовые типы узлов исключены. Обычная долговременная память остаётся отдельной секцией, граф не выдаётся за проверенную память. Добавлены тесты на pending-изоляцию, provenance, финансовое исключение, лимиты и отсутствие нерелевантных узлов. Проверка CI для нового commit ещё ожидается.
+
+**EN**
+Added chat-context integration in `MemoryManager.context_for`: query terms select up to three relevant anchor nodes and up to five one-hop neighbors. Only canonical graph edges are read: manual/explicit links, accepted suggestions, and deterministic task dependencies. Pending AI suggestions are not read and cannot influence answers. Node/edge source IDs and relationship provenance are included; context length is bounded. Finance node types are excluded. Explicit long-term memory remains a separate section and graph context is not presented as verified memory. Tests cover pending-suggestion isolation, provenance, finance exclusion, size limits, and irrelevant-node exclusion. CI validation for the new commit is pending.
