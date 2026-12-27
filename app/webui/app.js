@@ -45,6 +45,20 @@
     return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
   }
 
+  function toLocalDateTimeInput(value) {
+    const date = value ? new Date(value) : new Date();
+    if (Number.isNaN(date.getTime())) return '';
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function localDateTimeToIso(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new Error('Проверь дату и время напоминания.');
+    return date.toISOString();
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -303,25 +317,33 @@
     return card;
   }
 
+  function openReminderDialog(reminder = null) {
+    const dialog = $('reminderDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      showToast('Не удалось открыть форму', 'Обнови WebView2 и повтори попытку.');
+      return;
+    }
+    $('reminderDialogTitle').textContent = reminder ? 'Изменить напоминание' : 'Новое напоминание';
+    $('reminderId').value = reminder?.id || '';
+    $('reminderTitle').value = reminder?.title || '';
+    $('reminderDueAt').value = toLocalDateTimeInput(reminder?.due_at || '');
+    dialog.showModal();
+    $('reminderTitle').focus();
+  }
+
   function renderReminders() {
     const list = $('remindersList'); list.replaceChildren();
     (state.reminders || []).forEach(task => {
       const card = makeDataCard(task.title, '', safeDate(task.due_at) || 'Без срока', badgeText(task.status), task.status === 'completed' ? 'success' : '');
       const actions = el('div','card-actions');
-      const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => {
-        const title = prompt('Текст напоминания:', task.title); if (!title || !title.trim()) return;
-        const due = (prompt('Дата/время ISO или оставь пустым:', task.due_at || '') ?? (task.due_at || ''));
-        state.bridge.editReminder(task.id, title.trim(), due);
-      });
+      const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => openReminderDialog(task));
       const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить напоминание «${task.title}»?`)) state.bridge.deleteReminder(task.id); });
       actions.append(edit, del); card.appendChild(actions); list.appendChild(card);
     });
     if (!list.childElementCount) list.appendChild(emptyCard('Напоминаний пока нет','Создай напоминание кнопкой выше.'));
   }
   function createReminder() {
-    const title = prompt('Что напомнить?'); if (!title || !title.trim()) return;
-    const due = prompt('Дата и время в формате ISO (например 2026-12-20T09:00:00+05:00). Можно оставить пустым:','') || '';
-    state.bridge.createReminder(title.trim(), due);
+    openReminderDialog();
   }
 
   function renderNotes() {
@@ -1122,6 +1144,21 @@
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
+    $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
+    $('reminderForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const title = $('reminderTitle').value.trim();
+      if (!title) return;
+      try {
+        const due = localDateTimeToIso($('reminderDueAt').value);
+        const reminderId = $('reminderId').value;
+        if (reminderId) state.bridge?.editReminder(reminderId, title, due);
+        else state.bridge?.createReminder(title, due);
+        $('reminderDialog').close();
+      } catch (error) {
+        showToast('Некорректная дата', error.message || 'Проверь дату и время.');
+      }
+    });
     $('financeVoiceBtn')?.addEventListener('click', () => state.bridge?.startFinanceVoiceEntry());
     $('financeForm')?.addEventListener('submit', event => {
       event.preventDefault();
