@@ -99,7 +99,8 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟢 | Tasks/reminders CRUD foundation and tests / Основа CRUD задач и напоминаний | Included in MVP branch |
-| 🟡 | Reminder/timezone workstream: normalize new timestamps to UTC and compare legacy offset timestamps as instants; verify notifications and Kanban UX / Поток напоминаний и часовых поясов: новые даты нормализуются в UTC, старые даты с offset сравниваются как моменты времени; проверить уведомления и Kanban | Implementation + regression tests added on `fix/reminder-timezone-normalization`; CI and manual Windows acceptance pending |
+| 🟡 | Reminder/timezone workstream: UTC storage, legacy offset compatibility, local datetime dialog, safe invalid-date feedback / Поток напоминаний: UTC, совместимость старых offset, локальный диалог даты, безопасная обработка ошибок | Draft PR [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17); backend/UI regression tests added. CI runner did not start steps; manual Windows acceptance pending |
+| 🟡 | Task DAG dependency-state guardrails / Защита состояний зависимостей задач | Draft PR [#18](https://github.com/tamertim2013-del/oleg-assistant/pull/18); independent tests added. CI runner did not start steps; manual acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
 | 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional RHVoice SAPI5 → Piper TTS / Упаковка голоса: GigaAM v4, Whisper Small, RHVoice SAPI5 → Piper | 251 local tests pass; real Piper audio + Whisper alignment produced H.264/AAC MP4 and UTF-8 SRT; RHVoice UAC was cancelled, so RHVoice installation and RHVoice-specific playback remain pending |
