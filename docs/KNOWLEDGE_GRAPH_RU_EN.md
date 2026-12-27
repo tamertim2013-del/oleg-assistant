@@ -204,3 +204,24 @@ CI #120: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/5214412
 
 **EN**
 Added chat-context integration in `MemoryManager.context_for`: source projection is refreshed before retrieval, so graph context is available even if the user has not opened the graph page; query terms then select up to three relevant anchor nodes and up to five one-hop neighbors. Only canonical graph edges are read: manual/explicit links, accepted suggestions, and deterministic task dependencies. Pending AI suggestions are not read and cannot influence answers. Node/edge source IDs and relationship provenance are included; graph context is explicitly marked as reference data rather than instructions; context length is bounded. Finance node types are excluded. Explicit long-term memory remains a separate section and graph context is not presented as verified memory. Tests cover pending-suggestion isolation, provenance, finance exclusion, size limits, and irrelevant-node exclusion. CI validation for the new commit is pending.
+
+
+## Knowledge Graph phase 6 — stale source reconciliation / Этап 6 — сверка устаревших источников
+
+**RU**
+- Проекция синхронизируется с текущими источниками: memory, reminders/tasks, notes, conversations, RAG documents и agent tasks.
+- Если исходная запись удалена, соответствующий управляемый узел не удаляется физически: он получает `metadata.projection_status=stale` и `stale_since`.
+- Устаревшие узлы исключаются из графового контекста обычного чата.
+- Пользовательские узлы и рёбра не удаляются и не переписываются механизмом сверки. Связи с устаревшими узлами сохраняются для ручного восстановления/проверки.
+- Список диалогов в боковой панели ограничен 100 элементами, но сверка использует полный набор ID диалогов, чтобы не помечать старые диалоги за пределами панели как удалённые.
+- Тесты проверяют сохранение пользовательского ребра, stale-маркировку удалённой заметки, исключение stale-узла из chat context и отсутствие ложной stale-маркировки старых диалогов.
+- Локально на Windows: 15 целевых тестов Knowledge Graph/Memory прошли. Полный suite и CI для этого изменения выполняются.
+
+**EN**
+- The projection reconciles against current memory, reminders/tasks, notes, conversations, RAG documents, and agent-task sources.
+- When a source record is deleted, its managed graph node is retained and marked with `metadata.projection_status=stale` and `stale_since`; it is not physically deleted.
+- Stale nodes are excluded from normal chat graph context.
+- User-authored nodes and edges are not deleted or rewritten by reconciliation. Edges connected to stale nodes remain available for manual recovery/review.
+- The sidebar lists at most 100 conversations, but reconciliation uses the complete conversation ID set so older conversations outside the sidebar are not falsely marked deleted.
+- Tests cover preservation of a user-authored edge, stale marking after note deletion, exclusion from chat context, and correct handling of older conversations.
+- Windows local validation: 15 targeted Knowledge Graph/Memory tests passed. Full suite and CI for this change are in progress.
