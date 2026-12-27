@@ -60,3 +60,32 @@ def test_dependency_can_be_added_to_waiting_dependency_task(engine):
 
     assert engine.db.get_agent_task(second)["status"] == "waiting_dependency"
     assert set(engine.db.get_task_dependencies(second)) == {first, third}
+
+
+def test_duplicate_dependencies_are_idempotent(engine):
+    parent = engine.create_agent_task("Подготовить данные", idempotency_key="parent")
+    child = engine.create_agent_task(
+        "Сформировать отчёт",
+        dependencies=[parent, parent],
+        idempotency_key="child",
+    )
+
+    assert engine.db.get_task_dependencies(child) == [parent]
+    engine.add_task_dependency(child, parent)
+    assert engine.db.get_task_dependencies(child) == [parent]
+
+
+def test_legacy_naive_retry_timestamp_uses_local_timezone(engine):
+    from datetime import datetime, timedelta
+
+    task_id = engine.create_agent_task("Повторить обработку", idempotency_key="legacy-retry")
+    future_local = (datetime.now().astimezone() + timedelta(days=1)).replace(tzinfo=None)
+    engine.db.update_agent_task(task_id, "scheduled", next_retry_at=future_local.isoformat())
+
+    with pytest.raises(ValueError, match="Повтор этой задачи разрешён после"):
+        engine.start_agent_task(task_id)
+
+    past_local = (datetime.now().astimezone() - timedelta(seconds=1)).replace(tzinfo=None)
+    engine.db.update_agent_task(task_id, "scheduled", next_retry_at=past_local.isoformat())
+    engine.start_agent_task(task_id)
+    assert engine.db.get_agent_task(task_id)["status"] == "running"
