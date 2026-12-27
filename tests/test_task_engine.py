@@ -305,3 +305,42 @@ def test_recovery_start_can_retry_after_subscriber_failure(tmp_path, qt_app):
 
     assert attempts["count"] == 2
     assert db.get_agent_task(task_id)["status"] == "scheduled"
+
+def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+        bus = EventBus()
+        engine = TaskEngine(db, bus)
+    task_ids = [
+        db.create_agent_task("Восстановить первую задачу", idempotency_key="recovery-batch-first"),
+        db.create_agent_task("Восстановить вторую задачу", idempotency_key="recovery-batch-second"),
+    ]
+    for task_id in task_ids:
+        db.update_agent_task(task_id, "running")
+
+    recovered_engine = TaskEngine(db, bus)
+    recovery_order = list(recovered_engine._recovered_task_ids)
+    assert len(recovery_order) == 2
+    attempts = {task_id: 0 for task_id in recovery_order}
+    delivered = []
+
+    def flaky_handler(event):
+        task_id = event.payload["task_id"]
+        attempts[task_id] += 1
+        if task_id == recovery_order[1] and attempts[task_id] == 1:
+            raise RuntimeError("temporary second recovery notification failure")
+        delivered.append(task_id)
+
+    bus.subscribe("agent_task.recovered", flaky_handler)
+    with pytest.raises(RuntimeError, match="temporary second recovery notification failure"):
+        recovered_engine.start()
+
+    assert delivered == [recovery_order[0]]
+    assert attempts[recovery_order[0]] == 1
+    assert not recovered_engine._timer.isActive()
+
+    recovered_engine.start()
+    recovered_engine.stop()
+
+    assert delivered == recovery_order
+    assert attempts[recovery_order[0]] == 1
+    assert attempts[recovery_order[1]] == 2
