@@ -55,5 +55,5 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 
 ## Recovery acknowledgement UI / Интерфейс подтверждения восстановления
 
-- RU: В разделе «Задачи агента» аварийно восстановленные задачи помечаются предупреждением с перечнем контрольных точек. Повторный запуск заблокирован, пока пользователь не подтвердит сверку внешних эффектов через отдельную кнопку и диалог подтверждения.
-- EN: In Agent Tasks, crash-recovered tasks display a warning and their checkpoint list. Restart remains disabled until the user confirms external-side-effect reconciliation through a dedicated button and confirmation dialog.
+- RU: В разделе «Задачи агента» аварийно восстановленные задачи помечаются предупреждением с перечнем контрольных точек. Повторный запуск заблокирован, пока пользователь не подтвердит сверку внешних эффектов через отдельную кнопку и диалог подтверждения; в диалоге показываются данные контрольных точек.
+- EN: In Agent Tasks, crash-recovered tasks display a warning and their checkpoint list. Restart remains disabled until the user confirms external-side-effect reconciliation through a dedicated button and confirmation dialog; checkpoint data is shown in the dialog.
