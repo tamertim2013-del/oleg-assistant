@@ -791,6 +791,7 @@ class Database:
                     payload = {}
                 payload["recovery_required"] = True
                 payload["recovery_event_id"] = f"agent-task-recovered:{row['id']}:{uuid4()}"
+                payload["recovery_event_pending"] = True
                 cursor = conn.execute(
                     """UPDATE agent_tasks
                        SET status='scheduled',updated_at=?,error_message=?,payload_json=?
@@ -800,6 +801,44 @@ class Database:
                 if cursor.rowcount == 1:
                     recovered.append(row["id"])
         return recovered
+
+    def list_pending_agent_task_recoveries(self) -> list[str]:
+        """Return crash-recovered tasks whose recovery notification is still pending."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
+            ).fetchall()
+        pending = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if isinstance(payload, dict) and payload.get("recovery_required") and payload.get("recovery_event_pending", True):
+                pending.append(row["id"])
+        return pending
+
+    def mark_agent_task_recovery_event_delivered(self, task_id: str, event_id: str) -> bool:
+        """Mark a recovery notification delivered only if its persisted event ID still matches."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if (not isinstance(payload, dict) or not payload.get("recovery_required")
+                    or payload.get("recovery_event_id") != event_id):
+                return False
+            payload["recovery_event_pending"] = False
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+            )
+            return cursor.rowcount == 1
 
     def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
         """Снимает блокировку только после явной сверки возможных внешних эффектов."""
@@ -817,6 +856,7 @@ class Database:
                 return False
             payload.pop("recovery_required", None)
             payload.pop("recovery_event_id", None)
+            payload.pop("recovery_event_pending", None)
             now = self.now()
             payload["recovery_acknowledged_at"] = now
             payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
