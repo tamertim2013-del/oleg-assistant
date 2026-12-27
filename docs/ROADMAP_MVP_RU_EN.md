@@ -103,3 +103,9 @@
 The full MVP is achieved only when the required Windows capabilities are integrated, packaged and verified on the user's target PC; safety and recovery tests pass; the EXE and archive are reproducible and integrity-checked; and every feature is honestly classified as done, partial or not done. Android remains a separately gated target and must not be claimed as supported without real-device validation.
 
 Полноценный MVP достигнут только после интеграции, упаковки и проверки обязательных Windows-возможностей на ПК пользователя; прохождения тестов безопасности и восстановления; воспроизводимой сборки EXE и архива с проверкой целостности; и честной классификации каждой функции как «сделано», «частично» или «не сделано». Android остаётся отдельным критерием и не объявляется поддерживаемым без проверки на реальном устройстве.
+
+## CI rerun note / Примечание о повторном запуске CI
+
+**2026-12-27 verification update / Обновление проверки:** the workflow runs associated with commits `755ebb4` and `1dda50c` were created but cancelled during dependency setup (before compilation, pytest, DeskDive MCP smoke test, or frozen EXE startup smoke test). These cancellations are not passing results and are not product failures. The new MCP fake-server tests and the two real Windows smoke checks remain 🟡 until a complete run finishes.
+
+**Обновление проверки 2026-12-27:** запуски workflow для коммитов `755ebb4` и `1dda50c` были созданы, но отменены на этапе установки зависимостей — до компиляции, pytest, проверки DeskDive MCP и запуска замороженного EXE. Отмена не является ни успешным результатом, ни ошибкой продукта. Новые MCP-тесты и две реальные Windows smoke-проверки остаются 🟡 до завершения полного запуска.
