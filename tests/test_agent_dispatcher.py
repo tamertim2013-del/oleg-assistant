@@ -190,3 +190,36 @@ def test_dispatcher_can_cancel_a_manual_plan_before_it_is_queued(tmp_path):
     assert result["status"] == "cancelled"
     assert db.get_agent_task(task_id)["status"] == "cancelled"
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "cancelled"
+
+
+def test_dispatcher_can_restart_after_stop_with_a_fresh_executor(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+    dispatcher.start()
+    dispatcher.stop(timeout=1)
+    dispatcher.start()
+
+    task_id = make_plan(orchestrator, "Повторный запуск диспетчера")
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert len(tools.calls) == 1
+    dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_stop_is_idempotent_and_does_not_dispatch_queued_work(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+    dispatcher.stop(timeout=1)
+    dispatcher.stop(timeout=1)
+    task_id = make_plan(orchestrator, "Ожидает запуска")
+    result = dispatcher.enqueue(task_id)
+
+    assert result["status"] == "queued"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "queued"
+    assert tools.calls == []
+    dispatcher.start()
+    completed = dispatcher.wait_for_task(task_id, timeout=5)
+    assert completed["status"] == "completed"
+    dispatcher.stop(timeout=1)
