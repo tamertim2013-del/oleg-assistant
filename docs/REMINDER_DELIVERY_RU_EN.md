@@ -60,9 +60,9 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 
 ### Recovery notification idempotency / Идемпотентность уведомлений восстановления
 
-Recovery events use a stable event ID derived from the recovered task ID. If a later subscriber fails while a batch is being delivered, retrying startup does not re-send notifications that were already handled successfully; only the failed event is retried.
+Recovery events use an event ID persisted with the recovery record. It remains stable across retries within one recovery cycle, while a later crash of the same task receives a new ID. If a later subscriber fails while a batch is being delivered, retrying startup does not re-send notifications already handled successfully; only the failed event is retried.
 
-События восстановления используют стабильный ID на основе ID задачи. Если обработчик следующего события завершается ошибкой, повторный запуск не отправляет заново уже успешно обработанные уведомления — повторяется только событие, доставка которого завершилась ошибкой.
+События восстановления используют ID, сохранённый вместе с записью восстановления. Он остаётся стабильным при повторах в рамках одного цикла, но новый сбой той же задачи получает новый ID. Если обработчик следующего события завершается ошибкой, повторный запуск не отправляет заново уже успешно обработанные уведомления — повторяется только событие, доставка которого завершилась ошибкой.
 
 ### Crash-recovered agent tasks / Аварийно восстановленные задачи агента
 
