@@ -824,30 +824,6 @@ class Database:
             )
             return cursor.rowcount == 1
 
-    def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
-        """Снимает блокировку только после явной сверки возможных внешних эффектов."""
-        with self.connection() as conn:
-            row = conn.execute(
-                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
-            ).fetchone()
-            if not row or row["status"] != "scheduled":
-                return False
-            try:
-                payload = json.loads(row["payload_json"] or "{}")
-            except (TypeError, json.JSONDecodeError):
-                payload = {}
-            if not isinstance(payload, dict) or not payload.get("recovery_required"):
-                return False
-            payload.pop("recovery_required", None)
-            now = self.now()
-            payload["recovery_acknowledged_at"] = now
-            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
-            cursor = conn.execute(
-                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
-                (json.dumps(payload, ensure_ascii=False), now, task_id),
-            )
-            return cursor.rowcount == 1
-
     # ------------------------------------------------------------------
     # События и настройки
     # ------------------------------------------------------------------
