@@ -89,6 +89,12 @@ class AgentTaskDispatcher:
                 if not self._executor_shutdown:
                     self._executor.shutdown(wait=False, cancel_futures=True)
                     self._executor_shutdown = True
+                # A timeout is not proof that workers have exited. The caller
+                # must keep dependent resources alive while this returns False.
+                return (
+                    not (self._thread and self._thread.is_alive())
+                    and all(future.done() for future in self._futures.values())
+                )
 
     def _poll_loop(self) -> None:
         while not self._stop_event.wait(self.poll_interval):
