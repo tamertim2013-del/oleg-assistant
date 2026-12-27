@@ -21,7 +21,7 @@ _KIND_INCOME = re.compile(r"\b(?:получил(?:а)?|заработал(?:а)?
 _AMOUNT = re.compile(r"(?<!\w)(\d+(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:лей|ля|ль)?\.?|р\.?)(?!\w)", re.I)
 _AMOUNT_BARE = re.compile(r"(?<!\w)(\d+(?:[.,]\d{1,2})?)(?!\w)")
 _CATEGORY_ALIASES = {
-    "продукты": ("продукт", "магазин", "супермаркет", "еда"),
+    "продукты": ("продукт", "магазин", "супермаркет", "еда", r"ед"),
     "транспорт": ("такси", "бензин", "топливо", "проезд", "метро", "автобус"),
     "жильё": ("аренд", "квартир", "коммунал", "жкх"),
     "кафе": ("кафе", "ресторан", "кофе", "обед", "ужин"),
@@ -29,6 +29,23 @@ _CATEGORY_ALIASES = {
     "зарплата": ("зарплат", "аванс"),
     "перевод": ("перевод", "вернул долг", "возврат"),
 }
+
+
+def _matches_category_alias(text: str, alias: str) -> bool:
+    lowered_alias = alias.lower()
+    start = 0
+    while True:
+        index = text.find(lowered_alias, start)
+        if index < 0:
+            return False
+        before = text[index - 1] if index else ''
+        after_index = index + len(lowered_alias)
+        after = text[after_index] if after_index < len(text) else ''
+        before_is_word = bool(before) and (before.isalnum() or before == '_')
+        after_is_word = bool(after) and (after.isalnum() or after == '_')
+        if not before_is_word and (' ' not in lowered_alias or not after_is_word):
+            return True
+        start = index + 1
 
 
 def parse_finance_voice(text: str, now: Optional[datetime] = None) -> Optional[FinanceVoiceDraft]:
@@ -58,7 +75,7 @@ def parse_finance_voice(text: str, now: Optional[datetime] = None) -> Optional[F
     matched_categories = [
         label
         for label, aliases in _CATEGORY_ALIASES.items()
-        if any(alias in lowered for alias in aliases)
+        if any(_matches_category_alias(lowered, alias) for alias in aliases)
     ]
     if len(matched_categories) != 1:
         return None
