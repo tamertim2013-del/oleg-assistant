@@ -38,6 +38,10 @@ class SecurityManager:
 
     APPROVAL_TTL_MINUTES = 5
     TOOL_POLICIES: dict[str, dict[str, str]] = {
+        "desktop_agent_status": {"risk": "safe", "decision": "Чтение состояния подключённых desktop/video engines"},
+        "desktop_observe": {"risk": "sensitive", "decision": "Локальное наблюдение рабочего стола с записью в аудит"},
+        "desktop_act": {"risk": "dangerous", "decision": "Управление рабочим столом через DeskDive; требуется одноразовое подтверждение Олега и локальные барьеры DeskDive"},
+        "video_engine_status": {"risk": "safe", "decision": "Проверка готовности локального Video Agent runtime"},
         "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
         "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "list_agent_tasks": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
