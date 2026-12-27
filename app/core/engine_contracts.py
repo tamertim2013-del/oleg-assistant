@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 
-ENGINE_API_VERSION = "1.0"
+ENGINE_API_VERSION = "1.1"
 
 
 class EngineState(StrEnum):
