@@ -188,3 +188,11 @@ def test_reminder_ui_bridge_reports_invalid_dates_without_crashing():
     assert 'except (TypeError, ValueError) as exc:' in window
     assert 'Не удалось создать напоминание' in window
     assert 'Не удалось изменить напоминание' in window
+
+def test_recovered_agent_tasks_notify_user_and_refresh_review_ui():
+    source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    assert 'self.bus.subscribe("agent_task.recovered", self._on_agent_task_recovered)' in source
+    assert "def _on_agent_task_recovered(self, event)" in source
+    assert "Требуется проверка восстановления" in source
+    assert "подтверди безопасное возобновление" in source
+    assert "self.web_bridge.stateUpdated.emit(self.export_ui_state())" in source
