@@ -244,3 +244,10 @@ Added chat-context integration in `MemoryManager.context_for`: source projection
 - The counter reports stale nodes in the current selection. The inspector displays status and detection date.
 - Windows local validation: full suite — 286 passed, 2 skipped; focused Knowledge Graph/Memory — 15 passed; `node --check app/webui/app.js` and `git diff --check` passed.
 - The app was launched from the working copy on the PC; user visual acceptance and CI #140 remain open.
+
+
+## Восстановление источников / Source recovery
+
+Устаревшие проекции не удаляются: при возвращении исходной записи повторная синхронизация обновляет существующий узел и снимает `projection_status=stale` вместе с `stale_since`. Это позволяет восстановить актуальность без потери пользовательских связей.
+
+Stale projections are retained rather than deleted. When the source record returns, re-sync updates the existing node and clears `projection_status=stale` and `stale_since`, restoring its current status without losing user-authored edges.
