@@ -345,3 +345,25 @@ def test_recovery_event_id_is_unique_for_each_crash_cycle(engine):
 
     assert second_event_id
     assert second_event_id != first_event_id
+
+def test_pending_recovery_notification_survives_restart_before_first_delivery(engine):
+    task_id = engine.create_agent_task("Восстановить уведомление после сбоя", idempotency_key="pending-recovery-event")
+    engine.db.update_agent_task(task_id, "running")
+
+    first_engine = TaskEngine(engine.db, EventBus())
+    first_event_id = engine.db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_engine._recovered_task_ids == [task_id]
+
+    received = []
+    second_bus = EventBus()
+    second_bus.subscribe("agent_task.recovered", received.append)
+    second_engine = TaskEngine(engine.db, second_bus)
+    assert second_engine._recovered_task_ids == [task_id]
+    assert engine.db.get_agent_task_payload(task_id)["recovery_event_id"] == first_event_id
+
+    second_engine.start()
+    second_engine.stop()
+
+    assert len(received) == 1
+    assert received[0].event_id == first_event_id
+    assert engine.db.list_pending_agent_task_recoveries() == []
