@@ -7,7 +7,7 @@
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
 - Windows CI #91 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694
 - Inner ZIP SHA-256: 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F
-- Artifact size: 639,073,092 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
+- Artifact size: 639,072,842 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
 - Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
@@ -28,7 +28,7 @@
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
 - Windows CI #91 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52095342442/artifacts/17970078694
 - Inner ZIP SHA-256: 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F
-- Artifact size: 639,073,092 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
+- Artifact size: 639,072,842 bytes; outer digest: 2f14fc57b97041d7cdc7c224d4b21ac810b3455f7206e75f156f61cc6c7aed7f; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
 - Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
