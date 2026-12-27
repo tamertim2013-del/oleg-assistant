@@ -480,3 +480,42 @@ def test_deskdive_observe_is_available_and_desktop_act_requires_approval(tmp_pat
     )
     assert executed["success"] is True
     assert deskdive.calls[-1] == ("desktop_act", action, True)
+
+
+def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path):
+    from datetime import datetime, timezone
+
+    from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+
+    class FakeVideoEngine:
+        manifest = EngineManifest(name="video-agent", version="test")
+
+        def __init__(self):
+            self.start_calls = 0
+
+        def start(self):
+            self.start_calls += 1
+
+        def health(self):
+            return EngineHealth(
+                EngineState.DEGRADED,
+                datetime.now(timezone.utc).isoformat(),
+                message="Video runtime is not provisioned",
+                details={"missing": ["node", "ffmpeg"]},
+            )
+
+    db, base_tools = make_tools(tmp_path)
+    video = FakeVideoEngine()
+    tools = ToolRegistry(
+        db, base_tools.task_engine, base_tools.event_bus, base_tools.security,
+        video_engine=video,
+    )
+
+    result = tools.execute(
+        "video_engine_status", {},
+        correlation_id="video-status", call_index=1,
+    )
+
+    assert result["state"] == "degraded"
+    assert result["details"]["missing"] == ["node", "ffmpeg"]
+    assert video.start_calls == 0
