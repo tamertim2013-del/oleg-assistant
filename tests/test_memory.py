@@ -135,3 +135,23 @@ def test_chat_graph_context_excludes_stale_source_nodes(tmp_path):
     stale_note = next(node for node in db.list_knowledge_nodes() if node["id"] == note["id"])
     assert stale_note["metadata"]["projection_status"] == "stale"
     assert MemoryManager(db).graph_context_for("CROWN REALM") == ""
+
+
+def test_chat_graph_context_excludes_financial_source_even_with_generic_node_type(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    anchor = db.upsert_knowledge_node(
+        "project", "Oleg assistant", "Local desktop assistant",
+        source_type="manual", source_id="oleg-project",
+    )
+    financial = db.upsert_knowledge_node(
+        "project", "Private finance balance 987654", "Sensitive finance record",
+        source_type="finance", source_id="private-finance-record",
+    )
+    db.create_knowledge_edge(anchor, financial, "related_to")
+
+    context = MemoryManager(db).graph_context_for("Tell me about Oleg assistant")
+
+    assert "Oleg assistant" in context
+    assert "987654" not in context
+    assert "Sensitive finance record" not in context
+    assert "private-finance-record" not in context
