@@ -156,3 +156,16 @@ def test_security_approval_handler_requires_yes_before_consuming_one_time_approv
     MainWindow.resolve_tool_approval_from_ui(fake_window, "approval-1", True)
     assert security.resolved == [("approval-1", True)]
     assert bridge.refresh_count == 1
+
+
+def test_reminders_use_local_datetime_dialog_and_send_utc_instants():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert 'id="reminderDialog"' in html
+    assert 'id="reminderDueAt" type="datetime-local"' in html
+    assert "Дата и время (по местному времени)" in html
+    assert "function toLocalDateTimeInput(value)" in js
+    assert "function localDateTimeToIso(value)" in js
+    assert "return date.toISOString();" in js
+    assert "openReminderDialog(task)" in js
+    assert "Дата/время ISO" not in js
