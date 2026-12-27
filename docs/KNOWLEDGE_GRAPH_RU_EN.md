@@ -258,3 +258,10 @@ Stale projections are retained rather than deleted. When the source record retur
 **RU:** При сборке контекста диалога финансовые записи исключаются по двум независимым признакам: `node_type` и `source_type`. Это важно для ручных или импортированных узлов, у которых тип отображения может быть общим (например, `project`), но источник остаётся финансовым. Исключение действует до выбора якорей и соседей, поэтому финансовая запись не попадёт в контекст и через связь с обычным узлом. Добавлен регрессионный тест на такой случай.
 
 **EN:** Financial records are excluded from chat graph context using both `node_type` and `source_type`. This protects manually created or imported nodes whose display type may be generic (for example, `project`) while their provenance remains financial. Filtering happens before anchor and neighbor selection, so a financial record cannot enter context through an edge from an ordinary node. A regression test covers this case.
+
+
+## Archived memory and chat context / Архивная память и контекст диалога
+
+**RU:** Архивированные записи памяти остаются доступными в разделе управления и в графе для истории, но исключаются из контекста новых ответов. Фильтр применяется по метаданным проекции памяти до выбора узлов и соседей. Финансовые источники также исключаются независимо от отображаемого типа узла.
+
+**EN:** Archived memory records remain available in management views and graph history, but are excluded from new chat context. The filter uses memory projection metadata before selecting anchors and neighbors. Financial sources are also excluded independently of their display node type.
