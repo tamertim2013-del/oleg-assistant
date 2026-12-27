@@ -265,3 +265,10 @@ Stale projections are retained rather than deleted. When the source record retur
 **RU:** Архивированные записи памяти остаются доступными в разделе управления и в графе для истории, но исключаются из контекста новых ответов. Фильтр применяется по метаданным проекции памяти до выбора узлов и соседей. Финансовые источники также исключаются независимо от отображаемого типа узла.
 
 **EN:** Archived memory records remain available in management views and graph history, but are excluded from new chat context. The filter uses memory projection metadata before selecting anchors and neighbors. Financial sources are also excluded independently of their display node type.
+
+
+## Semantic extraction privacy boundary / Граница приватности семантического извлечения
+
+**RU:** При подготовке запроса к локальной языковой модели из каталога кандидатов исключаются финансовые узлы по `node_type` и `source_type`, архивированные записи памяти и устаревшие проекции. Фильтрация выполняется до формирования prompt: эти записи не отправляются модели даже для предложения связи. Это дополняет фильтр контекста обычного диалога.
+
+**EN:** Before constructing a local-model prompt, candidate nodes are filtered to exclude financial nodes by both `node_type` and `source_type`, archived memory records, and stale projections. These records are not sent to the model even for link-suggestion purposes. This complements the normal chat-context privacy filter.
