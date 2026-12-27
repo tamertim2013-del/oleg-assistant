@@ -63,6 +63,15 @@ class DeskDiveEngine:
             raise
 
     def stop(self) -> None:
+        # DeskDive has its own stop tool: ask it to release input before
+        # terminating the stdio process. A failure must not block cleanup.
+        if self._client.pid is not None and "session_stop" in {
+            str(tool.get("name", "")) for tool in self._tools
+        }:
+            try:
+                self._client.call_tool("session_stop", {})
+            except Exception:
+                pass
         self._client.close()
         self._tools = []
 
