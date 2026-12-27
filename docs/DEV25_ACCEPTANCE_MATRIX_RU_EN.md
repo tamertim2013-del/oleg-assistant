@@ -18,6 +18,10 @@
 | TASK-01 | Unified queue | Desktop/Video agents use the same dispatcher / Все агенты используют общий диспетчер | P4 |
 | TASK-02 | Restart recovery | Ambiguous non-idempotent step is never blindly replayed / Неоднозначный шаг не повторяется автоматически | P4 |
 | TASK-03 | Pause/resume/cancel | State transitions and checkpoints remain consistent / Состояния и checkpoints согласованы | P4 |
+| TASK-04 | Dispatcher lifecycle | Start/stop/restart policy is explicit; no submit to a shut-down executor / Политика запуска, остановки и перезапуска определена; нет отправки задач в закрытый пул | P4 |
+| TASK-05 | Shutdown/resource ordering | Active workers cannot use adapters after teardown; timeout is surfaced / Worker не использует адаптеры после закрытия; тайм-аут явно отображается | P4 |
+| TASK-06 | Concurrency contract | Single-active-plan is enforced consistently or per-task locks are tested / Одновременность ограничена одним планом либо проверены блокировки по задачам | P4 |
+| TASK-07 | Payload write safety | Concurrent disjoint-key updates do not lose data / Параллельное обновление разных ключей не теряет данные | P4 |
 | E2E-01 | Video workflow | Research → script → voice → render → QA → user-approved open / Полная цепочка до проверенного артефакта | P5 |
 | E2E-02 | Desktop workflow | Observe → approval → act → verify; manual input interrupts / Подтверждение, действие, проверка и прерывание вручную | P5 |
 | REL-01 | Clean Windows launch | App runs from packaged folder without source checkout / Приложение запускается без исходников | P5 |
@@ -25,4 +29,8 @@
 
 ## Правило выпуска / Release rule
 
-Любой провал security, runtime packaging, ambiguous-action recovery или end-to-end artifact verification блокирует релиз. Нельзя заменять этот gate зелёными unit-тестами. / Any failure in security, runtime packaging, ambiguous-action recovery or end-to-end artifact verification blocks release. Passing unit tests alone is not sufficient.
+Любой провал security, runtime packaging, ambiguous-action recovery, dispatcher shutdown/lifecycle или end-to-end artifact verification блокирует релиз. Нельзя заменять этот gate зелёными unit-тестами. / Any failure in security, runtime packaging, ambiguous-action recovery, dispatcher shutdown/lifecycle or end-to-end artifact verification blocks release. Passing unit tests alone is not sufficient.
+
+## Дополнительный аудит / Additional audit
+
+Конкретные риски диспетчера, shutdown и конкурентной записи описаны в [DEV23 Core Audit](DEV23_CORE_AUDIT_RU_EN.md) и отслеживаются в [Issue #4](https://github.com/tamertim2013-del/oleg-assistant/issues/4). / Concrete dispatcher, shutdown and concurrent-write risks are documented in the [DEV23 Core Audit](DEV23_CORE_AUDIT_RU_EN.md) and tracked in [Issue #4](https://github.com/tamertim2013-del/oleg-assistant/issues/4).
