@@ -21,7 +21,7 @@ def test_video_runtime_reports_missing_dependencies(tmp_path):
     engine = VideoAgentEngine(tmp_path)
 
     status = engine.health().to_dict()
-    assert status["state"] == EngineState.DEGRADED
+    assert status["state"] == EngineState.DEGRADED.value
     assert set(status["details"]["missing"]) == {
         "node", "ffmpeg", "video_python", "explainer_video_repository", "make_skill"
     }
