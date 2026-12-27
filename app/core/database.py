@@ -715,11 +715,14 @@ class Database:
             if not isinstance(payload, dict) or not payload.get("recovery_required"):
                 return False
             payload.pop("recovery_required", None)
-            conn.execute(
+            now = self.now()
+            payload["recovery_acknowledged_at"] = now
+            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
+            cursor = conn.execute(
                 "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
-                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+                (json.dumps(payload, ensure_ascii=False), now, task_id),
             )
-            return True
+            return cursor.rowcount == 1
 
     # ------------------------------------------------------------------
     # События и настройки
