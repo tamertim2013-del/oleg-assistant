@@ -134,3 +134,21 @@ def test_stop_failure_does_not_claim_engine_stopped():
     assert manager.start("broken-stop") is True
     assert manager.stop("broken-stop") is False
     assert manager.health("broken-stop")["state"] == "degraded"
+
+
+def test_engine_stop_events_are_published_in_lifecycle_order():
+    bus = EventBus()
+    events = []
+    bus.subscribe("*", events.append)
+    manager = EngineManager(bus)
+    manager.register(FakeEngine("ordered"))
+    assert manager.start("ordered") is True
+    assert manager.stop("ordered", timeout=1) is True
+
+    lifecycle = [
+        event.event_type for event in events
+        if event.event_type in {"engine.starting", "engine.started", "engine.stopping", "engine.stopped"}
+    ]
+    assert lifecycle == [
+        "engine.starting", "engine.started", "engine.stopping", "engine.stopped",
+    ]
