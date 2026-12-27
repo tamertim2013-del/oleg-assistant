@@ -12,7 +12,7 @@
 - **Tools & security:** allow-listed tools, permission checks, approval gates and action audit.
 - **Desktop & browser:** Windows automation and browser workflows, subject to platform and application support.
 - **Memory & productivity:** local SQLite data, notes, tasks and reminders.
-- **Voice:** GigaAM v4 primary STT, Whisper Small fallback; optional speech output setting.
+- **Voice:** GigaAM v4 primary STT, Whisper Small fallback; optional Windows speech output with RHVoice SAPI5 as the primary candidate and Piper fallback (target-PC validation pending).
 - **Workspace UI:** PySide6 host with HTML/CSS/JavaScript UI, Qt WebEngine and QWebChannel.
 - **Skills:** modular skill catalog; specialized engines are integrated and verified independently.
 
