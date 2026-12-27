@@ -1,17 +1,21 @@
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Iterable
+from urllib.parse import quote
 
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
+SPREADSHEET_TITLE = "Олег — Финансы"
+SHEET_TITLE = "Операции"
+SHEET_RANGE = quote(f"'{SHEET_TITLE}'!A:Z", safe="")
+SHEET_START = quote(f"'{SHEET_TITLE}'!A1", safe="")
 
 
 def build_finance_sheet_values(transactions: Iterable[dict[str, Any]]) -> list[list[str]]:
-    rows = [["????", "???", "?????", "??????", "?????????", "????????", "ID ????????"]]
+    rows = [["Дата", "Тип", "Сумма", "Валюта", "Категория", "Описание", "ID операции"]]
     for item in transactions:
         rows.append([
             str(item.get("occurred_at") or ""),
-            "?????" if item.get("kind") == "income" else "??????",
+            "Доход" if item.get("kind") == "income" else "Расход",
             f"{int(item.get('amount_minor') or 0) / 100:.2f}",
             str(item.get("currency") or "RUB"),
             str(item.get("category") or ""),
@@ -30,15 +34,18 @@ def sync_finance_transactions(credentials: Any, spreadsheet_id: str | None,
     session = session_factory(credentials)
     if not spreadsheet_id:
         response = session.post(SHEETS_API, json={
-            "properties": {"title": "???? ? ???????"},
-            "sheets": [{"properties": {"title": "????????"}}],
+            "properties": {"title": SPREADSHEET_TITLE},
+            "sheets": [{"properties": {"title": SHEET_TITLE}}],
         }, timeout=30)
         response.raise_for_status()
         spreadsheet_id = str(response.json()["spreadsheetId"])
-    clear_url = f"{SHEETS_API}/{spreadsheet_id}/values/A1:Z:clear"
+    clear_url = f"{SHEETS_API}/{spreadsheet_id}/values/{SHEET_RANGE}:clear"
     cleared = session.post(clear_url, json={}, timeout=30)
     cleared.raise_for_status()
-    update_url = f"{SHEETS_API}/{spreadsheet_id}/values/????????!A1?valueInputOption=RAW"
-    updated = session.put(update_url, json={"majorDimension": "ROWS", "values": build_finance_sheet_values(transactions)}, timeout=60)
+    update_url = f"{SHEETS_API}/{spreadsheet_id}/values/{SHEET_START}?valueInputOption=RAW"
+    updated = session.put(update_url, json={
+        "majorDimension": "ROWS",
+        "values": build_finance_sheet_values(transactions),
+    }, timeout=60)
     updated.raise_for_status()
     return spreadsheet_id, f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
