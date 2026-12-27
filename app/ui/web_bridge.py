@@ -170,6 +170,38 @@ class OlegWebBridge(QObject):
     def deleteMemory(self, memory_id: str) -> None:
         self.main_window.delete_memory_from_ui(memory_id)
 
+    @Slot(str, str, str)
+    def createKnowledgeNode(self, node_type: str, title: str, description: str) -> None:
+        self.main_window.create_knowledge_node_from_ui(node_type, title, description)
+
+    @Slot(str, str, str, str)
+    def createKnowledgeEdge(self, source_id: str, target_id: str, relation_type: str, description: str) -> None:
+        self.main_window.create_knowledge_edge_from_ui(source_id, target_id, relation_type, description)
+
+    @Slot(str)
+    def deleteKnowledgeNode(self, node_id: str) -> None:
+        self.main_window.delete_knowledge_node_from_ui(node_id)
+
+    @Slot(str)
+    def deleteKnowledgeEdge(self, edge_id: str) -> None:
+        self.main_window.delete_knowledge_edge_from_ui(edge_id)
+
+    @Slot()
+    def refreshKnowledgeGraph(self) -> None:
+        self.main_window.refresh_knowledge_graph_from_ui()
+
+    @Slot()
+    def findKnowledgeLinks(self) -> None:
+        self.main_window.find_knowledge_links_from_ui()
+
+    @Slot()
+    def findSemanticKnowledgeLinks(self) -> None:
+        self.main_window.find_semantic_knowledge_links_from_ui()
+
+    @Slot(str, bool)
+    def reviewKnowledgeSuggestion(self, suggestion_id: str, accept: bool) -> None:
+        self.main_window.review_knowledge_suggestion_from_ui(suggestion_id, accept)
+
     @Slot(str, str, str, str)
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)
