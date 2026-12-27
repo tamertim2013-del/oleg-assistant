@@ -382,3 +382,21 @@ def test_recovery_acknowledgement_is_required_only_for_interrupted_tasks(tmp_pat
 
     engine.start_agent_task(task_id)
     assert db.get_agent_task(task_id)["status"] == "running"
+
+def test_recovery_event_id_is_stable_per_cycle_but_unique_after_a_later_crash(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Повторное восстановление", idempotency_key="recovery-event-cycle")
+
+    engine.start_agent_task(task_id)
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+    first_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_event_id
+
+    engine.acknowledge_recovered_agent_task(task_id)
+    engine.start_agent_task(task_id)
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+    second_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+
+    assert second_event_id
+    assert second_event_id != first_event_id
