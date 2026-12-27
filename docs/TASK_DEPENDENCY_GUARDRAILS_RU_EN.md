@@ -1,0 +1,21 @@
+# Task dependency guardrails / Защита зависимостей задач
+
+## RU
+
+- Зависимости DAG можно добавлять только до начала выполнения: состояния `created`, `scheduled` и `waiting_dependency`.
+- Для активных, завершённых, отменённых или завершившихся ошибкой задач изменение графа зависимостей запрещено.
+- Если к уже запланированной задаче добавлена незавершённая зависимость, задача немедленно переводится в `waiting_dependency`.
+- Перед запуском задача повторно проверяет завершение всех зависимостей; UI-статус не заменяет проверку в исполнительном контуре.
+- Добавлены регрессионные тесты на запланированную задачу, запрет позднего изменения зависимостей и добавление дополнительных зависимостей ожидающей задачи.
+
+## EN
+
+- DAG dependencies may be added only before execution, while a task is in `created`, `scheduled`, or `waiting_dependency`.
+- Active, completed, cancelled, and failed tasks reject dependency-graph mutations.
+- Adding an incomplete dependency to an already scheduled task immediately moves it to `waiting_dependency`.
+- The execution path still rechecks all dependencies before starting; UI state is not treated as an authorization or execution guard.
+- Regression tests cover scheduled tasks, late dependency mutation rejection, and adding further dependencies to a waiting task.
+
+## Validation / Проверки
+
+This change is published for review. Windows CI and packaged/manual acceptance are pending; no passing result is claimed.
