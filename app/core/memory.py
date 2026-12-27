@@ -105,6 +105,10 @@ class MemoryManager:
             node for node in self.db.list_knowledge_nodes()
             if str(node.get("node_type") or "").lower() not in _GRAPH_EXCLUDED_TYPES
             and str(node.get("source_type") or "").lower() not in _GRAPH_EXCLUDED_TYPES
+            and not (
+                str(node.get("source_type") or "").lower() == "memory"
+                and bool((node.get("metadata") or {}).get("archived"))
+            )
             and (node.get("metadata") or {}).get("projection_status") != "stale"
         ]
         if not nodes:
