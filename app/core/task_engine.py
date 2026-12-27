@@ -45,13 +45,15 @@ class TaskEngine(QObject):
         """Start reminder polling only after the host has connected delivery handlers."""
         if self._started:
             return
-        self._started = True
+        # Keep start retryable if a recovery subscriber fails; EventBus releases
+        # the failed event ID so a later start can safely redeliver it.
         for task_id in self._recovered_task_ids:
             self._emit("agent_task.recovered", {
                 "task_id": task_id, "note": "Требуется безопасное возобновление."
             })
         self._recovered_task_ids.clear()
         self._timer.start()
+        self._started = True
         self.check_due_tasks()
 
     def stop(self) -> None:
