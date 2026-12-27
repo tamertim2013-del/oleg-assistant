@@ -595,3 +595,17 @@ body {
 .finance-chart{display:grid;gap:12px;padding:17px 0}.finance-bar-row{display:grid;grid-template-columns:65px minmax(40px,1fr) auto;gap:10px;align-items:center;font-size:12px}
 .finance-bar-track{height:9px;background:rgba(148,163,184,.16);border-radius:8px;overflow:hidden}.finance-bar-fill{display:block;height:100%;border-radius:8px;background:#39a77e}
 @media(max-width:850px){.finance-layout{grid-template-columns:1fr}.finance-summary{gap:8px}.finance-summary article{padding:12px}.finance-summary article strong{font-size:17px}}
+
+
+/* Reminder dialog: browser-local date/time input with accessible focus handling. */
+.reminder-dialog{width:min(460px,calc(100vw - 32px));max-width:460px;padding:0;border:1px solid var(--border,#344054);border-radius:16px;background:var(--surface,#182333);color:var(--text,#e8eef7);box-shadow:0 24px 80px rgba(0,0,0,.45)}
+.reminder-dialog::backdrop{background:rgba(4,10,18,.68);backdrop-filter:blur(3px)}
+.reminder-form{display:grid;gap:12px;padding:22px}
+.reminder-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.reminder-dialog-heading h2{margin:0;font-size:17px}
+.reminder-form label{display:block;margin-bottom:-7px;color:var(--muted,#94a3b8);font-size:12px}
+.reminder-form input:not([type=hidden]){width:100%;min-height:42px;padding:10px 11px;border:1px solid var(--border,#344054);border-radius:9px;background:var(--input,#171f2d);color:inherit;color-scheme:dark}
+.reminder-form input:focus-visible{outline:2px solid #65a8df;outline-offset:2px}
+.reminder-form-hint{margin:0;color:var(--muted,#94a3b8);font-size:11px;line-height:1.5}
+.reminder-dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:5px}
+@media(max-width:520px){.reminder-form{padding:17px}.reminder-dialog-actions>*{flex:1}}
