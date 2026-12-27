@@ -1,0 +1,37 @@
+# Reliable reminder delivery / Надёжная доставка напоминаний
+
+## RU
+
+Напоминания используют SQLite outbox, чтобы не терять уведомление при закрытии приложения после наступления срока.
+
+### Поток обработки
+1. Планировщик проверяет сроки в UTC.
+2. В одной транзакции SQLite напоминание переводится в `completed`, а событие записывается в `reminder_deliveries`.
+3. После транзакции событие публикуется в EventBus и сигнал Qt.
+4. После успешной обработки EventBus и сигнала Qt запись помечается доставленной.
+5. При следующем запуске необработанные записи outbox отправляются повторно.
+
+### Семантика доставки
+Гарантия — **at-least-once (как минимум один раз)**. Если приложение аварийно завершится после побочного эффекта обработчика, но до отметки `delivered_at`, обработчик может получить событие повторно. Обработчики, выполняющие внешние побочные эффекты, должны использовать `event_id` как ключ идемпотентности. Не заявляется exactly-once delivery.
+
+Некорректные legacy-даты остаются видимыми, но не запускают уведомления. Новые даты нормализуются в UTC.
+
+## EN
+
+Reminders use a SQLite outbox so a due notification is not lost if the app exits after the due time.
+
+### Processing flow
+1. The scheduler checks due instants in UTC.
+2. One SQLite transaction marks the reminder `completed` and inserts a row into `reminder_deliveries`.
+3. After commit, the event is published to EventBus and the Qt signal.
+4. After successful EventBus and Qt signal handling, the outbox row is marked delivered.
+5. On the next app start, undelivered outbox rows are retried.
+
+### Delivery semantics
+The guarantee is **at-least-once**. If the app crashes after a handler's side effect but before `delivered_at` is persisted, that handler may receive the event again. Handlers with external side effects should use `event_id` as an idempotency key. Exactly-once delivery is not claimed.
+
+Malformed legacy dates remain visible but never fire notifications. New timestamps are normalized to UTC.
+
+## Validation / Проверки
+
+Regression tests cover restart recovery, stable event IDs, subscriber failure and retry. Windows CI and manual UI acceptance remain pending.
