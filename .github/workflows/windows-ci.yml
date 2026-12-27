@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - dev/4.3.0-mvp-integration
+      - 'dev/**'
   workflow_dispatch:
 
 concurrency:
