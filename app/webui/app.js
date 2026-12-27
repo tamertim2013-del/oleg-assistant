@@ -1121,6 +1121,7 @@
     $('financePeriod')?.addEventListener('change',renderFinance);
     $('financeType')?.addEventListener('change',renderFinance);
     $('financeExportBtn')?.addEventListener('click',exportFinanceCsv);
+    $('financeExportXlsxBtn')?.addEventListener('click',() => state.bridge?.exportFinanceXlsx());
     $('createMemoryBtn')?.addEventListener('click', createMemory);
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
     $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));

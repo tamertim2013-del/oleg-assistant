@@ -1448,6 +1448,23 @@ class MainWindow(QMainWindow):
         except (ValueError, InvalidOperation) as exc:
             self.web_bridge.toastRequested.emit("?? ??????? ????????? ????????", str(exc))
 
+    def export_finance_xlsx_from_ui(self) -> None:
+        destination, _ = QFileDialog.getSaveFileName(
+            self, "??????? ???????? ? Excel", "oleg-finances.xlsx",
+            "????? Excel (*.xlsx)",
+        )
+        if not destination:
+            return
+        if not destination.lower().endswith(".xlsx"):
+            destination += ".xlsx"
+        try:
+            from app.core.finance_export import export_finance_xlsx
+            rows = self.db.list_finance_transactions(limit=5000)
+            export_finance_xlsx(rows, Path(destination))
+            self.web_bridge.toastRequested.emit("??????? ????????", destination)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("?????? ???????? Excel", str(exc))
+
     def delete_finance_transaction_from_ui(self, transaction_id: str) -> None:
         self.db.delete_finance_transaction(transaction_id)
         self._refresh_workspace_data()
