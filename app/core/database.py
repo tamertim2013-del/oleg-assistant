@@ -554,7 +554,12 @@ class Database:
             raise ValueError("Knowledge node type is required")
         clean_source = str(source_type or "manual").strip().lower()
         clean_source_id = str(source_id or uuid4())
-        encoded_metadata = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        clean_metadata = dict(metadata or {})
+        # A source that reappears after a temporary deletion/reconciliation gap
+        # becomes current again. Staleness is projection state, not source data.
+        clean_metadata.pop("projection_status", None)
+        clean_metadata.pop("stale_since", None)
+        encoded_metadata = json.dumps(clean_metadata, ensure_ascii=False, sort_keys=True)
         now = self.now()
         with self.connection() as conn:
             row = conn.execute(
