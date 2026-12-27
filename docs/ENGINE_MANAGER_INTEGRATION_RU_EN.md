@@ -51,14 +51,14 @@ These observations apply only to the published dev23-derived dev25 snapshot. Re-
 1. Construct EventBus, database, SecurityManager and ToolRegistry as today.
 2. Construct EngineManager with the same EventBus.
 3. Explicitly construct and register only trusted adapters. Registration must not load code from an untrusted manifest or grant capabilities.
-4. Start optional engines from a worker thread, never synchronously on the Qt GUI thread. Current `EngineManager.start()` calls adapter `start()` synchronously; callers must isolate it or the manager API must gain a bounded asynchronous start contract.
+4. Start optional engines from a worker thread, never synchronously on the Qt GUI thread. The manager now exposes `start_async(name)`, which runs adapter startup on a daemon worker and returns its thread for observation/joining. The Qt integration must still marshal completion/status updates through queued signals; `start()` remains synchronous for tests and non-UI callers.
 5. Start the existing AgentTaskDispatcher once. Do not add an engine queue or per-engine task scheduler.
 6. Start a low-frequency UI health refresh; health output must remain bounded and must not mutate lifecycle state from stale observations.
 
 1. Создать EventBus, базу, SecurityManager и ToolRegistry, как сейчас.
 2. Создать EngineManager с тем же EventBus.
 3. Явно создать и зарегистрировать только доверенные адаптеры. Регистрация не должна загружать код из недоверенного manifest или выдавать capabilities.
-4. Запускать optional-движки в worker thread, никогда синхронно в Qt GUI thread. Сейчас `EngineManager.start()` синхронно вызывает `start()` адаптера; вызывающий код обязан изолировать этот вызов либо API менеджера должен получить ограниченный по времени асинхронный запуск.
+4. Запускать optional-движки в worker thread, никогда синхронно в Qt GUI thread. Менеджер теперь предоставляет `start_async(name)`: запуск адаптера выполняется в daemon worker, а вызывающий код получает поток для наблюдения/join. Qt-интеграция всё равно должна переносить завершение и обновление статуса через queued signals; синхронный `start()` остаётся для тестов и не-UI вызовов.
 5. Один раз запустить существующий AgentTaskDispatcher. Не добавлять очередь движков или отдельный планировщик на каждый движок.
 6. Запустить неторопливое обновление статуса UI; health output должен быть ограничен и не должен менять lifecycle state на основании устаревших наблюдений.
 
@@ -88,7 +88,7 @@ A timeout is not proof of termination. A daemon stop thread that remains alive m
 ## 5. Required hardening before wiring / Что исправить до подключения
 
 - **EngineManager event ordering:** current stop worker is started before `engine.stopping` is published. A fast adapter can publish `engine.stopped` first. Publish/serialize the transition before the worker can finish, with concurrency tests.
-- **EngineManager startup:** adapter `start()` and its immediate `health()` are synchronous and unbounded. Run from a worker and define startup timeout/cancellation semantics.
+- **EngineManager startup:** adapter `start()` and its immediate `health()` remain unbounded; `start_async()` prevents GUI blocking but does not yet provide a hard startup timeout or forced cancellation. Add adapter-specific timeout/process-exit handling.
 - **Dispatcher restart:** current `AgentTaskDispatcher.stop()` shuts down its ThreadPoolExecutor, while `start()` only restarts the polling thread. A stop→start cycle can leave a live poller with a shut-down executor. Recreate executor safely or make the dispatcher explicitly one-shot; test stop/start and repeated shutdown.
 - **Shutdown dependency ordering:** MainWindow currently stops engines before the dispatcher and does not inspect stop results. Reverse this and gate ToolRegistry shutdown on confirmed worker/engine termination.
 - **Concurrency contract:** keep max_concurrent=1 until the orchestrator's global execution lock and database semantics are deliberately redesigned and tested. Do not advertise parallel execution meanwhile.
@@ -96,7 +96,7 @@ A timeout is not proof of termination. A daemon stop thread that remains alive m
 - **Adapter lifecycle:** each process adapter must verify process exit, bound stdout/stderr and diagnostics, support cancellation, and report degraded/failed states without leaking secrets.
 
 - **Порядок событий EngineManager:** сейчас stop worker запускается до публикации `engine.stopping`. Быстрый адаптер может опубликовать `engine.stopped` раньше. Публиковать/сериализовать переход до возможности завершения worker и покрыть это конкурентными тестами.
-- **Запуск EngineManager:** `start()` адаптера и немедленный `health()` выполняются синхронно и без ограничения времени. Запускать их из worker и определить семантику тайм-аута/отмены.
+- **Запуск EngineManager:** `start()` адаптера и немедленный `health()` остаются без жёсткого ограничения времени; `start_async()` не блокирует GUI, но пока не обеспечивает принудительный тайм-аут или отмену запуска. Добавить тайм-ауты адаптеров и контроль завершения процесса.
 - **Перезапуск диспетчера:** текущий `AgentTaskDispatcher.stop()` завершает ThreadPoolExecutor, а `start()` запускает только polling thread. Цикл stop→start может оставить работающий poller с уже завершённым executor. Нужно безопасно пересоздавать executor либо явно сделать диспетчер одноразовым; добавить тесты stop/start и повторной остановки.
 - **Порядок зависимостей при закрытии:** MainWindow сейчас останавливает движки до диспетчера и не проверяет результаты остановки. Порядок нужно изменить, а закрытие ToolRegistry разрешать только после подтверждённой остановки workers/движков.
 - **Контракт параллельности:** оставить max_concurrent=1, пока глобальная блокировка orchestrator и семантика базы намеренно не переработаны и не протестированы. До этого не заявлять параллельное исполнение.

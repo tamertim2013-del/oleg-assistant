@@ -134,3 +134,45 @@ def test_stop_failure_does_not_claim_engine_stopped():
     assert manager.start("broken-stop") is True
     assert manager.stop("broken-stop") is False
     assert manager.health("broken-stop")["state"] == "degraded"
+
+
+def test_engine_stop_events_are_published_in_lifecycle_order():
+    bus = EventBus()
+    events = []
+    bus.subscribe("*", events.append)
+    manager = EngineManager(bus)
+    manager.register(FakeEngine("ordered"))
+    assert manager.start("ordered") is True
+    assert manager.stop("ordered", timeout=1) is True
+
+    lifecycle = [
+        event.event_type for event in events
+        if event.event_type in {"engine.starting", "engine.started", "engine.stopping", "engine.stopped"}
+    ]
+    assert lifecycle == [
+        "engine.starting", "engine.started", "engine.stopping", "engine.stopped",
+    ]
+
+
+def test_start_async_returns_without_blocking_the_caller():
+    entered = Event()
+    release = Event()
+
+    class SlowStartEngine(FakeEngine):
+        def start(self):
+            entered.set()
+            assert release.wait(3)
+            super().start()
+
+    manager = EngineManager()
+    manager.register(SlowStartEngine("slow-start"))
+    worker = manager.start_async("slow-start")
+
+    assert worker is not None
+    assert entered.wait(1)
+    assert manager.health("slow-start")["state"] == "starting"
+    assert manager.stop("slow-start", timeout=0.01) is False
+    release.set()
+    worker.join(2)
+    assert not worker.is_alive()
+    assert manager.health("slow-start")["state"] == "running"

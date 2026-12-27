@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from typing import Any
@@ -18,9 +19,12 @@ class AgentTaskDispatcher:
         self.max_concurrent = max(1, min(int(max_concurrent), 4))
         self.poll_interval = max(0.1, float(poll_interval))
         self._lock = threading.RLock()
+        self._lifecycle_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(
             max_workers=self.max_concurrent, thread_name_prefix="oleg-agent-task",
         )
+        self._executor_shutdown = False
+        self._accepting = True
         self._futures: dict[str, Future] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self._pause_events: dict[str, threading.Event] = {}
@@ -32,40 +36,67 @@ class AgentTaskDispatcher:
         return datetime.now(timezone.utc).isoformat()
 
     def start(self) -> None:
-        with self._lock:
-            if self._thread and self._thread.is_alive():
-                return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._poll_loop, name="oleg-agent-dispatcher", daemon=True,
-            )
-            self._thread.start()
+        # Serialize start/stop so a concurrent restart cannot race executor shutdown.
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._thread and self._thread.is_alive():
+                    if self._stop_event.is_set():
+                        raise RuntimeError("Agent dispatcher is still stopping.")
+                    return
+                if self._executor_shutdown:
+                    self._executor = ThreadPoolExecutor(
+                        max_workers=self.max_concurrent,
+                        thread_name_prefix="oleg-agent-task",
+                    )
+                    self._executor_shutdown = False
+                self._accepting = True
+                self._stop_event.clear()
+                self._thread = threading.Thread(
+                    target=self._poll_loop, name="oleg-agent-dispatcher", daemon=True,
+                )
+                self._thread.start()
 
-    def stop(self, timeout: float = 2.0) -> None:
-        self._stop_event.set()
-        with self._lock:
-            thread = self._thread
-        if thread and thread.is_alive():
-            thread.join(max(0.0, timeout))
-        active: list[Future] = []
-        with self._lock:
-            for task_id, future in self._futures.items():
-                if future.cancel():
-                    # Work that never began is safe to pick up on the next launch.
-                    self._set_dispatch_state(task_id, "queued")
-                elif not future.done():
-                    pause_event = self._pause_events.get(task_id)
-                    if pause_event:
-                        pause_event.set()
-                    active.append(future)
-        for future in active:
-            try:
-                future.result(timeout=max(0.0, timeout))
-            except TimeoutError:
-                pass
-            except Exception:
-                pass
-        self._executor.shutdown(wait=False, cancel_futures=True)
+    def stop(self, timeout: float = 2.0) -> bool:
+        timeout = max(0.0, float(timeout))
+        deadline = time.monotonic() + timeout
+        with self._lifecycle_lock:
+            with self._lock:
+                self._accepting = False
+                self._stop_event.set()
+                thread = self._thread
+            if thread and thread.is_alive():
+                thread.join(max(0.0, deadline - time.monotonic()))
+            active: list[Future] = []
+            with self._lock:
+                for task_id, future in self._futures.items():
+                    if future.cancel():
+                        # Work that never began is safe to pick up on the next launch.
+                        self._set_dispatch_state(task_id, "queued")
+                    elif not future.done():
+                        pause_event = self._pause_events.get(task_id)
+                        if pause_event:
+                            pause_event.set()
+                        active.append(future)
+            for future in active:
+                remaining = max(0.0, deadline - time.monotonic())
+                if remaining <= 0:
+                    break
+                try:
+                    future.result(timeout=remaining)
+                except TimeoutError:
+                    break
+                except Exception:
+                    pass
+            with self._lock:
+                if not self._executor_shutdown:
+                    self._executor.shutdown(wait=False, cancel_futures=True)
+                    self._executor_shutdown = True
+                # A timeout is not proof that workers have exited. The caller
+                # must keep dependent resources alive while this returns False.
+                return (
+                    not (self._thread and self._thread.is_alive())
+                    and all(future.done() for future in self._futures.values())
+                )
 
     def _poll_loop(self) -> None:
         while not self._stop_event.wait(self.poll_interval):
@@ -116,6 +147,8 @@ class AgentTaskDispatcher:
     def dispatch_once(self) -> list[str]:
         started: list[str] = []
         with self._lock:
+            if not self._accepting:
+                return started
             active = sum(not future.done() for future in self._futures.values())
             slots = max(0, self.max_concurrent - active)
             if not slots:

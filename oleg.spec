@@ -19,7 +19,6 @@ hiddenimports = [
     "faster_whisper",
     "av",
     "piper_tts",
-    "piper_tts.voice",
 ]
 
 # Runtime packages are collected selectively. Avoid bundling test suites,

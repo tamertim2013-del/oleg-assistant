@@ -159,13 +159,14 @@ def test_dispatcher_shutdown_pauses_at_safe_boundary(tmp_path):
     dispatcher.enqueue(task_id)
 
     assert tools.started.wait(3)
-    dispatcher.stop(timeout=0.1)
+    assert dispatcher.stop(timeout=0.1) is False
     tools.release.set()
 
     result = dispatcher.wait_for_task(task_id, timeout=5)
     assert result["status"] == "paused"
     assert db.get_agent_task(task_id)["status"] == "waiting_resource"
     assert len(tools.calls) == 1
+    assert dispatcher.stop(timeout=1) is True
 
 
 def test_dispatcher_recovers_stale_running_marker_when_no_step_started(tmp_path):
@@ -190,3 +191,68 @@ def test_dispatcher_can_cancel_a_manual_plan_before_it_is_queued(tmp_path):
     assert result["status"] == "cancelled"
     assert db.get_agent_task(task_id)["status"] == "cancelled"
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "cancelled"
+
+
+def test_dispatcher_can_restart_after_stop_with_a_fresh_executor(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+    dispatcher.start()
+    dispatcher.stop(timeout=1)
+    dispatcher.start()
+
+    task_id = make_plan(orchestrator, "Повторный запуск диспетчера")
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert len(tools.calls) == 1
+    dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_stop_is_idempotent_and_does_not_dispatch_queued_work(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+    dispatcher.stop(timeout=1)
+    dispatcher.stop(timeout=1)
+    task_id = make_plan(orchestrator, "Ожидает запуска")
+    result = dispatcher.enqueue(task_id)
+
+    assert result["status"] == "queued"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "queued"
+    assert tools.calls == []
+    dispatcher.start()
+    completed = dispatcher.run_and_wait(task_id, timeout=5)
+    assert completed["status"] == "completed"
+    dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_rejects_restart_until_old_poll_thread_exits(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = AgentTaskDispatcher(orchestrator, poll_interval=0.1)
+    entered = threading.Event()
+    release = threading.Event()
+    original_dispatch_once = dispatcher.dispatch_once
+
+    def blocked_dispatch_once():
+        entered.set()
+        release.wait(3)
+        return []
+
+    dispatcher.dispatch_once = blocked_dispatch_once
+    dispatcher.start()
+    assert entered.wait(2)
+    assert dispatcher.stop(timeout=0.01) is False
+
+    with pytest.raises(RuntimeError, match="still stopping"):
+        dispatcher.start()
+
+    release.set()
+    dispatcher._thread.join(2)
+    dispatcher.dispatch_once = original_dispatch_once
+    dispatcher.start()
+    task_id = make_plan(orchestrator, "Перезапуск после завершения poller")
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert len(tools.calls) == 1
+    assert dispatcher.stop(timeout=1) is True

@@ -17,6 +17,7 @@ class EngineManager:
         self._states: dict[str, EngineState] = {}
         self._errors: dict[str, str] = {}
         self._stop_threads: dict[str, Thread] = {}
+        self._start_threads: dict[str, Thread] = {}
         self._lock = RLock()
 
     def register(self, engine: Engine) -> None:
@@ -42,6 +43,44 @@ class EngineManager:
             self._states[name] = EngineState.STARTING
             self._errors.pop(name, None)
         self._emit("engine.starting", name)
+        return self._start_registered_engine(name, engine)
+
+    def start_async(self, name: str) -> Thread | None:
+        """Start an engine off the caller thread; return its worker for joining.
+
+        The caller (typically a Qt worker) must observe the returned thread and
+        refresh UI state through a queued signal. This method never grants access.
+        """
+        with self._lock:
+            engine = self._require(name)
+            state = self._states[name]
+            if state == EngineState.RUNNING:
+                return None
+            if state == EngineState.STARTING:
+                return self._start_threads.get(name)
+            if state == EngineState.STOPPING:
+                return None
+            self._states[name] = EngineState.STARTING
+            self._errors.pop(name, None)
+            worker = Thread(
+                target=self._start_worker,
+                args=(name, engine),
+                name=f"oleg-engine-start-{name}",
+                daemon=True,
+            )
+            self._start_threads[name] = worker
+        self._emit("engine.starting", name)
+        worker.start()
+        return worker
+
+    def _start_worker(self, name: str, engine: Engine) -> None:
+        try:
+            self._start_registered_engine(name, engine)
+        finally:
+            with self._lock:
+                self._start_threads.pop(name, None)
+
+    def _start_registered_engine(self, name: str, engine: Engine) -> bool:
         try:
             engine.start()
             health = engine.health()
@@ -99,8 +138,10 @@ class EngineManager:
                     daemon=True,
                 )
                 self._stop_threads[name] = worker
-                worker.start()
-        self._emit("engine.stopping", name)
+        if state != EngineState.STOPPING:
+            self._emit("engine.stopping", name)
+            # Publish the transition before the worker can publish engine.stopped.
+            worker.start()
         worker.join(timeout)
         with self._lock:
             finished = self._states[name] == EngineState.STOPPED
