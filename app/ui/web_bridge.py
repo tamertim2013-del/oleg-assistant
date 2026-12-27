@@ -146,6 +146,10 @@ class OlegWebBridge(QObject):
     def exportFinanceXlsx(self) -> None:
         self.main_window.export_finance_xlsx_from_ui()
 
+    @Slot()
+    def syncFinanceGoogleSheets(self) -> None:
+        self.main_window.sync_finance_google_sheets_from_ui()
+
     @Slot(str)
     def deleteFinanceTransaction(self, transaction_id: str) -> None:
         self.main_window.delete_finance_transaction_from_ui(transaction_id)

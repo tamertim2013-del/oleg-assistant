@@ -1122,6 +1122,7 @@
     $('financeType')?.addEventListener('change',renderFinance);
     $('financeExportBtn')?.addEventListener('click',exportFinanceCsv);
     $('financeExportXlsxBtn')?.addEventListener('click',() => state.bridge?.exportFinanceXlsx());
+    $('financeGoogleSyncBtn')?.addEventListener('click',() => state.bridge?.syncFinanceGoogleSheets());
     $('createMemoryBtn')?.addEventListener('click', createMemory);
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
     $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));

@@ -248,6 +248,46 @@ class DeveloperCommandWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class FinanceSheetsSyncWorker(QThread):
+    succeeded = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, client_file: Path, token_file: Path, config_file: Path, transactions: list[dict]) -> None:
+        super().__init__()
+        self.client_file = client_file
+        self.token_file = token_file
+        self.config_file = config_file
+        self.transactions = transactions
+
+    def run(self) -> None:
+        try:
+            import json
+            from google.auth.transport.requests import Request
+            from google.oauth2.credentials import Credentials
+            from google_auth_oauthlib.flow import InstalledAppFlow
+            from app.core.google_sheets import sync_finance_transactions
+
+            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
+            config = json.loads(self.config_file.read_text(encoding="utf-8")) if self.config_file.exists() else {}
+            credentials = None
+            if self.token_file.exists():
+                credentials = Credentials.from_authorized_user_file(str(self.token_file), scopes)
+            if credentials and credentials.expired and credentials.refresh_token:
+                credentials.refresh(Request())
+            if not credentials or not credentials.valid:
+                flow = InstalledAppFlow.from_client_secrets_file(str(self.client_file), scopes)
+                credentials = flow.run_local_server(port=0, open_browser=True)
+            self.token_file.write_text(credentials.to_json(), encoding="utf-8")
+            spreadsheet_id, url = sync_finance_transactions(
+                credentials, config.get("spreadsheet_id"), self.transactions
+            )
+            config.update({"spreadsheet_id": spreadsheet_id, "client_file": str(self.client_file)})
+            self.config_file.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.succeeded.emit(url)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -1464,6 +1504,43 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("??????? ????????", destination)
         except Exception as exc:
             self.web_bridge.toastRequested.emit("?????? ???????? Excel", str(exc))
+
+    def sync_finance_google_sheets_from_ui(self) -> None:
+        data_dir = get_data_dir()
+        config_file = data_dir / "google_sheets_config.json"
+        token_file = data_dir / "google_sheets_token.json"
+        config = {}
+        try:
+            if config_file.exists():
+                config = json.loads(config_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        client_file = Path(config.get("client_file", "")) if config.get("client_file") else None
+        if not client_file or not client_file.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, "?????? OAuth client JSON ?? Google Cloud", "",
+                "JSON (*.json)",
+            )
+            if not selected:
+                return
+            import shutil
+            client_file = data_dir / "google_sheets_oauth_client.json"
+            shutil.copy2(selected, client_file)
+        if getattr(self, "finance_sheets_worker", None) and self.finance_sheets_worker.isRunning():
+            self.web_bridge.toastRequested.emit("????????????? ??? ???????????", "??????? ?????????? ???????? ??????.")
+            return
+        transactions = self.db.list_finance_transactions(limit=5000)
+        self.finance_sheets_worker = FinanceSheetsSyncWorker(client_file, token_file, config_file, transactions)
+        self.finance_sheets_worker.succeeded.connect(
+            lambda url: self.web_bridge.toastRequested.emit("Google Sheets ???????????????", url)
+        )
+        self.finance_sheets_worker.failed.connect(
+            lambda error: self.web_bridge.toastRequested.emit("?????? Google Sheets", error)
+        )
+        self.finance_sheets_worker.start()
+        self.web_bridge.toastRequested.emit(
+            "??????????? Google Sheets", "????????? ???? ??????????? Google. ????? ?????????? ???? ??????? ???????."
+        )
 
     def delete_finance_transaction_from_ui(self, transaction_id: str) -> None:
         self.db.delete_finance_transaction(transaction_id)
