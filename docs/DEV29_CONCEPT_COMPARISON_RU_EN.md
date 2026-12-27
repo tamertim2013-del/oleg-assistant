@@ -12,18 +12,18 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Область | Подтверждённый результат |
 |---|---|
-| Windows feature candidate | CI #87 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17966008493 uploaded with ZIP SHA-256 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262. |
+| Windows feature candidate | CI #89 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17967118061 uploaded with ZIP SHA-256 32D1AF0D027C3DDCCADBD92E388A3F1C0EB76BFB56325E72EB8D10A67C39A027. |
 | Runtime Video Agent | Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 are pinned, downloaded with SHA-256 verification and locally validated. |
-| Video render | Silent render passed locally and in CI #87. Narrated smoke passed locally from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC MP4 1920×1080, UTF-8 SRT and poster. |
+| Video render | Silent render passed locally and in CI #89; the new post-package render smoke also passed in CI #89 against the frozen app's actual _internal runtime. Narrated smoke passed locally from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC MP4 1920×1080, UTF-8 SRT and poster. |
 | Encoder compatibility | Runtime encoder selection and upstream patch support libx264, h264_mf, h264_nvenc and mpeg4. LGPL shared build successfully rendered through h264_mf. |
-| Local test suite | 251 passed, 2 skipped locally; CI #87 test job passed 253 tests. |
+| Local test suite | 251 passed, 2 skipped locally; CI #89 test job passed 253 tests. |
 | Project documentation | DEV29 roadmap, MVP scope, user handoff, concept comparison and runtime licensing notes are bilingual RU/EN. |
 
 ### 🟡 Сделано частично
 
 | Область | Что есть | Что ещё требуется |
 |---|---|---|
-| Windows Desktop Agent | DeskDive v0.5.2 runtime is staged; MCP initialize and tools/list pass; a real Oleg window was launched and inspected. | Full observe → act → verify workflows across real Windows applications; interruption detection; risky-action confirmation; recovery after errors. |
+| Windows Desktop Agent | DeskDive v0.5.2 runtime is staged; MCP initialize/tools/list pass; read-only desktop_observe returned a live screenshot on the target PC. The active browser semantic tree is truncated to one unknown root node; no desktop_act was performed. | Full observe → act → verify workflows across real Windows applications; interruption detection; risky-action confirmation; recovery after errors. |
 | Video Agent | Pinned upstream renderer, local runtime provisioner, silent CI smoke, narrated source-tree smoke and narrated render through the frozen app's _internal runtime. | Validate narrated rendering on a clean Windows profile; install Python voice runtime and models there; full packaged E2E and longer multi-scene projects. |
 | Voice output | Optional output toggle, RHVoice SAPI5 adapter, Piper Dmitri fallback; Piper audio and narrated video were verified. | RHVoice has not been installed because UAC elevation was cancelled; test its Russian voice, sound quality, cancellation and packaged-EXE path. |
 | STT | Existing GigaAM v4 primary / Whisper Small fallback architecture is retained in the broader project. | Re-run the complete microphone, Russian recognition, interruption and packaged-EXE acceptance matrix on this DEV29 build. |
@@ -51,18 +51,18 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Area | Confirmed result |
 |---|---|
-| Windows feature candidate | CI #87 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed the silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17966008493 uploaded with inner ZIP SHA-256 7BF64C55492DDC19755C6722E6A2C9396BD3A97F126A49FC3754ABDE94B2A262. |
+| Windows feature candidate | CI #89 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed the silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17967118061 uploaded with inner ZIP SHA-256 32D1AF0D027C3DDCCADBD92E388A3F1C0EB76BFB56325E72EB8D10A67C39A027. |
 | Video Agent runtime | Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 are pinned, SHA-256 verified and locally validated. |
-| Video rendering | Silent render passed locally and in CI #87. Narrated smoke passed locally both from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC 1920×1080 MP4, UTF-8 SRT and poster. |
+| Video rendering | Silent render passed locally and in CI #89; the post-package render smoke also passed in CI #89 against the frozen app's actual _internal runtime. Narrated smoke passed locally both from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC 1920×1080 MP4, UTF-8 SRT and poster. |
 | Encoder compatibility | Runtime encoder selection and upstream patch support libx264, h264_mf, h264_nvenc and mpeg4. The LGPL shared build rendered successfully through h264_mf. |
-| Local test suite | 251 passed, 2 skipped locally; CI #87 test job passed 253 tests. |
+| Local test suite | 251 passed, 2 skipped locally; CI #89 test job passed 253 tests. |
 | Project documentation | DEV29 roadmap, MVP scope, user handoff, concept comparison and runtime licensing notes are bilingual RU/EN. |
 
 ### 🟡 Partially done
 
 | Area | Current evidence | Remaining work |
 |---|---|---|
-| Windows Desktop Agent | DeskDive v0.5.2 is staged; MCP initialize and tools/list pass; a real Oleg window was launched and inspected. | Full observe → act → verify workflows in real Windows apps; interruption detection; risky-action confirmation; recovery after errors. |
+| Windows Desktop Agent | DeskDive v0.5.2 is staged; MCP initialize/tools/list pass; read-only desktop_observe returned a live screenshot on the target PC. The active browser semantic tree is truncated to one unknown root node; no desktop_act was performed. | Full observe → act → verify workflows in real Windows apps; interruption detection; risky-action confirmation; recovery after errors. |
 | Video Agent | Pinned upstream renderer, local runtime provisioner, silent CI smoke, narrated source-tree smoke and narrated render through the frozen app's _internal runtime. | Validate narrated rendering on a clean Windows profile; install the Python voice runtime and models there; full packaged E2E and longer multi-scene projects. |
 | Speech output | Optional output toggle, RHVoice SAPI5 adapter, Piper Dmitri fallback; Piper audio and narrated video verified. | RHVoice was not installed because UAC elevation was cancelled; test its Russian voice, quality, cancellation and packaged-EXE path. |
 | STT | Existing GigaAM v4 primary / Whisper Small fallback architecture is retained in the broader project. | Re-run the full microphone, Russian recognition, interruption and packaged-EXE acceptance matrix on this DEV29 build. |
@@ -86,4 +86,4 @@ This document compares the broader Oleg concept with evidence available in the D
 
 ## Release decision / Решение о релизе
 
-DEV29 is a meaningful Windows feature candidate, not the complete Oleg product. The strongest verified increment is the Video Agent runtime/render pipeline plus the Windows packaging path. CI #87 is complete and its artifact is available; keep PR #15 in Draft until clean-machine narrated voice, RHVoice, Desktop Agent E2E and the remaining acceptance gates are closed.
+DEV29 is a meaningful Windows feature candidate, not the complete Oleg product. The strongest verified increment is the Video Agent runtime/render pipeline plus the Windows packaging path. CI #89 is complete and its artifact is available; keep PR #15 in Draft until clean-machine narrated voice, RHVoice, Desktop Agent E2E and the remaining acceptance gates are closed.
