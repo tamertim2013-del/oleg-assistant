@@ -117,3 +117,23 @@ def test_create_task_rejects_cancelled_prerequisite_without_orphan(engine):
 
     assert len(engine.db.list_agent_tasks()) == before
     assert engine.db.get_agent_task_by_idempotency_key("must-not-be-created") is None
+
+ 
+
+def test_prerequisite_cannot_be_cancelled_while_active_dependents_are_waiting(engine):
+    prerequisite = engine.create_agent_task("Подготовить исходные данные", idempotency_key="prerequisite")
+    dependent = engine.create_agent_task(
+        "Сформировать итоговый отчёт",
+        dependencies=[prerequisite],
+        idempotency_key="dependent",
+    )
+
+    with pytest.raises(ValueError, match="сначала завершите или отмените зависимые задачи"):
+        engine.cancel_agent_task(prerequisite)
+
+    assert engine.db.get_agent_task(prerequisite)["status"] == "created"
+    assert engine.db.get_agent_task(dependent)["status"] == "waiting_dependency"
+
+    engine.cancel_agent_task(dependent)
+    engine.cancel_agent_task(prerequisite)
+    assert engine.db.get_agent_task(prerequisite)["status"] == "cancelled"
