@@ -83,10 +83,11 @@ class VideoAgentEngine:
 
     def start(self) -> None:
         status = self.layout.inspect()
-        self._started = True
         if not status["ready"]:
+            self._started = False
             missing = ", ".join(status["missing"])
             raise RuntimeError(f"Video runtime is incomplete: {missing}")
+        self._started = True
 
     def stop(self) -> None:
         self._started = False
