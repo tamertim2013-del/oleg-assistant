@@ -16,6 +16,7 @@ class OlegWebBridge(QObject):
     pageChanged = Signal(str)
     voiceStateChanged = Signal(str, str)
     voiceTranscriptChanged = Signal(str)
+    financeDraftChanged = Signal(str)
     draftTextChanged = Signal(str)
     audioLevelChanged = Signal(float)
     busyChanged = Signal(bool)
@@ -61,6 +62,10 @@ class OlegWebBridge(QObject):
     @Slot()
     def refreshModels(self) -> None:
         self.main_window.refresh_models()
+
+    @Slot()
+    def startFinanceVoiceEntry(self) -> None:
+        self.main_window.start_finance_voice_entry()
 
     @Slot()
     def openVoiceMode(self) -> None:
@@ -139,6 +144,21 @@ class OlegWebBridge(QObject):
         self.main_window.delete_reminder_from_ui(task_id)
 
     @Slot(str, str, str, str, str)
+    def createFinanceTransaction(self, kind: str, amount: str, category: str, description: str, occurred_at: str) -> None:
+        self.main_window.create_finance_transaction_from_ui(kind, amount, category, description, occurred_at)
+
+    @Slot()
+    def exportFinanceXlsx(self) -> None:
+        self.main_window.export_finance_xlsx_from_ui()
+
+    @Slot()
+    def syncFinanceGoogleSheets(self) -> None:
+        self.main_window.sync_finance_google_sheets_from_ui()
+
+    @Slot(str)
+    def deleteFinanceTransaction(self, transaction_id: str) -> None:
+        self.main_window.delete_finance_transaction_from_ui(transaction_id)
+
     def createMemory(self, title: str, content: str, category: str, tags: str, source: str = "manual_ui") -> None:
         self.main_window.create_memory_from_ui(title, content, category, tags)
 
@@ -177,6 +197,10 @@ class OlegWebBridge(QObject):
     @Slot(bool)
     def approveDeveloperAction(self, approved: bool) -> None:
         self.main_window.approve_developer_action(bool(approved))
+
+    @Slot(str, bool)
+    def resolveToolApproval(self, approval_id: str, approved: bool) -> None:
+        self.main_window.resolve_tool_approval_from_ui(str(approval_id or ""), bool(approved))
 
     @Slot()
     def refreshDeveloperGit(self) -> None:

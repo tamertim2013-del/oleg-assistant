@@ -5,9 +5,11 @@ on:
     branches:
       - dev/4.3.0-mvp-integration
       - 'dev/**'
+      - 'integration/**'
   pull_request:
     branches:
       - dev/4.3.0-mvp-integration
+      - 'dev/**'
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -36,7 +39,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "26.15.1"
 
       - name: Install project and test dependencies
         run: |
@@ -58,7 +61,7 @@ jobs:
       - name: Check source patch whitespace
         shell: pwsh
         run: |
-          git diff --check HEAD^ HEAD -- app .github pyproject.toml tests ':(exclude)tests/test_hologram_widget.py'
+          git diff --check HEAD^ HEAD -- app scripts runtime patches .github pyproject.toml oleg.spec docs README.md tests ':(exclude)tests/test_hologram_widget.py'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run full test suite
@@ -73,6 +76,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -105,6 +110,24 @@ jobs:
           Copy-Item -LiteralPath $executables[0].FullName -Destination (Join-Path $destination "deskdive.exe")
           Write-Host "Verified and staged DeskDive $version ($expectedSha256)."
 
+      - name: Provision pinned Video Agent runtimes and apply upstream encoder patch
+        shell: pwsh
+        run: |
+          .\scripts\provision_video_bundle.ps1 -Target Repo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location third_party/explainer-video
+          try {
+            git apply ..\..\patches\explainer-video\0001-configurable-ffmpeg-encoder.patch
+            if ($LASTEXITCODE -ne 0) { throw "Could not apply the pinned FFmpeg encoder compatibility patch." }
+          }
+          finally {
+            Pop-Location
+          }
+          $node = & tools/node26/node.exe --version
+          if ($node -ne "v26.15.1") { throw "Unexpected bundled Node version: $node" }
+          $ffmpeg = & tools/ffmpeg/bin/ffmpeg.exe -version | Select-Object -First 1
+          Write-Host "Video runtimes ready: $node; $ffmpeg"
+
       - name: Install application and packager
         run: |
           python -m pip install --upgrade pip
@@ -136,8 +159,42 @@ jobs:
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Smoke-test silent Video Agent render
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python scripts/smoke_video_runtime.py
+
       - name: Build Windows desktop folder
         run: pyinstaller --noconfirm --clean oleg.spec
+
+      - name: Verify packaged Video Agent runtimes
+        shell: pwsh
+        run: |
+          $root = "dist/Олег/_internal"
+          $required = @(
+            "$root/tools/node26/node.exe",
+            "$root/tools/ffmpeg/bin/ffmpeg.exe",
+            "$root/tools/ffmpeg/bin/ffprobe.exe",
+            "$root/tools/ffmpeg/LICENSE.txt",
+            "$root/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
+            "$root/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
+            "$root/scripts/provision_video_bundle.ps1",
+            "$root/runtime/video-canvas/package-lock.json",
+            "$root/docs/DEV29_USER_HANDOFF_RU_EN.md",
+            "$root/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md",
+            "$root/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md"
+          )
+          foreach ($path in $required) {
+            if (!(Test-Path -LiteralPath $path)) { throw "Missing packaged Video Agent runtime asset: $path" }
+          }
+          Write-Host "Packaged Node 26, LGPL FFmpeg, Canvas and runtime setup assets verified."
+
+      - name: Smoke-test packaged Video Agent render
+        env:
+          QT_QPA_PLATFORM: offscreen
+          OLEG_VIDEO_PROJECT_ROOT: dist/Олег/_internal
+          OLEG_VIDEO_RUNTIME_ROOT: dist/Олег/_internal
+        run: python scripts/smoke_video_runtime.py
 
       - name: Smoke-test frozen Windows application startup
         shell: pwsh

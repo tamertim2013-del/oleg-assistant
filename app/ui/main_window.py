@@ -248,6 +248,46 @@ class DeveloperCommandWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class FinanceSheetsSyncWorker(QThread):
+    succeeded = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, client_file: Path, token_file: Path, config_file: Path, transactions: list[dict]) -> None:
+        super().__init__()
+        self.client_file = client_file
+        self.token_file = token_file
+        self.config_file = config_file
+        self.transactions = transactions
+
+    def run(self) -> None:
+        try:
+            import json
+            from google.auth.transport.requests import Request
+            from google.oauth2.credentials import Credentials
+            from google_auth_oauthlib.flow import InstalledAppFlow
+            from app.core.google_sheets import sync_finance_transactions
+
+            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
+            config = json.loads(self.config_file.read_text(encoding="utf-8")) if self.config_file.exists() else {}
+            credentials = None
+            if self.token_file.exists():
+                credentials = Credentials.from_authorized_user_file(str(self.token_file), scopes)
+            if credentials and credentials.expired and credentials.refresh_token:
+                credentials.refresh(Request())
+            if not credentials or not credentials.valid:
+                flow = InstalledAppFlow.from_client_secrets_file(str(self.client_file), scopes)
+                credentials = flow.run_local_server(port=0, open_browser=True)
+            self.token_file.write_text(credentials.to_json(), encoding="utf-8")
+            spreadsheet_id, url = sync_finance_transactions(
+                credentials, config.get("spreadsheet_id"), self.transactions
+            )
+            config.update({"spreadsheet_id": spreadsheet_id, "client_file": str(self.client_file)})
+            self.config_file.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.succeeded.emit(url)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -307,6 +347,7 @@ class MainWindow(QMainWindow):
         self.voice_vad_timer.start()
         self.current_page_index = 0
         self.current_page_name = "chat"
+        self.finance_voice_entry = False
         self._model_list: list[str] = []
         self._connection_label = "Подключение к локальному ядру…"
 
@@ -488,6 +529,55 @@ class MainWindow(QMainWindow):
 
     def open_settings_menu(self) -> None:
         self.navigate_page("security")
+
+    def resolve_tool_approval_from_ui(self, approval_id: str, approved: bool) -> None:
+        """Resolve one exact pending tool approval from the visible Security page."""
+        approval_id = str(approval_id or "").strip()
+        request = next(
+            (item for item in self.security_manager.list_pending_approvals()
+             if item.get("id") == approval_id),
+            None,
+        )
+        if request is None:
+            self.web_bridge.toastRequested.emit(
+                "\u0417\u0430\u043f\u0440\u043e\u0441 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d",
+                "\u041e\u043d \u0443\u0436\u0435 \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u0430\u043d \u0438\u043b\u0438 \u0441\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f \u0438\u0441\u0442\u0451\u043a.",
+            )
+            self.web_bridge.refreshState()
+            return
+
+        action = "\u043e\u0434\u043e\u0431\u0440\u0438\u0442\u044c" if approved else "\u043e\u0442\u043a\u043b\u043e\u043d\u0438\u0442\u044c"
+        preview = json.dumps(request.get("arguments_preview", {}), ensure_ascii=False, indent=2)
+        answer = QMessageBox.question(
+            self,
+            "\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u0435 \u043e\u043f\u0430\u0441\u043d\u043e\u0433\u043e \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044f",
+            f"\u0422\u044b \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043b\u044c\u043d\u043e \u0445\u043e\u0447\u0435\u0448\u044c {action} \u044d\u0442\u043e\u0442 \u0432\u044b\u0437\u043e\u0432?\n\n"
+            f"\u0418\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442: {request.get('tool_name', '')}\n"
+            f"\u0410\u0440\u0433\u0443\u043c\u0435\u043d\u0442\u044b (\u0441\u0435\u043a\u0440\u0435\u0442\u043d\u044b\u0435 \u043f\u043e\u043b\u044f \u0441\u043a\u0440\u044b\u0442\u044b):\n{preview}\n\n"
+            "\u041e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 5 \u043c\u0438\u043d\u0443\u0442 \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u043e\u0434\u043d\u043e\u0433\u043e \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u043e\u0433\u043e \u0432\u044b\u0437\u043e\u0432\u0430 \u0441 \u0442\u0435\u043c\u0438 \u0436\u0435 \u0430\u0440\u0433\u0443\u043c\u0435\u043d\u0442\u0430\u043c\u0438. "
+            "\u0421\u0430\u043c \u0437\u0430\u043f\u0440\u043e\u0441 \u0441\u0435\u0439\u0447\u0430\u0441 \u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        changed = self.security_manager.resolve_approval(approval_id, approved)
+        self.web_bridge.refreshState()
+        if not changed:
+            self.web_bridge.toastRequested.emit(
+                "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u0430\u0442\u044c \u0437\u0430\u043f\u0440\u043e\u0441",
+                "\u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e, \u0441\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f \u0443\u0436\u0435 \u0438\u0441\u0442\u0451\u043a.",
+            )
+        elif approved:
+            self.web_bridge.toastRequested.emit(
+                "\u0412\u044b\u0437\u043e\u0432 \u043e\u0434\u043e\u0431\u0440\u0435\u043d",
+                "\u041e\u0434\u043d\u043e\u0440\u0430\u0437\u043e\u0432\u043e\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e. \u041e\u043b\u0435\u0433 \u0434\u043e\u043b\u0436\u0435\u043d \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c \u0442\u043e\u0442 \u0436\u0435 \u0432\u044b\u0437\u043e\u0432 \u0432 \u0442\u0435\u0447\u0435\u043d\u0438\u0435 5 \u043c\u0438\u043d\u0443\u0442; \u0441\u0430\u043c\u043e \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442.",
+            )
+        else:
+            self.web_bridge.toastRequested.emit(
+                "\u0412\u044b\u0437\u043e\u0432 \u043e\u0442\u043a\u043b\u043e\u043d\u0451\u043d",
+                "\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u044f\u043b\u043e\u0441\u044c.",
+            )
 
     def new_chat(self) -> None:
         if self.worker and self.worker.isRunning():
@@ -765,6 +855,10 @@ class MainWindow(QMainWindow):
             if page_id == "developer":
                 self._emit_developer_state()
 
+    def start_finance_voice_entry(self) -> None:
+        self.finance_voice_entry = True
+        self.open_voice_mode()
+
     def open_voice_mode(self) -> None:
         self.voice_session_active = True
         self.show_page(7, "voice")
@@ -781,6 +875,7 @@ class MainWindow(QMainWindow):
 
     def close_voice_mode(self) -> None:
         self.voice_session_active = False
+        self.finance_voice_entry = False
         if self.microphone_recorder.is_recording:
             self.microphone_recorder.abort()
         self.voice_page.set_audio_level(0.0)
@@ -864,7 +959,7 @@ class MainWindow(QMainWindow):
             self.stop_speech()
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
         label = "Озвучивание ответов включено" if self.speech_output_enabled else "Озвучивание ответов выключено"
-        self.web_bridge.toastRequested.emit(label, "Голосовые ответы Piper · локально")
+        self.web_bridge.toastRequested.emit(label, "RHVoice SAPI5 · локально; Piper используется как резерв")
 
     def stop_speech(self) -> None:
         self.speech_output.stop()
@@ -1096,6 +1191,31 @@ class MainWindow(QMainWindow):
             if self.voice_session_active and self.voice_mode_active:
                 QTimer.singleShot(700, self._start_voice_listener)
             return
+        if self.finance_voice_entry:
+            from app.core.finance_voice import parse_finance_voice
+            self.finance_voice_entry = False
+            draft = parse_finance_voice(text)
+            if draft is None:
+                self.web_bridge.toastRequested.emit(
+                    "Could not parse transaction",
+                    "Say the transaction type, amount and category. Example: Spent 850 rubles on groceries today. Nothing was saved.",
+                )
+                self.close_voice_mode()
+                self.web_bridge.pageChanged.emit("finance")
+                return
+            import json
+            self.close_voice_mode()
+            self.web_bridge.pageChanged.emit("finance")
+            self.web_bridge.financeDraftChanged.emit(json.dumps({
+                "kind": draft.kind, "amount": str(draft.amount),
+                "category": draft.category, "description": draft.description,
+                "occurred_at": draft.occurred_at,
+            }, ensure_ascii=False))
+            self.web_bridge.toastRequested.emit(
+                "Finance draft is ready",
+                "Review the recognized fields and press Add transaction to save.",
+            )
+            return
         details = self.voice_service.stt.last_info
         backend = details.get("backend", "Распознавание завершено")
         fallback_note = " · сработал резерв Whisper" if details.get("fallback_used") else ""
@@ -1238,6 +1358,8 @@ class MainWindow(QMainWindow):
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
             "agent_tasks": self._agent_task_ui_rows(),
+            "finance_transactions": self.db.list_finance_transactions(limit=1000),
+            "finance_summary": self.db.get_finance_summary(),
             "reminders": self.db.list_tasks(),
             "notes": self.db.list_notes(),
             "memories": self.db.list_memories(),
@@ -1382,6 +1504,77 @@ class MainWindow(QMainWindow):
 
     def delete_reminder_from_ui(self, task_id: str) -> None:
         self.db.delete_task(task_id)
+        self._refresh_workspace_data()
+
+    def create_finance_transaction_from_ui(self, kind: str, amount: str, category: str, description: str, occurred_at: str) -> None:
+        try:
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+            value = Decimal(str(amount).replace(",", "."))
+            if not value.is_finite() or value <= 0:
+                raise ValueError("????? ?????? ???? ?????? ????.")
+            minor = int((value * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            self.db.create_finance_transaction(kind, minor, category, description, occurred_at or None, "RUB")
+            self.web_bridge.toastRequested.emit("???????? ?????????", category)
+            self._refresh_workspace_data()
+        except (ValueError, InvalidOperation) as exc:
+            self.web_bridge.toastRequested.emit("Could not parse transaction", str(exc))
+
+    def export_finance_xlsx_from_ui(self) -> None:
+        destination, _ = QFileDialog.getSaveFileName(
+            self, "??????? ???????? ? Excel", "oleg-finances.xlsx",
+            "????? Excel (*.xlsx)",
+        )
+        if not destination:
+            return
+        if not destination.lower().endswith(".xlsx"):
+            destination += ".xlsx"
+        try:
+            from app.core.finance_export import export_finance_xlsx
+            rows = self.db.list_finance_transactions(limit=5000)
+            export_finance_xlsx(rows, Path(destination))
+            self.web_bridge.toastRequested.emit("??????? ????????", destination)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("?????? ???????? Excel", str(exc))
+
+    def sync_finance_google_sheets_from_ui(self) -> None:
+        data_dir = get_data_dir()
+        config_file = data_dir / "google_sheets_config.json"
+        token_file = data_dir / "google_sheets_token.json"
+        config = {}
+        try:
+            if config_file.exists():
+                config = json.loads(config_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        client_file = Path(config.get("client_file", "")) if config.get("client_file") else None
+        if not client_file or not client_file.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, "?????? OAuth client JSON ?? Google Cloud", "",
+                "JSON (*.json)",
+            )
+            if not selected:
+                return
+            import shutil
+            client_file = data_dir / "google_sheets_oauth_client.json"
+            shutil.copy2(selected, client_file)
+        if getattr(self, "finance_sheets_worker", None) and self.finance_sheets_worker.isRunning():
+            self.web_bridge.toastRequested.emit("????????????? ??? ???????????", "??????? ?????????? ???????? ??????.")
+            return
+        transactions = self.db.list_finance_transactions(limit=5000)
+        self.finance_sheets_worker = FinanceSheetsSyncWorker(client_file, token_file, config_file, transactions)
+        self.finance_sheets_worker.succeeded.connect(
+            lambda url: self.web_bridge.toastRequested.emit("Google Sheets ???????????????", url)
+        )
+        self.finance_sheets_worker.failed.connect(
+            lambda error: self.web_bridge.toastRequested.emit("?????? Google Sheets", error)
+        )
+        self.finance_sheets_worker.start()
+        self.web_bridge.toastRequested.emit(
+            "??????????? Google Sheets", "????????? ???? ??????????? Google. ????? ?????????? ???? ??????? ???????."
+        )
+
+    def delete_finance_transaction_from_ui(self, transaction_id: str) -> None:
+        self.db.delete_finance_transaction(transaction_id)
         self._refresh_workspace_data()
 
     def create_memory_from_ui(self, title: str, content: str, category: str, tags: str) -> None:

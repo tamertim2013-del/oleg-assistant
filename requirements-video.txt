@@ -1,0 +1,8 @@
+# Isolated Video Agent voice runtime. PyAV 18 is pinned because PyAV 19 removed
+# the metadata_errors argument used by the pinned faster-whisper decoder.
+av==18.0.0
+faster-whisper==1.2.1
+piper-tts==1.9.2
+ctranslate2==4.9.3
+onnxruntime==1.32.0
+numpy==2.5.5

@@ -3,7 +3,7 @@ name = "oleg-desktop"
 version = "4.3.0.dev1"
 description = "Локальный ИИ-ассистент Олег для Windows 11"
 requires-python = ">=3.12,<3.13"
-dependencies = ["PySide6>=6.8,<7"]
+dependencies = ["PySide6>=6.8,<7", "openpyxl>=3.1,<4", "google-auth>=2.35,<3", "google-auth-oauthlib>=1.2,<2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "numpy>=1.26,<3"]
@@ -23,3 +23,8 @@ automation = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["tests*", "third_party*"]

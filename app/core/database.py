@@ -68,6 +68,18 @@ class Database:
                     status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
                     completed_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS finance_transactions (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
+                    amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+                    currency TEXT NOT NULL DEFAULT 'RUB',
+                    category TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    occurred_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_finance_transactions_date
+                    ON finance_transactions(occurred_at, kind);
                 CREATE TABLE IF NOT EXISTS events (
                     id TEXT PRIMARY KEY, event_type TEXT NOT NULL, source TEXT NOT NULL,
                     payload TEXT NOT NULL, correlation_id TEXT NOT NULL,
@@ -160,6 +172,34 @@ class Database:
                     ON approval_requests(status, created_at);
                 CREATE INDEX IF NOT EXISTS idx_approval_requests_hash
                     ON approval_requests(arguments_hash, status);
+                CREATE TABLE IF NOT EXISTS memory_vectors (
+                    memory_id TEXT PRIMARY KEY,
+                    model TEXT,
+                    dim INTEGER,
+                    vector BLOB,
+                    updated_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_vectors_model
+                    ON memory_vectors(model);
+                CREATE TABLE IF NOT EXISTS rag_documents (
+                    doc_id TEXT PRIMARY KEY,
+                    path TEXT UNIQUE,
+                    title TEXT,
+                    sha256 TEXT,
+                    chunk_count INTEGER,
+                    indexed_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS rag_chunks (
+                    chunk_id TEXT PRIMARY KEY,
+                    doc_id TEXT,
+                    ordinal INTEGER,
+                    text TEXT,
+                    vector BLOB,
+                    model TEXT,
+                    dim INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc
+                    ON rag_chunks(doc_id, ordinal);
             """)
 
     @staticmethod
@@ -169,6 +209,86 @@ class Database:
     # ------------------------------------------------------------------
     # Диалоги и сообщения
     # ------------------------------------------------------------------
+    def create_finance_transaction(
+        self, kind: str, amount_minor: int, category: str,
+        description: str = "", occurred_at: str | None = None,
+        currency: str = "RUB",
+    ) -> str:
+        if kind not in {"income", "expense"}:
+            raise ValueError("Transaction kind must be income or expense.")
+        amount_minor = int(amount_minor)
+        if amount_minor <= 0:
+            raise ValueError("Amount must be greater than zero.")
+        category = str(category or "").strip()
+        if not category:
+            raise ValueError("Category is required.")
+        currency = str(currency or "RUB").strip().upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("Currency must be a three-letter code.")
+        transaction_id = str(uuid4())
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO finance_transactions
+                   (id,kind,amount_minor,currency,category,description,occurred_at,created_at)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                (transaction_id, kind, amount_minor, currency, category,
+                 str(description or "").strip(), occurred_at or now, now),
+            )
+        return transaction_id
+
+    def list_finance_transactions(
+        self, start_at: str | None = None, end_at: str | None = None,
+        kind: str | None = None, limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if start_at:
+            clauses.append("occurred_at >= ?")
+            params.append(start_at)
+        if end_at:
+            clauses.append("occurred_at < ?")
+            params.append(end_at)
+        if kind:
+            if kind not in {"income", "expense"}:
+                raise ValueError("Unknown transaction kind.")
+            clauses.append("kind = ?")
+            params.append(kind)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        params.append(max(1, min(int(limit), 5000)))
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM finance_transactions" + where
+                + " ORDER BY occurred_at DESC, created_at DESC LIMIT ?", params,
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_finance_summary(
+        self, start_at: str | None = None, end_at: str | None = None,
+    ) -> dict[str, int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if start_at:
+            clauses.append("occurred_at >= ?")
+            params.append(start_at)
+        if end_at:
+            clauses.append("occurred_at < ?")
+            params.append(end_at)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT kind, COALESCE(SUM(amount_minor),0) AS total "
+                "FROM finance_transactions" + where + " GROUP BY kind", params,
+            ).fetchall()
+        totals = {row["kind"]: int(row["total"]) for row in rows}
+        income = totals.get("income", 0)
+        expense = totals.get("expense", 0)
+        return {"income_minor": income, "expense_minor": expense, "balance_minor": income - expense}
+
+    def delete_finance_transaction(self, transaction_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM finance_transactions WHERE id=?", (transaction_id,))
+
     def create_conversation(self, title: str = "Новый диалог") -> str:
         conversation_id = str(uuid4())
         now = self.now()
@@ -722,4 +842,121 @@ class Database:
                 "UPDATE approval_requests SET status=?,resolved_at=? WHERE id=? AND status=?",
                 (status, self.now(), request_id, expected_status),
             )
+            return cursor.rowcount == 1
+
+    # ------------------------------------------------------------------
+    # Векторная память и база знаний (аддитивное расширение)
+    # ------------------------------------------------------------------
+    def get_memory(self, memory_id: str) -> dict[str, Any] | None:
+        """Возвращает одну запись памяти по идентификатору, включая архивные."""
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+        return dict(row) if row else None
+
+    def upsert_memory_vector(self, memory_id: str, model: str, dim: int, vector: bytes) -> None:
+        """Сохраняет или обновляет вектор записи памяти."""
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO memory_vectors(memory_id,model,dim,vector,updated_at)
+                   VALUES(?,?,?,?,?)
+                   ON CONFLICT(memory_id) DO UPDATE SET
+                     model=excluded.model, dim=excluded.dim,
+                     vector=excluded.vector, updated_at=excluded.updated_at""",
+                (memory_id, model, int(dim), bytes(vector), self.now()),
+            )
+
+    def list_memory_vectors(self) -> list[dict[str, Any]]:
+        """Возвращает все сохранённые векторы памяти."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT memory_id, model, dim, vector, updated_at FROM memory_vectors"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_memory_vector(self, memory_id: str) -> None:
+        """Удаляет вектор одной записи памяти."""
+        with self.connection() as conn:
+            conn.execute("DELETE FROM memory_vectors WHERE memory_id=?", (memory_id,))
+
+    def delete_memory_vectors_except(self, memory_ids: list[str]) -> int:
+        """Удаляет векторы записей, отсутствующих в списке; возвращает число удалённых."""
+        keep = {str(item) for item in memory_ids}
+        with self.connection() as conn:
+            rows = conn.execute("SELECT memory_id FROM memory_vectors").fetchall()
+            stale = [row["memory_id"] for row in rows if row["memory_id"] not in keep]
+            for memory_id in stale:
+                conn.execute("DELETE FROM memory_vectors WHERE memory_id=?", (memory_id,))
+        return len(stale)
+
+    def save_rag_document(
+        self, *, doc_id: str, path: str, title: str, sha256: str, indexed_at: str,
+        chunks: list[dict[str, Any]],
+    ) -> None:
+        """Атомарно сохраняет документ базы знаний и заменяет все его фрагменты."""
+        with self.connection() as conn:
+            stale = conn.execute(
+                "SELECT doc_id FROM rag_documents WHERE path=? OR doc_id=?", (path, doc_id),
+            ).fetchall()
+            for row in stale:
+                conn.execute("DELETE FROM rag_chunks WHERE doc_id=?", (row["doc_id"],))
+                conn.execute("DELETE FROM rag_documents WHERE doc_id=?", (row["doc_id"],))
+            conn.execute(
+                """INSERT INTO rag_documents(doc_id,path,title,sha256,chunk_count,indexed_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (doc_id, path, title, sha256, len(chunks), indexed_at),
+            )
+            conn.executemany(
+                """INSERT INTO rag_chunks(chunk_id,doc_id,ordinal,text,vector,model,dim)
+                   VALUES(?,?,?,?,?,?,?)""",
+                [
+                    (chunk["chunk_id"], doc_id, int(chunk["ordinal"]), chunk["text"],
+                     bytes(chunk["vector"]), chunk["model"], int(chunk["dim"]))
+                    for chunk in chunks
+                ],
+            )
+
+    def get_rag_document(self, doc_id: str) -> dict[str, Any] | None:
+        """Возвращает документ базы знаний по идентификатору."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT doc_id,path,title,sha256,chunk_count,indexed_at "
+                "FROM rag_documents WHERE doc_id=?", (doc_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_rag_document_by_path(self, path: str) -> dict[str, Any] | None:
+        """Возвращает документ базы знаний по абсолютному пути файла."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT doc_id,path,title,sha256,chunk_count,indexed_at "
+                "FROM rag_documents WHERE path=?", (path,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_rag_documents(self) -> list[dict[str, Any]]:
+        """Возвращает все проиндексированные документы, новые первыми."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT doc_id,path,title,sha256,chunk_count,indexed_at FROM rag_documents "
+                "ORDER BY indexed_at DESC, path"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_rag_chunks(self, doc_id: str | None = None) -> list[dict[str, Any]]:
+        """Возвращает фрагменты документов (все или одного документа)."""
+        query = "SELECT chunk_id,doc_id,ordinal,text,vector,model,dim FROM rag_chunks"
+        params: tuple[Any, ...] = ()
+        if doc_id is not None:
+            query += " WHERE doc_id=?"
+            params = (doc_id,)
+        query += " ORDER BY doc_id, ordinal"
+        with self.connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_rag_document(self, doc_id: str) -> bool:
+        """Удаляет документ и его фрагменты; False — документ не найден."""
+        with self.connection() as conn:
+            conn.execute("DELETE FROM rag_chunks WHERE doc_id=?", (doc_id,))
+            cursor = conn.execute("DELETE FROM rag_documents WHERE doc_id=?", (doc_id,))
             return cursor.rowcount == 1

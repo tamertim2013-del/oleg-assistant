@@ -95,3 +95,64 @@ def test_initial_state_uses_qt_webchannel_async_callback():
     assert "bridge.getInitialState(raw => {" in js
     assert "JSON.parse(raw)" in js
     assert "JSON.parse(bridge.getInitialState())" not in js
+
+
+
+def test_security_page_can_resolve_one_time_tool_approvals_through_python_confirmation():
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    bridge = (ROOT / "app" / "ui" / "web_bridge.py").read_text(encoding="utf-8")
+    window = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    assert "resolveToolApproval(item.id, true)" in js
+    assert "resolveToolApproval(item.id, false)" in js
+    assert "def resolveToolApproval" in bridge
+    assert "resolve_tool_approval_from_ui" in window
+    assert "QMessageBox.question" in window
+    assert "security_manager.resolve_approval(approval_id, approved)" in window
+
+
+
+def test_security_approval_handler_requires_yes_before_consuming_one_time_approval(monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+    from app.ui.main_window import MainWindow
+
+    class FakeSecurity:
+        def __init__(self):
+            self.resolved = []
+
+        def list_pending_approvals(self):
+            return [{
+                "id": "approval-1",
+                "tool_name": "desktop_act",
+                "arguments_preview": {"action": {"semantic_action": {"target": "notepad.exe"}}},
+            }]
+
+        def resolve_approval(self, approval_id, approved):
+            self.resolved.append((approval_id, approved))
+            return True
+
+    class FakeSignal:
+        def emit(self, *args):
+            pass
+
+    class FakeBridge:
+        def __init__(self):
+            self.toastRequested = FakeSignal()
+            self.refresh_count = 0
+
+        def refreshState(self):
+            self.refresh_count += 1
+
+    security = FakeSecurity()
+    bridge = FakeBridge()
+    fake_window = SimpleNamespace(security_manager=security, web_bridge=bridge)
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *args, **kwargs: QMessageBox.StandardButton.No))
+    MainWindow.resolve_tool_approval_from_ui(fake_window, "approval-1", True)
+    assert security.resolved == []
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *args, **kwargs: QMessageBox.StandardButton.Yes))
+    MainWindow.resolve_tool_approval_from_ui(fake_window, "approval-1", True)
+    assert security.resolved == [("approval-1", True)]
+    assert bridge.refresh_count == 1
