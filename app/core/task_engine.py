@@ -145,9 +145,20 @@ class TaskEngine(QObject):
 
     def start_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
+        if self.db.get_agent_task_payload(task_id).get("recovery_required"):
+            raise ValueError(
+                "Задача прервана аварийно. Сначала проверьте внешние действия и явно подтвердите безопасное возобновление."
+            )
         retry_at = task.get("next_retry_at")
         if retry_at:
-            retry_datetime = datetime.fromisoformat(retry_at)
+            try:
+                retry_datetime = datetime.fromisoformat(retry_at)
+            except ValueError as exc:
+                raise ValueError("У задачи сохранена некорректная дата следующей попытки.") from exc
+            # Legacy naive timestamps are interpreted in the machine's local timezone.
+            if retry_datetime.tzinfo is None:
+                retry_datetime = retry_datetime.astimezone()
+            retry_datetime = retry_datetime.astimezone(timezone.utc)
             if datetime.now(timezone.utc) < retry_datetime:
                 raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
         if not self.db.dependencies_completed(task_id):
@@ -155,6 +166,15 @@ class TaskEngine(QObject):
             self.agent_tasks_changed.emit()
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
         self._transition(task, "running")
+    def acknowledge_recovered_agent_task(self, task_id: str) -> None:
+        """Явное подтверждение оператора после проверки возможных внешних эффектов."""
+        task = self._require_task(task_id)
+        if not self.db.acknowledge_agent_task_recovery(task_id):
+            raise ValueError("Для этой задачи нет ожидающего подтверждения восстановления.")
+        self._emit("agent_task.recovery_acknowledged", {
+            "task_id": task_id, "title": task["title"],
+        }, "high")
+        self.agent_tasks_changed.emit()
 
     def complete_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
