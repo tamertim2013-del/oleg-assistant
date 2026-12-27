@@ -45,3 +45,9 @@ Regression tests cover restart recovery, stable event IDs, subscriber failure an
 
 
 **Shutdown / Завершение работы:** MainWindow stops reminder polling in `closeEvent` before shutting down voice and worker components. This prevents a timer callback from opening a notification while the window is closing.
+
+
+## Startup ordering / Порядок запуска
+
+- RU: События о восстановленных после аварии задачах отправляются не в конструкторе, а при `TaskEngine.start()`, после того как хост подключил подписчиков. Это не позволяет потерять уведомления из-за ранней публикации.
+- EN: Events for tasks recovered after a crash are emitted by `TaskEngine.start()`, not by the constructor, after the host has connected subscribers. This prevents recovery notifications from being lost during early publication.
