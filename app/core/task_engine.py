@@ -126,6 +126,10 @@ class TaskEngine(QObject):
 
     def start_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
+        if self.db.get_agent_task_payload(task_id).get("recovery_required"):
+            raise ValueError(
+                "Задача прервана аварийно. Сначала проверьте внешние действия и явно подтвердите безопасное возобновление."
+            )
         retry_at = task.get("next_retry_at")
         if retry_at:
             try:
@@ -143,6 +147,16 @@ class TaskEngine(QObject):
             self.agent_tasks_changed.emit()
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
         self._transition(task, "running")
+
+    def acknowledge_recovered_agent_task(self, task_id: str) -> None:
+        """Явное подтверждение оператора после проверки возможных внешних эффектов."""
+        task = self._require_task(task_id)
+        if not self.db.acknowledge_agent_task_recovery(task_id):
+            raise ValueError("Для этой задачи нет ожидающего подтверждения восстановления.")
+        self._emit("agent_task.recovery_acknowledged", {
+            "task_id": task_id, "title": task["title"],
+        }, "high")
+        self.agent_tasks_changed.emit()
 
     def complete_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
