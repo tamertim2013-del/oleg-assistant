@@ -105,3 +105,28 @@ def test_semantic_extractor_rejects_empty_model_name(tmp_path):
         pass
     else:
         raise AssertionError("An explicit local model is required")
+
+
+def test_semantic_extractor_never_sends_financial_or_archived_nodes_to_model(tmp_path):
+    db, project_id = _seed_graph(tmp_path)
+    finance_id = db.upsert_knowledge_node(
+        "project", "Private finance balance 987654", "Sensitive finance record",
+        source_type="finance", source_id="private-finance",
+    )
+    archived_memory_id = db.create_memory(
+        "Archived decision", "Do not use this archived information", category="projects"
+    )
+    db.archive_memory(archived_memory_id)
+    KnowledgeGraphManager(db).sync_sources()
+
+    client = FakeOllama(json.dumps({"links": []}))
+    SemanticKnowledgeExtractor(db, client).propose("qwen2.5:7b")
+
+    payload = json.loads(client.calls[0][1][1]["content"])
+    candidate_ids = {item["id"] for item in payload["candidate_nodes"]}
+    candidate_titles = {item["title"] for item in payload["candidate_nodes"]}
+
+    assert project_id in candidate_ids
+    assert finance_id not in candidate_ids
+    assert "Private finance balance 987654" not in candidate_titles
+    assert not any("Archived decision" in title for title in candidate_titles)
