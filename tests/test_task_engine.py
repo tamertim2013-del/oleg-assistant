@@ -447,3 +447,41 @@ def test_legacy_recovery_notice_gets_persisted_event_id_and_acknowledges(tmp_pat
     assert repaired["recovery_event_pending"] is True
     assert db.mark_agent_task_recovery_event_delivered(task_id, event_id) is True
     assert db.list_pending_agent_task_recoveries() == []
+
+def test_reminder_outbox_ack_retry_does_not_duplicate_ui_signal(tmp_path, qt_app, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Повторная доставка без дубля UI",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    bus_events = []
+    ui_signals = []
+    bus.subscribe("task.reminder_due", bus_events.append)
+    engine.reminder_due.connect(lambda task_id, title: ui_signals.append((task_id, title)))
+
+    original_mark = db.mark_reminder_delivery_delivered
+    attempts = {"count": 0}
+
+    def flaky_mark(event_id):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary outbox acknowledgement failure")
+        return original_mark(event_id)
+
+    monkeypatch.setattr(db, "mark_reminder_delivery_delivered", flaky_mark)
+    with pytest.raises(RuntimeError, match="temporary outbox acknowledgement failure"):
+        engine.check_due_tasks()
+
+    assert len(bus_events) == 1
+    assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
+    assert len(db.list_pending_reminder_deliveries()) == 1
+
+    engine.check_due_tasks()
+
+    assert len(bus_events) == 1
+    assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
+    assert db.list_pending_reminder_deliveries() == []
