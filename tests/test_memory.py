@@ -31,7 +31,7 @@ def test_chat_context_includes_only_relevant_explicit_graph_neighbors(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
     anchor = db.upsert_knowledge_node(
         "project", "CROWN REALM", "Historical simulation project",
-        source_type="memory", source_id="project-crown",
+        source_type="manual", source_id="project-crown",
     )
     accepted_neighbor = db.upsert_knowledge_node(
         "decision", "Construction simulation", "Workers install individual building elements",
@@ -64,7 +64,7 @@ def test_chat_context_includes_only_relevant_explicit_graph_neighbors(tmp_path):
     assert "CROWN REALM" in context
     assert "Construction simulation" in context
     assert "explicit user-created relationship" in context
-    assert "memory/project-crown" in context
+    assert "manual/project-crown" in context
     assert "decision/decision-build" in context
     assert "Unreviewed diplomacy model" not in context
     assert "Unreviewed AI hypothesis" not in context
@@ -116,3 +116,22 @@ def test_chat_context_refreshes_source_projection_without_opening_graph_page(tmp
     assert "CROWN REALM architecture" in context
     assert "visible construction stages" in context
     assert "note/" in context
+
+
+def test_chat_graph_context_excludes_stale_source_nodes(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_note("CROWN REALM architecture", "The project uses visible construction stages.")
+    note_id = db.list_notes()[0]["id"]
+    from app.core.knowledge_graph import KnowledgeGraphManager
+    KnowledgeGraphManager(db).sync_sources()
+
+    note = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "note" and node["source_id"] == note_id
+    )
+    db.delete_note(note_id)
+    KnowledgeGraphManager(db).sync_sources()
+
+    stale_note = next(node for node in db.list_knowledge_nodes() if node["id"] == note["id"])
+    assert stale_note["metadata"]["projection_status"] == "stale"
+    assert MemoryManager(db).graph_context_for("CROWN REALM") == ""
