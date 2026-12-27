@@ -31,7 +31,7 @@ def test_chat_context_includes_only_relevant_explicit_graph_neighbors(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
     anchor = db.upsert_knowledge_node(
         "project", "CROWN REALM", "Historical simulation project",
-        source_type="memory", source_id="project-crown",
+        source_type="manual", source_id="project-crown",
     )
     accepted_neighbor = db.upsert_knowledge_node(
         "decision", "Construction simulation", "Workers install individual building elements",
