@@ -1056,18 +1056,30 @@ class Database:
         return recovered
 
     def list_pending_agent_task_recoveries(self) -> list[str]:
-        """Return crash-recovered tasks whose recovery notification is still pending."""
+        """Return pending recovery notices, repairing legacy rows without persisted event IDs."""
+        pending: list[str] = []
         with self.connection() as conn:
             rows = conn.execute(
                 "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
             ).fetchall()
-        pending = []
-        for row in rows:
-            try:
-                payload = json.loads(row["payload_json"] or "{}")
-            except (TypeError, json.JSONDecodeError):
-                payload = {}
-            if isinstance(payload, dict) and payload.get("recovery_required") and payload.get("recovery_event_pending", True):
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    payload = {}
+                if not isinstance(payload, dict) or not payload.get("recovery_required"):
+                    continue
+                if not payload.get("recovery_event_pending", True):
+                    continue
+                # Older interrupted-task records predate durable event IDs. Persist a
+                # fresh ID once so delivery acknowledgement can match it after restart.
+                if not payload.get("recovery_event_id"):
+                    payload["recovery_event_id"] = f"agent-task-recovered:{uuid4()}"
+                    payload["recovery_event_pending"] = True
+                    conn.execute(
+                        "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                        (json.dumps(payload, ensure_ascii=False), self.now(), row["id"]),
+                    )
                 pending.append(row["id"])
         return pending
 
