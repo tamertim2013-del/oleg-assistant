@@ -4,6 +4,8 @@
 **Current branch / Текущая ветка:** `dev/4.3.0-mvp-integration`  
 **Status / Статус:** scope baseline and release gates; not a claim that all capabilities are implemented or packaged.
 
+**Live roadmap / Актуальная дорожная карта:** [ROADMAP_MVP_RU_EN.md](ROADMAP_MVP_RU_EN.md) — 🟢 completed items and 🟡 remaining work, with evidence links. Statuses are updated only after verification.
+
 This document consolidates the user's previously approved product scope. It intentionally distinguishes an agreed capability from code that is already present, locally developed but unpublished, or still missing.
 
 Этот документ объединяет ранее согласованный пользователем объём продукта. В нём намеренно разделены согласованные возможности и код, который уже опубликован, разработан локально, но не опубликован, либо ещё отсутствует.
