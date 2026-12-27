@@ -13,6 +13,7 @@
 - После аварийного завершения задача `running` переводится в `scheduled`, но получает флаг `recovery_required`. Повторный запуск блокируется до явного подтверждения.
 - Перед подтверждением оператор должен сверить checkpoints и возможные внешние эффекты (например, отправленное письмо или опубликованный материал). Подтверждение не выполняет действие — оно только снимает защитную блокировку; время и тип подтверждения сохраняются в payload задачи.
 - Checkpoints, payload, retry metadata и связи DAG сохраняются при восстановлении. Зависимые задачи остаются в `waiting_dependency`, пока prerequisite не будет завершена.
+- Планировщик напоминаний не запускается в конструкторе: хост подключает обработчики уведомлений, затем вызывает `start()`; `stop()` безопасен и идемпотентен.
 
 ## EN
 
@@ -27,6 +28,7 @@
 - After an unexpected shutdown, a `running` task is moved to `scheduled` with a `recovery_required` marker. Starting it is blocked until an explicit acknowledgement.
 - Before acknowledging, the operator must inspect checkpoints and reconcile possible external side effects (for example, an email that may already have been sent). Acknowledgement does not execute the action; it only removes the safety gate. Its timestamp and confirmation type are retained in the task payload.
 - Checkpoints, payload, retry metadata, and DAG edges are preserved during recovery. Dependents remain in `waiting_dependency` until the prerequisite is completed.
+- The reminder scheduler does not start in the constructor: the host connects notification handlers first, then calls `start()`; `stop()` is safe and idempotent.
 
 ## Validation / Проверки
 
