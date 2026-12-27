@@ -63,3 +63,23 @@ Knowledge Graph is a separate structured visual-memory layer. It does not replac
 - Structured storage, source synchronization, bridge methods, and the first visual UI are implemented in the feature branch.
 - Local verification: full pytest suite, Python compileall, JavaScript syntax check, and git diff whitespace check.
 - Manual live-app visual acceptance and Windows packaged-build verification remain open.
+
+## Phase two — evidence-backed relationship review / Второй этап — проверка связей по источникам
+
+### RU
+
+- Индексированные RAG-документы синхронизируются в граф как узлы типа `document`; метаданные включают путь, SHA-256, число фрагментов и время индексации.
+- Команда «Найти упоминания в документах» ищет точные совпадения названий узлов в сохранённых фрагментах документов.
+- Результат — не готовая связь, а предложение со ссылкой на идентификатор исходного фрагмента, текстовым доказательством и оценкой уверенности.
+- Пользователь отдельно подтверждает или отклоняет каждое предложение. Только подтверждение создаёт ребро графа; отклонение сохраняется как решение.
+- Повторный запуск не создаёт дубликаты предложений. Удаление узлов очищает связанные предложения через каскадные внешние ключи.
+- Это намеренно консервативный extraction baseline: точное упоминание, а не генеративный вывод смысла. Семантический локальный AI-экстрактор с цитатами и оценкой уверенности — отдельный следующий этап.
+
+### EN
+
+- Indexed RAG documents are projected into the graph as `document` nodes; metadata includes path, SHA-256, chunk count, and indexing time.
+- “Find document mentions” searches indexed chunks for exact node-title matches.
+- A match creates a reviewable suggestion, not an accepted edge. Each suggestion stores the source chunk ID, evidence excerpt, and confidence score.
+- The user explicitly accepts or rejects each suggestion. Only acceptance creates a graph edge; rejection is retained as a review decision.
+- Repeated runs do not duplicate suggestions. Deleting a node cascades to its dependent suggestions.
+- This is a deliberately conservative extraction baseline: verbatim mentions rather than generated semantic claims. A local semantic AI extractor with citations and confidence scoring remains a separate next phase.

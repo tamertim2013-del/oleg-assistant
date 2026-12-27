@@ -12,7 +12,7 @@ class KnowledgeGraphManager:
         self.db = db
 
     def sync_sources(self) -> dict[str, int]:
-        counts = {"memories": 0, "reminders": 0, "agent_tasks": 0}
+        counts = {"memories": 0, "reminders": 0, "agent_tasks": 0, "documents": 0}
 
         for item in self.db.list_memories(include_archived=True):
             self.db.upsert_knowledge_node(
@@ -46,6 +46,15 @@ class KnowledgeGraphManager:
             )
             counts["reminders"] += 1
 
+        for item in self.db.list_rag_documents():
+            self.db.upsert_knowledge_node(
+                node_type="document", title=item.get("title") or item.get("path") or "Indexed document",
+                description=item.get("path") or "", source_type="rag_document", source_id=str(item["doc_id"]),
+                metadata={"path": item.get("path", ""), "sha256": item.get("sha256", ""),
+                          "chunk_count": item.get("chunk_count", 0), "indexed_at": item.get("indexed_at", "")},
+            )
+            counts["documents"] += 1
+
         for item in self.db.list_agent_tasks():
             self.db.upsert_knowledge_node(
                 node_type="agent_task",
@@ -64,8 +73,34 @@ class KnowledgeGraphManager:
 
         return counts
 
+    def propose_document_mentions(self) -> int:
+        """Create reviewable suggestions only when a document chunk names a graph node verbatim."""
+        import re
+        nodes = self.db.list_knowledge_nodes()
+        documents = {n["source_id"]: n for n in nodes if n["source_type"] == "rag_document"}
+        candidates = [n for n in nodes if n["source_type"] != "rag_document" and len(n["title"].strip()) >= 4]
+        created = 0
+        for doc_id, document in documents.items():
+            for chunk in self.db.list_rag_chunks(doc_id):
+                text = str(chunk.get("text") or "")
+                if not text: continue
+                for node in candidates:
+                    title = str(node["title"]).strip()
+                    match = re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.IGNORECASE)
+                    if not match: continue
+                    start, end = max(0, match.start()-70), min(len(text), match.end()+90)
+                    evidence = " ".join(text[start:end].split())
+                    self.db.add_knowledge_edge_suggestion(
+                        source_id=document["id"], target_id=node["id"], relation_type="mentions",
+                        evidence_text=evidence, evidence_source_type="rag_chunk",
+                        evidence_source_id=str(chunk["chunk_id"]), confidence=0.92,
+                    )
+                    created += 1
+        return created
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "knowledge_nodes": self.db.list_knowledge_nodes(),
             "knowledge_edges": self.db.list_knowledge_edges(),
+            "knowledge_suggestions": self.db.list_knowledge_edge_suggestions(),
         }

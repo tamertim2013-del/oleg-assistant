@@ -230,6 +230,20 @@ class Database:
                     ON knowledge_edges(source_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target
                     ON knowledge_edges(target_id);
+                CREATE TABLE IF NOT EXISTS knowledge_edge_suggestions (
+                    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL, evidence_text TEXT NOT NULL,
+                    evidence_source_type TEXT NOT NULL, evidence_source_id TEXT NOT NULL,
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+                    created_at TEXT NOT NULL, reviewed_at TEXT,
+                    UNIQUE(source_id,target_id,relation_type,evidence_source_type,evidence_source_id),
+                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    CHECK(source_id != target_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_suggestions_status
+                    ON knowledge_edge_suggestions(status, confidence DESC, created_at);
             """)
 
     @staticmethod
@@ -609,6 +623,71 @@ class Database:
                 "SELECT * FROM knowledge_edges ORDER BY created_at"
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def add_knowledge_edge_suggestion(
+        self, source_id: str, target_id: str, relation_type: str, evidence_text: str,
+        evidence_source_type: str, evidence_source_id: str, confidence: float,
+    ) -> str:
+        source, target = str(source_id or '').strip(), str(target_id or '').strip()
+        relation = str(relation_type or '').strip().lower()
+        evidence = str(evidence_text or '').strip()
+        source_type, source_ref = str(evidence_source_type or '').strip().lower(), str(evidence_source_id or '').strip()
+        score = float(confidence)
+        if not source or not target or source == target or not relation:
+            raise ValueError('Valid distinct graph nodes and a relation are required')
+        if not evidence or not source_type or not source_ref or not 0 <= score <= 1:
+            raise ValueError('Evidence provenance and a confidence score are required')
+        suggestion_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO knowledge_edge_suggestions
+                   (id,source_id,target_id,relation_type,evidence_text,evidence_source_type,
+                    evidence_source_id,confidence,status,created_at)
+                   VALUES(?,?,?,?,?,?,?,?, 'pending', ?)""",
+                (suggestion_id,source,target,relation,evidence,source_type,source_ref,score,self.now()),
+            )
+            row = conn.execute(
+                """SELECT id FROM knowledge_edge_suggestions
+                   WHERE source_id=? AND target_id=? AND relation_type=?
+                     AND evidence_source_type=? AND evidence_source_id=?""",
+                (source,target,relation,source_type,source_ref),
+            ).fetchone()
+        if not row:
+            raise ValueError('Could not store knowledge suggestion')
+        return str(row['id'])
+
+    def list_knowledge_edge_suggestions(self, status: str | None = 'pending') -> list[dict[str, Any]]:
+        query = """SELECT s.*, a.title AS source_title, b.title AS target_title
+                   FROM knowledge_edge_suggestions s
+                   JOIN knowledge_nodes a ON a.id=s.source_id
+                   JOIN knowledge_nodes b ON b.id=s.target_id"""
+        params: tuple[Any, ...] = ()
+        if status:
+            query += ' WHERE s.status=?'; params = (status,)
+        query += ' ORDER BY s.confidence DESC, s.created_at DESC'
+        with self.connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def review_knowledge_edge_suggestion(self, suggestion_id: str, accept: bool) -> bool:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM knowledge_edge_suggestions WHERE id=? AND status='pending'",
+                (str(suggestion_id),),
+            ).fetchone()
+            if not row: return False
+            now = self.now()
+            if accept:
+                conn.execute(
+                    """INSERT OR IGNORE INTO knowledge_edges
+                       (id,source_id,target_id,relation_type,description,created_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (str(uuid4()),row['source_id'],row['target_id'],row['relation_type'],
+                     f"Accepted evidence: {row['evidence_text']}",now),
+                )
+            conn.execute("UPDATE knowledge_edge_suggestions SET status=?,reviewed_at=? WHERE id=?",
+                         ('accepted' if accept else 'rejected',now,str(suggestion_id)))
+            return True
 
     def delete_knowledge_node(self, node_id: str) -> None:
         with self.connection() as conn:

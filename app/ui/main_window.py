@@ -1362,6 +1362,7 @@ class MainWindow(QMainWindow):
         state = {
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
+            "knowledge_suggestions": graph_state["knowledge_suggestions"],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -1632,6 +1633,17 @@ class MainWindow(QMainWindow):
     def refresh_knowledge_graph_from_ui(self) -> None:
         self.knowledge_graph.sync_sources()
         self._refresh_workspace_data()
+
+    def find_knowledge_links_from_ui(self) -> None:
+        self.knowledge_graph.sync_sources()
+        created = self.knowledge_graph.propose_document_mentions()
+        self.web_bridge.toastRequested.emit("Knowledge Graph", f"Evidence-based suggestions found: {created}")
+        self._refresh_workspace_data()
+
+    def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
+        changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
+        if changed:
+            self._refresh_workspace_data()
 
     def _show_web_toast(self, title: str, message: str) -> None:
         if getattr(self, "tray", None) and self.tray.isVisible():

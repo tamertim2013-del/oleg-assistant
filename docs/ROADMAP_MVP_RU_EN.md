@@ -229,3 +229,16 @@ RU: Добавлен консервативный разбор русских г
 | 🟡 | Document ingestion, graph navigation, pan/zoom and semantic relation discovery / Индексация документов, навигация, масштабирование и семантический поиск связей | Later phases |
 
 Architecture and constraints: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
+
+
+## Knowledge Graph phase two / Граф знаний — этап 2
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟢 | Index existing RAG documents as graph nodes / Отображение индексированных RAG-документов в графе | `rag_documents` and `rag_chunks` are projected into source-backed document nodes |
+| 🟢 | Propose exact document-mention links with evidence / Предложение связей по точным упоминаниям с доказательством | Suggestions retain source chunk ID, excerpt, and confidence; no edge is auto-created |
+| 🟢 | Explicit accept/reject review / Явное подтверждение или отклонение | Only accepted suggestions become graph edges; decisions are retained and deduplicated |
+| 🟡 | Local semantic AI extraction / Локальное семантическое AI-извлечение | Not implemented; exact-mention baseline only |
+| 🟡 | Manual live-app acceptance and packaged-build verification / Ручная приёмка и проверка EXE | Pending |
+
+See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safety details.

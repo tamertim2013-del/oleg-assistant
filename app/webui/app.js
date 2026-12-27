@@ -18,6 +18,7 @@
     memories: [],
     knowledgeNodes: [],
     knowledgeEdges: [],
+    knowledgeSuggestions: [],
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
@@ -474,6 +475,31 @@
         row.appendChild(remove); relationList.appendChild(row);
       });
     }
+    renderKnowledgeSuggestions();
+  }
+
+  function renderKnowledgeSuggestions() {
+    const list = $('knowledgeSuggestionsList');
+    if (!list) return;
+    const suggestions = state.knowledgeSuggestions || [];
+    $('knowledgeSuggestionCount').textContent = `${suggestions.length} предложений`;
+    list.replaceChildren();
+    if (!suggestions.length) {
+      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Нет ожидающих подтверждения связей. Нажми «Найти упоминания в документах», чтобы проверить индексированные документы.'));
+      return;
+    }
+    suggestions.forEach(item => {
+      const card = el('article', 'knowledge-suggestion-card');
+      const title = el('div', 'knowledge-suggestion-title', `${item.source_title} → ${item.target_title}`);
+      const meta = el('div', 'knowledge-suggestion-meta', `${item.relation_type} · уверенность ${(Number(item.confidence) * 100).toFixed(0)}% · источник ${item.evidence_source_id}`);
+      const evidence = el('blockquote', 'knowledge-suggestion-evidence', `«${item.evidence_text}»`);
+      const actions = el('div', 'knowledge-suggestion-actions');
+      const accept = el('button', 'mini-action', 'Подтвердить');
+      accept.addEventListener('click', () => state.bridge?.reviewKnowledgeSuggestion(item.id, true));
+      const reject = el('button', 'mini-action danger', 'Отклонить');
+      reject.addEventListener('click', () => state.bridge?.reviewKnowledgeSuggestion(item.id, false));
+      actions.append(accept, reject); card.append(title, meta, evidence, actions); list.appendChild(card);
+    });
   }
 
   function renderActivity() {
@@ -645,6 +671,7 @@
     state.memories = next.memories || [];
     state.knowledgeNodes = next.knowledge_nodes || [];
     state.knowledgeEdges = next.knowledge_edges || [];
+    state.knowledgeSuggestions = next.knowledge_suggestions || [];
     state.events = next.events || [];
     state.security = next.security || [];
     state.customTools = next.custom_tools || [];
@@ -1262,6 +1289,7 @@
     $('createMemoryBtn')?.addEventListener('click', createMemory);
     $('createKnowledgeBtn')?.addEventListener('click', createKnowledgeNode);
     $('refreshKnowledgeBtn')?.addEventListener('click', () => state.bridge?.refreshKnowledgeGraph());
+    $('findKnowledgeLinksBtn')?.addEventListener('click', () => state.bridge?.findKnowledgeLinks());
     $('connectKnowledgeBtn')?.addEventListener('click', connectKnowledgeNodes);
     $('knowledgeSearch')?.addEventListener('input', renderKnowledgeGraph);
     $('knowledgeTypeFilter')?.addEventListener('change', renderKnowledgeGraph);

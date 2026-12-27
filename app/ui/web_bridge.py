@@ -190,6 +190,14 @@ class OlegWebBridge(QObject):
     def refreshKnowledgeGraph(self) -> None:
         self.main_window.refresh_knowledge_graph_from_ui()
 
+    @Slot()
+    def findKnowledgeLinks(self) -> None:
+        self.main_window.find_knowledge_links_from_ui()
+
+    @Slot(str, bool)
+    def reviewKnowledgeSuggestion(self, suggestion_id: str, accept: bool) -> None:
+        self.main_window.review_knowledge_suggestion_from_ui(suggestion_id, accept)
+
     @Slot(str, str, str, str)
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)

@@ -145,3 +145,12 @@ Download: [Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamer
 The separate feature branch contains the first visual-memory slice: local SQLite nodes and edges, projection of existing memories/reminders/agent tasks, and an SVG map with search, filters, and a node inspector. Relationships are user-authored; deleting a source-backed graph node does not delete its original record. Open “Карта знаний” in the app to inspect it. Automated tests pass, but manual UI acceptance and a new packaged build are still pending.
 
 Architecture: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
+
+
+## Knowledge Graph — evidence-backed suggestions / Предложения связей с доказательствами
+
+### RU
+Добавлен второй этап графа: индексированные RAG-документы становятся узлами `document`; команда поиска находит точные упоминания названий других узлов в текстовых фрагментах. Олег показывает источник (ID фрагмента), выдержку и оценку уверенности. Связь не появляется автоматически: каждое предложение нужно подтвердить или отклонить. Повторный поиск не дублирует предложения. Это не генеративное семантическое извлечение; оно остаётся следующим этапом.
+
+### EN
+The second graph phase projects indexed RAG documents as `document` nodes and finds exact mentions of other node titles in indexed text chunks. Oleg displays the source chunk ID, evidence excerpt, and confidence score. No relationship is created automatically: each suggestion must be accepted or rejected. Repeated scans do not duplicate suggestions. This is not generative semantic extraction; that remains a later phase.
