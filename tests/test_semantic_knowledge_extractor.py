@@ -117,7 +117,16 @@ def test_semantic_extractor_never_sends_financial_or_archived_nodes_to_model(tmp
         "Archived decision", "Do not use this archived information", category="projects"
     )
     db.archive_memory(archived_memory_id)
-    KnowledgeGraphManager(db).sync_sources()
+    db.create_note("Temporary private note", "This source will be deleted")
+    stale_note_id = db.list_notes()[0]["id"]
+    graph = KnowledgeGraphManager(db)
+    graph.sync_sources()
+    db.delete_note(stale_note_id)
+    graph.sync_sources()
+    stale_node = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "note" and node["source_id"] == stale_note_id
+    )
 
     client = FakeOllama(json.dumps({"links": []}))
     SemanticKnowledgeExtractor(db, client).propose("qwen2.5:7b")
@@ -128,5 +137,7 @@ def test_semantic_extractor_never_sends_financial_or_archived_nodes_to_model(tmp
 
     assert project_id in candidate_ids
     assert finance_id not in candidate_ids
+    assert stale_node["id"] not in candidate_ids
     assert "Private finance balance 987654" not in candidate_titles
     assert not any("Archived decision" in title for title in candidate_titles)
+    assert not any("Temporary private note" in title for title in candidate_titles)
