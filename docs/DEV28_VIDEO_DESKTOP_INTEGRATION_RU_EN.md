@@ -8,13 +8,14 @@ DEV28 переносит integration foundation двух внешних движ
 
 - `ManagedProcess`: безопасный запуск bundled executable через argv без shell, проверка раннего завершения, ограниченная остановка с terminate/kill.
 - `McpStdioClient`: JSON-RPC 2.0 по MCP stdio, initialize handshake, уведомление initialized, discovery tools/list, tools/call, таймауты запросов, ограничение размера сообщений, сбор stderr и завершение процесса.
-- `DeskDiveEngine`: использует MCP-клиент, проверяет initialize и tools/list, предоставляет транспортные методы discovery/call. Любой desktop action всё ещё должен проходить allow-list, проверку аргументов и execution-time authorization до вызова.
+- `DeskDiveEngine`: по умолчанию запускает официальный подкомандный режим `deskdive mcp`, проверяет initialize и tools/list, разрешает только шесть известных DeskDive tools, требует execution-time authorization для `desktop_act` и перед завершением запрашивает `session_stop`, чтобы освободить ввод. Локальный Confirm DeskDive остаётся независимым барьером.
+- Проверен публичный контракт DeskDive v0.5.2: Windows x64 release asset и stdio MCP transport. В этой ветке сам бинарный файл ещё не включён.
 - `VideoRuntimeLayout` и `VideoAgentEngine`: проверка переносимых Node 26, FFmpeg, отдельного Python runtime и checkout explainer-video. Не используются абсолютные пути среды разработки.
 - Unit tests для запуска/остановки процесса, MCP handshake, discovery/call, отказа неизвестного инструмента и неполного Video runtime.
 
 ## Ограничения этого этапа
 
-- MCP transport реализован и проверяется fake MCP server, но DeskDive binary ещё не подключён к этой ветке и не проверен на реальном скриншоте/UI tree или физическом действии.
+- MCP transport реализован и проверяется fake MCP server, но DeskDive v0.5.2 binary ещё не включён в сборку и не проверен на реальном скриншоте/UI tree или физическом действии.
 - Video renderer не вызывается: точный API/CLI должен быть перенесён из dev24 и подтверждён исходным кодом, а не угадан.
 - Агенты пока не объявляются готовыми пользовательскими функциями и не подключены к UI/ToolRegistry/общему диспетчеру.
 - Нужны проверка PyInstaller datas/binaries, Windows CI, frozen EXE и последующий ручной E2E на ПК пользователя.
@@ -35,13 +36,14 @@ DEV28 brings the integration foundation for both external engines into Oleg's cu
 
 - `ManagedProcess`: safe bundled-executable launch via argv without a shell, early-exit detection, and bounded terminate/kill shutdown.
 - `McpStdioClient`: MCP stdio with JSON-RPC 2.0, initialize handshake, initialized notification, tools/list discovery, tools/call, request timeouts, message-size limits, stderr capture, and process shutdown.
-- `DeskDiveEngine`: uses the MCP client, verifies initialize and tools/list, and exposes transport-level discovery/call methods. Every desktop action must still pass an allow-list, argument validation, and execution-time authorization before invocation.
+- `DeskDiveEngine`: launches the official `deskdive mcp` subcommand by default, verifies initialize and tools/list, allows only six known DeskDive tools, requires execution-time authorization for `desktop_act`, and requests `session_stop` before process teardown to release input. DeskDive's local Confirm remains an independent safety barrier.
+- The public DeskDive v0.5.2 contract was checked: Windows x64 release asset and stdio MCP transport. The binary itself is not bundled in this branch yet.
 - `VideoRuntimeLayout` and `VideoAgentEngine`: portable preflight for Node 26, FFmpeg, a dedicated Python runtime, and the explainer-video checkout. No developer-machine absolute paths are used.
 - Unit tests for process lifecycle, MCP handshake, discovery/call, rejection of unknown tools, and incomplete Video runtime.
 
 ## Current limitations
 
-- MCP transport is implemented and tested against a fake MCP server, but the actual DeskDive binary is not yet connected to this branch and no real screenshot/UI-tree or physical action has been verified.
+- MCP transport is implemented and tested against a fake MCP server, but the DeskDive v0.5.2 binary is not bundled in the build yet and no real screenshot/UI-tree or physical action has been verified.
 - The video renderer is not invoked: its exact API/CLI must be imported from dev24 and verified against source rather than guessed.
 - The agents are not yet user-facing features and are not wired into the UI/ToolRegistry/shared dispatcher.
 - PyInstaller resources, Windows CI, frozen EXE, and manual user-PC E2E validation remain required.
