@@ -41,12 +41,12 @@ def parse_finance_voice(text: str, now: Optional[datetime] = None) -> Optional[F
     if expense == income:
         return None
 
-    amount_match = _AMOUNT.search(raw)
-    if amount_match is None:
-        candidates = list(_AMOUNT_BARE.finditer(raw))
-        if len(candidates) != 1:
-            return None
-        amount_match = candidates[0]
+    # Currency-marked amounts do not make additional numbers harmless.
+    # Reject "850 rubles for 2 children" rather than drafting the wrong entry.
+    amount_candidates = list(_AMOUNT_BARE.finditer(raw))
+    if len(amount_candidates) != 1:
+        return None
+    amount_match = _AMOUNT.search(raw) or amount_candidates[0]
     try:
         amount = Decimal(amount_match.group(1).replace(",", "."))
     except InvalidOperation:
@@ -55,20 +55,26 @@ def parse_finance_voice(text: str, now: Optional[datetime] = None) -> Optional[F
         return None
 
     lowered = raw.lower()
-    category = ""
-    for label, aliases in _CATEGORY_ALIASES.items():
-        if any(alias in lowered for alias in aliases):
-            category = label
-            break
-    if not category:
+    matched_categories = [
+        label
+        for label, aliases in _CATEGORY_ALIASES.items()
+        if any(alias in lowered for alias in aliases)
+    ]
+    if len(matched_categories) != 1:
+        return None
+    category = matched_categories[0]
+
+    has_yesterday = bool(re.search(r"\b\u0432\u0447\u0435\u0440\u0430\b", lowered))
+    has_today = bool(re.search(r"\b\u0441\u0435\u0433\u043e\u0434\u043d\u044f\b", lowered))
+    if has_yesterday and has_today:
         return None
 
     date = None
-    if re.search(r"\bвчера\b", lowered):
+    if has_yesterday:
         date = ((now or datetime.now()).replace(hour=12, minute=0, second=0, microsecond=0))
         from datetime import timedelta
         date -= timedelta(days=1)
-    elif re.search(r"\bсегодня\b", lowered):
+    elif has_today:
         date = (now or datetime.now()).replace(hour=12, minute=0, second=0, microsecond=0)
     occurred_at = date.isoformat(timespec="minutes") if date else None
 
