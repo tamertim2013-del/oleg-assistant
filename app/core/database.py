@@ -790,6 +790,7 @@ class Database:
                 if not isinstance(payload, dict):
                     payload = {}
                 payload["recovery_required"] = True
+                payload["recovery_event_id"] = f"agent-task-recovered:{row['id']}:{uuid4()}"
                 cursor = conn.execute(
                     """UPDATE agent_tasks
                        SET status='scheduled',updated_at=?,error_message=?,payload_json=?
@@ -815,6 +816,7 @@ class Database:
             if not isinstance(payload, dict) or not payload.get("recovery_required"):
                 return False
             payload.pop("recovery_required", None)
+            payload.pop("recovery_event_id", None)
             now = self.now()
             payload["recovery_acknowledged_at"] = now
             payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
