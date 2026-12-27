@@ -1,0 +1,56 @@
+"""Regression tests for safe dependency edits in the agent task DAG."""
+
+import pytest
+
+from app.core.database import Database
+from app.core.event_bus import EventBus
+from app.core.task_engine import TaskEngine
+
+
+@pytest.fixture
+def engine(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    return TaskEngine(db, EventBus())
+
+
+def test_adding_dependency_to_scheduled_task_blocks_it_until_parent_completes(engine):
+    parent = engine.create_agent_task("Подготовить данные", idempotency_key="parent")
+    child = engine.create_agent_task("Опубликовать отчёт", idempotency_key="child")
+    engine.db.update_agent_task(child, "scheduled")
+
+    engine.add_task_dependency(child, parent)
+
+    assert engine.db.get_agent_task(child)["status"] == "waiting_dependency"
+    assert engine.db.get_task_dependencies(child) == [parent]
+    with pytest.raises(ValueError, match="зависимые задачи"):
+        engine.start_agent_task(child)
+
+    engine.start_agent_task(parent)
+    engine.complete_agent_task(parent)
+    assert engine.db.get_agent_task(child)["status"] == "scheduled"
+
+
+@pytest.mark.parametrize("terminal_or_active_status", ["running", "completed", "cancelled", "failed"])
+def test_dependency_cannot_be_added_after_task_execution_started(engine, terminal_or_active_status):
+    parent = engine.create_agent_task("Исходная задача", idempotency_key="parent")
+    child = engine.create_agent_task("Зависимая задача", idempotency_key="child")
+    if terminal_or_active_status == "running":
+        engine.start_agent_task(child)
+    else:
+        engine.db.update_agent_task(child, terminal_or_active_status)
+
+    with pytest.raises(ValueError, match="только до начала выполнения"):
+        engine.add_task_dependency(child, parent)
+
+    assert engine.db.get_task_dependencies(child) == []
+
+
+def test_dependency_can_be_added_to_waiting_dependency_task(engine):
+    first = engine.create_agent_task("Первый этап", idempotency_key="first")
+    second = engine.create_agent_task("Второй этап", dependencies=[first], idempotency_key="second")
+    third = engine.create_agent_task("Третий этап", idempotency_key="third")
+
+    engine.add_task_dependency(second, third)
+
+    assert engine.db.get_agent_task(second)["status"] == "waiting_dependency"
+    assert set(engine.db.get_task_dependencies(second)) == {first, third}
