@@ -95,15 +95,17 @@ class ManagedProcess:
             if process.poll() is not None:
                 self._process = None
                 return True
-            process.terminate()
-
-        try:
-            process.wait(timeout=self.stop_timeout)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=self.stop_timeout)
-
-        with self._lock:
-            if self._process is process:
-                self._process = None
-        return process.poll() is not None
+            try:
+                process.terminate()
+            except (ProcessLookupError, OSError):
+                pass
+            try:
+                process.wait(timeout=self.stop_timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                except (ProcessLookupError, OSError):
+                    pass
+                process.wait(timeout=self.stop_timeout)
+            self._process = None
+            return process.poll() is not None
