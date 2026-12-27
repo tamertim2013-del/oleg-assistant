@@ -99,8 +99,11 @@ class EngineManager:
                     daemon=True,
                 )
                 self._stop_threads[name] = worker
-                worker.start()
-        self._emit("engine.stopping", name)
+                should_start = True
+        if state != EngineState.STOPPING:
+            self._emit("engine.stopping", name)
+            # Publish the transition before the worker can publish engine.stopped.
+            worker.start()
         worker.join(timeout)
         with self._lock:
             finished = self._states[name] == EngineState.STOPPED
