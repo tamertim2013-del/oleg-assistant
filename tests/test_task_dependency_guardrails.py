@@ -229,3 +229,20 @@ def test_crash_recovery_is_idempotent_and_keeps_retry_schedule_and_dag(engine):
     assert engine.db.get_agent_task_payload(prerequisite)["recovery_required"] is True
     assert engine.db.get_task_dependencies(dependent) == [prerequisite]
     assert engine.db.get_agent_task(dependent)["status"] == "waiting_dependency"
+
+
+
+def test_scheduler_is_inactive_until_explicit_start_and_can_stop_idempotently(engine):
+    assert not engine._timer.isActive()
+
+    engine.start()
+    assert engine._timer.isActive()
+
+    engine.start()
+    assert engine._timer.isActive()
+
+    engine.stop()
+    assert not engine._timer.isActive()
+
+    engine.stop()
+    assert not engine._timer.isActive()
