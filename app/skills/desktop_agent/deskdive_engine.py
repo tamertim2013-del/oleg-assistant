@@ -8,6 +8,16 @@ from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.mcp_stdio import McpStdioClient
 
 
+ALLOWED_DESKDIVE_TOOLS = frozenset({
+    "desktop_observe",
+    "desktop_act",
+    "overlay_annotate",
+    "session_status",
+    "session_resume",
+    "session_stop",
+})
+
+
 class DeskDiveEngine:
     """DeskDive MCP engine: process lifecycle plus MCP initialize/tools discovery.
 
@@ -74,10 +84,23 @@ class DeskDiveEngine:
 
     def list_tools(self) -> list[dict]:
         """Return the discovered tool schemas; callers must enforce an allow-list."""
-        return [dict(tool) for tool in self._tools]
+        return [
+            dict(tool) for tool in self._tools
+            if str(tool.get("name", "")) in ALLOWED_DESKDIVE_TOOLS
+        ]
 
-    def call_tool(self, name: str, arguments: dict) -> dict:
-        """Transport-only call. Caller must authorize and validate arguments first."""
-        if name not in {str(tool.get("name", "")) for tool in self._tools}:
+    def call_tool(self, name: str, arguments: dict, *, authorized: bool = False) -> dict:
+        """Call an allow-listed tool; desktop_act requires Oleg's authorization gate.
+
+        DeskDive's own local Confirm dialog remains an independent safety boundary.
+        """
+        if name not in ALLOWED_DESKDIVE_TOOLS:
+            raise ValueError(f"DeskDive tool is not allow-listed by Oleg: {name}")
+        advertised = {str(tool.get("name", "")) for tool in self._tools}
+        if name not in advertised:
             raise ValueError(f"DeskDive tool is not advertised by the server: {name}")
+        if name == "desktop_act" and not authorized:
+            raise PermissionError("desktop_act requires Oleg execution-time authorization")
+        if not isinstance(arguments, dict):
+            raise TypeError("DeskDive tool arguments must be an object")
         return self._client.call_tool(name, arguments)
