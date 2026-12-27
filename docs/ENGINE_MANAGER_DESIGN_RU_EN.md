@@ -9,6 +9,10 @@ The implementation extends the existing `Engine`, `EngineManifest`, `EngineHealt
 
 Реализация использует существующие абстракции `Engine`, `EngineManifest`, `EngineHealth` и `EngineState`. Параллельный API движков и второй диспетчер задач не создаются.
 
+## Contract version / Версия контракта
+
+The Python `ENGINE_API_VERSION` constant is aligned to manifest schema API `1.1`; a regression test asserts the default. / Константа Python `ENGINE_API_VERSION` синхронизирована с API `1.1` схемы манифеста; добавлен regression test для значения по умолчанию.
+
 ## Lifecycle guarantees / Гарантии жизненного цикла
 
 - Repeated start on a running engine is idempotent.
