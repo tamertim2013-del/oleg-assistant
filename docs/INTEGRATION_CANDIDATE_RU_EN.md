@@ -43,3 +43,8 @@ This branch combines three independent Draft workstreams into one validation can
 - Key methods, UI handlers, regression scenarios, and the absence of duplicate recovery-acknowledgement methods were checked in the repository tree.
 - **Tests have not yet been run on the integrated tree.** Windows CI, compileall, JavaScript syntax checks, full pytest, and packaged/manual acceptance are required.
 - The PR remains Draft. Nothing has been merged into DEV29.
+
+## CI trigger check / Проверка запуска CI
+
+- RU: Исправлены workflow-фильтры: pull requests в `dev/**` и push в `integration/**` теперь запускают Windows CI. Для интеграционной ветки GitHub создал run [#187](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163020102), но job `test-windows` завершился failure до появления шагов; список шагов пуст, журналы недоступны (404). Поэтому это не подтверждённый провал pytest или ошибка кода: runner/инфраструктурная причина остаётся неустановленной. Windows CI всё ещё требуется выполнить на реальном runner.
+- EN: Workflow filters now include pull requests targeting `dev/**` and pushes to `integration/**`. GitHub created Windows CI run [#187](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163020102), but `test-windows` failed before any steps appeared; the step list is empty and logs are unavailable (404). This is not an evidenced pytest or code failure: the runner/infrastructure cause remains undetermined. Windows CI still needs to execute on a real runner.
