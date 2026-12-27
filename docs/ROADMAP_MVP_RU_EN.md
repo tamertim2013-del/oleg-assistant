@@ -1,6 +1,6 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Last updated / Обновлено:** 2026-12-27
+**Last updated / Обновлено:** 2026-12-28
 **Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
 **DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
@@ -8,15 +8,15 @@
 
 ## Product delivery target: 31 December 2026 / Цель выпуска: 31 декабря 2026
 
-**RU — цель, а не обещание:** цель — полноценный продукт Олега к 31 декабря 2026 года, включая Windows и Android. На 27 декабря остаётся четыре календарных дня. Текущий репозиторий содержит сильный Windows feature candidate, но полный продукт ещё требует интеграции веток, повторного CI, приёмки на целевом ПК и Android-устройстве, а также пользовательских действий для OAuth/голоса. Поэтому честно гарантировать полную готовность к указанной дате нельзя; риск особенно высок для Android и внешних интеграций. Я буду работать на эту цель и одновременно добиваться максимально завершённого, проверенного Windows release candidate к 31 декабря, не выдавая незакрытые проверки за готовность.
+**RU — цель, а не обещание:** цель — полноценный продукт Олега к 31 декабря 2026 года, включая Windows и Android. На 28 декабря остаётся три полных дня до целевой даты (31 декабря). Текущий репозиторий содержит сильный Windows feature candidate, но полный продукт ещё требует интеграции веток, повторного CI, приёмки на целевом ПК и Android-устройстве, а также пользовательских действий для OAuth/голоса. Поэтому честно гарантировать полную готовность к указанной дате нельзя; риск особенно высок для Android и внешних интеграций. Я буду работать на эту цель и одновременно добиваться максимально завершённого, проверенного Windows release candidate к 31 декабря, не выдавая незакрытые проверки за готовность.
 
-**EN — target, not a promise:** the goal is a complete Oleg product by December 31, 2026, including Windows and Android. As of December 27, only four calendar days remain. The repository has a substantial Windows feature candidate, but the full product still requires branch integration, fresh CI, target-PC and Android-device acceptance, plus user actions for OAuth/voice. A complete release by the target date cannot honestly be guaranteed; Android and external integrations are especially high risk. Work will continue toward the full goal while also targeting the most complete, verified Windows release candidate by December 31, without treating unverified checks as done.
+**EN — target, not a promise:** the goal is a complete Oleg product by December 31, 2026, including Windows and Android. As of December 28, three full days remain before the target date (December 31). The repository has a substantial Windows feature candidate, but the full product still requires branch integration, fresh CI, target-PC and Android-device acceptance, plus user actions for OAuth/voice. A complete release by the target date cannot honestly be guaranteed; Android and external integrations are especially high risk. Work will continue toward the full goal while also targeting the most complete, verified Windows release candidate by December 31, without treating unverified checks as done.
 
 ### Critical path / Критический путь
 
 | Window / Срок | Parallel lanes / Параллельные потоки | Exit gate / Критерий выхода |
 |---|---|---|
-| Dec 27–28 | A: core contracts and CI recovery; B: tasks/reminders/calendar semantics; C: memory/RAG/Knowledge Graph consistency; E: finance/Sheets offline hardening | All candidate branches have focused tests and a runner-backed Windows CI result; no unreviewed schema break |
+| Dec 28 | A: core contracts and CI recovery; B: tasks/reminders/calendar semantics; C: memory/RAG/Knowledge Graph consistency; E: finance/Sheets offline hardening | Candidate branches have focused regression tests and runner-backed Windows CI where runners are available; no unreviewed schema break |
 | Dec 28–29 | D: voice input/output integration; F: Desktop Agent approval/interrupt/recovery; B+C+E: cross-feature scenarios | End-to-end tests for voice→draft→approval, task/reminder lifecycle, memory retrieval and graph projection |
 | Dec 29–30 | Packaging, clean-profile startup, logs, crash recovery, permissions, export/import and documentation | Fresh Windows build artifact, startup/readiness/shutdown checks, regression suite and SHA256 |
 | Dec 30–31 | Release candidate review, known-issues list, install/rollback instructions, user acceptance | Release only for features with evidence; unresolved external/user-dependent items remain explicitly listed |
@@ -99,7 +99,7 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟢 | Tasks/reminders CRUD foundation and tests / Основа CRUD задач и напоминаний | Included in MVP branch |
-| 🟡 | Reminder/timezone workstream: UTC storage, legacy offset compatibility, local datetime dialog, safe invalid-date feedback / Поток напоминаний: UTC, совместимость старых offset, локальный диалог даты, безопасная обработка ошибок | Draft PR [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17); backend/UI regression tests added. CI runner did not start steps; manual Windows acceptance pending |
+| 🟡 | Reminder delivery workstream: UTC storage, legacy offset compatibility, local datetime dialog, safe invalid-date feedback, durable SQLite outbox and restart retry / Поток напоминаний: UTC, совместимость старых offset, локальный диалог даты, безопасная обработка ошибок, постоянная очередь SQLite и повтор после перезапуска | Draft PR [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17); backend/UI, outbox recovery and EventBus retry tests added. CI and manual Windows acceptance pending |
 | 🟡 | Task DAG dependency-state guardrails / Защита состояний зависимостей задач | Draft PR [#18](https://github.com/tamertim2013-del/oleg-assistant/pull/18); independent tests added. CI runner did not start steps; manual acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
@@ -248,7 +248,11 @@ RU: Добавлен консервативный разбор русских г
 
 Run: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52126149177
 
-## Reminder UX and timezone normalization / Интерфейс напоминаний и часовые пояса
+## Reminder UX, timezone and durable delivery / Интерфейс, часовые пояса и надёжная доставка напоминаний
+
+See [REMINDER_DELIVERY_RU_EN.md](REMINDER_DELIVERY_RU_EN.md) for the SQLite outbox, restart recovery and at-least-once delivery semantics.
+
+
 
 **RU:** Новые и редактируемые напоминания используют нативное поле даты/времени с локальным часовым поясом пользователя вместо ручного ввода ISO-строки. При отправке локальное время преобразуется в UTC ISO 8601; при повторном открытии сохранённый момент отображается обратно в местном времени. Пустая дата остаётся пустой. В SQLite новые значения нормализуются в UTC, старые записи с offset сравниваются как моменты времени, а некорректные legacy-значения остаются видимыми, но не срабатывают и не ломают список. Добавлены backend- и UI-regression tests. CI и ручная проверка Windows UI ещё ожидаются.
 
