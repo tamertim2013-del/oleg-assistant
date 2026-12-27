@@ -48,11 +48,13 @@ class TaskEngine(QObject):
         # Stable per-task event IDs prevent already-delivered recovery notices
         # from being sent twice if a later task's subscriber fails mid-batch.
         for task_id in self._recovered_task_ids:
+            recovery_payload = self.db.get_agent_task_payload(task_id)
+            recovery_event_id = recovery_payload.get("recovery_event_id") or f"agent-task-recovered:{task_id}"
             self.event_bus.publish(AppEvent(
                 "agent_task.recovered",
                 "task_engine",
                 {"task_id": task_id, "note": "Требуется безопасное возобновление."},
-                event_id=f"agent-task-recovered:{task_id}",
+                event_id=recovery_event_id,
             ))
         self._recovered_task_ids.clear()
         self._timer.start()
