@@ -8,6 +8,41 @@ datas = [
     (str(ROOT / "app" / "skills" / "figma" / "plugin"), "app/skills/figma/plugin"),
 ]
 
+# Bundle the pinned, source-only video skill and its license. Heavy runtimes are
+# optional local assets and are included only when provisioned before the build.
+video_skill = ROOT / "third_party" / "explainer-video" / "skills" / "make"
+video_license = ROOT / "third_party" / "explainer-video" / "LICENSE"
+video_guide = ROOT / "app" / "skills" / "video_agent" / "SKILL.md"
+video_voice_script = ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"
+silero_voice_worker = ROOT / "app" / "core" / "silero_tts_worker.py"
+silero_setup_script = ROOT / "scripts" / "setup_silero_tts.ps1"
+video_setup_script = ROOT / "scripts" / "setup_video_runtime.ps1"
+video_requirements = ROOT / "requirements-video.txt"
+if video_skill.is_dir() and video_license.is_file() and video_guide.is_file():
+    datas += [
+        (str(video_skill), "third_party/explainer-video/skills/make"),
+        (str(video_license), "third_party/explainer-video"),
+        (str(video_guide), "app/skills/video_agent"),
+    ]
+if video_voice_script.is_file():
+    datas.append((str(video_voice_script), "app/skills/video_agent"))
+if silero_voice_worker.is_file():
+    datas.append((str(silero_voice_worker), "app/core"))
+if silero_setup_script.is_file():
+    datas.append((str(silero_setup_script), "scripts"))
+if video_setup_script.is_file():
+    datas.append((str(video_setup_script), "scripts"))
+if video_requirements.is_file():
+    datas.append((str(video_requirements), "."))
+
+for source, destination in (
+    (ROOT / "tools" / "node26", "tools/node26"),
+    (ROOT / "tools" / "ffmpeg" / "bin", "tools/ffmpeg/bin"),
+    (ROOT / "tools" / "video-node-cache" / "canvas", "tools/video-node-cache/canvas"),
+):
+    if source.is_dir():
+        datas.append((str(source), destination))
+
 # The Windows CI build downloads and verifies the pinned DeskDive release.
 # Local builds remain possible without the optional binary.
 deskdive_runtime = ROOT / "tools" / "deskdive"

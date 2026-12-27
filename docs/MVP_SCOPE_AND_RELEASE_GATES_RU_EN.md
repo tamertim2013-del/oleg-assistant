@@ -33,7 +33,7 @@ Oleg is a local-first autonomous execution agent for Windows desktop, with an An
 | Research / Исследования | Search sources, compare evidence, synthesize reports and create files | Research skill chain and source verification need E2E acceptance |
 | Tasks and reminders / Задачи и напоминания | CRUD, Kanban, priorities, due dates, notifications, timezone correctness | Existing task/reminder modules; UI CRUD and timezone regression must be verified |
 | Oleg Memory / Память Олега | Searchable local notes/context, explicit user control and audit | SQLite notes/search present; full memory UX needs acceptance |
-| Voice / Голос | GigaAM v4 primary STT, Whisper Small fallback, particle-cloud listening visualization, optional TTS toggle | Existing local voice stack; packaged model/runtime test required |
+| Voice / Голос | GigaAM v4 primary STT, Whisper Small fallback, particle-cloud listening visualization, optional TTS toggle; RHVoice SAPI5 primary with Piper fallback | Adapter and mocked tests added locally; RHVoice install, real SAPI5 WAV generation, playback and packaged-EXE validation pending |
 | Figma Agent / Figma | Inspect project, create/edit design elements through plugin/API; GUI fallback where supported | Existing Figma integration and tests; full workflow test outstanding |
 | Photoshop Agent / Photoshop | Inspect source/reference, plan edits, use official APIs/plugins/scripts where possible and GUI automation otherwise | Architecture agreed; implementation/acceptance outstanding |
 | Video Agent / Видеоагент | Script → scenes/motion → local voice → timed subtitles → MP4/SRT/poster/source → QA | Local dev24 work reported; not yet published/reconciled/packaged |

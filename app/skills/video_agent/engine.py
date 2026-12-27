@@ -1,0 +1,354 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+
+class VideoEngineError(RuntimeError):
+    """A recoverable video project, voice or rendering error."""
+
+
+class VideoEngine:
+    FORMATS = {"9:16", "4:5", "1:1", "16:9"}
+
+    def __init__(
+        self, workspace_dir: Path, data_dir: Path, project_root: Path | None = None,
+        runtime_root: Path | None = None,
+    ) -> None:
+        self.workspace_dir = Path(workspace_dir).expanduser().resolve()
+        self.data_dir = Path(data_dir).expanduser().resolve()
+        if project_root:
+            self.project_root = Path(project_root).resolve()
+        else:
+            candidates = [Path(sys.executable).resolve().parent, Path(sys.executable).resolve().parent.parent, Path(__file__).resolve().parents[3]]
+            self.project_root = next((candidate for candidate in candidates if (candidate / "third_party" / "explainer-video" / "skills" / "make" / "scripts" / "film" / "film.mjs").is_file()), candidates[-1])
+        configured_runtime = os.environ.get("OLEG_VIDEO_RUNTIME_ROOT")
+        runtime_candidates = [Path(runtime_root).resolve()] if runtime_root else ([Path(configured_runtime).expanduser().resolve()] if configured_runtime else [self.project_root, self.data_dir])
+        self.runtime_root = next((root for root in runtime_candidates if (root / "tools" / "node26" / "node.exe").is_file() or (root / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").is_file()), runtime_candidates[0])
+        self.projects_dir = self.workspace_dir / "videos"
+        bundled_make = self.project_root / "third_party" / "explainer-video" / "skills" / "make"
+        data_make = self.data_dir / "third_party" / "explainer-video" / "skills" / "make"
+        self.third_party = bundled_make if bundled_make.is_dir() else data_make
+        self.scripts_dir = self.third_party / "scripts"
+        self.film_dir = self.scripts_dir / "film"
+        self.node = self.runtime_root / "tools" / "node26" / "node.exe"
+        self.ffmpeg_bin = self.runtime_root / "tools" / "ffmpeg" / "bin"
+        python_candidates = (
+            self.runtime_root / "tools" / "video-python" / "Scripts" / "python.exe",
+            self.data_dir / "tools" / "video-python" / "Scripts" / "python.exe",
+        )
+        self.video_python = next((path for path in python_candidates if path.is_file()), python_candidates[0])
+        portable_canvas = self.runtime_root / "tools" / "video-node-cache" / "canvas"
+        data_canvas = self.data_dir / "tools" / "video-node-cache" / "canvas"
+        user_canvas = Path.home() / ".cache" / "explainer-video" / "canvas"
+        canvas_candidates = (portable_canvas, data_canvas, user_canvas)
+        self.canvas_cache = next((path for path in canvas_candidates if (path / "node_modules" / "@napi-rs" / "canvas").is_dir()), portable_canvas)
+        self.voice_script = Path(__file__).resolve().parent / "voice_pipeline.py"
+
+    def status(self) -> dict[str, Any]:
+        models = self.data_dir / "models"
+        piper = models / "piper" / "ru_RU-dmitri-medium.onnx"
+        whisper = models / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
+        snapshots = list(whisper.glob("*")) if whisper.is_dir() else []
+        checks = {
+            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs")),
+            "voice_pipeline": self.voice_script.is_file(),
+            "voice_python": self.video_python.is_file(),
+            "node26": self.node.is_file(),
+            "ffmpeg": (self.ffmpeg_bin / "ffmpeg.exe").is_file(),
+            "ffprobe": (self.ffmpeg_bin / "ffprobe.exe").is_file(),
+            "canvas": (self.canvas_cache / "node_modules" / "@napi-rs" / "canvas").is_dir(),
+            "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
+            "whisper_small": any(p.is_dir() for p in snapshots),
+        }
+        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+        core_ready = all(checks[key] for key in core_keys)
+        voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
+        return {
+            "success": core_ready and voice_ready, "ready_for_silent_video": core_ready,
+            "ready_for_narrated_video": core_ready and voice_ready, "checks": checks,
+            "runtime_root": str(self.runtime_root), "projects_dir": str(self.projects_dir),
+            "runtime": "Node.js 26 permission sandbox + FFmpeg + optional local Piper/Whisper",
+            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны."),
+        }
+
+    @staticmethod
+    def _slug(value: str) -> str:
+        text = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+        return text[:48] or f"video-{uuid4().hex[:8]}"
+
+    def _project_path(self, project_id: str) -> Path:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise VideoEngineError("Укажи project_id проекта.")
+        root = self.projects_dir.resolve()
+        candidate = Path(project_id).expanduser()
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        candidate = candidate.resolve()
+        if candidate == root or not candidate.is_relative_to(root):
+            raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
+        if candidate.is_symlink():
+            raise VideoEngineError("Папка видеопроекта не может быть символической ссылкой.")
+        return candidate
+
+    def create_project(
+        self, title: str, *, narration: str = "", aspect_ratio: str = "9:16",
+        target_duration: int = 30, style: str = "modern editorial",
+    ) -> dict[str, Any]:
+        title = str(title or "").strip()
+        if not title or len(title) > 160:
+            raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
+        if aspect_ratio not in self.FORMATS:
+            raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9.")
+        if isinstance(target_duration, bool) or not isinstance(target_duration, int) or not 1 <= target_duration <= 180:
+            raise VideoEngineError("Целевая длительность должна быть целым числом от 1 до 180 секунд.")
+        if len(narration) > 8000:
+            raise VideoEngineError("Текст озвучки не должен превышать 8000 символов.")
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        project_id = f"{self._slug(title)}-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:4]}"
+        project = self.projects_dir / project_id
+        project.mkdir(parents=False, exist_ok=False)
+        lines = [{"text": line.strip(), "gap": 0.25} for line in narration.splitlines() if line.strip()]
+        score: dict[str, Any] = {
+            "size": aspect_ratio,
+            "fps": 30,
+            "blur": 5,
+            "captions": {"chars": 24, "most": 5},
+            "lead": 0.12,
+            "tail": 0.6,
+            "voice": {"name": "ru_RU-dmitri-medium", "speed": 1.0},
+            "lines": lines,
+            "cues": [],
+        }
+        if not lines:
+            score["duration"] = float(target_duration)
+            score["captions"] = False
+        (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
+        starter = '''// Oleg Video Agent starter scene. Replace this with the storyboard animation.
+// This file runs only inside the explainer-video Node permission worker.
+export default k => {
+  const F = k.font("libre-franklin", "libre-franklin/libre-franklin-latin-800-normal.woff2");
+  return (g, t) => {
+    const p = Math.min(1, t / Math.max(1, k.duration || 5));
+    const hook = Math.min(1, t / 0.45);
+    g.fillStyle = "#101b2b"; g.fillRect(0, 0, k.W, k.H);
+    g.save();
+    g.translate(-k.W * 0.72 * (1 - hook), 0);
+    g.fillStyle = "#e8b65a"; g.fillRect(0, 0, k.W * 0.72, k.H);
+    g.restore();
+    g.fillStyle = "#f4f1e8"; g.beginPath();
+    g.arc(k.W * (0.5 + 0.22 * Math.sin(t * 1.8)), k.H * 0.42, Math.min(k.W, k.H) * (0.17 + 0.025 * Math.sin(t * 4)), 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#101b2b"; g.font = `bold ${Math.round(k.W * 0.055)}px "libre-franklin"`;
+    g.fillText("YOUR STORY", k.W * 0.08, k.H * 0.78);
+    const c = k.caption(t);
+    if (c) {
+      g.font = `bold ${Math.round(k.W * 0.045)}px "libre-franklin"`;
+      let x = k.W * 0.08; const y = k.H * 0.88;
+      for (const w of c.words) { g.globalAlpha = w.state === "now" ? 1 : 0.72; g.fillText(w.w, x, y); x += k.measure(w.w + " ", g.font).w; }
+      g.globalAlpha = 1;
+    }
+  };
+};
+'''
+        (project / "film.mjs").write_text(starter, encoding="utf-8")
+        (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
+        (project / "PROJECT.md").write_text(
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            encoding="utf-8",
+        )
+        return {
+            "success": True, "project_id": project_id, "project_path": str(project),
+            "files": ["score.json", "film.mjs", "sound.mjs", "PROJECT.md"],
+            "narration_lines": len(lines),
+            "next": "Изучи PROJECT.md и score.json. Подготовь раскадровку, затем замени film.mjs оригинальным кодом анимации. Используй k.caption(t) для синхронных субтитров. После этого вызови render_explainer_video.",
+        }
+
+    PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
+
+    def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
+        if file_name not in self.PROJECT_FILE_ALLOWLIST:
+            raise VideoEngineError("Разрешено изменять только idea.md, sources.md, score.json, film.mjs и sound.mjs.")
+        if not isinstance(content, str) or len(content.encode("utf-8")) > 250_000:
+            raise VideoEngineError("Содержимое файла должно быть текстом размером не более 250 КБ.")
+        project = self._project_path(project_id)
+        if not project.is_dir() or project.is_symlink():
+            raise VideoEngineError("Папка видеопроекта недоступна или является символической ссылкой.")
+        target = project / file_name
+        if target.is_symlink() or target.resolve().parent != project.resolve():
+            raise VideoEngineError("Запись по символическим ссылкам и за пределами проекта запрещена.")
+        if file_name == "score.json":
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as exc:
+                raise VideoEngineError("score.json должен содержать корректный JSON.") from exc
+            if not isinstance(parsed, dict):
+                raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
+        target.write_text(content, encoding="utf-8", newline="\n")
+        return {"success": True, "project_id": project.name, "file_name": file_name,
+                "bytes_written": target.stat().st_size, "path": str(target)}
+
+    def _env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env["PATH"] = str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+        env["CANVAS_PATH"] = str(self.canvas_cache)
+        # The voice worker emits Russian diagnostics; keep its subprocess
+        # stdout/stderr UTF-8 so the parent can decode them without mojibake.
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["HF_HUB_OFFLINE"] = "1"
+        env["TRANSFORMERS_OFFLINE"] = "1"
+        return env
+
+    def _run(self, args: list[str], timeout: int = 900) -> dict[str, Any]:
+        try:
+            result = subprocess.run(
+                args, cwd=str(self.film_dir), env=self._env(), capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise VideoEngineError(f"Этап видеорендера превысил лимит {timeout} секунд.") from exc
+        except OSError as exc:
+            raise VideoEngineError(f"Не удалось запустить видеокомпонент: {exc}") from exc
+        output = (result.stdout or "") + (result.stderr or "")
+        return {"returncode": result.returncode, "output": output[-12000:]}
+
+    def render_project(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
+        if quality not in {"draft", "final"}:
+            raise VideoEngineError("quality должен быть draft или final.")
+        project = self._project_path(project_id)
+        score_path, scene_path = project / "score.json", project / "film.mjs"
+        if not score_path.is_file() or not scene_path.is_file():
+            raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
+        score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        has_narration = bool(score.get("lines"))
+        if has_narration and not generate_voice:
+            raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
+        status = self.status()
+        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas"]
+        if has_narration and generate_voice:
+            required_checks.extend(["voice_pipeline", "voice_python", "piper_voice", "whisper_small"])
+        missing = [key for key in required_checks if not status["checks"].get(key, False)]
+        if missing:
+            raise VideoEngineError("Видеодвижок не готов: " + ", ".join(missing))
+        if has_narration and generate_voice:
+            voice = self._run([
+                str(self.video_python), str(self.voice_script),
+                "--project", str(project), "--models", str(self.data_dir / "models"),
+            ], timeout=240)
+            if voice["returncode"] != 0:
+                raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+        if not (project / "sound.mjs").is_file():
+            (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
+
+        node = str(self.node)
+        times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90)
+        if times["returncode"] != 0:
+            raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
+
+        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900)
+        if draft["returncode"] != 0:
+            raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
+        checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900)
+        quality_ok = checks["returncode"] == 0
+        if quality == "final" and quality_ok:
+            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200)
+            if final_picture["returncode"] != 0:
+                raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
+        elif quality == "final" and not quality_ok:
+            quality = "draft"
+
+        mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600)
+        video_path = project / f"{project.name}.mp4"
+        if mixed["returncode"] != 0:
+            mix_output = mixed.get("output", "")
+            no_narration = not score.get("lines")
+            no_sound_cues = not any(
+                isinstance(cue, dict) and cue.get("sound")
+                for cue in (score.get("cues") or [])
+            )
+            silent_without_audio = (
+                no_narration and no_sound_cues
+                and "0 sounds" in mix_output
+                and "true peak -Infinity" in mix_output
+            )
+            picture_path = project / "look" / "picture.mp4"
+            if not silent_without_audio or not picture_path.is_file():
+                raise VideoEngineError("Сборка MP4/звука не прошла проверку: " + mix_output[-4000:])
+            video_only = self._run([
+                str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(picture_path), "-map", "0:v:0", "-c:v", "copy", "-an",
+                "-movflags", "+faststart", str(video_path),
+            ], timeout=120)
+            if video_only["returncode"] != 0:
+                raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
+            mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
+        if not video_path.is_file() or video_path.stat().st_size < 2048:
+            raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
+        poster = project / "poster.jpg"
+        poster_result = self._run([
+            str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
+        ], timeout=60)
+        probe = self._run([
+            str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+            "format=duration,size:stream=codec_type,width,height", "-of", "json", str(video_path),
+        ], timeout=30)
+        metadata: dict[str, Any] = {}
+        if probe["returncode"] == 0:
+            try:
+                metadata = json.loads(probe["output"])
+            except json.JSONDecodeError:
+                metadata = {}
+        streams = metadata.get("streams", [])
+        video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
+        audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        fmt = metadata.get("format", {})
+        return {
+            "success": True,
+            "project_id": project.name,
+            "quality": quality,
+            "quality_check_passed": quality_ok,
+            "quality_report": checks["output"][-6000:],
+            "video_path": str(video_path),
+            "srt_path": str(project / f"{project.name}.srt") if (project / f"{project.name}.srt").is_file() else None,
+            "poster_path": str(poster) if poster.is_file() else None,
+            "duration_seconds": float(fmt.get("duration") or 0),
+            "file_size_bytes": int(fmt.get("size") or video_path.stat().st_size),
+            "resolution": f"{video_stream.get('width', 0)}x{video_stream.get('height', 0)}" if video_stream else None,
+            "audio": bool(audio_stream),
+            "render_log": (draft["output"] + "\n" + mixed["output"])[-5000:],
+            "message": "Финальный ролик создан и проверен." if quality_ok and quality == "final" else "Создан черновой ролик. Проверь отчёт качества и при необходимости поправь film.mjs.",
+        }
+
+    def inspect_project(self, project_id: str) -> dict[str, Any]:
+        project = self._project_path(project_id)
+        if not project.is_dir():
+            raise VideoEngineError("Видеопроект не найден.")
+        score_path = project / "score.json"
+        score = json.loads(score_path.read_text(encoding="utf-8-sig")) if score_path.is_file() else {}
+        video = project / f"{project.name}.mp4"
+        return {
+            "success": True, "project_id": project.name, "project_path": str(project),
+            "files": sorted(p.name for p in project.iterdir() if p.is_file()),
+            "narration_lines": len(score.get("lines") or []),
+            "aspect_ratio": score.get("size"),
+            "rendered": video.is_file(),
+            "video_path": str(video) if video.is_file() else None,
+            "video_size_bytes": video.stat().st_size if video.is_file() else None,
+        }
+
+    def list_projects(self, limit: int = 30) -> dict[str, Any]:
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        projects = []
+        for path in sorted((p for p in self.projects_dir.iterdir() if p.is_dir() and not p.is_symlink()), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(100, int(limit)))]:
+            projects.append({"project_id": path.name, "updated_at": datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(), "rendered": (path / f"{path.name}.mp4").is_file()})
+        return {"success": True, "count": len(projects), "projects": projects}

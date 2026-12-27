@@ -1,103 +1,101 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
-
-
-@dataclass(frozen=True, slots=True)
-class VideoRuntimeLayout:
-    """Expected portable runtime layout relative to the Oleg installation root."""
-
-    root: Path
-
-    @property
-    def node_candidates(self) -> tuple[Path, ...]:
-        # explainer-video supports Node 24+; prefer the project's pinned local Node 26,
-        # while allowing the compatible Node 24 portable runtime.
-        return (
-            self.root / "tools" / "node26" / "node.exe",
-            self.root / "tools" / "node24" / "node.exe",
-        )
-
-    @property
-    def node(self) -> Path:
-        return next((candidate for candidate in self.node_candidates if candidate.is_file()),
-                    self.node_candidates[0])
-
-    @property
-    def ffmpeg(self) -> Path:
-        return self.root / "tools" / "ffmpeg" / "ffmpeg.exe"
-
-    @property
-    def python(self) -> Path:
-        return self.root / "tools" / "video-python" / "Scripts" / "python.exe"
-
-    @property
-    def explainer_video(self) -> Path:
-        return self.root / "third_party" / "explainer-video"
-
-    @property
-    def make_skill(self) -> Path:
-        return self.explainer_video / "skills" / "make"
-
-    def inspect(self) -> dict[str, object]:
-        checks = {
-            "node": any(candidate.is_file() for candidate in self.node_candidates),
-            "ffmpeg": self.ffmpeg.is_file(),
-            "video_python": self.python.is_file(),
-            "explainer_video_repository": self.explainer_video.is_dir(),
-            "make_skill": self.make_skill.is_dir(),
-        }
-        missing = [name for name, available in checks.items() if not available]
-        return {
-            "root": str(self.root.resolve()),
-            "node_path": str(self.node) if checks["node"] else None,
-            "checks": checks,
-            "missing": missing,
-            "ready": not missing,
-        }
+from app.core.paths import get_data_dir
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 
 
 class VideoAgentEngine:
-    """Portable-runtime readiness engine for the Video Agent.
+    """Lifecycle adapter and guarded project API for the local Video Agent."""
 
-    Rendering is intentionally not exposed until the imported dev24 renderer
-    and its exact CLI/API contract have been reconciled. This prevents a
-    guessed command line from being treated as a working renderer.
-    """
+    CORE_CHECKS = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
 
-    def __init__(self, install_root: str | Path) -> None:
-        self.layout = VideoRuntimeLayout(Path(install_root).expanduser().resolve())
+    def __init__(
+        self,
+        install_root: str | Path,
+        workspace_dir: str | Path | None = None,
+        data_dir: str | Path | None = None,
+        runtime_root: str | Path | None = None,
+    ) -> None:
+        self.install_root = Path(install_root).expanduser().resolve()
+        self.data_dir = Path(data_dir).expanduser().resolve() if data_dir else get_data_dir()
+        self.workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else self.data_dir / "workspace"
+        resource_candidates = (self.install_root / "_internal", self.install_root)
+        self.resource_root = next((root for root in resource_candidates if (root / "third_party" / "explainer-video" / "skills" / "make" / "scripts" / "film" / "film.mjs").is_file()), self.install_root)
+        self.renderer = VideoEngine(
+            self.workspace_dir, self.data_dir, self.resource_root,
+            Path(runtime_root).expanduser().resolve() if runtime_root else None,
+        )
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.1.0",
+            version="0.2.0",
             runtime="python",
-            capabilities=("video.runtime_preflight",),
+            capabilities=(
+                "video.runtime_preflight", "video.project.create", "video.project.write",
+                "video.project.inspect", "video.project.list", "video.render",
+            ),
             optional=True,
-            metadata={"renderer": "explainer-video", "render_api": "pending source reconciliation"},
+            metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
         self._started = False
 
+    def set_workspace_dir(self, path: str | Path) -> Path:
+        candidate = Path(path).expanduser().resolve()
+        candidate.mkdir(parents=True, exist_ok=True)
+        self.workspace_dir = candidate
+        self.renderer.workspace_dir = candidate
+        self.renderer.projects_dir = candidate / "videos"
+        return candidate
+
+    def status(self) -> dict[str, Any]:
+        return self.renderer.status()
+
     def start(self) -> None:
-        status = self.layout.inspect()
-        if not status["ready"]:
+        status = self.status()
+        missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
+        if missing:
             self._started = False
-            missing = ", ".join(status["missing"])
-            raise RuntimeError(f"Video runtime is incomplete: {missing}")
+            raise RuntimeError("Video runtime is incomplete: " + ", ".join(missing))
         self._started = True
 
     def stop(self) -> None:
         self._started = False
 
     def health(self) -> EngineHealth:
-        details = self.layout.inspect()
-        ready = bool(details["ready"])
+        status = self.status()
+        ready = all(status["checks"].get(key, False) for key in self.CORE_CHECKS)
         return EngineHealth(
-            state=EngineState.RUNNING if self._started and ready else EngineState.DEGRADED,
+            state=EngineState.RUNNING if ready else EngineState.DEGRADED,
             checked_at=datetime.now(timezone.utc).isoformat(),
-            message="" if self._started and ready else "Video runtime is not fully provisioned.",
-            details=details,
+            message="" if ready else str(status.get("message") or "Video runtime is not ready."),
+            details=status,
         )
+
+    def create_project(self, title: str, **kwargs: Any) -> dict[str, Any]:
+        return self.renderer.create_project(title, **kwargs)
+
+    def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
+        return self.renderer.write_project_file(project_id, file_name, content)
+
+    def render_project(self, project_id: str, *, quality: str = "final", generate_voice: bool = True) -> dict[str, Any]:
+        status = self.status()
+        missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
+        if missing:
+            raise VideoEngineError("Video runtime is incomplete: " + ", ".join(missing))
+        return self.renderer.render_project(project_id, quality=quality, generate_voice=generate_voice)
+
+    def inspect_project(self, project_id: str) -> dict[str, Any]:
+        return self.renderer.inspect_project(project_id)
+
+    def list_projects(self, limit: int = 30) -> dict[str, Any]:
+        return self.renderer.list_projects(limit)
+
+    def get_guide(self) -> dict[str, Any]:
+        path = Path(__file__).resolve().parent / "SKILL.md"
+        if not path.is_file():
+            raise VideoEngineError("Video Agent guide is not packaged.")
+        return {"success": True, "guide": path.read_text(encoding="utf-8"), "path": str(path)}

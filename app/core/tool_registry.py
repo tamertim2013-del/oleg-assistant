@@ -17,6 +17,7 @@ from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.engine import VideoEngineError
 from app.skills.figma.engine import FigmaEngine, FigmaEngineError
 if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
@@ -46,6 +47,8 @@ class ToolRegistry:
         self.engine_manager = engine_manager
         self.deskdive_engine = deskdive_engine
         self.video_engine = video_engine
+        if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
+            self.video_engine.set_workspace_dir(self.security.workspace_dir)
         self.figma = FigmaEngine()
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
@@ -538,8 +541,49 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "video_engine_status",
-                "description": "Проверить наличие переносимых зависимостей Video Agent. Не создаёт и не рендерит видео.",
+                "description": "Проверить готовность локального Video Agent. Не запускает рендер и не меняет файлы.",
                 "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "get_explainer_video_guide",
+                "description": "Прочитать локальное руководство Video Agent, его API, порядок рендера и ограничения безопасности.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "create_explainer_video_project",
+                "description": "Создать локальный проект видео внутри настроенной рабочей папки. Это только scaffold; сцена ещё не отрисована.",
+                "parameters": {"type": "object", "required": ["title"], "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "narration": {"type": "string", "maxLength": 8000},
+                    "aspect_ratio": {"type": "string", "enum": ["9:16", "4:5", "1:1", "16:9"], "default": "9:16"},
+                    "target_duration": {"type": "integer", "minimum": 1, "maximum": 180, "default": 30},
+                    "style": {"type": "string", "maxLength": 240, "default": "modern editorial"}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "write_explainer_video_project_file",
+                "description": "Записать один из разрешённых файлов в существующий видеопроект: idea.md, sources.md, score.json, film.mjs или sound.mjs. Не запускает код.",
+                "parameters": {"type": "object", "required": ["project_id", "file_name", "content"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "file_name": {"type": "string", "enum": ["idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"]},
+                    "content": {"type": "string", "maxLength": 250000}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "render_explainer_video",
+                "description": "Запустить локальный рендер через Node.js 26 permission sandbox, проверить кадры, смешать локальную озвучку и собрать MP4/SRT/poster. Требует отдельного подтверждения пользователя.",
+                "parameters": {"type": "object", "required": ["project_id"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "quality": {"type": "string", "enum": ["draft", "final"], "default": "final"},
+                    "generate_voice": {"type": "boolean", "default": True}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "inspect_explainer_video_project",
+                "description": "Проверить файлы, метаданные и результат локального видеопроекта без выполнения кода.",
+                "parameters": {"type": "object", "required": ["project_id"], "properties": {"project_id": {"type": "string", "minLength": 1, "maxLength": 200}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "list_explainer_video_projects",
+                "description": "Показать последние видеопроекты в настроенной рабочей папке.",
+                "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}}, "additionalProperties": False},
             }},
         ])
         from app.core.agent_orchestrator import AgentOrchestrator
@@ -651,6 +695,68 @@ class ToolRegistry:
                 result = self.video_engine.health().to_dict()
             else:
                 raise ToolExecutionError("Video Agent не зарегистрирован.")
+        elif name == "get_explainer_video_guide":
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            result = self.video_engine.get_guide()
+        elif name == "create_explainer_video_project":
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            title = self._require_text(arguments.get("title"), "title", 160)
+            narration = arguments.get("narration", "")
+            if not isinstance(narration, str):
+                raise ToolExecutionError("narration должен быть строкой.")
+            try:
+                result = self.video_engine.create_project(
+                    title, narration=narration,
+                    aspect_ratio=arguments.get("aspect_ratio", "9:16"),
+                    target_duration=arguments.get("target_duration", 30),
+                    style=arguments.get("style", "modern editorial"),
+                )
+            except VideoEngineError as exc:
+                raise ToolExecutionError(str(exc)) from exc
+        elif name == "write_explainer_video_project_file":
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            file_name = self._require_text(arguments.get("file_name"), "file_name", 32)
+            content = arguments.get("content")
+            if not isinstance(content, str):
+                raise ToolExecutionError("content должен быть текстовой строкой.")
+            try:
+                result = self.video_engine.write_project_file(project_id, file_name, content)
+            except VideoEngineError as exc:
+                raise ToolExecutionError(str(exc)) from exc
+        elif name == "render_explainer_video":
+            if self.video_engine is None or self.engine_manager is None:
+                raise ToolExecutionError("Video Agent или EngineManager не зарегистрирован.")
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            quality = arguments.get("quality", "final")
+            generate_voice = arguments.get("generate_voice", True)
+            if not isinstance(generate_voice, bool):
+                raise ToolExecutionError("generate_voice должен быть логическим значением.")
+            if not self.engine_manager.start("video-agent"):
+                health = self.engine_manager.health("video-agent")
+                raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
+            try:
+                result = self.video_engine.render_project(project_id, quality=quality, generate_voice=generate_voice)
+            except VideoEngineError as exc:
+                raise ToolExecutionError(str(exc)) from exc
+        elif name == "inspect_explainer_video_project":
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            try:
+                result = self.video_engine.inspect_project(project_id)
+            except VideoEngineError as exc:
+                raise ToolExecutionError(str(exc)) from exc
+        elif name == "list_explainer_video_projects":
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            try:
+                result = self.video_engine.list_projects(arguments.get("limit", 30))
+            except VideoEngineError as exc:
+                raise ToolExecutionError(str(exc)) from exc
         elif name == "desktop_observe":
             if self.engine_manager is None or self.deskdive_engine is None:
                 raise ToolExecutionError("DeskDive не зарегистрирован.")
@@ -904,7 +1010,10 @@ class ToolRegistry:
             result = {"success": True, "workspace_directory": str(self.security.workspace_dir)}
         elif name == "set_workspace_directory":
             path = self._require_text(arguments.get("path"), "path", 1024)
-            result = {"success": True, "workspace_directory": str(self.security.set_workspace_dir(path)),
+            workspace = self.security.set_workspace_dir(path)
+            if self.video_engine is not None:
+                self.video_engine.set_workspace_dir(workspace)
+            result = {"success": True, "workspace_directory": str(workspace),
                       "message": "Рабочая папка изменена. Все workspace-инструменты теперь ограничены новым корнем."}
         else:  # Defensive: the allow-list above should make this unreachable.
             raise ToolExecutionError("Инструмент недоступен.")

@@ -519,3 +519,20 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
     assert result["state"] == "degraded"
     assert result["details"]["missing"] == ["node", "ffmpeg"]
     assert video.start_calls == 0
+
+
+def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path):
+    db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert {
+        "video_engine_status", "get_explainer_video_guide", "create_explainer_video_project",
+        "write_explainer_video_project_file", "render_explainer_video",
+        "inspect_explainer_video_project", "list_explainer_video_projects",
+    } <= names
+
+    result = tools.execute(
+        "render_explainer_video", {"project_id": "demo"},
+        correlation_id="video-render-approval-test", call_index=0,
+    )
+    assert result["status"] == "approval_required"
+    assert result["success"] is False

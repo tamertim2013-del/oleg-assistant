@@ -1,1 +1,1 @@
-"""Video production engine adapters for Oleg."""
+"""Oleg's local explainer-video skill and rendering engine."""

@@ -82,3 +82,13 @@ build_log.txt
 
 # Local release archives
 /Oleg_4.2.0-dev*.zip
+
+# Optional local Video Agent runtimes (provisioned separately; never commit binaries)
+/tools/node26/
+/tools/ffmpeg/
+/tools/deskdive/
+/tools/video-node-cache/
+
+# Local Video Agent render and desktop inspection artifacts
+/artifacts_dev29/
+/artifacts_dev29_window.png

@@ -1,8 +1,9 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Last updated / Обновлено:** 2026-12-27  
-**Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev28-video-desktop-agents`  
-**Draft pull request / Черновой PR:** [#12 — DEV28 Video Agent + DeskDive](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
+**Last updated / Обновлено:** 2026-12-27
+**Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
+**Base draft pull request / Базовый черновой PR:** [#12 — DEV28 Video Agent + DeskDive](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
+**DEV29 pull request / PR DEV29:** pending creation / ожидает создания
 
 ## Status legend / Обозначения
 
@@ -52,13 +53,18 @@
 
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
-| 🟢 | Portable runtime preflight for Node 26/24, FFmpeg, Python and explainer-video paths / Проверка переносимого runtime | `app/skills/video_agent/runtime.py` |
-| 🟢 | Explicit degraded state when runtime is incomplete / Корректный degraded state при неполном runtime | Unit tests in DEV28 |
-| 🟡 | Reconcile and import exact local dev24 renderer and voice pipeline / Сверить и перенести точные renderer и voice pipeline из локального dev24 | Local source is not yet merged into GitHub |
-| 🟡 | Bundle portable Node, FFmpeg, Python environment, renderer and assets / Упаковать Node, FFmpeg, Python, renderer и ресурсы | Current candidate does not prove complete Video runtime packaging |
-| 🟡 | Project creation and render tools wired into ToolRegistry / Инструменты создания проекта и рендера в ToolRegistry | Not yet exposed in DEV28 |
-| 🟡 | Russian TTS, word-aligned subtitles, MP4/SRT/poster/source / Русская озвучка, синхронные субтитры и комплект файлов | Local dev24 smoke test was reported; exact source and runtime must be reconciled |
-| 🟡 | Video QA: audio, duration, frames and output integrity / QA видео: звук, длительность, кадры и целостность | Full integrated acceptance pending |
+| 🟢 | Portable runtime preflight for Node 26, FFmpeg, Canvas, isolated Python and local models / Проверка переносимого runtime | `app/skills/video_agent/engine.py`; DEV29 local runtime checks |
+| 🟢 | Explicit degraded state when core runtime is incomplete / Корректный degraded state при неполном runtime | `VideoAgentEngine`; tests in DEV29 |
+| 🟢 | Pin upstream explainer-video source / Закрепить исходный код explainer-video | Submodule commit `56058a4269a597c82ff85068898982161429ed1c` |
+| 🟢 | Port local dev24 renderer and voice pipeline into DEV29 / Перенести renderer и voice pipeline dev24 в DEV29 | `app/skills/video_agent/engine.py`, `voice_pipeline.py`, `SKILL.md` |
+| 🟢 | Project create/write/inspect/list and render tools in ToolRegistry / Инструменты проекта и рендера в ToolRegistry | Seven tools with explicit Security policies; render requires approval |
+| 🟢 | Isolated Python 3.12 voice runtime with PyAV 18.0.0 / Изолированный Python 3.12 для озвучки с PyAV 18.0.0 | `requirements-video.txt`; `scripts/setup_video_runtime.ps1`; setup check passed |
+| 🟢 | Russian Piper TTS, Whisper word alignment, MP4/SRT/poster / Piper TTS, синхронизация Whisper, MP4/SRT/poster | Real DEV29 render: 1920×1080, 3.05 s, audio=true, quality_check_passed=true |
+| 🟢 | Silent MP4 export without requiring voice models / Беззвучный MP4 без обязательной установки голосовых моделей | Real DEV29 render: 1920×1080, 3.0 s, audio=false, quality_check_passed=true |
+| 🟢 | Video QA for hook, contrast, frames and output integrity / QA hook, контраста, кадров и целостности | Starter scene passes: `clean: 90 frames, 0 cues, 0 words` |
+| 🟡 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | Local build assets are available; CI does not yet provision these optional runtimes |
+| 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
+| 🟡 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | DEV29 packaging changes are not yet built |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -68,7 +74,7 @@
 | 🟡 | Verify timezone correctness, notifications and Kanban UX on target PC / Проверить часовые пояса, уведомления и Kanban на целевом ПК | Manual Windows acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
-| 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional TTS / Упаковка голоса: GigaAM v4, Whisper Small и переключатель TTS | Local model/runtime paths and packaged app must be tested |
+| 🟡 | Voice packaging: GigaAM v4 primary, Whisper Small fallback, optional RHVoice SAPI5 → Piper TTS / Упаковка голоса: GigaAM v4, Whisper Small, RHVoice SAPI5 → Piper | DEV29 local adapter + 10 focused tests pass; RHVoice installer is unsigned and awaits local UAC approval; real SAPI5 audio and frozen-EXE playback pending |
 | 🟡 | Figma full workflow E2E / Полный E2E сценарий Figma | Integration foundation exists; real design test pending |
 | 🟡 | Photoshop Agent / Агент Photoshop | Implementation and acceptance pending |
 | 🟡 | Excel and Google Sheets finance workflow / Финансовый сценарий Excel и Google Sheets | End-to-end implementation and provider validation pending |
@@ -81,22 +87,22 @@
 
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
-| 🟡 | User starts PC and authorizes remote access; reconcile local dev24 without overwriting it / Пользователь запускает ПК и разрешает доступ; сверить dev24 без потери локальных изменений | Waiting for user's explicit signal; no remote session started |
-| 🟡 | Import and review exact local changes, including `oleg.spec` and runtime assets / Перенести и проверить локальные изменения, включая `oleg.spec` и runtime assets | Not yet reconciled |
+| 🟢 | Workstation online and authorized remote session / ПК онлайн и удалённая сессия разрешена | Device `Shishkin_TN` reported Online; read-only inspection and local tests completed |
+| 🟢 | Reconcile local dev24 renderer and voice sources without overwriting the original worktree / Перенести renderer и voice dev24 без перезаписи исходной рабочей копии | Original `D:\\OpenAI\\oleg_ui_dev` preserved; isolated `D:\\OpenAI\\oleg_dev29` worktree created from DEV28; Video Agent source, runtime assets and spec changes integrated locally |
 | 🟡 | Full target-PC Windows GUI/E2E acceptance / Полная GUI/E2E приёмка на ПК пользователя | Pending |
-| 🟡 | Verify clean EXE launch, graceful shutdown, logs and archive integrity / Проверить чистый запуск EXE, остановку, логи и архив | Candidate built; runtime acceptance pending |
+| 🟡 | Verify clean DEV29 EXE launch, graceful shutdown, logs and archive integrity / Проверить запуск DEV29 EXE, остановку, логи и архив | DEV28 candidate exists; DEV29 package build and runtime acceptance are pending |
 | 🟡 | Final deliverables: EXE, verified archive, SHA256, Russian guide, bilingual release notes and done/partial/not-done comparison / Итоговая поставка и сравнение концепции | Pending final acceptance |
 | 🟡 | Android companion pairing and real-device command/status/confirmation test / Сопряжение Android и проверка команд/статуса/подтверждений на устройстве | No verified Android implementation in current branch |
 | 🟡 | MVP release gate review and final sign-off / Проверка всех критериев и финальный выпуск MVP | Blocked until all required gates pass |
 
 ## 7. Immediate next steps / Ближайшие шаги
 
-1. 🟡 Trigger and pass a fresh DEV28 Windows CI run for the latest commits.
-2. 🟡 Fix any real failures from MCP handshake or frozen EXE startup smoke test; do not weaken safety checks to make CI green.
-3. 🟡 Add/verify focused tests for DeskDive process lifecycle and authorization edge cases.
-4. 🟡 Reconcile the exact local dev24 renderer/voice sources after the user authorizes workstation access.
-5. 🟡 Complete real Windows Desktop, Video, voice, Figma and core cross-app E2E.
-6. 🟡 Close every mandatory release gate, prepare final package and publish a bilingual evidence-based release comparison.
+1. 🟡 Finish DEV29 source review, commit the integrated Video Agent and push the branch; open a draft PR against the DEV28/MVP integration line.
+2. 🟡 Trigger and pass fresh DEV29 Windows CI; preserve all security and runtime checks.
+3. 🟡 Provision and verify Node 26, FFmpeg and Canvas in CI/release builds so the artifact contains the complete Video runtime.
+4. 🟡 Build the DEV29 frozen EXE with staged runtime assets; verify launch, UI readiness and graceful shutdown.
+5. 🟡 Verify render approval through the actual UI and run a complete AgentRuntime video workflow.
+6. 🟡 Complete remaining Desktop, voice, Figma and cross-app E2E; close all release gates and publish the bilingual done/partial/not-done comparison.
 
 ## 8. Definition of “full MVP” / Что считается полноценным MVP
 
@@ -117,3 +123,27 @@ This remains a feature candidate, not a release: the smoke test proves only proc
 Последний артефакт: [17957335806](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52061447977/artifacts/17957335806). Размер загруженного артефакта: 421 885 922 байта. SHA-256 внутреннего ZIP-кандидата: `657180C6E32C467F6E6A0D244AE4194DD4E8F0911D3166322F23FE9CD6A7DE30`. Digest загруженного GitHub-артефакта: `6c26bdd677695c3aaa78faaa29e0bebaee000ee774c1235e499777944ed86501`. Срок хранения артефакта — до 03.01.2027.
 
 Это всё ещё кандидат, а не релиз: smoke-тест доказывает только жизнь процесса в течение 15 секунд, но не готовность интерфейса, корректное завершение, работу с рабочим столом пользователя или E2E функций. PyInstaller по-прежнему сообщает предупреждение об отсутствующем Qt QML assetdownloader plugin, а pywinauto — о необходимости STA COM threading; эти замечания остаются открытыми.
+
+## DEV29 local verification / Локальная проверка DEV29
+
+**2026-12-27 / 27.12.2026 — Windows workstation / Рабочая станция Windows:** the isolated DEV29 worktree was created from DEV28 while preserving the original dev24 worktree. The local suite passed **248 tests, 2 skipped**; `compileall` and `git diff --check` passed. The Video Agent preflight found Node.js 26.15.1, FFmpeg 9.1, Canvas, the isolated Python 3.12 voice venv, Piper Dmitri and Whisper Small. The setup script's existing-venv verification passed when invoked with `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_video_runtime.ps1` (no machine-wide execution policy was changed).
+
+Real local render evidence:
+- Silent: 1920×1080, 3.0 seconds, no audio stream, `quality_check_passed=true`.
+- Russian narration: 1920×1080, 3.050667 seconds, audio present, SRT and poster generated, `quality_check_passed=true`.
+- Starter-scene QA: `clean: 91 frames, 0 cues, 3 words` for the narrated render and `clean: 90 frames, 0 cues, 0 words` for the silent render.
+
+Voice output was also updated locally: RHVoice SAPI5 is the Windows primary candidate with Piper Dmitri fallback; 10 focused speech tests pass. RHVoice installation was not completed because UAC elevation was cancelled. A real Piper fallback smoke test generated a 3.924-second WAV and played it successfully through Realtek Audio. A separate PyInstaller candidate is being built in `dist_dev29_rhvoice`.
+
+This is local branch evidence only. DEV29 has not yet been pushed and its GitHub CI has not run. The new frozen EXE/archive, launch test and RHVoice SAPI5 acceptance remain release gates.
+
+**27.12.2026 / 2026-12-27 — Windows workstation / Рабочая станция Windows:** создана изолированная рабочая копия DEV29 на основе DEV28; исходная рабочая копия dev24 сохранена без перезаписи. Локальный набор прошёл **248 тестов, 2 пропущено**; `compileall` и `git diff --check` завершились успешно. Preflight Video Agent обнаружил Node.js 26.15.1, FFmpeg 9.1, Canvas, изолированный Python 3.12 venv, Piper Dmitri и Whisper Small. Проверка setup script для существующего окружения прошла через `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_video_runtime.ps1`; системная ExecutionPolicy не менялась.
+
+Результаты реального локального рендера:
+- Без диктора: 1920×1080, 3,0 секунды, аудиодорожки нет, `quality_check_passed=true`.
+- С русской озвучкой: 1920×1080, 3,050667 секунды, аудио присутствует, созданы SRT и poster, `quality_check_passed=true`.
+- QA стартовой сцены: `clean: 91 frames, 0 cues, 3 words` для озвученного ролика и `clean: 90 frames, 0 cues, 0 words` для беззвучного.
+
+Локально добавлено озвучивание: RHVoice SAPI5 — основной кандидат для Windows, Piper Dmitri — резерв; 10 профильных тестов проходят. RHVoice не установлен, поскольку запрос UAC был отменён. Реальный smoke test Piper создал WAV длительностью 3,924 с и успешно воспроизвёл его через Realtek Audio. Отдельная сборка PyInstaller выполняется в `dist_dev29_rhvoice`.
+
+Это подтверждение только для локальной ветки. DEV29 ещё не отправлена в GitHub, CI для неё не запускался. Новый frozen EXE/архив, проверка запуска и приёмка RHVoice SAPI5 остаются релизными критериями.

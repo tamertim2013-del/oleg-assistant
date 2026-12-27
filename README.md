@@ -2,7 +2,7 @@
 
 **Основная платформа / Primary platform:** Windows 11 x64  
 **Технологии / Stack:** Python 3.12, PySide6, HTML/CSS/JavaScript, SQLite, Ollama  
-**Подготовительная ветка / Preparation branch:** `dev/4.2.0-dev25-architecture-hardening`
+**Текущая рабочая ветка / Current work branch:** `dev/4.3.0-dev29-video-agent-full`
 
 Олег — локальный desktop-агент, который принимает поручения на естественном языке, уточняет недостающие требования, строит проверяемые планы, выполняет действия через разрешённые инструменты и проверяет результат. / Oleg is a local desktop agent that accepts natural-language tasks, clarifies missing requirements, creates verifiable plans, acts through approved tools and verifies outcomes.
 
@@ -12,7 +12,7 @@
 - **Tools & security:** allow-listed tools, permission checks, approval gates and action audit.
 - **Desktop & browser:** Windows automation and browser workflows, subject to platform and application support.
 - **Memory & productivity:** local SQLite data, notes, tasks and reminders.
-- **Voice:** GigaAM v4 primary STT, Whisper Small fallback; optional speech output setting.
+- **Voice:** GigaAM v4 primary STT, Whisper Small fallback; optional local speech output using RHVoice SAPI5 with Piper fallback. Silero remains an experimental, inactive candidate.
 - **Workspace UI:** PySide6 host with HTML/CSS/JavaScript UI, Qt WebEngine and QWebChannel.
 - **Skills:** modular skill catalog; specialized engines are integrated and verified independently.
 
@@ -25,19 +25,20 @@ Python/PySide6 remains the control plane. Optional engines must have explicit ma
 - `dev/4.2.0-dev23-dispatcher-ui` — published development baseline with persistent task dispatcher and task UI.
 - `dev/4.2.0-dev24-video-desktop-agents` — local development work reported to include DeskDive Desktop Agent and Video Agent. This branch is **not yet published**; its exact source state must be imported and reviewed before it can be treated as the GitHub baseline.
 - `dev/4.2.0-dev25-architecture-hardening` — documentation and architecture preparation branch created from published dev23. It is **not a release build** and does not yet contain the unpublished dev24 implementation.
-- `dev/4.3.0-mvp-integration` — MVP integration candidate with dispatcher/engine lifecycle hardening and coordinated shutdown. Windows CI currently passes 223 tests. This branch is **not yet a complete MVP or release build**: it is based on dev25, does not yet contain unpublished dev24 Desktop/Video Agent source, and has not produced a verified packaged EXE.
+- `dev/4.3.0-mvp-integration` — MVP integration candidate with dispatcher/engine lifecycle hardening and coordinated shutdown. It remains a separate integration baseline and is **not a complete MVP or release build**.
+- `dev/4.3.0-dev29-video-agent-full` — current local worktree based on DEV28. It contains the integrated Video Agent, pinned `blen-labs/explainer-video` submodule, runtime setup scripts, RHVoice SAPI5 → Piper speech output and bilingual DEV29 records. The local suite passed **248 tests, 2 skipped**; a fresh PyInstaller candidate is still building. RHVoice installation was not completed because UAC elevation was cancelled. This branch is **not yet pushed or released**.
 
 ## Текущие задачи / Current priorities
 
 - `docs/MVP_SCOPE_AND_RELEASE_GATES_RU_EN.md` — consolidated MVP feature inventory and hard release gates.
 - `docs/EVENING_WINDOWS_MVP_TEST_RU_EN.md` — bilingual Windows evening test checklist and evidence record.
-- Windows CI now has a second job that attempts to build and upload a 7-day Windows x64 **core candidate** ZIP after tests pass. It is not the full MVP package: dev24 Desktop/Video Agent sources and their portable runtime assets still need reconciliation.
-- Windows CI теперь содержит второй job: после успешных тестов он пытается собрать и загрузить на 7 дней ZIP **core candidate** для Windows x64. Это ещё не полный пакет MVP: исходники Desktop/Video Agent из dev24 и их переносимые runtime-ресурсы пока нужно синхронизировать.
+- The published MVP integration line produces a Windows x64 **core candidate** ZIP; it is not the full MVP package. DEV29 now contains the Video Agent and voice-output integration locally, but its branch still needs review, publication and a fresh Windows CI run.
+- Опубликованная ветка MVP integration собирает ZIP **core candidate** для Windows x64, но это ещё не полный MVP. DEV29 уже содержит локальную интеграцию Video Agent и озвучивания; ветку нужно проверить, опубликовать и прогнать через свежий Windows CI.
 - [MVP delivery issue](https://github.com/tamertim2013-del/oleg-assistant/issues/6) — end-to-end implementation and tested handoff tracker.
 
-1. Publish and review the exact dev24 source changes without overwriting local work.
+1. Finish DEV29 local build and acceptance, then commit and publish the reviewed Video Agent/voice changes without overwriting the preserved dev24 worktree.
 2. Complete runtime manifests and portable path resolution for optional engines.
-3. Package and validate Node.js 26, FFmpeg, DeskDive, renderer assets and the local voice runtime.
+3. Verify Node.js 26, FFmpeg, DeskDive, renderer assets and voice fallback in a clean packaged Windows candidate.
 4. Harden DeskDive observe → approve → act → verify behavior.
 5. Verify the Video Agent sandbox and MP4/SRT output in a clean packaged Windows environment.
 6. Run full regression, end-to-end and packaged smoke tests before release.

@@ -553,4 +553,5 @@ def test_runtime_prompt_explains_deskdive_and_video_agent_boundaries(tmp_path):
     assert "desktop_act" in prompt
     assert "отдельного подтверждения" in prompt
     assert "video_engine_status" in prompt
-    assert "не обещай создание или рендер видео" in prompt
+    assert "render_explainer_video" in prompt
+    assert "permission sandbox" in prompt

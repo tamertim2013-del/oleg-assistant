@@ -1,56 +1,123 @@
 from pathlib import Path
-
+import json
 import pytest
 
-from app.core.engine_contracts import EngineState
-from app.skills.video_agent.runtime import VideoAgentEngine, VideoRuntimeLayout
+from app.core.security import SecurityManager
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.skills.video_agent.voice_pipeline import _norm
 
 
-def _touch_runtime(layout: VideoRuntimeLayout, *, node_version: str = "node24") -> None:
-    for path in (
-        layout.root / "tools" / node_version / "node.exe",
-        layout.ffmpeg,
-        layout.python,
-    ):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"runtime-stub")
-    layout.make_skill.mkdir(parents=True, exist_ok=True)
+def make_engine(tmp_path: Path) -> VideoEngine:
+    project_root = Path(__file__).resolve().parents[1]
+    return VideoEngine(tmp_path / "workspace", tmp_path / "data", project_root)
 
 
-def test_video_runtime_reports_missing_dependencies(tmp_path):
-    engine = VideoAgentEngine(tmp_path)
-
-    status = engine.health().to_dict()
-    assert status["state"] == EngineState.DEGRADED.value
-    assert set(status["details"]["missing"]) == {
-        "node", "ffmpeg", "video_python", "explainer_video_repository", "make_skill"
-    }
-
-    with pytest.raises(RuntimeError, match="Video runtime is incomplete"):
-        engine.start()
-    assert engine.health().state == EngineState.DEGRADED
-
-
-def test_video_runtime_accepts_node24_and_reports_exact_path(tmp_path):
-    layout = VideoRuntimeLayout(tmp_path)
-    _touch_runtime(layout, node_version="node24")
-
-    status = layout.inspect()
-    assert status["ready"] is True
-    assert status["node_path"] == str(layout.root / "tools" / "node24" / "node.exe")
-
-    engine = VideoAgentEngine(tmp_path)
-    engine.start()
-    assert engine.health().state == EngineState.RUNNING
-    engine.stop()
-    assert engine.health().state == EngineState.DEGRADED
+def test_video_project_scaffold_is_local_and_complete(tmp_path):
+    engine = make_engine(tmp_path)
+    result = engine.create_project(
+        "Объясняющий ролик", narration="Первая строка.\nВторая строка.",
+        aspect_ratio="9:16", target_duration=25,
+    )
+    project = Path(result["project_path"])
+    score = json.loads((project / "score.json").read_text(encoding="utf-8"))
+    assert result["success"] is True
+    assert project.parent == engine.projects_dir
+    assert [line["text"] for line in score["lines"]] == ["Первая строка.", "Вторая строка."]
+    assert score["size"] == "9:16"
+    assert (project / "film.mjs").is_file()
+    assert (project / "sound.mjs").is_file()
+    assert (project / "PROJECT.md").is_file()
 
 
-def test_video_runtime_prefers_node26_when_both_are_present(tmp_path):
-    layout = VideoRuntimeLayout(tmp_path)
-    _touch_runtime(layout, node_version="node24")
-    node26 = layout.root / "tools" / "node26" / "node.exe"
-    node26.parent.mkdir(parents=True, exist_ok=True)
-    node26.write_bytes(b"node26-stub")
+def test_video_project_without_narration_has_fixed_duration(tmp_path):
+    engine = make_engine(tmp_path)
+    result = engine.create_project("Без диктора", narration="", target_duration=12)
+    score = json.loads((Path(result["project_path"]) / "score.json").read_text(encoding="utf-8"))
+    assert score["lines"] == []
+    assert score["duration"] == 12.0
+    assert score["captions"] is False
 
-    assert layout.node == node26
+
+def test_video_project_rejects_invalid_format_and_duration(tmp_path):
+    engine = make_engine(tmp_path)
+    with pytest.raises(VideoEngineError):
+        engine.create_project("Bad format", aspect_ratio="3:2")
+    with pytest.raises(VideoEngineError):
+        engine.create_project("Bad duration", target_duration=0)
+
+
+def test_video_project_path_cannot_escape_workspace(tmp_path):
+    engine = make_engine(tmp_path)
+    with pytest.raises(VideoEngineError):
+        engine.inspect_project("..\\outside")
+    with pytest.raises(VideoEngineError):
+        engine.inspect_project(str(tmp_path / "outside"))
+
+
+def test_russian_word_normalization_for_voice_alignment():
+    assert _norm("Привет!") == "привет"
+    assert _norm("видео") == "видео"
+
+
+def test_video_subprocess_uses_utf8_for_russian_diagnostics(tmp_path):
+    engine = make_engine(tmp_path)
+    env = engine._env()
+    assert env["PYTHONUTF8"] == "1"
+    assert env["PYTHONIOENCODING"] == "utf-8"
+
+
+def test_new_tool_security_policies_are_explicit():
+    assert SecurityManager.TOOL_POLICIES["desktop_observe"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["desktop_act"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["create_explainer_video_project"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["write_explainer_video_project_file"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["render_explainer_video"]["risk"] == "dangerous"
+
+
+def test_video_render_without_narration_allows_video_only_output(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Silent render", narration="", target_duration=3)
+    project = Path(created["project_path"])
+    (project / "look").mkdir()
+    (project / "look" / "picture.mp4").write_bytes(b"picture" * 1024)
+    monkeypatch.setattr(engine, "status", lambda: {"checks": {key: True for key in ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")}})
+    calls = []
+
+    def fake_run(args, timeout=900):
+        command = [str(part) for part in args]
+        calls.append(command)
+        if any(part.endswith("mix.mjs") for part in command):
+            return {"returncode": 1, "output": "-70 LUFS, true peak -Infinity dB, 0 sounds"}
+        if "-an" in command:
+            Path(command[-1]).write_bytes(b"video-only" * 512)
+        elif "-frames:v" in command:
+            Path(command[-1]).write_bytes(b"poster")
+        if any(part.endswith("ffprobe.exe") for part in command):
+            return {"returncode": 0, "output": json.dumps({
+                "format": {"duration": "3.0", "size": "5120"},
+                "streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
+            })}
+        return {"returncode": 0, "output": ""}
+
+    monkeypatch.setattr(engine, "_run", fake_run)
+    result = engine.render_project(created["project_id"], quality="final", generate_voice=False)
+
+    assert result["success"] is True
+    assert result["quality"] == "final"
+    assert result["quality_check_passed"] is True
+    assert result["audio"] is False
+    assert Path(result["video_path"]).is_file()
+    assert any("-an" in command for command in calls)
+
+
+def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Safe project", narration="")
+    project_id = created["project_id"]
+    result = engine.write_project_file(project_id, "idea.md", "Original visual concept")
+    assert result["success"] is True
+    assert (Path(created["project_path"]) / "idea.md").read_text(encoding="utf-8") == "Original visual concept"
+    with pytest.raises(VideoEngineError):
+        engine.write_project_file(project_id, "../../outside.txt", "no")
+    with pytest.raises(VideoEngineError):
+        engine.write_project_file(project_id, "score.json", "not json")

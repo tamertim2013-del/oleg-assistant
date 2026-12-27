@@ -8,7 +8,7 @@ import pytest
 
 from app.core.managed_process import ManagedProcess, ManagedProcessError
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
-from app.skills.video_agent.runtime import VideoAgentEngine, VideoRuntimeLayout
+from app.skills.video_agent.runtime import VideoAgentEngine
 
 
 def _write_fake_mcp_server(path: Path) -> None:
@@ -96,10 +96,12 @@ def test_deskdive_engine_initializes_mcp_and_enforces_allowlist(tmp_path: Path) 
 
 
 def test_video_runtime_preflight_lists_missing_components(tmp_path: Path) -> None:
-    layout = VideoRuntimeLayout(tmp_path)
-    status = layout.inspect()
-    assert status["ready"] is False
-    assert {"node", "ffmpeg", "video_python", "explainer_video_repository", "make_skill"} <= set(status["missing"])
+    engine = VideoAgentEngine(tmp_path, data_dir=tmp_path / "data", workspace_dir=tmp_path / "workspace")
+    status = engine.status()
+    assert status["ready_for_silent_video"] is False
+    assert {"source_repo", "node26", "ffmpeg", "ffprobe"} <= {
+        key for key, available in status["checks"].items() if not available
+    }
 
 
 def test_video_engine_is_degraded_until_runtime_is_complete(tmp_path: Path) -> None:
