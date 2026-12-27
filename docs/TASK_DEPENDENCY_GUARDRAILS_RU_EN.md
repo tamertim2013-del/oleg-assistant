@@ -4,6 +4,7 @@
 
 - Зависимости DAG можно добавлять только до начала выполнения: состояния `created`, `scheduled` и `waiting_dependency`.
 - Для активных, завершённых, отменённых или завершившихся ошибкой задач изменение графа зависимостей запрещено.
+- Отменённую задачу нельзя назначить новой зависимостью: она не может быть запущена повторно и иначе оставила бы зависимую задачу заблокированной навсегда.
 - Если к уже запланированной задаче добавлена незавершённая зависимость, задача немедленно переводится в `waiting_dependency`.
 - Перед запуском задача повторно проверяет завершение всех зависимостей; UI-статус не заменяет проверку в исполнительном контуре.
 - Повторные связи зависимостей обрабатываются идемпотентно; список зависимостей при создании дедуплицируется.
@@ -14,6 +15,7 @@
 
 - DAG dependencies may be added only before execution, while a task is in `created`, `scheduled`, or `waiting_dependency`.
 - Active, completed, cancelled, and failed tasks reject dependency-graph mutations.
+- A cancelled task cannot be selected as a new prerequisite because it can never run again and would permanently block its dependent.
 - Adding an incomplete dependency to an already scheduled task immediately moves it to `waiting_dependency`.
 - The execution path still rechecks all dependencies before starting; UI state is not treated as an authorization or execution guard.
 - Repeated dependency edges are idempotent; dependency lists are deduplicated during creation.
