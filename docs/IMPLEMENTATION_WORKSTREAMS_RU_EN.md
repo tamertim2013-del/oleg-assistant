@@ -1,0 +1,50 @@
+# Oleg implementation workstreams / Потоки разработки Олега
+
+**Updated / Обновлено:** 2026-12-27  
+**Integration base / База интеграции:** `dev/4.3.0-dev29-video-agent-full`
+
+## Delivery strategy / Стратегия поставки
+
+Work is grouped by shared data contracts and runtime dependencies, not by isolated UI features. Each workstream should be developed and tested independently, then integrated at explicit gates. Parallel branches must not edit the same shared files unless one branch is deliberately rebased after the other.
+
+Работа группируется по общим контрактам данных и зависимостям runtime, а не по отдельным элементам интерфейса. Каждый поток разрабатывается и тестируется независимо, затем интегрируется через контрольные точки. Параллельные ветки не должны одновременно менять одни и те же общие файлы без последующей согласованной интеграции.
+
+## Workstreams / Потоки
+
+| ID | Cluster / Группа | Included work / Состав | Shared dependencies / Общие зависимости | Parallelization / Параллельность |
+|---|---|---|---|---|
+| A | Core, safety and runtime / Ядро, безопасность и runtime | Dispatcher, EngineManager, event bus, authorization, audit, shutdown, packaging | SQLite contracts, SecurityManager, Windows runtime | Foundation lane; changes here are coordinated first because other lanes depend on it. |
+| B | Tasks, reminders and calendar / Задачи, напоминания и календарь | CRUD, DAG dependencies, retries/checkpoints, due-time handling, notifications, calendar events | Task schema, timezone contract, event bus, UI bridge | Tasks/reminders can progress in parallel with memory and finance once DB contracts are stable; calendar provider comes after local event semantics. |
+| C | Memory, RAG and Knowledge Graph / Память, RAG и граф знаний | Explicit memory, semantic extraction, document indexing, vector retrieval, graph projections, graph UI | Memory/RAG schema, source identity, embedding model contract | Independent of B at feature level; coordinate only shared database migrations and UI bridge changes. |
+| D | Voice input and output / Голосовой ввод и вывод | GigaAM primary, Whisper fallback, voice session lifecycle, optional TTS, cancellation, audio QA | Runtime packaging, model paths, event bus, speech UI bridge | Can run alongside B/C; finance dictation joins D through a stable draft contract. |
+| E | Finance and Sheets / Финансы и Google Sheets | Ledger, categories, summaries, CSV/XLSX, voice drafts, OAuth, Sheets sync | Finance schema, currency/amount contract, OAuth storage, voice draft interface | Mostly independent of B/C; integrate with D only at the reviewed-draft boundary. |
+| F | Desktop and creative integrations / Desktop и творческие интеграции | DeskDive observe/approve/act/verify, browser, Figma, Photoshop, mail | Security approval, EngineManager, desktop interruption, provider credentials | Build on A; provider adapters can be implemented independently behind explicit tool contracts. |
+| G | Android companion / Android-компаньон | Mobile UI, notifications, account/device pairing, sync | Stable local/API contract, auth, conflict resolution, notification model | Starts in parallel as a contract/prototype lane; end-to-end delivery waits for stable sync/auth. |
+
+## Dependency order / Порядок зависимостей
+
+1. Stabilize shared contracts in A: task lifecycle, event payloads, security decisions, storage ownership.
+2. Run B, C, D and E as parallel feature lanes. Avoid cross-editing the same files; use adapters and tests at boundaries.
+3. Build F against A's approval and interruption contracts while B/C/D/E continue.
+4. Define G's API/auth/sync contract early, but defer end-to-end acceptance until local data and identity semantics are stable.
+5. Integrate in small batches: unit tests → Windows CI → packaged smoke tests → target-PC acceptance.
+
+1. Стабилизировать общие контракты в A: жизненный цикл задач, payload событий, решения безопасности и владение данными.
+2. Вести B, C, D и E параллельно. Не редактировать одни и те же файлы из разных потоков; использовать адаптеры и тесты на границах.
+3. Разрабатывать F на базе контрактов подтверждения и прерывания из A, пока продолжаются B/C/D/E.
+4. Заранее определить API/auth/sync для G, но полную приёмку отложить до стабилизации локальных данных и идентификации.
+5. Интегрировать небольшими партиями: unit-тесты → Windows CI → smoke-тесты сборки → приёмка на целевом ПК.
+
+## Integration rules / Правила интеграции
+
+- One feature cluster per branch/PR where practical; PRs stay Draft until automated checks and review evidence are complete.
+- Never mark work complete from code presence alone: record test, CI, packaging and manual-acceptance states separately.
+- Database schema changes must be additive and backward-compatible; data migrations need explicit tests.
+- Cross-stream interfaces must be documented before parallel implementation.
+- No PR is merged without the user's explicit instruction.
+
+- По возможности — одна функциональная группа на ветку/PR; PR остаются Draft до завершения проверок и документирования результатов.
+- Наличие кода само по себе не означает завершение: отдельно фиксируются тесты, CI, сборка и ручная приёмка.
+- Изменения SQLite-схемы должны быть аддитивными и обратно совместимыми; миграции данных требуют отдельных тестов.
+- Интерфейсы между потоками документируются до параллельной реализации.
+- Ни один PR не объединяется без прямого указания пользователя.
