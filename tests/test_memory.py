@@ -155,3 +155,20 @@ def test_chat_graph_context_excludes_financial_source_even_with_generic_node_typ
     assert "987654" not in context
     assert "Sensitive finance record" not in context
     assert "private-finance-record" not in context
+
+
+def test_archived_memory_is_not_injected_from_graph_context(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    archived_id = db.create_memory(
+        "Old project decision",
+        "Archived decision should not influence current answers",
+        category="projects",
+    )
+    db.archive_memory(archived_id)
+    from app.core.knowledge_graph import KnowledgeGraphManager
+    KnowledgeGraphManager(db).sync_sources()
+
+    context = MemoryManager(db).graph_context_for("Old project decision")
+
+    assert "Old project decision" not in context
+    assert "Archived decision should not influence" not in context
