@@ -433,7 +433,11 @@ class Database:
             ).fetchall()
         tasks = [dict(row) for row in rows]
         def due_key(task: dict[str, Any]) -> tuple[int, datetime]:
-            due_at = self._normalize_task_due_at(task.get("due_at"))
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # Preserve visibility of malformed legacy values without breaking the list.
+                return (2, datetime.max.replace(tzinfo=timezone.utc))
             return (1, datetime.max.replace(tzinfo=timezone.utc)) if due_at is None else (
                 0, datetime.fromisoformat(due_at)
             )
@@ -461,7 +465,11 @@ class Database:
         due = []
         for row in rows:
             task = dict(row)
-            due_at = self._normalize_task_due_at(task.get("due_at"))
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # A malformed legacy reminder stays visible but is never fired accidentally.
+                continue
             if due_at and datetime.fromisoformat(due_at) <= now:
                 due.append(task)
         return due
