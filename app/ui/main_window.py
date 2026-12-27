@@ -451,6 +451,8 @@ class MainWindow(QMainWindow):
         self.task_engine.reminder_due.connect(self.show_reminder)
         self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
         self._setup_tray()
+        # Start only after the notification receiver and tray are ready.
+        self.task_engine.start()
 
         self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
         self._shortcut_new_chat.activated.connect(self.new_chat)
