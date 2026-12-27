@@ -68,6 +68,15 @@ class Database:
                     status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
                     completed_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS reminder_deliveries (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    delivered_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_pending
+                    ON reminder_deliveries(delivered_at, created_at);
                 CREATE TABLE IF NOT EXISTS finance_transactions (
                     id TEXT PRIMARY KEY,
                     kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
@@ -200,6 +209,50 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc
                     ON rag_chunks(doc_id, ordinal);
+                CREATE TABLE IF NOT EXISTS knowledge_nodes (
+                    id TEXT PRIMARY KEY,
+                    node_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    source_type TEXT NOT NULL DEFAULT 'manual',
+                    source_id TEXT NOT NULL DEFAULT '',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(source_type, source_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_nodes_type
+                    ON knowledge_nodes(node_type, updated_at);
+                CREATE TABLE IF NOT EXISTS knowledge_edges (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(source_id, target_id, relation_type),
+                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    CHECK(source_id != target_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source
+                    ON knowledge_edges(source_id);
+                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target
+                    ON knowledge_edges(target_id);
+                CREATE TABLE IF NOT EXISTS knowledge_edge_suggestions (
+                    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL, evidence_text TEXT NOT NULL,
+                    evidence_source_type TEXT NOT NULL, evidence_source_id TEXT NOT NULL,
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+                    created_at TEXT NOT NULL, reviewed_at TEXT,
+                    UNIQUE(source_id,target_id,relation_type,evidence_source_type,evidence_source_id),
+                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+                    CHECK(source_id != target_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_suggestions_status
+                    ON knowledge_edge_suggestions(status, confidence DESC, created_at);
             """)
 
     @staticmethod
@@ -312,6 +365,12 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_all_conversation_ids(self) -> set[str]:
+        """Return every conversation ID for safe source-projection reconciliation."""
+        with self.connection() as conn:
+            rows = conn.execute("SELECT id FROM conversations").fetchall()
+        return {str(row["id"]) for row in rows}
+
     def title_conversation_from_first_message(self, conversation_id: str, message: str) -> None:
         """Set a useful title only while the conversation still has its default title."""
         title = " ".join((message or "").strip().split())
@@ -406,35 +465,126 @@ class Database:
             rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC").fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _normalize_task_due_at(value: str | None) -> str | None:
+        """Store reminder instants in UTC so offsets never affect ordering or due checks."""
+        if value is None or not str(value).strip():
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise ValueError("Дата напоминания должна быть корректной датой ISO 8601.") from exc
+        # A timezone-naive value is interpreted in the machine's local timezone.
+        return parsed.astimezone(timezone.utc).isoformat()
+
     def create_task(self, title: str, due_at: str | None) -> str:
         task_id = str(uuid4())
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
             conn.execute("INSERT INTO tasks (id,title,due_at,status,created_at) VALUES (?,?,?,'scheduled',?)",
-                         (task_id, title, due_at, self.now()))
+                         (task_id, title, normalized_due_at, self.now()))
         return task_id
 
     def list_tasks(self) -> list[dict[str, Any]]:
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, due_at"
+                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, created_at DESC"
             ).fetchall()
-        return [dict(row) for row in rows]
+        tasks = [dict(row) for row in rows]
+        def due_key(task: dict[str, Any]) -> tuple[int, datetime]:
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # Preserve visibility of malformed legacy values without breaking the list.
+                return (2, datetime.max.replace(tzinfo=timezone.utc))
+            return (1, datetime.max.replace(tzinfo=timezone.utc)) if due_at is None else (
+                0, datetime.fromisoformat(due_at)
+            )
+        return sorted(tasks, key=lambda task: (
+            0 if task["status"] == "scheduled" else 1,
+            *due_key(task),
+            task["created_at"],
+        ))
 
     def update_task(self, task_id: str, title: str, due_at: str | None) -> None:
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
-            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, due_at, task_id))
+            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, normalized_due_at, task_id))
 
     def delete_task(self, task_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
 
     def get_due_tasks(self, now_iso: str) -> list[dict[str, Any]]:
+        now = datetime.fromisoformat(self._normalize_task_due_at(now_iso) or self.now())
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL AND due_at<=?",
-                (now_iso,),
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL",
+            ).fetchall()
+        due = []
+        for row in rows:
+            task = dict(row)
+            try:
+                due_at = self._normalize_task_due_at(task.get("due_at"))
+            except ValueError:
+                # A malformed legacy reminder stays visible but is never fired accidentally.
+                continue
+            if due_at and datetime.fromisoformat(due_at) <= now:
+                due.append(task)
+        return due
+
+    def claim_due_reminders(self, now_iso: str) -> list[dict[str, Any]]:
+        """Atomically complete due reminders and enqueue durable notification deliveries."""
+        normalized_now = self._normalize_task_due_at(now_iso)
+        now = datetime.fromisoformat(normalized_now or self.now())
+        claimed: list[dict[str, Any]] = []
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL"
+            ).fetchall()
+            for row in rows:
+                task = dict(row)
+                try:
+                    due_at = self._normalize_task_due_at(task.get("due_at"))
+                except ValueError:
+                    continue
+                if not due_at or datetime.fromisoformat(due_at) > now:
+                    continue
+                event_id = str(uuid4())
+                created_at = self.now()
+                changed = conn.execute(
+                    "UPDATE tasks SET status='completed', completed_at=? "
+                    "WHERE id=? AND status='scheduled'",
+                    (created_at, task["id"]),
+                ).rowcount
+                if not changed:
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_deliveries "
+                    "(id, task_id, title, created_at, delivered_at) VALUES (?, ?, ?, ?, NULL)",
+                    (event_id, task["id"], task["title"], created_at),
+                )
+                claimed.append({
+                    "id": event_id, "task_id": task["id"], "title": task["title"],
+                    "created_at": created_at, "delivered_at": None,
+                })
+        return claimed
+
+    def list_pending_reminder_deliveries(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminder_deliveries WHERE delivered_at IS NULL "
+                "ORDER BY created_at, id"
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def mark_reminder_delivery_delivered(self, event_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE reminder_deliveries SET delivered_at=? "
+                "WHERE id=? AND delivered_at IS NULL",
+                (self.now(), event_id),
+            )
 
     def complete_task(self, task_id: str) -> None:
         with self.connection() as conn:
@@ -487,6 +637,209 @@ class Database:
     def delete_memory(self, memory_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+
+    # ------------------------------------------------------------------
+    # Knowledge Graph: explicit, reversible project and memory relations
+    # ------------------------------------------------------------------
+    def upsert_knowledge_node(
+        self, node_type: str, title: str, description: str = "",
+        source_type: str = "manual", source_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        clean_title = str(title or "").strip()
+        if not clean_title:
+            raise ValueError("Knowledge node title is required")
+        clean_type = str(node_type or "").strip().lower()
+        if not clean_type:
+            raise ValueError("Knowledge node type is required")
+        clean_source = str(source_type or "manual").strip().lower()
+        clean_source_id = str(source_id or uuid4())
+        clean_metadata = dict(metadata or {})
+        # A source that reappears after a temporary deletion/reconciliation gap
+        # becomes current again. Staleness is projection state, not source data.
+        clean_metadata.pop("projection_status", None)
+        clean_metadata.pop("stale_since", None)
+        encoded_metadata = json.dumps(clean_metadata, ensure_ascii=False, sort_keys=True)
+        now = self.now()
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT id FROM knowledge_nodes WHERE source_type=? AND source_id=?",
+                (clean_source, clean_source_id),
+            ).fetchone()
+            if row:
+                node_id = str(row["id"])
+                conn.execute(
+                    """UPDATE knowledge_nodes
+                       SET node_type=?,title=?,description=?,metadata_json=?,updated_at=?
+                       WHERE id=?""",
+                    (clean_type, clean_title, str(description or ""), encoded_metadata, now, node_id),
+                )
+            else:
+                node_id = str(uuid4())
+                conn.execute(
+                    """INSERT INTO knowledge_nodes
+                       (id,node_type,title,description,source_type,source_id,metadata_json,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?,?)""",
+                    (node_id, clean_type, clean_title, str(description or ""), clean_source,
+                     clean_source_id, encoded_metadata, now, now),
+                )
+        return node_id
+
+    def list_knowledge_nodes(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM knowledge_nodes ORDER BY node_type,title COLLATE NOCASE"
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+            except (TypeError, ValueError):
+                item["metadata"] = {}
+            result.append(item)
+        return result
+
+    def mark_stale_knowledge_nodes(
+        self, source_type: str, active_source_ids: set[str] | list[str],
+    ) -> int:
+        """Mark missing projected sources without deleting nodes or any user-authored edges."""
+        clean_source = str(source_type or "").strip().lower()
+        active = {str(value) for value in active_source_ids}
+        if not clean_source:
+            raise ValueError("A projected source type is required")
+        marked = 0
+        now = self.now()
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,source_id,metadata_json FROM knowledge_nodes WHERE source_type=?",
+                (clean_source,),
+            ).fetchall()
+            for row in rows:
+                if str(row["source_id"]) in active:
+                    continue
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, ValueError):
+                    metadata = {}
+                if metadata.get("projection_status") == "stale":
+                    continue
+                metadata["projection_status"] = "stale"
+                metadata["stale_since"] = now
+                conn.execute(
+                    "UPDATE knowledge_nodes SET metadata_json=?,updated_at=? WHERE id=?",
+                    (json.dumps(metadata, ensure_ascii=False, sort_keys=True), now, row["id"]),
+                )
+                marked += 1
+        return marked
+
+    def create_knowledge_edge(
+        self, source_id: str, target_id: str, relation_type: str,
+        description: str = "",
+    ) -> str:
+        source = str(source_id or "").strip()
+        target = str(target_id or "").strip()
+        relation = str(relation_type or "").strip().lower()
+        if not source or not target or not relation:
+            raise ValueError("Source, target and relation type are required")
+        if source == target:
+            raise ValueError("A knowledge node cannot be linked to itself")
+        edge_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO knowledge_edges
+                   (id,source_id,target_id,relation_type,description,created_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (edge_id, source, target, relation, str(description or ""), self.now()),
+            )
+            row = conn.execute(
+                """SELECT id FROM knowledge_edges
+                   WHERE source_id=? AND target_id=? AND relation_type=?""",
+                (source, target, relation),
+            ).fetchone()
+        if not row:
+            raise ValueError("Knowledge relation could not be created")
+        return str(row["id"])
+
+    def list_knowledge_edges(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM knowledge_edges ORDER BY created_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_knowledge_edge_suggestion(
+        self, source_id: str, target_id: str, relation_type: str, evidence_text: str,
+        evidence_source_type: str, evidence_source_id: str, confidence: float,
+    ) -> str:
+        source, target = str(source_id or '').strip(), str(target_id or '').strip()
+        relation = str(relation_type or '').strip().lower()
+        evidence = str(evidence_text or '').strip()
+        source_type, source_ref = str(evidence_source_type or '').strip().lower(), str(evidence_source_id or '').strip()
+        score = float(confidence)
+        if not source or not target or source == target or not relation:
+            raise ValueError('Valid distinct graph nodes and a relation are required')
+        if not evidence or not source_type or not source_ref or not 0 <= score <= 1:
+            raise ValueError('Evidence provenance and a confidence score are required')
+        suggestion_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO knowledge_edge_suggestions
+                   (id,source_id,target_id,relation_type,evidence_text,evidence_source_type,
+                    evidence_source_id,confidence,status,created_at)
+                   VALUES(?,?,?,?,?,?,?,?, 'pending', ?)""",
+                (suggestion_id,source,target,relation,evidence,source_type,source_ref,score,self.now()),
+            )
+            row = conn.execute(
+                """SELECT id FROM knowledge_edge_suggestions
+                   WHERE source_id=? AND target_id=? AND relation_type=?
+                     AND evidence_source_type=? AND evidence_source_id=?""",
+                (source,target,relation,source_type,source_ref),
+            ).fetchone()
+        if not row:
+            raise ValueError('Could not store knowledge suggestion')
+        return str(row['id'])
+
+    def list_knowledge_edge_suggestions(self, status: str | None = 'pending') -> list[dict[str, Any]]:
+        query = """SELECT s.*, a.title AS source_title, b.title AS target_title
+                   FROM knowledge_edge_suggestions s
+                   JOIN knowledge_nodes a ON a.id=s.source_id
+                   JOIN knowledge_nodes b ON b.id=s.target_id"""
+        params: tuple[Any, ...] = ()
+        if status:
+            query += ' WHERE s.status=?'; params = (status,)
+        query += ' ORDER BY s.confidence DESC, s.created_at DESC'
+        with self.connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def review_knowledge_edge_suggestion(self, suggestion_id: str, accept: bool) -> bool:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM knowledge_edge_suggestions WHERE id=? AND status='pending'",
+                (str(suggestion_id),),
+            ).fetchone()
+            if not row: return False
+            now = self.now()
+            if accept:
+                conn.execute(
+                    """INSERT OR IGNORE INTO knowledge_edges
+                       (id,source_id,target_id,relation_type,description,created_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (str(uuid4()),row['source_id'],row['target_id'],row['relation_type'],
+                     f"Accepted evidence: {row['evidence_text']}",now),
+                )
+            conn.execute("UPDATE knowledge_edge_suggestions SET status=?,reviewed_at=? WHERE id=?",
+                         ('accepted' if accept else 'rejected',now,str(suggestion_id)))
+            return True
+
+    def delete_knowledge_node(self, node_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM knowledge_nodes WHERE id=?", (str(node_id),))
+
+    def delete_knowledge_edge(self, edge_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM knowledge_edges WHERE id=?", (str(edge_id),))
 
     # ------------------------------------------------------------------
     # Задачи агента: DAG, идемпотентность, чекпоинты и повторы
@@ -675,16 +1028,96 @@ class Database:
         ]
 
     def recover_interrupted_agent_tasks(self) -> list[str]:
-        """Помечает незаконченные при закрытии задачи как запланированные, без автоповтора действий."""
+        """Переводит прерванные задачи в scheduled, блокируя повторный запуск до сверки."""
+        note = "Приложение было закрыто во время выполнения; проверьте внешние эффекты перед возобновлением."
+        recovered: list[str] = []
         with self.connection() as conn:
-            rows = conn.execute("SELECT id FROM agent_tasks WHERE status='running'").fetchall()
-            ids = [row["id"] for row in rows]
-            if ids:
-                conn.execute(
-                    "UPDATE agent_tasks SET status='scheduled',updated_at=?,error_message=? WHERE status='running'",
-                    (self.now(), "Приложение было закрыто во время выполнения; требуется безопасное возобновление."),
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='running'"
+            ).fetchall()
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                payload["recovery_required"] = True
+                payload["recovery_event_id"] = f"agent-task-recovered:{row['id']}:{uuid4()}"
+                payload["recovery_event_pending"] = True
+                cursor = conn.execute(
+                    """UPDATE agent_tasks
+                       SET status='scheduled',updated_at=?,error_message=?,payload_json=?
+                       WHERE id=? AND status='running'""",
+                    (self.now(), note, json.dumps(payload, ensure_ascii=False), row["id"]),
                 )
-        return ids
+                if cursor.rowcount == 1:
+                    recovered.append(row["id"])
+        return recovered
+
+    def list_pending_agent_task_recoveries(self) -> list[str]:
+        """Return crash-recovered tasks whose recovery notification is still pending."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
+            ).fetchall()
+        pending = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if isinstance(payload, dict) and payload.get("recovery_required") and payload.get("recovery_event_pending", True):
+                pending.append(row["id"])
+        return pending
+
+    def mark_agent_task_recovery_event_delivered(self, task_id: str, event_id: str) -> bool:
+        """Mark a recovery notification delivered only if its persisted event ID still matches."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if (not isinstance(payload, dict) or not payload.get("recovery_required")
+                    or payload.get("recovery_event_id") != event_id):
+                return False
+            payload["recovery_event_pending"] = False
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
+            )
+            return cursor.rowcount == 1
+
+    def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
+        """Снимает блокировку только после явной сверки возможных внешних эффектов."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not row or row["status"] != "scheduled":
+                return False
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict) or not payload.get("recovery_required"):
+                return False
+            payload.pop("recovery_required", None)
+            payload.pop("recovery_event_id", None)
+            payload.pop("recovery_event_pending", None)
+            now = self.now()
+            payload["recovery_acknowledged_at"] = now
+            payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
+            cursor = conn.execute(
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                (json.dumps(payload, ensure_ascii=False), now, task_id),
+            )
+            return cursor.rowcount == 1
 
     # ------------------------------------------------------------------
     # События и настройки

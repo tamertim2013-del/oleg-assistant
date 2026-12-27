@@ -1,0 +1,52 @@
+# DEV29 integration candidate / Интеграционный кандидат DEV29
+
+## RU
+
+Эта ветка собирает три независимых Draft-потока в один кандидат для проверки, не изменяя и не сливая исходные PR #16, #17 и #18.
+
+### Включено
+- PR #16: Knowledge Graph, графовые таблицы и CRUD, проекция источников, визуализация SVG, доказательные предложения связей, фильтрация приватных/архивных/устаревших данных.
+- PR #17: нормализация времени напоминаний, локальный datetime-диалог, SQLite outbox, повтор доставки, отложенный lifecycle планировщика, безопасное восстановление и явное подтверждение.
+- PR #18: ограничения DAG-зависимостей, защита от orphan/циклов/отмены prerequisite с активными dependents, проверки состояний и retry timestamps.
+
+### Решения по пересечениям
+- `app/core/database.py`: объединены схема и методы Knowledge Graph, reminder outbox, DAG и durable recovery metadata.
+- `app/core/task_engine.py`: DAG guardrails взяты из PR #18; обработка due reminders/outbox и scheduler lifecycle — из PR #17; восстановление использует persisted event ID и pending flag.
+- `app/ui/main_window.py`: объединены Knowledge Graph worker/state/handlers и lifecycle планировщика; закрытие окна ждёт завершения Knowledge Graph worker.
+- Web UI: объединены страница Knowledge Graph и диалог локального времени для напоминаний.
+- Regression tests и RU/EN документация объединены в одном дереве.
+
+### Валидация
+- Ветка создана от PR #17 и содержит портированные изменения PR #16 и #18.
+- Проверены наличие ключевых методов, UI-обработчиков, тестовых сценариев и отсутствие дублирующего метода подтверждения восстановления.
+- **Тесты на интеграционном дереве ещё не запускались.** Нужны Windows CI, compileall, JavaScript syntax check, полный pytest и packaged/manual acceptance.
+- PR остаётся Draft. Слияние в DEV29 не выполнялось.
+
+## EN
+
+This branch combines three independent Draft workstreams into one validation candidate without modifying or merging source PRs #16, #17, or #18.
+
+### Included
+- PR #16: Knowledge Graph schema/CRUD, source projection, SVG visualization, evidence-backed relationship suggestions, and privacy/archive/stale-data filtering.
+- PR #17: reminder timezone normalization, local datetime dialog, SQLite outbox, retry delivery, deferred scheduler lifecycle, safe crash recovery, and explicit acknowledgement.
+- PR #18: DAG dependency guardrails, orphan/cycle/prerequisite-cancellation protection, task-state checks, and retry timestamp normalization.
+
+### Overlap decisions
+- `app/core/database.py`: Knowledge Graph schema/methods, reminder outbox, DAG support, and durable recovery metadata are combined.
+- `app/core/task_engine.py`: DAG guardrails come from PR #18; due-reminder/outbox delivery and scheduler lifecycle come from PR #17; recovery uses a persisted event ID and pending flag.
+- `app/ui/main_window.py`: Knowledge Graph worker/state/handlers and scheduler lifecycle are combined; window close waits for the Knowledge Graph worker.
+- Web UI: the Knowledge Graph page and local-time reminder dialog are combined.
+- Regression tests and RU/EN documentation are included in the same tree.
+
+### Validation
+- The branch was created from PR #17 and includes ported changes from PR #16 and #18.
+- Key methods, UI handlers, regression scenarios, and the absence of duplicate recovery-acknowledgement methods were checked in the repository tree.
+- **Tests have not yet been run on the integrated tree.** Windows CI, compileall, JavaScript syntax checks, full pytest, and packaged/manual acceptance are required.
+- The PR remains Draft. Nothing has been merged into DEV29.
+
+## CI trigger check / Проверка запуска CI
+
+- RU: Исправлены workflow-фильтры: pull requests в `dev/**` и push в `integration/**` теперь запускают Windows CI. Для интеграционной ветки GitHub создал run [#187](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163020102), но job `test-windows` завершился failure до появления шагов; список шагов пуст, журналы недоступны (404). Поэтому это не подтверждённый провал pytest или ошибка кода: runner/инфраструктурная причина остаётся неустановленной. Windows CI всё ещё требуется выполнить на реальном runner.
+- EN: Workflow filters now include pull requests targeting `dev/**` and pushes to `integration/**`. GitHub created Windows CI run [#187](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163020102), but `test-windows` failed before any steps appeared; the step list is empty and logs are unavailable (404). This is not an evidenced pytest or code failure: the runner/infrastructure cause remains undetermined. Windows CI still needs to execute on a real runner.
+- RU: Повторный запуск для следующего head, run [#190](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163092599), дал тот же результат: `test-windows` failure без шагов и без доступных логов; build пропущен. Повторяемость подтверждает, что пока нет фактического исполнения тестов.
+- EN: A subsequent head triggered run [#190](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163092599) with the same result: `test-windows` failed with no steps or accessible logs; build was skipped. The repeated outcome confirms that tests have not actually executed yet.
