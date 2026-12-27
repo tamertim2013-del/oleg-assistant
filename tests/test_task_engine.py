@@ -231,3 +231,28 @@ def test_reminder_outbox_retries_when_event_subscriber_fails(tmp_path, qt_app):
 
     assert attempts["count"] == 2
     assert db.list_pending_reminder_deliveries() == []
+
+
+def test_reminder_scheduler_starts_only_after_delivery_subscribers_are_ready(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Напомнить после запуска",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    bus = EventBus()
+    received = []
+    engine = TaskEngine(db, bus)
+
+    # Constructing the engine must not consume a due reminder before the host
+    # has connected its UI/event subscribers.
+    assert db.list_tasks()[0]["id"] == reminder_id
+    assert db.list_tasks()[0]["status"] == "scheduled"
+
+    bus.subscribe("task.reminder_due", received.append)
+    engine.start()
+
+    assert len(received) == 1
+    assert received[0].payload["task_id"] == reminder_id
+    assert db.list_pending_reminder_deliveries() == []
