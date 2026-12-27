@@ -485,13 +485,14 @@
     $('knowledgeSuggestionCount').textContent = `${suggestions.length} предложений`;
     list.replaceChildren();
     if (!suggestions.length) {
-      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Нет ожидающих подтверждения связей. Нажми «Найти упоминания в документах», чтобы проверить индексированные документы.'));
+      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Нет ожидающих подтверждения связей. Запусти поиск точных упоминаний или AI-анализ индексированных документов.'));
       return;
     }
     suggestions.forEach(item => {
       const card = el('article', 'knowledge-suggestion-card');
       const title = el('div', 'knowledge-suggestion-title', `${item.source_title} → ${item.target_title}`);
-      const meta = el('div', 'knowledge-suggestion-meta', `${item.relation_type} · уверенность ${(Number(item.confidence) * 100).toFixed(0)}% · источник ${item.evidence_source_id}`);
+      const origin = item.evidence_source_type === 'rag_chunk_ai' ? 'локальный AI-анализ · требует проверки' : 'точное упоминание';
+      const meta = el('div', 'knowledge-suggestion-meta', origin + ' · ' + item.relation_type + ' · фрагмент ' + item.evidence_source_id);
       const evidence = el('blockquote', 'knowledge-suggestion-evidence', `«${item.evidence_text}»`);
       const actions = el('div', 'knowledge-suggestion-actions');
       const accept = el('button', 'mini-action', 'Подтвердить');
@@ -1290,6 +1291,7 @@
     $('createKnowledgeBtn')?.addEventListener('click', createKnowledgeNode);
     $('refreshKnowledgeBtn')?.addEventListener('click', () => state.bridge?.refreshKnowledgeGraph());
     $('findKnowledgeLinksBtn')?.addEventListener('click', () => state.bridge?.findKnowledgeLinks());
+    $('findSemanticKnowledgeLinksBtn')?.addEventListener('click', () => state.bridge?.findSemanticKnowledgeLinks());
     $('connectKnowledgeBtn')?.addEventListener('click', connectKnowledgeNodes);
     $('knowledgeSearch')?.addEventListener('input', renderKnowledgeGraph);
     $('knowledgeTypeFilter')?.addEventListener('change', renderKnowledgeGraph);

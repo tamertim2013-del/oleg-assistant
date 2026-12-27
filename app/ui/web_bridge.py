@@ -194,6 +194,10 @@ class OlegWebBridge(QObject):
     def findKnowledgeLinks(self) -> None:
         self.main_window.find_knowledge_links_from_ui()
 
+    @Slot()
+    def findSemanticKnowledgeLinks(self) -> None:
+        self.main_window.find_semantic_knowledge_links_from_ui()
+
     @Slot(str, bool)
     def reviewKnowledgeSuggestion(self, suggestion_id: str, accept: bool) -> None:
         self.main_window.review_knowledge_suggestion_from_ui(suggestion_id, accept)

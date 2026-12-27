@@ -154,3 +154,13 @@ Architecture: [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md).
 
 ### EN
 The second graph phase projects indexed RAG documents as `document` nodes and finds exact mentions of other node titles in indexed text chunks. Oleg displays the source chunk ID, evidence excerpt, and confidence score. No relationship is created automatically: each suggestion must be accepted or rejected. Repeated scans do not duplicate suggestions. This is not generative semantic extraction; that remains a later phase.
+
+
+## Knowledge Graph update — local semantic AI / Обновление графа — локальный AI
+
+**RU:** В feature-ветке добавлена кнопка «AI-анализ связей». Она использует выбранную локальную Ollama-модель в фоновом потоке. Модель предлагает связи только между существующим документом и существующими узлами; код проверяет допустимый тип связи и дословную цитату из исходного фрагмента. Все результаты остаются предложениями на проверку. Облачные API не вызываются, рёбра автоматически не создаются. Проверено fake-provider тестами в составе локального набора: 278 passed, 2 skipped. Реальный smoke-test qwen2.5:7b на изолированном fixture прошёл (1 pending suggestion, 0 edges); ручная проверка окна пока не выполнена.
+
+**EN:** The feature branch now includes an “AI relationship analysis” button. It uses the selected local Ollama model in a background thread. The model can suggest links only between an existing document and existing graph nodes; code validates the relationship type and verbatim quote from the source chunk. All results remain reviewable suggestions. No cloud API is called and no edges are created automatically. Fake-provider tests pass as part of the local suite: 278 passed, 2 skipped. A real qwen2.5:7b smoke test passed on an isolated fixture (1 pending suggestion, 0 edges); manual UI verification is still pending.
+
+CI #114 phase-1 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130214735/artifacts/17984842212
+CI #115 phase-2: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52130989135

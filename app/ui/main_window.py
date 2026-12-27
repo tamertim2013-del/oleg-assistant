@@ -289,6 +289,28 @@ class FinanceSheetsSyncWorker(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class KnowledgeGraphAIWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, db, model: str) -> None:
+        super().__init__()
+        self.db = db
+        self.model = model
+
+    def run(self) -> None:
+        try:
+            from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
+            from app.core.knowledge_graph import KnowledgeGraphManager
+
+            graph = KnowledgeGraphManager(self.db)
+            graph.sync_sources()
+            result = SemanticKnowledgeExtractor(self.db).propose(self.model)
+            self.completed.emit(json.dumps(result, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -332,6 +354,7 @@ class MainWindow(QMainWindow):
         self.worker: OllamaWorker | None = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
+        self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
         self.memory_manager = MemoryManager(self.db)
         self.task_engine = TaskEngine(self.db, self.bus)
         self.security_manager = SecurityManager(self.db, self.bus)
@@ -1639,6 +1662,43 @@ class MainWindow(QMainWindow):
         created = self.knowledge_graph.propose_document_mentions()
         self.web_bridge.toastRequested.emit("Knowledge Graph", f"Evidence-based suggestions found: {created}")
         self._refresh_workspace_data()
+
+    def find_semantic_knowledge_links_from_ui(self) -> None:
+        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "AI-анализ уже выполняется.")
+            return
+        model = str(self.model_name or "").strip()
+        if not model:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "Сначала выбери локальную модель Ollama.")
+            return
+        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(self.db, model)
+        self.knowledge_graph_ai_worker.completed.connect(self._semantic_knowledge_links_completed)
+        self.knowledge_graph_ai_worker.failed.connect(self._semantic_knowledge_links_failed)
+        self.knowledge_graph_ai_worker.finished.connect(self._clear_semantic_knowledge_worker)
+        self.web_bridge.toastRequested.emit("Knowledge Graph", f"Локальная модель {model} анализирует индексированные документы…")
+        self.knowledge_graph_ai_worker.start()
+
+    def _semantic_knowledge_links_completed(self, raw_result: str) -> None:
+        try:
+            result = json.loads(raw_result)
+            message = (
+                f"Фрагментов: {result.get('chunks_considered', 0)}; "
+                f"кандидатов: {result.get('model_candidates', 0)}; "
+                f"новых предложений: {result.get('suggestions_created', 0)}; "
+                f"ошибок модели: {result.get('model_errors', 0)}."
+            )
+            self.web_bridge.toastRequested.emit("AI-анализ графа завершён", message)
+        except (TypeError, ValueError):
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "Анализ завершён, но результат не удалось прочитать.")
+        self._refresh_workspace_data()
+
+    def _semantic_knowledge_links_failed(self, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Ошибка AI-анализа графа", message[:500])
+
+    def _clear_semantic_knowledge_worker(self) -> None:
+        worker = self.knowledge_graph_ai_worker
+        if worker is not None and not worker.isRunning():
+            self.knowledge_graph_ai_worker = None
 
     def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
         changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
