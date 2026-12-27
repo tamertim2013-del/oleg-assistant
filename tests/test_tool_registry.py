@@ -125,6 +125,7 @@ def test_new_automation_tools_have_explicit_security_policies(tmp_path):
 
     names = {item["function"]["name"] for item in tools.definitions()}
     expected = {
+        "desktop_agent_status", "desktop_observe", "desktop_act", "video_engine_status",
         "inspect_window_controls", "set_desktop_text", "activate_desktop_control",
         "open_controlled_browser", "navigate_controlled_browser", "inspect_controlled_browser_page",
         "list_controlled_browser_elements", "fill_controlled_browser_field",
@@ -134,6 +135,8 @@ def test_new_automation_tools_have_explicit_security_policies(tmp_path):
     assert names <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["activate_desktop_control"]["risk"] == "dangerous"
     assert SecurityManager.TOOL_POLICIES["click_controlled_browser_button"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["desktop_act"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["desktop_observe"]["risk"] == "sensitive"
 
 
 def test_dangerous_ui_activation_requires_approval_before_adapter_is_called(tmp_path):
@@ -416,3 +419,103 @@ def test_workspace_directory_change_requires_approval_and_updates_scope(tmp_path
     assert tools.security.workspace_dir == new_workspace.resolve()
     current = tools.execute("get_workspace_directory", {}, correlation_id="workspace-get", call_index=1)
     assert current["workspace_directory"] == str(new_workspace.resolve())
+
+
+
+def test_deskdive_observe_is_available_and_desktop_act_requires_approval(tmp_path):
+    from datetime import datetime, timezone
+
+    from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+    from app.core.engine_manager import EngineManager
+
+    class FakeDeskDiveEngine:
+        manifest = EngineManifest(name="deskdive", version="test")
+        calls = []
+
+        def start(self):
+            self.running = True
+
+        def stop(self):
+            self.running = False
+
+        def health(self):
+            state = EngineState.RUNNING if getattr(self, "running", False) else EngineState.DEGRADED
+            return EngineHealth(state, datetime.now(timezone.utc).isoformat())
+
+        def call_tool(self, name, arguments, *, authorized=False):
+            self.calls.append((name, dict(arguments), authorized))
+            return {"success": True, "tool": name}
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    security = SecurityManager(db, bus, workspace_dir=workspace)
+    engine_manager = EngineManager(bus)
+    deskdive = FakeDeskDiveEngine()
+    engine_manager.register(deskdive)
+    tools = ToolRegistry(
+        db, FakeTaskEngine(db), bus, security,
+        engine_manager=engine_manager, deskdive_engine=deskdive,
+    )
+
+    observed = tools.execute(
+        "desktop_observe", {},
+        correlation_id="deskdive-observe", call_index=1,
+    )
+    assert observed["success"] is True
+    assert deskdive.calls[-1] == ("desktop_observe", {"include_image": False}, False)
+
+    action = {"action": {"click": {"target": {"query": "Save"}, "button": "left", "count": 1}}}
+    pending = tools.execute(
+        "desktop_act", action, correlation_id="deskdive-act", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert deskdive.calls[-1][0] == "desktop_observe"
+    approval = db.list_approval_requests("pending", 10)[0]
+    assert security.resolve_approval(approval["id"], True)
+
+    executed = tools.execute(
+        "desktop_act", action, correlation_id="deskdive-act", call_index=2,
+    )
+    assert executed["success"] is True
+    assert deskdive.calls[-1] == ("desktop_act", action, True)
+
+
+def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path):
+    from datetime import datetime, timezone
+
+    from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+
+    class FakeVideoEngine:
+        manifest = EngineManifest(name="video-agent", version="test")
+
+        def __init__(self):
+            self.start_calls = 0
+
+        def start(self):
+            self.start_calls += 1
+
+        def health(self):
+            return EngineHealth(
+                EngineState.DEGRADED,
+                datetime.now(timezone.utc).isoformat(),
+                message="Video runtime is not provisioned",
+                details={"missing": ["node", "ffmpeg"]},
+            )
+
+    db, base_tools = make_tools(tmp_path)
+    video = FakeVideoEngine()
+    tools = ToolRegistry(
+        db, base_tools.task_engine, base_tools.event_bus, base_tools.security,
+        video_engine=video,
+    )
+
+    result = tools.execute(
+        "video_engine_status", {},
+        correlation_id="video-status", call_index=1,
+    )
+
+    assert result["state"] == "degraded"
+    assert result["details"]["missing"] == ["node", "ffmpeg"]
+    assert video.start_calls == 0

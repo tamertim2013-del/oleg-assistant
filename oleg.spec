@@ -7,6 +7,12 @@ datas = [
     (str(ROOT / "app" / "webui"), "app/webui"),
     (str(ROOT / "app" / "skills" / "figma" / "plugin"), "app/skills/figma/plugin"),
 ]
+
+# The Windows CI build downloads and verifies the pinned DeskDive release.
+# Local builds remain possible without the optional binary.
+deskdive_runtime = ROOT / "tools" / "deskdive"
+if (deskdive_runtime / "deskdive.exe").is_file():
+    datas.append((str(deskdive_runtime), "tools/deskdive"))
 binaries = []
 hiddenimports = [
     "PySide6.QtWebEngineCore",

@@ -540,3 +540,17 @@ def test_runtime_resumes_approved_plan_after_inspection(tmp_path):
     assert "выполнен" in answer.casefold()
     assert automation.called is True
     assert db.get_agent_task(task_id)["status"] == "completed"
+
+
+def test_runtime_prompt_explains_deskdive_and_video_agent_boundaries(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    runtime = AgentRuntime(MemoryManager(db))
+
+    prompt = runtime.build_system_prompt("Осмотри рабочий стол и подготовь видео")
+
+    assert "desktop_agent_status" in prompt
+    assert "desktop_observe" in prompt
+    assert "desktop_act" in prompt
+    assert "отдельного подтверждения" in prompt
+    assert "video_engine_status" in prompt
+    assert "не обещай создание или рендер видео" in prompt
