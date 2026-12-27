@@ -269,8 +269,10 @@ See [REMINDER_DELIVERY_RU_EN.md](REMINDER_DELIVERY_RU_EN.md) for the SQLite outb
 
 - 🟢 Reminder polling no longer starts in the TaskEngine constructor. MainWindow connects the notification receiver, configures the tray and finishes shortcut setup before starting the scheduler.
 - 🟢 Startup performs an immediate due check after the receiver is ready; overdue reminders do not wait for the first 15-second polling interval.
+- 🟢 The scheduler is stopped during orderly window shutdown before other components are torn down.
 - 🟡 Regression test added. Windows CI and manual tray/modal acceptance remain pending.
 
 - 🟢 Планировщик больше не запускается в конструкторе TaskEngine. Главное окно сначала подключает обработчик уведомлений, настраивает трей и завершает настройку горячих клавиш.
 - 🟢 После подключения обработчика сразу проверяются просроченные напоминания — ожидать первый 15-секундный интервал не нужно.
+- 🟢 При закрытии окна планировщик останавливается до завершения остальных компонентов.
 - 🟡 Добавлен регрессионный тест. CI Windows и ручная проверка уведомлений в трее/диалоге ещё ожидаются.
