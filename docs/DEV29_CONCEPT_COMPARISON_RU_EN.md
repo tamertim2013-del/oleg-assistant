@@ -12,11 +12,11 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Область | Подтверждённый результат |
 |---|---|
-| Windows feature candidate | CI #89 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17967118061 uploaded with ZIP SHA-256 32D1AF0D027C3DDCCADBD92E388A3F1C0EB76BFB56325E72EB8D10A67C39A027. |
+| Windows feature candidate | CI #91 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17970078694 uploaded with ZIP SHA-256 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F. |
 | Runtime Video Agent | Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 are pinned, downloaded with SHA-256 verification and locally validated. |
-| Video render | Silent render passed locally and in CI #89; the new post-package render smoke also passed in CI #89 against the frozen app's actual _internal runtime. Narrated smoke passed locally from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC MP4 1920×1080, UTF-8 SRT and poster. |
+| Video render | Silent render passed locally and in CI #91; the new post-package render smoke also passed in CI #91 against the frozen app's actual _internal runtime. Narrated smoke passed locally from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC MP4 1920×1080, UTF-8 SRT and poster. |
 | Encoder compatibility | Runtime encoder selection and upstream patch support libx264, h264_mf, h264_nvenc and mpeg4. LGPL shared build successfully rendered through h264_mf. |
-| Local test suite | 251 passed, 2 skipped locally; CI #89 test job passed 253 tests. |
+| Local test suite | 253 passed, 2 skipped locally; CI #91 test job passed 255 tests. |
 | Project documentation | DEV29 roadmap, MVP scope, user handoff, concept comparison and runtime licensing notes are bilingual RU/EN. |
 
 ### 🟡 Сделано частично
@@ -51,11 +51,11 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Area | Confirmed result |
 |---|---|
-| Windows feature candidate | CI #89 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed the silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17967118061 uploaded with inner ZIP SHA-256 32D1AF0D027C3DDCCADBD92E388A3F1C0EB76BFB56325E72EB8D10A67C39A027. |
+| Windows feature candidate | CI #91 built the Windows x64 package, verified Node/FFmpeg/Canvas assets, passed the silent Video Agent render and 15-second frozen-EXE startup, included the bilingual concept comparison; artifact #17970078694 uploaded with inner ZIP SHA-256 4154F01D5F308CECFAA180F0B8E35E921630C1DDC627C9FB280B73E743F6195F. |
 | Video Agent runtime | Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 are pinned, SHA-256 verified and locally validated. |
-| Video rendering | Silent render passed locally and in CI #89; the post-package render smoke also passed in CI #89 against the frozen app's actual _internal runtime. Narrated smoke passed locally both from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC 1920×1080 MP4, UTF-8 SRT and poster. |
+| Video rendering | Silent render passed locally and in CI #91; the post-package render smoke also passed in CI #91 against the frozen app's actual _internal runtime. Narrated smoke passed locally both from the source tree and through the frozen app's actual _internal runtime; produced H.264/AAC 1920×1080 MP4, UTF-8 SRT and poster. |
 | Encoder compatibility | Runtime encoder selection and upstream patch support libx264, h264_mf, h264_nvenc and mpeg4. The LGPL shared build rendered successfully through h264_mf. |
-| Local test suite | 251 passed, 2 skipped locally; CI #89 test job passed 253 tests. |
+| Local test suite | 253 passed, 2 skipped locally; CI #91 test job passed 255 tests. |
 | Project documentation | DEV29 roadmap, MVP scope, user handoff, concept comparison and runtime licensing notes are bilingual RU/EN. |
 
 ### 🟡 Partially done
@@ -86,4 +86,12 @@ This document compares the broader Oleg concept with evidence available in the D
 
 ## Release decision / Решение о релизе
 
-DEV29 is a meaningful Windows feature candidate, not the complete Oleg product. The strongest verified increment is the Video Agent runtime/render pipeline plus the Windows packaging path. CI #89 is complete and its artifact is available; keep PR #15 in Draft until clean-machine narrated voice, RHVoice, Desktop Agent E2E and the remaining acceptance gates are closed.
+DEV29 is a meaningful Windows feature candidate, not the complete Oleg product. The strongest verified increment is the Video Agent runtime/render pipeline plus the Windows packaging path. CI #91 is complete and its artifact is available; keep PR #15 in Draft until clean-machine narrated voice, RHVoice, Desktop Agent E2E and the remaining acceptance gates are closed.
+
+## Desktop Agent smoke test / Smoke-???? Desktop Agent
+
+**EN:** To run the prepared Notepad smoke test, open Oleg ? Security. Scroll to the bottom of the pending request card, choose Approve once, then confirm the native Python/Windows dialog. This authorizes only the exact one-time workflow; DeskDive still requires its own local Confirm/Stop safeguard. Temporary file: `%LOCALAPPDATA%\Temp\OlegDesktopSmoke\desktop-agent-smoke-20261227.txt`. Expired approvals cannot be reused.
+
+**RU:** Чтобы выполнить подготовленный smoke-тест Блокнота, открой Олег → «Безопасность». Прокрути карточку запроса вниз, нажми «Одобрить на один вызов», затем подтверди действие в системном окне. Это разрешает только точный одноразовый сценарий; DeskDive всё равно потребует собственное локальное подтверждение Confirm/Stop. Временный файл: `%LOCALAPPDATA%\Temp\OlegDesktopSmoke\desktop-agent-smoke-20261227.txt`. Истёкшие запросы нельзя использовать повторно.
+
+The Notepad action has not yet been executed. It remains behind the one-time Security approval and DeskDive's separate local confirmation. / ???? ???????? ? ????????? ??? ?? ???????????: ??? ??????? ???????????? ????????????? ? ?????????????? ? ?????????? ?????????? ????????????? DeskDive.
