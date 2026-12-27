@@ -225,3 +225,22 @@ Added chat-context integration in `MemoryManager.context_for`: source projection
 - The sidebar lists at most 100 conversations, but reconciliation uses the complete conversation ID set so older conversations outside the sidebar are not falsely marked deleted.
 - Tests cover preservation of a user-authored edge, stale marking after note deletion, exclusion from chat context, and correct handling of older conversations.
 - Windows local validation: 15 targeted Knowledge Graph/Memory tests passed. Full suite and CI for this change are in progress.
+
+
+## Knowledge Graph phase 7 — stale-node visualization / Этап 7 — визуализация устаревших узлов
+
+**RU**
+- Узлы с `metadata.projection_status=stale` отображаются с приглушённой заливкой, пунктирной рамкой и предупреждающим знаком.
+- В подписи узла указано «устарел», а подсказка объясняет, что исходная запись больше не найдена, но сам узел сохранён для истории.
+- В фильтре карты появился пункт «Устаревшие»; поиск также находит такие узлы по словам «устарел» и `stale`.
+- Счётчик показывает число устаревших узлов среди текущей выборки. Инспектор показывает статус и дату обнаружения.
+- Локально на Windows: полный набор тестов — 286 passed, 2 skipped; целевые Knowledge Graph/Memory — 15 passed; `node --check app/webui/app.js` и `git diff --check` прошли.
+- Приложение запущено из рабочей копии на ПК; ручная визуальная проверка пользователем и CI #140 ещё открыты.
+
+**EN**
+- Nodes with `metadata.projection_status=stale` use a muted fill, dashed outline, and warning marker.
+- The node subtitle says “устарел” (stale); its tooltip explains that the source record is missing while the graph node is retained for history.
+- The graph filter includes “Устаревшие” (Stale); search also matches “устарел” and `stale`.
+- The counter reports stale nodes in the current selection. The inspector displays status and detection date.
+- Windows local validation: full suite — 286 passed, 2 skipped; focused Knowledge Graph/Memory — 15 passed; `node --check app/webui/app.js` and `git diff --check` passed.
+- The app was launched from the working copy on the PC; user visual acceptance and CI #140 remain open.
