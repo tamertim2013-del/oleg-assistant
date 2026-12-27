@@ -30,4 +30,7 @@
 
 ## Validation / Проверки
 
-This change is published for review. Windows CI and packaged/manual acceptance are pending; no passing result is claimed.
+- RU: Регрессионное покрытие восстановления проверяет, что все нетекущие состояния (`created`, `scheduled`, `waiting_dependency`, `waiting_resource`, `waiting_approval`, `failed`, `completed`, `cancelled`) не переписываются; повторный recovery не меняет уже восстановленную задачу; retry timestamp и DAG-связи сохраняются. Тесты добавлены, но ещё не запускались на этой ветке.
+- EN: Recovery regression coverage asserts that every non-running state (`created`, `scheduled`, `waiting_dependency`, `waiting_resource`, `waiting_approval`, `failed`, `completed`, `cancelled`) remains unchanged; repeated recovery does not rewrite an already recovered task; retry timestamps and DAG edges are preserved. Tests are added but have not yet been executed on this branch.
+
+Windows CI and packaged/manual acceptance are pending; no passing result is claimed.
