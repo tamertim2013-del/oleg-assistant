@@ -388,8 +388,12 @@
     const allEdges = Array.isArray(state.knowledgeEdges) ? state.knowledgeEdges : [];
     const query = ($('knowledgeSearch')?.value || '').trim().toLocaleLowerCase('ru-RU');
     const type = $('knowledgeTypeFilter')?.value || 'all';
-    const nodes = allNodes.filter(node => (type === 'all' || node.node_type === type) &&
-      (!query || [node.title, node.description, node.node_type].join(' ').toLocaleLowerCase('ru-RU').includes(query)));
+    const nodes = allNodes.filter(node => {
+      const isStale = node.metadata?.projection_status === 'stale';
+      const matchesType = type === 'all' || (type === 'stale' ? isStale : node.node_type === type);
+      return matchesType && (!query || [node.title, node.description, node.node_type, isStale ? 'устарел stale' : '']
+        .join(' ').toLocaleLowerCase('ru-RU').includes(query));
+    });
     const visibleIds = new Set(nodes.map(node => node.id));
     const edges = allEdges.filter(edge => visibleIds.has(edge.source_id) && visibleIds.has(edge.target_id));
     const positions = new Map();
@@ -425,22 +429,38 @@
 
     nodes.forEach(node => {
       const point = positions.get(node.id);
-      const group = makeSvg('g', { transform: `translate(${point.x} ${point.y})`, class: `kg-node kg-${node.node_type}` + (node.id === state.selectedKnowledgeNodeId ? ' selected' : '') });
+      const isStale = node.metadata?.projection_status === 'stale';
+      const group = makeSvg('g', {
+        transform: `translate(${point.x} ${point.y})`,
+        class: `kg-node kg-${node.node_type}` + (isStale ? ' stale' : '') + (node.id === state.selectedKnowledgeNodeId ? ' selected' : '')
+      });
       group.appendChild(makeSvg('rect', { x: -82, y: -27, width: 164, height: 54, rx: 12 }));
       group.appendChild(makeSvg('circle', { cx: -63, cy: 0, r: 5 }));
+      if (isStale) {
+        group.appendChild(makeSvg('rect', { x: 61, y: -21, width: 14, height: 14, rx: 4, class: 'kg-stale-marker' }));
+        const warning = makeSvg('text', { x: 68, y: -10, class: 'kg-stale-marker-text', 'text-anchor': 'middle' });
+        warning.textContent = '!';
+        group.appendChild(warning);
+      }
       const title = makeSvg('text', { x: -51, y: 4 });
       const label = String(node.title || 'Без названия');
       title.textContent = label.length > 19 ? label.slice(0, 18) + '…' : label;
       group.appendChild(title);
       const subtitle = makeSvg('text', { x: -51, y: 17, class: 'kg-node-subtitle' });
-      subtitle.textContent = node.node_type.replaceAll('_', ' ');
+      subtitle.textContent = node.node_type.replaceAll('_', ' ') + (isStale ? ' · устарел' : '');
       group.appendChild(subtitle);
-      const tip = makeSvg('title'); tip.textContent = node.title; group.appendChild(tip);
+      const tip = makeSvg('title');
+      const staleSince = node.metadata?.stale_since;
+      tip.textContent = isStale
+        ? `${node.title} — источник удалён или больше не найден. Узел сохранён для истории.${staleSince ? ' Обнаружено: ' + staleSince : ''}`
+        : node.title;
+      group.appendChild(tip);
       group.addEventListener('click', () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); });
       svg.appendChild(group);
     });
 
-    $('knowledgeGraphCount').textContent = `${nodes.length} узлов · ${edges.length} связей`;
+    const staleCount = nodes.filter(node => node.metadata?.projection_status === 'stale').length;
+    $('knowledgeGraphCount').textContent = `${nodes.length} узлов · ${edges.length} связей` + (staleCount ? ` · ${staleCount} устаревших` : '');
     $('knowledgeGraphEmpty').hidden = nodes.length > 0;
     const sourceSelect = $('knowledgeSourceSelect'), targetSelect = $('knowledgeTargetSelect');
     if (sourceSelect && targetSelect) {
@@ -459,7 +479,13 @@
     const selected = allNodes.find(node => node.id === state.selectedKnowledgeNodeId);
     $('knowledgeNodeTitle').textContent = selected?.title || 'Выбери узел на карте';
     $('knowledgeNodeDescription').textContent = selected?.description || 'Здесь появятся описание, источник и связанные элементы.';
-    $('knowledgeNodeMeta').textContent = selected ? `Тип: ${selected.node_type} · Источник: ${selected.source_type}` : '';
+    const selectedStale = selected?.metadata?.projection_status === 'stale';
+    const staleSince = selected?.metadata?.stale_since;
+    const staleDate = staleSince ? new Date(staleSince).toLocaleString('ru-RU') : '';
+    $('knowledgeNodeMeta').textContent = selected
+      ? `Тип: ${selected.node_type} · Источник: ${selected.source_type}`
+        + (selectedStale ? ` · СТАТУС: УСТАРЕЛ${staleDate ? ' · обнаружено: ' + staleDate : ''}` : '')
+      : '';
     $('deleteKnowledgeNodeBtn').hidden = !selected || selected.source_type !== 'manual';
     const relationList = $('knowledgeNodeRelations');
     relationList.replaceChildren();
