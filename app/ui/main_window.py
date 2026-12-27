@@ -1713,11 +1713,8 @@ class MainWindow(QMainWindow):
         changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
         if changed:
             self._refresh_workspace_data()
+
     def _show_web_toast(self, title: str, message: str) -> None:
-        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
-            event.ignore()
-            self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)
-            return
         if getattr(self, "tray", None) and self.tray.isVisible():
             self.tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Information, 5000)
         else:
@@ -1758,6 +1755,10 @@ class MainWindow(QMainWindow):
             self.voice_page.status_label.setText(
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
+            return
+        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)
             return
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
