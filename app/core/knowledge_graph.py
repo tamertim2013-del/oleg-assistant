@@ -16,8 +16,13 @@ class KnowledgeGraphManager:
             "memories": 0, "reminders": 0, "agent_tasks": 0, "documents": 0,
             "notes": 0, "conversations": 0, "dependencies": 0,
         }
+        active_source_ids: dict[str, set[str]] = {
+            "memory": set(), "reminder": set(), "note": set(),
+            "conversation": set(), "rag_document": set(), "agent_task": set(),
+        }
 
         for item in self.db.list_memories(include_archived=True):
+            active_source_ids["memory"].add(str(item["id"]))
             self.db.upsert_knowledge_node(
                 node_type="project" if str(item.get("category") or "").lower() == "projects" else "memory",
                 title=item.get("title") or "Memory",
@@ -35,6 +40,7 @@ class KnowledgeGraphManager:
             counts["memories"] += 1
 
         for item in self.db.list_tasks():
+            active_source_ids["reminder"].add(str(item["id"]))
             self.db.upsert_knowledge_node(
                 node_type="task",
                 title=item.get("title") or "Reminder",
@@ -50,6 +56,7 @@ class KnowledgeGraphManager:
             counts["reminders"] += 1
 
         for item in self.db.list_notes():
+            active_source_ids["note"].add(str(item["id"]))
             self.db.upsert_knowledge_node(
                 node_type="note",
                 title=item.get("title") or "Note",
@@ -66,6 +73,7 @@ class KnowledgeGraphManager:
         # Conversation titles and timestamps are projected, but message bodies
         # are deliberately excluded from graph descriptions and metadata.
         for item in self.db.list_conversations(limit=100):
+            active_source_ids["conversation"].add(str(item["id"]))
             self.db.upsert_knowledge_node(
                 node_type="conversation",
                 title=item.get("title") or "Conversation",
@@ -80,6 +88,7 @@ class KnowledgeGraphManager:
             counts["conversations"] += 1
 
         for item in self.db.list_rag_documents():
+            active_source_ids["rag_document"].add(str(item["doc_id"]))
             self.db.upsert_knowledge_node(
                 node_type="document", title=item.get("title") or item.get("path") or "Indexed document",
                 description=item.get("path") or "", source_type="rag_document", source_id=str(item["doc_id"]),
@@ -89,6 +98,7 @@ class KnowledgeGraphManager:
             counts["documents"] += 1
 
         for item in self.db.list_agent_tasks():
+            active_source_ids["agent_task"].add(str(item["id"]))
             self.db.upsert_knowledge_node(
                 node_type="agent_task",
                 title=item.get("title") or "Agent task",
@@ -123,6 +133,12 @@ class KnowledgeGraphManager:
                     description="Source: task_dependencies table (managed projection).",
                 )
                 counts["dependencies"] += 1
+
+        # The conversation sidebar is capped at 100, but reconciliation uses all IDs
+        # so older conversations are not incorrectly marked stale.
+        active_source_ids["conversation"] = self.db.list_all_conversation_ids()
+        for source_type, source_ids in active_source_ids.items():
+            self.db.mark_stale_knowledge_nodes(source_type, source_ids)
 
         return counts
 
