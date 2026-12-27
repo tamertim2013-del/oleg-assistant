@@ -344,16 +344,16 @@ class AgentTasksPage(QWidget):
         if not task or not self.db.get_agent_task_payload(task["id"]).get("recovery_required"):
             return
         checkpoints = self.db.get_task_checkpoints(task["id"])
-        checkpoint_details = "\\n".join(
+        checkpoint_details = "\n".join(
             f"- {item['key']}: {json.dumps(item['data'], ensure_ascii=False)[:500]}"
             for item in checkpoints
         ) or "Сохранённых контрольных точек нет."
         answer = QMessageBox.question(
             self,
             "Безопасное возобновление задачи",
-            "Контрольные точки:\\n"
+            "Контрольные точки:\n"
             + checkpoint_details
-            + "\\n\\nПеред подтверждением сверьте эти данные и внешние эффекты: "
+            + "\n\nПеред подтверждением сверьте эти данные и внешние эффекты: "
             "письмо могло быть отправлено, файл — сохранён, публикация — выполнена. "
             "Подтверждение снимает защитную блокировку, но само действие не повторяет. "
             "Продолжить?",
