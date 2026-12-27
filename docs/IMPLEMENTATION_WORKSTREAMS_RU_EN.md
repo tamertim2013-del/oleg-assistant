@@ -21,6 +21,19 @@ Work is grouped by shared data contracts and runtime dependencies, not by isolat
 | F | Desktop and creative integrations / Desktop и творческие интеграции | DeskDive observe/approve/act/verify, browser, Figma, Photoshop, mail | Security approval, EngineManager, desktop interruption, provider credentials | Build on A; provider adapters can be implemented independently behind explicit tool contracts. |
 | G | Android companion / Android-компаньон | Mobile UI, notifications, account/device pairing, sync | Stable local/API contract, auth, conflict resolution, notification model | Starts in parallel as a contract/prototype lane; end-to-end delivery waits for stable sync/auth. |
 
+## Active parallel PRs / Активные параллельные PR
+
+| PR | Lane / Поток | Scope / Состав | State / Состояние |
+|---|---|---|---|
+| [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15) | D + E + Video Agent | Voice, finance, Sheets and video candidate | Draft; prior CI runs passed on earlier commits, latest target-PC acceptance still open |
+| [#16](https://github.com/tamertim2013-del/oleg-assistant/pull/16) | C | Knowledge Graph, stale projections and source recovery | Draft; phase-7 CI passed on an earlier exact tree; source-recovery HEAD still needs fresh CI |
+| [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17) | B | UTC reminder storage, local datetime UI, legacy compatibility | Draft; backend/UI tests added; current CI runner has not started test steps |
+| [#18](https://github.com/tamertim2013-del/oleg-assistant/pull/18) | B | DAG dependency state guardrails | Draft; focused regression tests added; current CI runner has not started test steps |
+
+These PRs are intentionally kept separate so the database/timezone work in #17 and the task-engine state work in #18 can be reviewed and validated independently. Do not merge until both are validated and the user explicitly approves.
+
+Эти PR намеренно разделены: изменения базы/часовых поясов в #17 и изменения состояний DAG в #18 можно независимо проверять и принимать. Не объединять до завершения проверок и прямого разрешения пользователя.
+
 ## Dependency order / Порядок зависимостей
 
 1. Stabilize shared contracts in A: task lifecycle, event payloads, security decisions, storage ownership.
