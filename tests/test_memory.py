@@ -116,3 +116,20 @@ def test_chat_context_refreshes_source_projection_without_opening_graph_page(tmp
     assert "CROWN REALM architecture" in context
     assert "visible construction stages" in context
     assert "note/" in context
+
+
+def test_chat_graph_context_excludes_stale_source_nodes(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    note_id = db.create_note("CROWN REALM architecture", "The project uses visible construction stages.")
+    from app.core.knowledge_graph import KnowledgeGraphManager
+    KnowledgeGraphManager(db).sync_sources()
+
+    note = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "note" and node["source_id"] == note_id
+    )
+    db.delete_note(note_id)
+    KnowledgeGraphManager(db).sync_sources()
+
+    assert note["metadata"].get("projection_status") != "stale"
+    assert MemoryManager(db).graph_context_for("CROWN REALM") == ""
