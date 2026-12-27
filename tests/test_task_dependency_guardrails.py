@@ -246,3 +246,24 @@ def test_scheduler_is_inactive_until_explicit_start_and_can_stop_idempotently(en
 
     engine.stop()
     assert not engine._timer.isActive()
+
+
+def test_recovery_events_are_delivered_after_subscribers_connect(engine):
+    task_id = engine.create_agent_task("Восстановить задачу", idempotency_key="deferred-recovery-event")
+    engine.db.update_agent_task(task_id, "running")
+
+    received = []
+    engine.db # Keep the engine fixture and its database alive while subscribers attach.
+    engine.event_bus.subscribe("agent_task.recovered", received.append)
+
+    # Recreate the engine to simulate startup recovery before the host attaches handlers.
+    engine.stop()
+    recovered_engine = TaskEngine(engine.db, engine.event_bus)
+    assert received == []
+    assert engine.db.get_agent_task(task_id)["status"] == "scheduled"
+
+    recovered_engine.start()
+    recovered_engine.stop()
+
+    assert len(received) == 1
+    assert received[0].payload["task_id"] == task_id
