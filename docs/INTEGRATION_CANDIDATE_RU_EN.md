@@ -73,3 +73,6 @@ This branch combines three independent Draft workstreams into one validation can
 
 - RU: Интеграционный аудит обнаружил ещё один UX-разрыв: событие `agent_task.recovered` ранее сохранялось в журнал, но не показывало пользователю уведомление. MainWindow теперь подписывается на событие до запуска TaskEngine, показывает предупреждение с названием задачи и инструкцией проверить checkpoint/внешние эффекты, обновляет Agent Tasks UI. Добавлен Web UI regression test.
 - EN: Integration review found another UX gap: `agent_task.recovered` was persisted to the event log but did not notify the user. MainWindow now subscribes before TaskEngine starts, displays a warning with the task title and checkpoint/external-effects review instruction, and refreshes the Agent Tasks UI. Added a Web UI regression test.
+
+- RU: Устранён ещё один сценарий дублей напоминаний: если EventBus уже доставил событие, но подтверждение outbox временно не записалось в SQLite, повторный проход больше не испускает UI-сигнал второй раз. Добавлен regression test на сбой acknowledgement.
+- EN: Eliminated another reminder-duplication case: if EventBus delivered the event but the SQLite outbox acknowledgement temporarily failed, the retry no longer emits the UI signal a second time. Added an acknowledgement-failure regression test.
