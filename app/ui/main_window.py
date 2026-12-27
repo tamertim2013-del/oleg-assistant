@@ -451,8 +451,6 @@ class MainWindow(QMainWindow):
         self.task_engine.reminder_due.connect(self.show_reminder)
         self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
         self._setup_tray()
-        # Start only after the notification receiver and tray are ready.
-        self.task_engine.start()
 
         self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
         self._shortcut_new_chat.activated.connect(self.new_chat)
@@ -462,6 +460,8 @@ class MainWindow(QMainWindow):
         self._shortcut_search.activated.connect(self.toggle_search)
         self._shortcut_voice = QShortcut(QKeySequence("Ctrl+Shift+V"), self)
         self._shortcut_voice.activated.connect(self.open_voice_mode)
+        # Start only after the notification receiver, tray and window shortcuts are ready.
+        self.task_engine.start()
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
