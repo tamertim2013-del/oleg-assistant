@@ -169,3 +169,10 @@ def test_reminders_use_local_datetime_dialog_and_send_utc_instants():
     assert "return date.toISOString();" in js
     assert "openReminderDialog(task)" in js
     assert "Дата/время ISO" not in js
+
+
+def test_reminder_ui_bridge_reports_invalid_dates_without_crashing():
+    window = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    assert 'except (TypeError, ValueError) as exc:' in window
+    assert 'Не удалось создать напоминание' in window
+    assert 'Не удалось изменить напоминание' in window
