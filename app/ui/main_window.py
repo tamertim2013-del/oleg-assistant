@@ -1629,6 +1629,7 @@ class MainWindow(QMainWindow):
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
     def closeEvent(self, event) -> None:
+        self.task_engine.stop()
         self.microphone_recorder.abort()
         self.stop_speech()
         if self.speech_worker and self.speech_worker.isRunning():
