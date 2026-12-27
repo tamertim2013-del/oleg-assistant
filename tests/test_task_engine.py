@@ -125,3 +125,37 @@ def test_failed_task_uses_retry_backoff(tmp_path, qt_app):
     db.update_agent_task(task_id, "scheduled", next_retry_at=past)
     engine.start_agent_task(task_id)
     assert db.get_agent_task(task_id)["status"] == "running"
+
+def test_reminder_storage_normalizes_timezone_offsets_to_utc(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+
+    db.create_task("Напомнить о встрече", "2026-12-27T21:00:00+05:00")
+
+    reminder = db.list_tasks()[0]
+    assert reminder["due_at"] == "2026-12-27T16:00:00+00:00"
+
+
+def test_due_reminders_compare_instants_not_iso_string_offsets(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    with db.connection() as conn:
+        conn.execute(
+            "INSERT INTO tasks (id,title,due_at,status,created_at) "
+            "VALUES ('legacy-offset','Legacy reminder','2026-12-27T21:00:00+05:00','scheduled',?)",
+            (db.now(),),
+        )
+
+    due = db.get_due_tasks("2026-12-27T16:00:00+00:00")
+
+    assert [task["id"] for task in due] == ["legacy-offset"]
+
+
+def test_reminder_update_normalizes_timezone_and_rejects_invalid_dates(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task("Напоминание", "2026-12-27T09:00:00+03:00")
+
+    db.update_task(reminder_id, "Обновлённое напоминание", "2026-12-27T21:00:00+05:00")
+    assert db.list_tasks()[0]["due_at"] == "2026-12-27T16:00:00+00:00"
+
+    with pytest.raises(ValueError, match="ISO 8601"):
+        db.update_task(reminder_id, "Некорректная дата", "завтра вечером")
+
