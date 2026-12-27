@@ -36,7 +36,9 @@ class TaskEngine(QObject):
         self._timer.timeout.connect(self.check_due_tasks)
         # MainWindow starts the scheduler only after notification handlers are connected.
         self._started = False
-        self._recovered_task_ids = self.db.recover_interrupted_agent_tasks()
+        recovered_now = self.db.recover_interrupted_agent_tasks()
+        pending_notifications = self.db.list_pending_agent_task_recoveries()
+        self._recovered_task_ids = list(dict.fromkeys(recovered_now + pending_notifications))
 
     def _emit(self, event_type: str, payload: dict, priority: str = "normal") -> None:
         self.event_bus.publish(AppEvent(event_type, "task_engine", payload, priority))
@@ -56,6 +58,7 @@ class TaskEngine(QObject):
                 {"task_id": task_id, "note": "Требуется безопасное возобновление."},
                 event_id=recovery_event_id,
             ))
+            self.db.mark_agent_task_recovery_event_delivered(task_id, recovery_event_id)
         self._recovered_task_ids.clear()
         self._timer.start()
         self._started = True
