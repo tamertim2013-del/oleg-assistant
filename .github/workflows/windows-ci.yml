@@ -88,6 +88,29 @@ jobs:
       - name: Build Windows desktop folder
         run: pyinstaller --noconfirm --clean oleg.spec
 
+      - name: Smoke-test frozen Windows application startup
+        shell: pwsh
+        run: |
+          $exe = Join-Path (Get-Location) "dist/Олег/Олег.exe"
+          if (!(Test-Path $exe)) { throw "Expected executable not found: $exe" }
+          $workingDirectory = Split-Path $exe -Parent
+          $process = Start-Process -FilePath $exe -WorkingDirectory $workingDirectory -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Frozen Oleg exited during the 15-second startup smoke test (exit code: $($process.ExitCode))."
+            }
+            Write-Host "Frozen Oleg remained alive for 15 seconds after launch."
+          }
+          finally {
+            $process.Refresh()
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+              Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Verify executable and create archive with SHA256
         shell: pwsh
         run: |
