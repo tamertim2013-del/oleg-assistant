@@ -79,6 +79,10 @@ def test_engine_failure_is_contained_and_reported():
     assert any(event.event_type == "engine.failed" for event in events)
 
 
+def test_engine_contract_defaults_to_manifest_api_1_1():
+    assert EngineManifest(name="current", version="1.0.0").api_version == "1.1"
+
+
 def test_engine_contract_rejects_unsupported_api():
     with pytest.raises(ValueError, match="Unsupported engine API"):
         EngineManifest(name="bad", version="1", api_version="99")
