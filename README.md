@@ -26,22 +26,22 @@ Python/PySide6 remains the control plane. Optional engines must have explicit ma
 - `dev/4.2.0-dev24-video-desktop-agents` — local development work reported to include DeskDive Desktop Agent and Video Agent. This branch is **not yet published**; its exact source state must be imported and reviewed before it can be treated as the GitHub baseline.
 - `dev/4.2.0-dev25-architecture-hardening` — documentation and architecture preparation branch created from published dev23. It is **not a release build** and does not yet contain the unpublished dev24 implementation.
 - `dev/4.3.0-mvp-integration` — MVP integration candidate with dispatcher/engine lifecycle hardening and coordinated shutdown. It remains a separate integration baseline and is **not a complete MVP or release build**.
-- `dev/4.3.0-dev29-video-agent-full` — published Draft PR #15 based on DEV28. It contains the Video Agent, pinned `blen-labs/explainer-video` submodule, RHVoice SAPI5 → Piper speech output and a pinned runtime provisioner. Local tests: **251 passed, 2 skipped**. Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 were provisioned and verified; silent and narrated Video Agent smoke renders passed locally (H.264/AAC MP4 + UTF-8 SRT). Windows CI #85 passed 250 tests and built a core candidate, but its artifact predates Video Agent runtime staging. The updated CI #86 will provision runtimes and run a silent video render before packaging. The previous local EXE test build predates the LGPL runtime swap and is not a release package. RHVoice installation was not completed because UAC elevation was cancelled; Piper fallback was verified. PR remains Draft.
+- `dev/4.3.0-dev29-video-agent-full` — published Draft PR #15 based on DEV28. It contains the Video Agent, pinned `blen-labs/explainer-video` submodule, RHVoice SAPI5 → Piper speech output and pinned runtime provisioning. Local tests: **251 passed, 2 skipped**. Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 were provisioned; silent and narrated Video Agent smoke renders passed locally. Windows CI #86 passed **253 tests**, provisioned and verified the runtime, passed DeskDive MCP and silent render checks, built the frozen EXE, verified packaged assets and uploaded [feature candidate #17966182071](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071). Inner ZIP SHA-256: `A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB`; expires 2027-01-03. RHVoice installation was not completed because UAC elevation was cancelled; Piper fallback was verified. PR remains Draft.
 
 ## Текущие задачи / Current priorities
 
 - `docs/MVP_SCOPE_AND_RELEASE_GATES_RU_EN.md` — consolidated MVP feature inventory and hard release gates.
 - `docs/EVENING_WINDOWS_MVP_TEST_RU_EN.md` — bilingual Windows evening test checklist and evidence record.
-- The published MVP integration line produces a Windows x64 **core candidate** ZIP; it is not the full MVP package. DEV29 is published as Draft PR #15. CI #85 passed 250 tests and built a core candidate; the updated CI in DEV29 adds pinned Node 26, LGPL FFmpeg, Canvas and a real silent Video Agent render smoke. CI #86 is pending. Narrated local rendering is verified; RHVoice installation and full feature E2E remain open.
-- Опубликованная ветка MVP integration собирает ZIP **core candidate** для Windows x64, но это ещё не полный MVP. DEV29 опубликована как Draft PR #15. CI #85 прошёл 250 тестов и собрал core candidate; обновлённый CI DEV29 добавляет закреплённые Node 26, LGPL FFmpeg, Canvas и реальный smoke test беззвучного рендера Video Agent. CI #86 ожидает запуска. Локальный рендер с озвучкой проверен; установка RHVoice и полный E2E функций остаются незавершёнными.
+- The published MVP integration line produces a Windows x64 **core candidate** ZIP; it is not the full MVP package. DEV29's CI #86 now provides a separate [Windows Video Agent feature candidate](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071) with pinned Node 26, LGPL FFmpeg, Canvas, a verified silent render and frozen-EXE smoke. It is still not the complete Oleg MVP. Narrated local rendering is verified; clean-machine narrated voice, RHVoice, full Desktop Agent E2E and Android acceptance remain open.
+- Опубликованная ветка MVP integration собирает ZIP **core candidate** для Windows x64, но это ещё не полный MVP. CI #86 для DEV29 сформировал отдельный [Windows feature candidate Video Agent](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071) с Node 26, LGPL FFmpeg, Canvas, проверенным беззвучным рендером и smoke запуска frozen EXE. Это всё ещё не полный MVP Олега. Локальный рендер с озвучкой проверен; озвученный сценарий на чистой машине, RHVoice, полный Desktop Agent E2E и Android-приёмка остаются незавершёнными.
 - [MVP delivery issue](https://github.com/tamertim2013-del/oleg-assistant/issues/6) — end-to-end implementation and tested handoff tracker.
 
-1. Complete DEV29 feature-level E2E and clean-machine acceptance; keep PR #15 Draft until all required gates pass.
-2. Complete runtime manifests and portable path resolution for optional engines.
-3. Verify Node.js 26, FFmpeg, DeskDive, renderer assets and voice fallback in a clean packaged Windows candidate.
-4. Harden DeskDive observe → approve → act → verify behavior.
-5. Verify the Video Agent sandbox and MP4/SRT output in a clean packaged Windows environment.
-6. Run full regression, end-to-end and packaged smoke tests before release.
+1. Validate narrated Video Agent and Python voice runtime on a clean Windows profile; confirm models and first-run setup.
+2. Install and validate RHVoice only after explicit UAC approval; compare Russian voice quality and cancellation.
+3. Complete Desktop Agent observe → approve → act → verify, interruption and recovery E2E.
+4. Finish and validate finance/Sheets, mail/calendar, browser, Figma and Photoshop workflows.
+5. Implement and test the Android companion on a real device.
+6. Run the full release acceptance matrix before removing Draft status or calling Oleg an MVP.
 
 See:
 - `docs/DEV24_ARCHITECTURE_AUDIT_RU_EN.md` — provisional dev24 architecture audit.
@@ -71,3 +71,8 @@ Never commit user databases, browser profiles, tokens, passwords, local models, 
 # Русский / English documentation policy
 
 Project-facing documentation, release notes, issues, pull requests and architecture records must be maintained in Russian and English. Keep both language versions aligned.
+## DEV29 handoff / Передача DEV29
+
+- User instructions / Инструкция: `docs/DEV29_USER_HANDOFF_RU_EN.md`
+- Concept comparison / Сравнение концепции: `docs/DEV29_CONCEPT_COMPARISON_RU_EN.md`
+- Video runtime licenses / Лицензии видеосреды: `docs/VIDEO_RUNTIME_LICENSES_RU_EN.md`

@@ -21,6 +21,7 @@ video_bundle_script = ROOT / "scripts" / "provision_video_bundle.ps1"
 video_canvas_manifest = ROOT / "runtime" / "video-canvas"
 user_handoff = ROOT / "docs" / "DEV29_USER_HANDOFF_RU_EN.md"
 runtime_license_doc = ROOT / "docs" / "VIDEO_RUNTIME_LICENSES_RU_EN.md"
+concept_comparison = ROOT / "docs" / "DEV29_CONCEPT_COMPARISON_RU_EN.md"
 video_requirements = ROOT / "requirements-video.txt"
 if video_skill.is_dir() and video_license.is_file() and video_guide.is_file():
     datas += [
@@ -44,6 +45,8 @@ if user_handoff.is_file():
     datas.append((str(user_handoff), "docs"))
 if runtime_license_doc.is_file():
     datas.append((str(runtime_license_doc), "docs"))
+if concept_comparison.is_file():
+    datas.append((str(concept_comparison), "docs"))
 if video_requirements.is_file():
     datas.append((str(video_requirements), "."))
 

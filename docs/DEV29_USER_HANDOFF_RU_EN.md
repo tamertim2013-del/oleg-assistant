@@ -5,10 +5,14 @@
 **Это Windows feature candidate, а не финальный релиз MVP.**
 
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows CI #86 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071
+- Inner ZIP SHA-256: A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB
+- Artifact size: 639,067,951 bytes; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+- Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-1. Скачайте актуальный Windows artifact из последнего успешного GitHub Actions run для PR #15. Не используйте устаревший artifact CI #85 для Video Agent: он был собран до добавления Node/FFmpeg/Canvas runtime.
+1. Скачайте [Windows CI #86 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071). Его внутренний ZIP имеет SHA-256 A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB. Не используйте старый CI #85 artifact для Video Agent.
 2. Распакуйте архив полностью в отдельную папку.
 3. Запускайте Олег.exe из распакованной папки. Не переносите EXE отдельно от остальных файлов.
 4. Ollama остаётся отдельной службой Windows; локальные LLM-модели не входят в ZIP.
@@ -22,10 +26,14 @@
 **This is a Windows feature candidate, not the final MVP release.**
 
 - GitHub PR: https://github.com/tamertim2013-del/oleg-assistant/pull/15
+- Windows CI #86 artifact: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071
+- Inner ZIP SHA-256: A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB
+- Artifact size: 639,067,951 bytes; expires 2027-01-03.
 - Windows runtime bundle: Node.js 26.15.1, FFmpeg 9.1 shared LGPL, @napi-rs/canvas 1.2.1.
 - Runtime hashes and licenses: docs/VIDEO_RUNTIME_LICENSES_RU_EN.md.
+- Concept comparison / Сравнение концепции: docs/DEV29_CONCEPT_COMPARISON_RU_EN.md.
 
-1. Download the latest successful Windows artifact from the GitHub Actions run for PR #15. Do not use the older CI #85 artifact for Video Agent: it was built before Node/FFmpeg/Canvas runtime provisioning was added.
+1. Download the [Windows CI #86 artifact](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52084202721/artifacts/17966182071). Its inner ZIP SHA-256 is A0085AAF07BB7063A3A3781B6A670221F1062031C5862E24431CEBCCDBAC81BB. Do not use the older CI #85 artifact for Video Agent.
 2. Extract the complete archive into a dedicated folder.
 3. Launch Олег.exe from the extracted folder. Do not separate the EXE from the rest of the files.
 4. Ollama remains a separate Windows service; local LLM models are not included in the ZIP.
