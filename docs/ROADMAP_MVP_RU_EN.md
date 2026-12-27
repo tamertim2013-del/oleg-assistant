@@ -239,6 +239,12 @@ RU: Добавлен консервативный разбор русских г
 
 **EN:** The finance voice parser now accepts thousands separators using regular or non-breaking spaces, including decimal commas; for example, `1 500 rubles` and `12 500,50 RUB`. Values remain drafts until reviewed and submitted by the user. Unit coverage includes both separator forms. Full local suite: `268 passed, 2 skipped`.
 
+## Reminder UX and timezone normalization / Интерфейс напоминаний и часовые пояса
+
+**RU:** Новые и редактируемые напоминания используют нативное поле даты/времени с локальным часовым поясом пользователя вместо ручного ввода ISO-строки. При отправке локальное время преобразуется в UTC ISO 8601; при повторном открытии сохранённый момент отображается обратно в местном времени. Пустая дата остаётся пустой. В SQLite новые значения нормализуются в UTC, а старые записи с offset сравниваются как моменты времени. Добавлены backend- и UI-regression tests. CI и ручная проверка Windows UI ещё ожидаются.
+
+**EN:** New and edited reminders use a native local-time datetime input instead of requiring users to type ISO strings. On submit, local time is converted to UTC ISO 8601; on edit, the stored instant is displayed back in local time. An empty due date remains empty. SQLite normalizes new values to UTC and compares legacy offset-bearing records as actual instants. Backend and UI regression tests were added. CI and manual Windows UI acceptance are still pending.
+
 ## Google Sheets localization and range fix / Исправление Google Sheets
 
 **RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
