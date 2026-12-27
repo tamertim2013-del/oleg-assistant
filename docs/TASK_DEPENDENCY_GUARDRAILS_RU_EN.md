@@ -6,7 +6,9 @@
 - Для активных, завершённых, отменённых или завершившихся ошибкой задач изменение графа зависимостей запрещено.
 - Если к уже запланированной задаче добавлена незавершённая зависимость, задача немедленно переводится в `waiting_dependency`.
 - Перед запуском задача повторно проверяет завершение всех зависимостей; UI-статус не заменяет проверку в исполнительном контуре.
-- Добавлены регрессионные тесты на запланированную задачу, запрет позднего изменения зависимостей и добавление дополнительных зависимостей ожидающей задачи.
+- Повторные связи зависимостей обрабатываются идемпотентно; список зависимостей при создании дедуплицируется.
+- Старые timezone-naive даты повторного запуска трактуются как локальное время и нормализуются перед сравнением с UTC.
+- Добавлены регрессионные тесты на запланированную задачу, запрет позднего изменения зависимостей, дополнительные/повторные связи и legacy retry timestamps.
 
 ## EN
 
@@ -14,7 +16,9 @@
 - Active, completed, cancelled, and failed tasks reject dependency-graph mutations.
 - Adding an incomplete dependency to an already scheduled task immediately moves it to `waiting_dependency`.
 - The execution path still rechecks all dependencies before starting; UI state is not treated as an authorization or execution guard.
-- Regression tests cover scheduled tasks, late dependency mutation rejection, and adding further dependencies to a waiting task.
+- Repeated dependency edges are idempotent; dependency lists are deduplicated during creation.
+- Legacy timezone-naive retry timestamps are interpreted as local time and normalized before UTC comparison.
+- Regression tests cover scheduled tasks, late dependency mutation rejection, additional/duplicate edges and legacy retry timestamps.
 
 ## Validation / Проверки
 
