@@ -51,7 +51,7 @@ def main() -> int:
         "runtime_root": str(engine.runtime_root),
         "status": status["checks"],
     }
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(report, ensure_ascii=True, indent=2))
     return 0
 
 
