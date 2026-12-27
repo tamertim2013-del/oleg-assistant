@@ -12,6 +12,8 @@
     tasks: [],
     agentTasks: [],
     reminders: [],
+    financeTransactions: [],
+    financeSummary: { income_minor: 0, expense_minor: 0, balance_minor: 0 },
     notes: [],
     memories: [],
     events: [],
@@ -479,8 +481,34 @@
     }
   }
 
+  function financePeriodBounds(period) {
+    const now=new Date(), start=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    if(period==='week'){const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);}
+    else if(period==='month')start.setDate(1); else if(period==='year')start.setMonth(0,1);
+    else if(period!=='day')return null;
+    return {start,end:new Date(now.getTime()+86400000)};
+  }
+  function renderFinance() {
+    const bounds=financePeriodBounds($('financePeriod')?.value||'month'), kind=$('financeType')?.value||'all';
+    const filtered=(state.financeTransactions||[]).filter(row=>{const d=new Date(row.occurred_at);return (!bounds||(d>=bounds.start&&d<bounds.end))&&(kind==='all'||row.kind===kind);});
+    const income=filtered.filter(x=>x.kind==='income').reduce((n,x)=>n+Number(x.amount_minor),0);
+    const expense=filtered.filter(x=>x.kind==='expense').reduce((n,x)=>n+Number(x.amount_minor),0);
+    const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+    $('financeIncome').textContent=money(income);$('financeExpense').textContent=money(expense);$('financeBalance').textContent=money(income-expense);
+    const chart=$('financeChart');chart.replaceChildren();const max=Math.max(income,expense,1);
+    [['??????',income],['???????',expense]].forEach(([label,value])=>{const line=el('div','finance-bar-row');line.appendChild(el('span','',label));const track=el('div','finance-bar-track');const fill=el('i','finance-bar-fill');fill.style.width=(value/max*100)+'%';track.appendChild(fill);line.appendChild(track);line.appendChild(el('strong','',money(value)));chart.appendChild(line);});
+    const list=$('financeList');list.replaceChildren();if(!filtered.length)list.appendChild(emptyCard('???????? ???? ???','?????? ?????? ????????.'));
+    filtered.forEach(row=>{const card=makeDataCard(row.category,row.description||'',safeDate(row.occurred_at),(row.kind==='income'?'+ ':'? ')+money(row.amount_minor),row.kind==='income'?'success':'');const actions=el('div','card-actions');const del=el('button','mini-action danger','???????');del.addEventListener('click',()=>{if(confirm('??????? ?????????? ?????????'))state.bridge.deleteFinanceTransaction(row.id);});actions.appendChild(del);card.appendChild(actions);list.appendChild(card);});
+  }
+  function exportFinanceCsv() {
+    const rows=[['????','???','?????','??????','?????????','????????']];
+    (state.financeTransactions||[]).forEach(x=>rows.push([x.occurred_at,x.kind==='income'?'?????':'??????',(Number(x.amount_minor)/100).toFixed(2),x.currency,x.category,x.description||'']));
+    const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='oleg-finances.csv';a.click();URL.revokeObjectURL(url);
+  }
+
   function renderPageData() {
-    renderTaskList(); renderReminders(); renderNotes(); renderMemory(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
+    renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
   }
 
   function applyState(next) {
@@ -490,6 +518,8 @@
     state.messages = next.messages || state.messages;
     state.agentTasks = next.agent_tasks || [];
     state.reminders = next.reminders || [];
+    state.financeTransactions = next.finance_transactions || [];
+    state.financeSummary = next.finance_summary || state.financeSummary;
     state.notes = next.notes || [];
     state.memories = next.memories || [];
     state.events = next.events || [];
@@ -1071,9 +1101,26 @@
   function focusSearch() { $('sidebarSearch').hidden = false; $('sidebarSearch').focus(); }
 
   function init() {
+    const financeDate = $('financeDate');
+    if (financeDate && !financeDate.value) {
+      const now = new Date();
+      const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+      financeDate.value = local.toISOString().slice(0, 16);
+    }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
+    $('financeForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const amount=$('financeAmount').value.trim(), category=$('financeCategory').value.trim();
+      if(!amount||!category)return;
+      const date=$('financeDate').value, occurred=date?new Date(date).toISOString():'';
+      state.bridge?.createFinanceTransaction($('financeKind').value,amount,category,$('financeDescription').value.trim(),occurred);
+      $('financeAmount').value='';$('financeDescription').value='';
+    });
+    $('financePeriod')?.addEventListener('change',renderFinance);
+    $('financeType')?.addEventListener('change',renderFinance);
+    $('financeExportBtn')?.addEventListener('click',exportFinanceCsv);
     $('createMemoryBtn')?.addEventListener('click', createMemory);
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
     $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));

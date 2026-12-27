@@ -139,6 +139,14 @@ class OlegWebBridge(QObject):
         self.main_window.delete_reminder_from_ui(task_id)
 
     @Slot(str, str, str, str, str)
+    @Slot(str, str, str, str, str)
+    def createFinanceTransaction(self, kind: str, amount: str, category: str, description: str, occurred_at: str) -> None:
+        self.main_window.create_finance_transaction_from_ui(kind, amount, category, description, occurred_at)
+
+    @Slot(str)
+    def deleteFinanceTransaction(self, transaction_id: str) -> None:
+        self.main_window.delete_finance_transaction_from_ui(transaction_id)
+
     def createMemory(self, title: str, content: str, category: str, tags: str, source: str = "manual_ui") -> None:
         self.main_window.create_memory_from_ui(title, content, category, tags)
 

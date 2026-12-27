@@ -1287,6 +1287,8 @@ class MainWindow(QMainWindow):
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
             "agent_tasks": self._agent_task_ui_rows(),
+            "finance_transactions": self.db.list_finance_transactions(limit=1000),
+            "finance_summary": self.db.get_finance_summary(),
             "reminders": self.db.list_tasks(),
             "notes": self.db.list_notes(),
             "memories": self.db.list_memories(),
@@ -1431,6 +1433,23 @@ class MainWindow(QMainWindow):
 
     def delete_reminder_from_ui(self, task_id: str) -> None:
         self.db.delete_task(task_id)
+        self._refresh_workspace_data()
+
+    def create_finance_transaction_from_ui(self, kind: str, amount: str, category: str, description: str, occurred_at: str) -> None:
+        try:
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+            value = Decimal(str(amount).replace(",", "."))
+            if not value.is_finite() or value <= 0:
+                raise ValueError("????? ?????? ???? ?????? ????.")
+            minor = int((value * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            self.db.create_finance_transaction(kind, minor, category, description, occurred_at or None, "RUB")
+            self.web_bridge.toastRequested.emit("???????? ?????????", category)
+            self._refresh_workspace_data()
+        except (ValueError, InvalidOperation) as exc:
+            self.web_bridge.toastRequested.emit("?? ??????? ????????? ????????", str(exc))
+
+    def delete_finance_transaction_from_ui(self, transaction_id: str) -> None:
+        self.db.delete_finance_transaction(transaction_id)
         self._refresh_workspace_data()
 
     def create_memory_from_ui(self, title: str, content: str, category: str, tags: str) -> None:
