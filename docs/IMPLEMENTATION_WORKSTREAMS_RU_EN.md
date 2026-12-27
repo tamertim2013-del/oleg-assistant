@@ -25,7 +25,7 @@ Work is grouped by shared data contracts and runtime dependencies, not by isolat
 
 | PR | Lane / Поток | Scope / Состав | State / Состояние |
 |---|---|---|---|
-| [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15) | D + E + Video Agent | Voice, finance, Sheets and video candidate | Draft; prior CI runs passed on earlier commits, latest target-PC acceptance still open |
+| [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15) | D + E + Video Agent | Voice, finance, Sheets and video candidate | Draft; exact current head ef2c86f passed Windows tests + build in CI #113; target-PC acceptance still open |
 | [#16](https://github.com/tamertim2013-del/oleg-assistant/pull/16) | C | Knowledge Graph, stale projections and source recovery | Draft; phase-7 CI passed on an earlier exact tree; source-recovery HEAD still needs fresh CI |
 | [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17) | B | UTC reminder storage, local datetime UI, legacy compatibility | Draft; backend/UI tests added; current CI runner has not started test steps |
 | [#18](https://github.com/tamertim2013-del/oleg-assistant/pull/18) | B | DAG dependency state guardrails | Draft; focused regression tests added; current CI runner has not started test steps |
