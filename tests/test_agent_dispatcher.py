@@ -220,6 +220,6 @@ def test_dispatcher_stop_is_idempotent_and_does_not_dispatch_queued_work(tmp_pat
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "queued"
     assert tools.calls == []
     dispatcher.start()
-    completed = dispatcher.wait_for_task(task_id, timeout=5)
+    completed = dispatcher.run_and_wait(task_id, timeout=5)
     assert completed["status"] == "completed"
     dispatcher.stop(timeout=1)
