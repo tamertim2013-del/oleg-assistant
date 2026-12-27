@@ -45,11 +45,20 @@ class TaskEngine(QObject):
     # Existing reminders
     def check_due_tasks(self) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        for task in self.db.get_due_tasks(now):
-            self.db.complete_task(task["id"])
-            event = AppEvent("task.reminder_due", "task_engine", {"task_id": task["id"], "title": task["title"]}, "high")
+        self.db.claim_due_reminders(now)
+        # Deliver pending outbox entries as well, including entries left by a previous crash.
+        for delivery in self.db.list_pending_reminder_deliveries():
+            event = AppEvent(
+                "task.reminder_due",
+                "task_engine",
+                {"task_id": delivery["task_id"], "title": delivery["title"]},
+                "high",
+                event_id=delivery["id"],
+                occurred_at=delivery["created_at"],
+            )
             self.event_bus.publish(event)
-            self.reminder_due.emit(task["id"], task["title"])
+            self.reminder_due.emit(delivery["task_id"], delivery["title"])
+            self.db.mark_reminder_delivery_delivered(delivery["id"])
 
     # Agent tasks / DAG
     def create_agent_task(
