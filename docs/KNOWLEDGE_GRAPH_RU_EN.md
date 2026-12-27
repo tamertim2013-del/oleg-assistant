@@ -251,3 +251,10 @@ Added chat-context integration in `MemoryManager.context_for`: source projection
 Устаревшие проекции не удаляются: при возвращении исходной записи повторная синхронизация обновляет существующий узел и снимает `projection_status=stale` вместе с `stale_since`. Это позволяет восстановить актуальность без потери пользовательских связей.
 
 Stale projections are retained rather than deleted. When the source record returns, re-sync updates the existing node and clears `projection_status=stale` and `stale_since`, restoring its current status without losing user-authored edges.
+
+
+## Context privacy boundary / Граница приватности контекста
+
+**RU:** При сборке контекста диалога финансовые записи исключаются по двум независимым признакам: `node_type` и `source_type`. Это важно для ручных или импортированных узлов, у которых тип отображения может быть общим (например, `project`), но источник остаётся финансовым. Исключение действует до выбора якорей и соседей, поэтому финансовая запись не попадёт в контекст и через связь с обычным узлом. Добавлен регрессионный тест на такой случай.
+
+**EN:** Financial records are excluded from chat graph context using both `node_type` and `source_type`. This protects manually created or imported nodes whose display type may be generic (for example, `project`) while their provenance remains financial. Filtering happens before anchor and neighbor selection, so a financial record cannot enter context through an edge from an ordinary node. A regression test covers this case.
