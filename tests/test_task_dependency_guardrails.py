@@ -101,3 +101,19 @@ def test_cancelled_task_cannot_be_added_as_a_dependency(engine):
 
     assert engine.db.get_task_dependencies(child) == []
     assert engine.db.get_agent_task(child)["status"] == "created"
+
+
+def test_create_task_rejects_cancelled_prerequisite_without_orphan(engine):
+    cancelled = engine.create_agent_task("Отменённая задача", idempotency_key="cancelled-before-create")
+    engine.cancel_agent_task(cancelled)
+    before = len(engine.db.list_agent_tasks())
+
+    with pytest.raises(ValueError, match="отменённой задачи"):
+        engine.create_agent_task(
+            "Невозможная зависимая задача",
+            dependencies=[cancelled],
+            idempotency_key="must-not-be-created",
+        )
+
+    assert len(engine.db.list_agent_tasks()) == before
+    assert engine.db.get_agent_task_by_idempotency_key("must-not-be-created") is None
