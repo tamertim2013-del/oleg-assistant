@@ -28,6 +28,9 @@ Python/PySide6 remains the control plane. Optional engines must have explicit ma
 
 ## Текущие задачи / Current priorities
 
+- `docs/MVP_SCOPE_AND_RELEASE_GATES_RU_EN.md` — consolidated MVP feature inventory and hard release gates.
+- [MVP delivery issue](https://github.com/tamertim2013-del/oleg-assistant/issues/6) — end-to-end implementation and tested handoff tracker.
+
 1. Publish and review the exact dev24 source changes without overwriting local work.
 2. Complete runtime manifests and portable path resolution for optional engines.
 3. Package and validate Node.js 26, FFmpeg, DeskDive, renderer assets and the local voice runtime.
