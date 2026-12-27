@@ -347,6 +347,7 @@ class MainWindow(QMainWindow):
         self.voice_vad_timer.start()
         self.current_page_index = 0
         self.current_page_name = "chat"
+        self.finance_voice_entry = False
         self._model_list: list[str] = []
         self._connection_label = "Подключение к локальному ядру…"
 
@@ -854,6 +855,10 @@ class MainWindow(QMainWindow):
             if page_id == "developer":
                 self._emit_developer_state()
 
+    def start_finance_voice_entry(self) -> None:
+        self.finance_voice_entry = True
+        self.open_voice_mode()
+
     def open_voice_mode(self) -> None:
         self.voice_session_active = True
         self.show_page(7, "voice")
@@ -870,6 +875,7 @@ class MainWindow(QMainWindow):
 
     def close_voice_mode(self) -> None:
         self.voice_session_active = False
+        self.finance_voice_entry = False
         if self.microphone_recorder.is_recording:
             self.microphone_recorder.abort()
         self.voice_page.set_audio_level(0.0)
@@ -1185,6 +1191,31 @@ class MainWindow(QMainWindow):
             if self.voice_session_active and self.voice_mode_active:
                 QTimer.singleShot(700, self._start_voice_listener)
             return
+        if self.finance_voice_entry:
+            from app.core.finance_voice import parse_finance_voice
+            self.finance_voice_entry = False
+            draft = parse_finance_voice(text)
+            if draft is None:
+                self.web_bridge.toastRequested.emit(
+                    "Could not parse transaction",
+                    "Say the transaction type, amount and category. Example: Spent 850 rubles on groceries today. Nothing was saved.",
+                )
+                self.close_voice_mode()
+                self.web_bridge.pageChanged.emit("finance")
+                return
+            import json
+            self.close_voice_mode()
+            self.web_bridge.pageChanged.emit("finance")
+            self.web_bridge.financeDraftChanged.emit(json.dumps({
+                "kind": draft.kind, "amount": str(draft.amount),
+                "category": draft.category, "description": draft.description,
+                "occurred_at": draft.occurred_at,
+            }, ensure_ascii=False))
+            self.web_bridge.toastRequested.emit(
+                "Finance draft is ready",
+                "Review the recognized fields and press Add transaction to save.",
+            )
+            return
         details = self.voice_service.stt.last_info
         backend = details.get("backend", "Распознавание завершено")
         fallback_note = " · сработал резерв Whisper" if details.get("fallback_used") else ""
@@ -1486,7 +1517,7 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("???????? ?????????", category)
             self._refresh_workspace_data()
         except (ValueError, InvalidOperation) as exc:
-            self.web_bridge.toastRequested.emit("?? ??????? ????????? ????????", str(exc))
+            self.web_bridge.toastRequested.emit("Could not parse transaction", str(exc))
 
     def export_finance_xlsx_from_ui(self) -> None:
         destination, _ = QFileDialog.getSaveFileName(

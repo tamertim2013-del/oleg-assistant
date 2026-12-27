@@ -16,6 +16,7 @@ class OlegWebBridge(QObject):
     pageChanged = Signal(str)
     voiceStateChanged = Signal(str, str)
     voiceTranscriptChanged = Signal(str)
+    financeDraftChanged = Signal(str)
     draftTextChanged = Signal(str)
     audioLevelChanged = Signal(float)
     busyChanged = Signal(bool)
@@ -61,6 +62,10 @@ class OlegWebBridge(QObject):
     @Slot()
     def refreshModels(self) -> None:
         self.main_window.refresh_models()
+
+    @Slot()
+    def startFinanceVoiceEntry(self) -> None:
+        self.main_window.start_finance_voice_entry()
 
     @Slot()
     def openVoiceMode(self) -> None:

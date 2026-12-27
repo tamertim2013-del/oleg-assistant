@@ -1077,6 +1077,18 @@
       bridge.pageChanged.connect(page => setPage(page));
       bridge.voiceStateChanged.connect(setVoiceState);
       bridge.voiceTranscriptChanged.connect(setVoiceTranscript);
+      bridge.financeDraftChanged.connect(raw => {
+        try {
+          const draft = JSON.parse(raw);
+          $('financeKind').value = draft.kind || 'expense';
+          $('financeAmount').value = draft.amount || '';
+          $('financeCategory').value = draft.category || '';
+          $('financeDescription').value = draft.description || '';
+          if (draft.occurred_at) $('financeDate').value = draft.occurred_at.slice(0, 16);
+          setPage('finance');
+          $('financeAmount').focus();
+        } catch (_) {}
+      });
       bridge.draftTextChanged.connect(text => {
         $('messageInput').value = String(text || '');
         $('messageInput').dispatchEvent(new Event('input'));
@@ -1110,6 +1122,7 @@
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
+    $('financeVoiceBtn')?.addEventListener('click', () => state.bridge?.startFinanceVoiceEntry());
     $('financeForm')?.addEventListener('submit', event => {
       event.preventDefault();
       const amount=$('financeAmount').value.trim(), category=$('financeCategory').value.trim();
