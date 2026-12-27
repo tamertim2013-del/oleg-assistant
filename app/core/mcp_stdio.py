@@ -237,11 +237,17 @@ class McpStdioClient:
             except Exception:
                 pass
         if process.poll() is None:
-            process.terminate()
+            try:
+                process.terminate()
+            except (ProcessLookupError, OSError):
+                pass
             try:
                 process.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
-                process.kill()
+                try:
+                    process.kill()
+                except (ProcessLookupError, OSError):
+                    pass
                 process.wait(timeout=2.0)
         with self._state_lock:
             self._initialized = False
