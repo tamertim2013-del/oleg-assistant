@@ -99,3 +99,5 @@ def test_rhvoice_script_does_not_interpolate_user_text():
     assert "$payload.text" in script
     assert "SAPI.SpVoice" in script
     assert "RHVoice" in script
+    assert "GetAttribute('Language')" in script
+    assert "0?419" in script
