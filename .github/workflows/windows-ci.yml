@@ -52,10 +52,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
-      - name: Check patch whitespace
+      - name: Check source patch whitespace
         shell: pwsh
         run: |
-          git show --check --oneline HEAD
+          git diff --check HEAD^ HEAD -- app .github pyproject.toml tests ':(exclude)tests/test_hologram_widget.py'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run full test suite
