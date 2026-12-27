@@ -14,8 +14,18 @@ class VideoRuntimeLayout:
     root: Path
 
     @property
+    def node_candidates(self) -> tuple[Path, ...]:
+        # explainer-video supports Node 24+; prefer the project's pinned local Node 26,
+        # while allowing the compatible Node 24 portable runtime.
+        return (
+            self.root / "tools" / "node26" / "node.exe",
+            self.root / "tools" / "node24" / "node.exe",
+        )
+
+    @property
     def node(self) -> Path:
-        return self.root / "tools" / "node26" / "node.exe"
+        return next((candidate for candidate in self.node_candidates if candidate.is_file()),
+                    self.node_candidates[0])
 
     @property
     def ffmpeg(self) -> Path:
@@ -35,7 +45,7 @@ class VideoRuntimeLayout:
 
     def inspect(self) -> dict[str, object]:
         checks = {
-            "node": self.node.is_file(),
+            "node": any(candidate.is_file() for candidate in self.node_candidates),
             "ffmpeg": self.ffmpeg.is_file(),
             "video_python": self.python.is_file(),
             "explainer_video_repository": self.explainer_video.is_dir(),
@@ -44,6 +54,7 @@ class VideoRuntimeLayout:
         missing = [name for name, available in checks.items() if not available]
         return {
             "root": str(self.root.resolve()),
+            "node_path": str(self.node) if checks["node"] else None,
             "checks": checks,
             "missing": missing,
             "ready": not missing,
