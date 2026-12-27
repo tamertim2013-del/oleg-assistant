@@ -178,3 +178,10 @@ CI #115 phase-2: https://github.com/tamertim2013-del/oleg-assistant/actions/runs
 **RU:** При удалении исходной заметки, задачи, воспоминания, RAG-документа, диалога или задачи агента соответствующий управляемый узел графа не стирается. Он помечается как устаревший и исключается из контекста обычного чата. Пользовательские связи сохраняются. Полная сверка диалогов использует все ID, а не только 100 строк боковой панели. Локально 15 целевых тестов прошли; полная проверка ещё выполняется.
 
 **EN:** When a source note, task, memory, RAG document, conversation, or agent task is deleted, its managed graph node is retained and marked stale, then excluded from normal chat context. User-authored links are preserved. Conversation reconciliation uses all IDs rather than only the 100 sidebar entries. Fifteen targeted Windows tests passed locally; full validation is still running.
+
+
+## Stale node indicators / Индикаторы устаревших узлов
+
+**RU:** На карте знаний устаревшие узлы отображаются приглушёнными, с пунктирной рамкой и знаком «!». Их можно найти через фильтр «Устаревшие» или поиском. При выборе справа отображается статус и дата обнаружения. Узел сохраняется, пользовательские связи не удаляются. Текущая проверка на ПК: 286 passed, 2 skipped; целевой набор 15 passed. Приложение запущено из рабочей копии, но визуальную приёмку интерфейса ещё нужно завершить.
+
+**EN:** Stale nodes are muted, outlined with dashes, and marked with “!”. Find them using the “Stale” filter or search. Selecting one shows its status and detection date. The node is retained and user-authored edges are preserved. Current PC validation: 286 passed, 2 skipped; focused suite 15 passed. The app is running from the working copy, but visual UI acceptance is still pending.
