@@ -460,7 +460,7 @@ def test_deskdive_observe_is_available_and_desktop_act_requires_approval(tmp_pat
     )
 
     observed = tools.execute(
-        "desktop_observe", {"include_image": False},
+        "desktop_observe", {},
         correlation_id="deskdive-observe", call_index=1,
     )
     assert observed["success"] is True
