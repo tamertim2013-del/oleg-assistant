@@ -46,7 +46,8 @@
   }
 
   function toLocalDateTimeInput(value) {
-    const date = value ? new Date(value) : new Date();
+    if (!value) return '';
+    const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
     const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
     return local.toISOString().slice(0, 16);
@@ -1145,6 +1146,7 @@
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
+    $('reminderCancelBtnSecondary')?.addEventListener('click', () => $('reminderDialog')?.close());
     $('reminderForm')?.addEventListener('submit', event => {
       event.preventDefault();
       const title = $('reminderTitle').value.trim();
