@@ -240,6 +240,14 @@ RU: Добавлен консервативный разбор русских г
 
 **EN:** The finance voice parser now accepts thousands separators using regular or non-breaking spaces, including decimal commas; for example, `1 500 rubles` and `12 500,50 RUB`. Values remain drafts until reviewed and submitted by the user. Unit coverage includes both separator forms. Full local suite: `268 passed, 2 skipped`.
 
+## CI #113 — exact DEV29 integration head / точный интеграционный head DEV29
+
+**RU:** Текущий head PR #15 (ef2c86fb33238fa7feff072034bd3f0fbb7d003d) прошёл Windows CI #113: test job и build job — success. Проверка относится к базовой ветке DEV29 до добавления отдельных PR #16–#18. Она не подтверждает тесты этих последующих изменений и не заменяет ручную приёмку на целевом ПК.
+
+**EN:** The current PR #15 head (ef2c86fb33238fa7feff072034bd3f0fbb7d003d) passed Windows CI #113: both test and build jobs succeeded. This validates the DEV29 base before the separate PR #16–#18 changes. It does not validate those subsequent changes or replace target-PC manual acceptance.
+
+Run: https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52126149177
+
 ## Reminder UX and timezone normalization / Интерфейс напоминаний и часовые пояса
 
 **RU:** Новые и редактируемые напоминания используют нативное поле даты/времени с локальным часовым поясом пользователя вместо ручного ввода ISO-строки. При отправке локальное время преобразуется в UTC ISO 8601; при повторном открытии сохранённый момент отображается обратно в местном времени. Пустая дата остаётся пустой. В SQLite новые значения нормализуются в UTC, старые записи с offset сравниваются как моменты времени, а некорректные legacy-значения остаются видимыми, но не срабатывают и не ломают список. Добавлены backend- и UI-regression tests. CI и ручная проверка Windows UI ещё ожидаются.
