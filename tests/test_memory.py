@@ -106,3 +106,13 @@ def test_graph_context_does_not_inject_unrelated_nodes_without_query_match(tmp_p
     db.upsert_knowledge_node("project", "CROWN REALM", "Historical strategy simulation")
 
     assert MemoryManager(db).graph_context_for("Tell me about astronomy") == ""
+
+
+def test_chat_context_refreshes_source_projection_without_opening_graph_page(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_note("CROWN REALM architecture", "The project uses visible construction stages.")
+    context = MemoryManager(db).context_for("Explain CROWN REALM")
+
+    assert "CROWN REALM architecture" in context
+    assert "visible construction stages" in context
+    assert "note/" in context
