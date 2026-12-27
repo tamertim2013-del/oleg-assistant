@@ -68,6 +68,15 @@ class Database:
                     status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
                     completed_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS reminder_deliveries (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    delivered_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_pending
+                    ON reminder_deliveries(delivered_at, created_at);
                 CREATE TABLE IF NOT EXISTS finance_transactions (
                     id TEXT PRIMARY KEY,
                     kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
@@ -473,6 +482,59 @@ class Database:
             if due_at and datetime.fromisoformat(due_at) <= now:
                 due.append(task)
         return due
+
+    def claim_due_reminders(self, now_iso: str) -> list[dict[str, Any]]:
+        """Atomically complete due reminders and enqueue durable notification deliveries."""
+        normalized_now = self._normalize_task_due_at(now_iso)
+        now = datetime.fromisoformat(normalized_now or self.now())
+        claimed: list[dict[str, Any]] = []
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL"
+            ).fetchall()
+            for row in rows:
+                task = dict(row)
+                try:
+                    due_at = self._normalize_task_due_at(task.get("due_at"))
+                except ValueError:
+                    continue
+                if not due_at or datetime.fromisoformat(due_at) > now:
+                    continue
+                event_id = str(uuid4())
+                created_at = self.now()
+                changed = conn.execute(
+                    "UPDATE tasks SET status='completed', completed_at=? "
+                    "WHERE id=? AND status='scheduled'",
+                    (created_at, task["id"]),
+                ).rowcount
+                if not changed:
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_deliveries "
+                    "(id, task_id, title, created_at, delivered_at) VALUES (?, ?, ?, ?, NULL)",
+                    (event_id, task["id"], task["title"], created_at),
+                )
+                claimed.append({
+                    "id": event_id, "task_id": task["id"], "title": task["title"],
+                    "created_at": created_at, "delivered_at": None,
+                })
+        return claimed
+
+    def list_pending_reminder_deliveries(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminder_deliveries WHERE delivered_at IS NULL "
+                "ORDER BY created_at, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_reminder_delivery_delivered(self, event_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE reminder_deliveries SET delivered_at=? "
+                "WHERE id=? AND delivered_at IS NULL",
+                (self.now(), event_id),
+            )
 
     def complete_task(self, task_id: str) -> None:
         with self.connection() as conn:
