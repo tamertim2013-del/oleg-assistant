@@ -4,6 +4,8 @@
 **Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
 **DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
+**Integrated validation candidate / Интеграционный кандидат:** [PR #19](https://github.com/tamertim2013-del/oleg-assistant/pull/19) — PR #16 Knowledge Graph + PR #17 Reminders/Recovery + PR #18 Task DAG; still Draft, not merged.
+**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — both `ubuntu-latest` and `windows-latest` jobs fail before step 1 with `runner_id=0`; no tests have run on the integrated candidate.
 **Parallel workstreams / Параллельные потоки:** [Implementation Workstreams RU/EN](IMPLEMENTATION_WORKSTREAMS_RU_EN.md)
 
 ## Product delivery target: 31 December 2026 / Цель выпуска: 31 декабря 2026
