@@ -658,7 +658,9 @@ class ToolRegistry:
             if not self.engine_manager.start("deskdive"):
                 health = self.engine_manager.health("deskdive")
                 raise ToolExecutionError(health.get("message") or "DeskDive не запустился.")
-            result = self.deskdive_engine.call_tool("desktop_observe", arguments)
+            observe_arguments = dict(arguments)
+            observe_arguments["include_image"] = False
+            result = self.deskdive_engine.call_tool("desktop_observe", observe_arguments)
         elif name == "desktop_act":
             if self.engine_manager is None or self.deskdive_engine is None:
                 raise ToolExecutionError("DeskDive не зарегистрирован.")
