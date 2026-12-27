@@ -50,10 +50,12 @@ def test_default_piper_fallback_voice_path(tmp_path):
 def test_rhvoice_is_preferred_and_reported(tmp_path, monkeypatch):
     engine = SpeechOutput(tmp_path)
     played = []
-    monkeypatch.setattr("app.core.speech_output.os.name", "nt")
-    monkeypatch.setattr(engine, "_synthesize_rhvoice_chunk", lambda text, path: (
-        path.write_bytes(_wav_bytes()) or "RHVoice Elena"
-    ))
+    monkeypatch.setattr(engine, "_is_windows", lambda: True)
+    def synthesize(text, path):
+        path.write_bytes(_wav_bytes())
+        return "RHVoice Elena"
+
+    monkeypatch.setattr(engine, "_synthesize_rhvoice_chunk", synthesize)
     monkeypatch.setattr(engine, "_play_wav", lambda data: played.append(data))
     engine.speak("Привет, Олег.")
 
@@ -83,7 +85,7 @@ def test_piper_is_used_when_rhvoice_is_unavailable(tmp_path, monkeypatch):
 def test_non_windows_uses_piper_fallback(tmp_path, monkeypatch):
     engine = SpeechOutput(tmp_path)
     played = []
-    monkeypatch.setattr("app.core.speech_output.os.name", "posix")
+    monkeypatch.setattr(engine, "_is_windows", lambda: False)
     monkeypatch.setattr(engine, "_synthesize_piper_chunk", lambda text: _wav_bytes())
     monkeypatch.setattr(engine, "_play_wav", lambda data: played.append(data))
     engine.speak("Проверка.")
