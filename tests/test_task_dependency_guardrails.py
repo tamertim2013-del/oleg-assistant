@@ -165,7 +165,10 @@ def test_crash_recovery_requires_explicit_ack_and_preserves_dag_and_checkpoint(e
         engine.start_agent_task(prerequisite)
 
     engine.acknowledge_recovered_agent_task(prerequisite)
-    assert "recovery_required" not in engine.db.get_agent_task_payload(prerequisite)
+    acknowledged_payload = engine.db.get_agent_task_payload(prerequisite)
+    assert "recovery_required" not in acknowledged_payload
+    assert acknowledged_payload["recovery_acknowledged_at"]
+    assert acknowledged_payload["recovery_acknowledgement"] == "operator_confirmed_external_effects_review"
     engine.start_agent_task(prerequisite)
     assert engine.db.get_agent_task(prerequisite)["status"] == "running"
 
