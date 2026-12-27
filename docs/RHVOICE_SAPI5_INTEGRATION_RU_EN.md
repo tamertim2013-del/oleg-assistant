@@ -7,7 +7,7 @@
 
 Добавлен локальный адаптер озвучивания через Windows SAPI5:
 
-1. Олег ищет установленный голос SAPI5, в описании которого присутствует `RHVoice`.
+1. Олег ищет установленный русский голос SAPI5 RHVoice: проверяет описание/ID токена и LCID русского языка (`0419`), чтобы случайно не выбрать установленный голос другого языка.
 2. Синтез выполняется отдельным процессом Windows PowerShell через COM `SAPI.SpVoice`; текст и путь передаются JSON через stdin, а не встраиваются в PowerShell-команду.
 3. WAV временно сохраняется в системной временной папке и воспроизводится существующим локальным аудиоконтуром.
 4. Если RHVoice не установлен, PowerShell/SAPI5 недоступен или синтез завершается ошибкой, Олег переключается на уже предусмотренный Piper Dmitri.
@@ -40,7 +40,7 @@ RHVoice используется как независимо установле�
 
 A local Windows SAPI5 speech-output adapter is added:
 
-1. Oleg looks for an installed SAPI5 voice whose description contains `RHVoice`.
+1. Oleg looks for an installed Russian RHVoice SAPI5 token. It checks the token description/ID and the Russian language LCID (`0419`) to avoid selecting an installed voice for another language.
 2. Synthesis runs in a separate Windows PowerShell process through COM `SAPI.SpVoice`. Text and output path are passed as JSON over stdin rather than interpolated into PowerShell source.
 3. A temporary WAV is written and played through Oleg's existing local audio path.
 4. If RHVoice, PowerShell or SAPI5 is unavailable, or synthesis fails, Oleg falls back to the existing Piper Dmitri backend.
