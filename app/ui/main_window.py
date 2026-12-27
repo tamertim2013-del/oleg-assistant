@@ -1493,14 +1493,22 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_data()
 
     def create_reminder_from_ui(self, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.create_task(title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось создать напоминание", str(exc))
 
     def edit_reminder_from_ui(self, task_id: str, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.update_task(task_id, title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить напоминание", str(exc))
 
     def delete_reminder_from_ui(self, task_id: str) -> None:
         self.db.delete_task(task_id)
