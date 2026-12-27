@@ -189,13 +189,14 @@ def test_source_reconciliation_does_not_mark_conversations_outside_sidebar_limit
     db = Database(tmp_path / "oleg.sqlite3")
     conversation_ids = [db.create_conversation() for _ in range(105)]
     graph = KnowledgeGraphManager(db)
+    old_id = conversation_ids[0]
+    old_node_id = db.upsert_knowledge_node(
+        "conversation", "Older conversation", "",
+        source_type="conversation", source_id=old_id,
+    )
     graph.sync_sources()
 
-    old_id = conversation_ids[0]
-    old_node = next(
-        node for node in db.list_knowledge_nodes()
-        if node["source_type"] == "conversation" and node["source_id"] == old_id
-    )
+    old_node = next(node for node in db.list_knowledge_nodes() if node["id"] == old_node_id)
     assert old_node["metadata"].get("projection_status") != "stale"
 
     db.mark_stale_knowledge_nodes("conversation", db.list_all_conversation_ids())
