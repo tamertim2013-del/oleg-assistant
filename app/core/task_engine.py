@@ -84,8 +84,11 @@ class TaskEngine(QObject):
                 event_id=delivery["id"],
                 occurred_at=delivery["created_at"],
             )
-            self.event_bus.publish(event)
-            self.reminder_due.emit(delivery["task_id"], delivery["title"])
+            published = self.event_bus.publish(event)
+            # If a prior attempt already reached all EventBus subscribers but failed
+            # while acknowledging the outbox row, do not emit the UI signal twice.
+            if published:
+                self.reminder_due.emit(delivery["task_id"], delivery["title"])
             self.db.mark_reminder_delivery_delivered(delivery["id"])
 
 
