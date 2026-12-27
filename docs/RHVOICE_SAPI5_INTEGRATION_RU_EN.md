@@ -13,11 +13,11 @@
 4. Если RHVoice не установлен, PowerShell/SAPI5 недоступен или синтез завершается ошибкой, Олег переключается на уже предусмотренный Piper Dmitri.
 5. Переключатель озвучки и остановка воспроизведения остаются частью существующего UI.
 
-RHVoice используется как независимо установленный SAPI5-провайдер. Его GPL-2.0 runtime не копируется в репозиторий и не связывается с приложением. Установщик и голосовые пакеты не встраиваются в EXE; лицензии конкретных голосовых пакетов следует проверять отдельно.
+RHVoice используется как независимо установленный SAPI5-провайдер и запускается отдельным процессом. Мы не копируем его runtime в репозиторий и не связываем его с Олегом. Лицензия проекта неоднородна: README помечает репозиторий GPL-2.0, а официальный License.md указывает LGPL-2.1+ для основной библиотеки и GPL-3.0+ для комбинации с MAGE. Лицензии голосовых пакетов отличаются; например, голоса RHVoice Lab распространяются по CC BY-NC-ND 4.0. Поэтому не встраивать и не распространять runtime/голоса вместе с Олегом без отдельной проверки лицензии конкретного компонента и сценария использования.
 
 ### Установка на Windows
 
-- Использовать только официальные сборки и русские SAPI5 voice packs из документации RHVoice: https://github.com/RHVoice/RHVoice
+- Использовать только официальные сборки и русские SAPI5 voice packs из [официального списка бинарных пакетов](https://github.com/RHVoice/RHVoice/blob/master/doc/ru/Binaries.md). Windows Vista+ указан как минимальная системная версия; список включает Aleksandr, Anna, Elena, Irina и другие голоса.
 - Установить один русский RHVoice voice pack с поддержкой SAPI5.
 - Перезапустить Олега после установки, чтобы Windows зарегистрировала новый SAPI5 token.
 - Включить «Озвучивание ответов» в Олеге. Если RHVoice не найден, приложение должно продолжить работу через Piper.
@@ -26,7 +26,7 @@ RHVoice используется как независимо установле�
 ### Границы и безопасность
 
 - SAPI5/COM запускается только в Windows.
-- PowerShell вызывается с `-NoProfile -NonInteractive -EncodedCommand`; скрипт фиксированный, пользовательский текст передаётся отдельно через stdin JSON. Никакой `shell=True`, произвольных команд или удалённого кода.
+- PowerShell вызывается с `-NoProfile -NonInteractive -EncodedCommand`; скрипт фиксированный, UTF-8 явно задаётся для stdin/stdout, пользовательский текст передаётся отдельно через stdin JSON. Никакой `shell=True`, произвольных команд или удалённого кода.
 - Вызов синтеза ограничен таймаутом 180 секунд; stop() пытается завершить активный процесс и остановить воспроизведение.
 - Аудиофайлы хранятся во временной папке и удаляются после завершения utterance.
 - RHVoice — primary candidate; Piper — fallback. Наличие установленного голоса не доказывает корректное русское произношение на конкретной машине.
@@ -46,11 +46,11 @@ A local Windows SAPI5 speech-output adapter is added:
 4. If RHVoice, PowerShell or SAPI5 is unavailable, or synthesis fails, Oleg falls back to the existing Piper Dmitri backend.
 5. The existing speech-output toggle and stop behavior remain in place.
 
-RHVoice is consumed as an independently installed SAPI5 provider. Its GPL-2.0 runtime is not copied into this repository or linked into Oleg. Installers and voice packs are not bundled in the EXE; individual voice-pack licenses must be checked separately.
+RHVoice is consumed as an independently installed SAPI5 provider in a separate process. Its runtime is not copied into this repository or linked into Oleg. Licensing is layered: the repository README labels the project GPL-2.0, while the official License.md describes the core library as LGPL-2.1+ and the MAGE combination as GPL-3.0+. Voice-pack licenses differ; for example, RHVoice Lab voices are CC BY-NC-ND 4.0. Do not bundle or redistribute runtime/voices with Oleg without reviewing the exact component license and use case.
 
 ### Windows setup
 
-- Use only official RHVoice builds and Russian SAPI5 voice packs documented at https://github.com/RHVoice/RHVoice.
+- Use only official builds and Russian SAPI5 voice packs listed in the [official binaries documentation](https://github.com/RHVoice/RHVoice/blob/master/doc/en/Binaries.md). Windows Vista+ is listed as the minimum system version.
 - Install one Russian RHVoice voice pack with SAPI5 support.
 - Restart Oleg after installation so Windows can register the SAPI5 token.
 - Enable speech output in Oleg. If RHVoice is not found, the app should continue with Piper.
