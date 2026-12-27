@@ -40,6 +40,8 @@ class AgentTaskDispatcher:
         with self._lifecycle_lock:
             with self._lock:
                 if self._thread and self._thread.is_alive():
+                    if self._stop_event.is_set():
+                        raise RuntimeError("Agent dispatcher is still stopping.")
                     return
                 if self._executor_shutdown:
                     self._executor = ThreadPoolExecutor(
@@ -54,7 +56,7 @@ class AgentTaskDispatcher:
                 )
                 self._thread.start()
 
-    def stop(self, timeout: float = 2.0) -> None:
+    def stop(self, timeout: float = 2.0) -> bool:
         timeout = max(0.0, float(timeout))
         deadline = time.monotonic() + timeout
         with self._lifecycle_lock:
