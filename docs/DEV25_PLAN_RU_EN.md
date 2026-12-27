@@ -127,3 +127,8 @@ Release gates:
 - Обход локальных confirmation gates.
 - Майнинг, криптодобыча или монетизация вычислений.
 - Перенос больших пользовательских моделей/профилей/секретов в Git.
+
+
+## Дополнение после аудита ядра / Core audit follow-up
+
+До P4 необходимо закрыть dispatcher lifecycle, shutdown/resource ordering, single-active-plan concurrency contract и безопасную запись payload. Конкретные находки F-01—F-06, доказательная база и тесты: [DEV23 Core Audit](DEV23_CORE_AUDIT_RU_EN.md); tracking: [Issue #4](https://github.com/tamertim2013-del/oleg-assistant/issues/4). / Before P4, close dispatcher lifecycle, shutdown/resource ordering, the single-active-plan concurrency contract and payload write safety. Findings F-01—F-06, evidence and tests are in the [DEV23 Core Audit](DEV23_CORE_AUDIT_RU_EN.md); tracking: [Issue #4](https://github.com/tamertim2013-del/oleg-assistant/issues/4).
