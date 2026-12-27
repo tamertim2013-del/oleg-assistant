@@ -40,7 +40,9 @@ See:
 - `docs/DEV25_PLAN_RU_EN.md` — dev25 hardening plan.
 - `docs/DEV25_ACCEPTANCE_MATRIX_RU_EN.md` — release acceptance matrix.
 - `docs/AUTONOMOUS_EXECUTOR_ROADMAP_RU.md` — autonomous execution roadmap.
-- `docs/architecture/ENGINE_CONTRACT_RU.md` — optional engine contract.
+- `docs/architecture/ENGINE_CONTRACT_RU.md` — optional engine contract (API 1.1).
+- `docs/architecture/engine-manifest-v1.schema.json` — JSON Schema for engine manifests.
+- [Issue #3](https://github.com/tamertim2013-del/oleg-assistant/issues/3) — dev24 source import and verification blocker.
 
 ## Сборка и проверки / Build and validation
 
