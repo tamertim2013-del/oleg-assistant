@@ -373,7 +373,18 @@
       const chip = el('div', 'summary-chip'); chip.appendChild(el('strong', '', value)); chip.appendChild(el('small', '', label)); $('securitySummary').appendChild(chip);
     });
     if (!state.security.length && !pending.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
-    pending.forEach(item => list.appendChild(makeDataCard(item.tool_name, item.reason, `Создано: ${safeDate(item.created_at)} · истекает: ${safeDate(item.expires_at)}`, 'Ожидает подтверждения', 'warning')));
+    pending.forEach(item => {
+      const preview = JSON.stringify(item.arguments_preview || {}, null, 2);
+      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `\u0421\u043e\u0437\u0434\u0430\u043d\u043e: ${safeDate(item.created_at)} \u00b7 \u0438\u0441\u0442\u0435\u043a\u0430\u0435\u0442: ${safeDate(item.expires_at)}`, '\u041e\u0436\u0438\u0434\u0430\u0435\u0442 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f', 'warning');
+      const actions = el('div', 'card-actions');
+      const approve = el('button', 'mini-action', '\u041E\u0434\u043E\u0431\u0440\u0438\u0442\u044C \u043D\u0430 \u043E\u0434\u0438\u043D \u0432\u044B\u0437\u043E\u0432');
+      approve.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, true));
+      const reject = el('button', 'mini-action danger', '\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C');
+      reject.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, false));
+      actions.append(approve, reject);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
     state.security.forEach(item => list.appendChild(makeDataCard(item.action, item.reason, `${item.actor} · ${safeDate(item.occurred_at)}`, `${item.risk_level} · ${item.decision}`, item.decision === 'allowed' ? 'success' : 'warning')));
   }
 

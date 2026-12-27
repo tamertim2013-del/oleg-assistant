@@ -178,6 +178,10 @@ class OlegWebBridge(QObject):
     def approveDeveloperAction(self, approved: bool) -> None:
         self.main_window.approve_developer_action(bool(approved))
 
+    @Slot(str, bool)
+    def resolveToolApproval(self, approval_id: str, approved: bool) -> None:
+        self.main_window.resolve_tool_approval_from_ui(str(approval_id or ""), bool(approved))
+
     @Slot()
     def refreshDeveloperGit(self) -> None:
         self.main_window.refresh_developer_git()

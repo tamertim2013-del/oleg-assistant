@@ -489,6 +489,55 @@ class MainWindow(QMainWindow):
     def open_settings_menu(self) -> None:
         self.navigate_page("security")
 
+    def resolve_tool_approval_from_ui(self, approval_id: str, approved: bool) -> None:
+        """Resolve one exact pending tool approval from the visible Security page."""
+        approval_id = str(approval_id or "").strip()
+        request = next(
+            (item for item in self.security_manager.list_pending_approvals()
+             if item.get("id") == approval_id),
+            None,
+        )
+        if request is None:
+            self.web_bridge.toastRequested.emit(
+                "\u0417\u0430\u043f\u0440\u043e\u0441 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d",
+                "\u041e\u043d \u0443\u0436\u0435 \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u0430\u043d \u0438\u043b\u0438 \u0441\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f \u0438\u0441\u0442\u0451\u043a.",
+            )
+            self.web_bridge.refreshState()
+            return
+
+        action = "\u043e\u0434\u043e\u0431\u0440\u0438\u0442\u044c" if approved else "\u043e\u0442\u043a\u043b\u043e\u043d\u0438\u0442\u044c"
+        preview = json.dumps(request.get("arguments_preview", {}), ensure_ascii=False, indent=2)
+        answer = QMessageBox.question(
+            self,
+            "\u041f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u0435 \u043e\u043f\u0430\u0441\u043d\u043e\u0433\u043e \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044f",
+            f"\u0422\u044b \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043b\u044c\u043d\u043e \u0445\u043e\u0447\u0435\u0448\u044c {action} \u044d\u0442\u043e\u0442 \u0432\u044b\u0437\u043e\u0432?\n\n"
+            f"\u0418\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442: {request.get('tool_name', '')}\n"
+            f"\u0410\u0440\u0433\u0443\u043c\u0435\u043d\u0442\u044b (\u0441\u0435\u043a\u0440\u0435\u0442\u043d\u044b\u0435 \u043f\u043e\u043b\u044f \u0441\u043a\u0440\u044b\u0442\u044b):\n{preview}\n\n"
+            "\u041e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 5 \u043c\u0438\u043d\u0443\u0442 \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u043e\u0434\u043d\u043e\u0433\u043e \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u043e\u0433\u043e \u0432\u044b\u0437\u043e\u0432\u0430 \u0441 \u0442\u0435\u043c\u0438 \u0436\u0435 \u0430\u0440\u0433\u0443\u043c\u0435\u043d\u0442\u0430\u043c\u0438. "
+            "\u0421\u0430\u043c \u0437\u0430\u043f\u0440\u043e\u0441 \u0441\u0435\u0439\u0447\u0430\u0441 \u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        changed = self.security_manager.resolve_approval(approval_id, approved)
+        self.web_bridge.refreshState()
+        if not changed:
+            self.web_bridge.toastRequested.emit(
+                "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u0430\u0442\u044c \u0437\u0430\u043f\u0440\u043e\u0441",
+                "\u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e, \u0441\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f \u0443\u0436\u0435 \u0438\u0441\u0442\u0451\u043a.",
+            )
+        elif approved:
+            self.web_bridge.toastRequested.emit(
+                "\u0412\u044b\u0437\u043e\u0432 \u043e\u0434\u043e\u0431\u0440\u0435\u043d",
+                "\u041e\u0434\u043d\u043e\u0440\u0430\u0437\u043e\u0432\u043e\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e. \u041e\u043b\u0435\u0433 \u0434\u043e\u043b\u0436\u0435\u043d \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c \u0442\u043e\u0442 \u0436\u0435 \u0432\u044b\u0437\u043e\u0432 \u0432 \u0442\u0435\u0447\u0435\u043d\u0438\u0435 5 \u043c\u0438\u043d\u0443\u0442; \u0441\u0430\u043c\u043e \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442.",
+            )
+        else:
+            self.web_bridge.toastRequested.emit(
+                "\u0412\u044b\u0437\u043e\u0432 \u043e\u0442\u043a\u043b\u043e\u043d\u0451\u043d",
+                "\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u044f\u043b\u043e\u0441\u044c.",
+            )
+
     def new_chat(self) -> None:
         if self.worker and self.worker.isRunning():
             self.web_bridge.toastRequested.emit("Олег занят", "Дождись завершения текущего ответа, затем создай новую сессию.")
