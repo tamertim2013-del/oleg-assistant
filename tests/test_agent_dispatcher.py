@@ -159,13 +159,14 @@ def test_dispatcher_shutdown_pauses_at_safe_boundary(tmp_path):
     dispatcher.enqueue(task_id)
 
     assert tools.started.wait(3)
-    dispatcher.stop(timeout=0.1)
+    assert dispatcher.stop(timeout=0.1) is False
     tools.release.set()
 
     result = dispatcher.wait_for_task(task_id, timeout=5)
     assert result["status"] == "paused"
     assert db.get_agent_task(task_id)["status"] == "waiting_resource"
     assert len(tools.calls) == 1
+    assert dispatcher.stop(timeout=1) is True
 
 
 def test_dispatcher_recovers_stale_running_marker_when_no_step_started(tmp_path):
