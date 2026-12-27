@@ -99,7 +99,7 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟢 | Tasks/reminders CRUD foundation and tests / Основа CRUD задач и напоминаний | Included in MVP branch |
-| 🟡 | Reminder delivery workstream: UTC storage, legacy offset compatibility, local datetime dialog, safe invalid-date feedback, durable SQLite outbox and restart retry / Поток напоминаний: UTC, совместимость старых offset, локальный диалог даты, безопасная обработка ошибок, постоянная очередь SQLite и повтор после перезапуска | Draft PR [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17); backend/UI, outbox recovery and EventBus retry tests added. CI and manual Windows acceptance pending |
+| 🟡 | Reminder delivery workstream: UTC storage, local datetime dialog, durable SQLite outbox, restart retry, and scheduler startup after UI subscribers connect / Поток напоминаний: UTC, локальный диалог даты, постоянная очередь SQLite, повтор после перезапуска и запуск планировщика после подключения UI-обработчиков | Draft PR [#17](https://github.com/tamertim2013-del/oleg-assistant/pull/17); backend/UI, outbox recovery and EventBus retry tests added. CI and manual Windows acceptance pending |
 | 🟡 | Task DAG dependency-state guardrails / Защита состояний зависимостей задач | Draft PR [#18](https://github.com/tamertim2013-del/oleg-assistant/pull/18); independent tests added. CI runner did not start steps; manual acceptance pending |
 | 🟢 | Local notes/search foundation / Основа локальных заметок и поиска | Existing ToolRegistry and tests |
 | 🟡 | Complete Oleg Memory user interface and acceptance / Завершить интерфейс памяти и приёмку | Full UX acceptance pending |
@@ -263,3 +263,14 @@ See [REMINDER_DELIVERY_RU_EN.md](REMINDER_DELIVERY_RU_EN.md) for the SQLite outb
 **RU:** Исправлены повреждённые кодировкой строки в модуле Google Sheets: восстановлены название таблицы «Олег — Финансы», лист «Операции», русские заголовки и типы операций. Диапазоны очистки и записи теперь явно адресуют лист «Операции» и URL-кодируются для Sheets API. Тесты больше не закрепляют испорченные строки и проверяют заголовки, название листа и оба API-диапазона.
 
 **EN:** Fixed encoding-corrupted strings in the Google Sheets module: restored the “Олег — Финансы” spreadsheet title, “Операции” worksheet, Russian column headers and transaction labels. Clear and write ranges now explicitly target the “Операции” sheet and are URL-encoded for the Sheets API. Tests no longer preserve corrupted strings and validate the headers, worksheet title and both API ranges.
+
+
+## 2026-12-28 — Reminder startup ordering / Порядок запуска напоминаний
+
+- 🟢 Reminder polling no longer starts in the TaskEngine constructor. MainWindow connects the notification receiver, configures the tray and finishes shortcut setup before starting the scheduler.
+- 🟢 Startup performs an immediate due check after the receiver is ready; overdue reminders do not wait for the first 15-second polling interval.
+- 🟡 Regression test added. Windows CI and manual tray/modal acceptance remain pending.
+
+- 🟢 Планировщик больше не запускается в конструкторе TaskEngine. Главное окно сначала подключает обработчик уведомлений, настраивает трей и завершает настройку горячих клавиш.
+- 🟢 После подключения обработчика сразу проверяются просроченные напоминания — ожидать первый 15-секундный интервал не нужно.
+- 🟡 Добавлен регрессионный тест. CI Windows и ручная проверка уведомлений в трее/диалоге ещё ожидаются.
