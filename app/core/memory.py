@@ -97,6 +97,10 @@ class MemoryManager:
         if not query_tokens:
             return ""
 
+        # Keep the projection current even when the user has not opened the graph page.
+        from app.core.knowledge_graph import KnowledgeGraphManager
+        KnowledgeGraphManager(self.db).sync_sources()
+
         nodes = [
             node for node in self.db.list_knowledge_nodes()
             if str(node.get("node_type") or "").lower() not in _GRAPH_EXCLUDED_TYPES
