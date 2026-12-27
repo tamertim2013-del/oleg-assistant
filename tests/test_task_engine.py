@@ -175,3 +175,59 @@ def test_malformed_legacy_reminder_remains_visible_but_is_not_fired(tmp_path):
     assert len(reminders) == 1
     assert reminders[0]["due_at"] == "завтра вечером"
     assert due == []
+
+
+def test_due_reminder_outbox_recovers_after_restart(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Позвонить клиенту",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+
+    # Simulate the process stopping after the atomic claim but before event dispatch.
+    claimed = db.claim_due_reminders(datetime.now(timezone.utc).isoformat())
+    assert len(claimed) == 1
+    assert claimed[0]["task_id"] == reminder_id
+    assert db.list_tasks()[0]["status"] == "completed"
+
+    received = []
+    bus = EventBus()
+    bus.subscribe("task.reminder_due", received.append)
+    engine = TaskEngine(db, bus)
+    engine.check_due_tasks()
+
+    assert len(received) == 1
+    assert received[0].event_id == claimed[0]["id"]
+    assert received[0].payload["title"] == "Позвонить клиенту"
+    assert db.list_pending_reminder_deliveries() == []
+
+
+def test_reminder_outbox_retries_when_event_subscriber_fails(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_task(
+        "Проверить оплату",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    attempts = {"count": 0}
+    bus = EventBus()
+
+    def flaky_handler(event):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary UI delivery failure")
+
+    bus.subscribe("task.reminder_due", flaky_handler)
+    engine = TaskEngine(db, bus)
+
+    with pytest.raises(RuntimeError, match="temporary UI delivery failure"):
+        engine.check_due_tasks()
+    assert len(db.list_pending_reminder_deliveries()) == 1
+
+    engine.check_due_tasks()
+
+    assert attempts["count"] == 2
+    assert db.list_pending_reminder_deliveries() == []
