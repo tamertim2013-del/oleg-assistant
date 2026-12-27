@@ -156,3 +156,16 @@ def test_security_approval_handler_requires_yes_before_consuming_one_time_approv
     MainWindow.resolve_tool_approval_from_ui(fake_window, "approval-1", True)
     assert security.resolved == [("approval-1", True)]
     assert bridge.refresh_count == 1
+
+
+def test_knowledge_graph_marks_and_filters_stale_projected_nodes():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    css = (WEBUI / "styles.css").read_text(encoding="utf-8")
+    assert '<option value="stale">Устаревшие</option>' in html
+    assert "node.metadata?.projection_status === 'stale'" in js
+    assert "УСТАРЕЛ" in js
+    assert "stale_since" in js
+    assert "kg-stale-marker" in js
+    assert ".kg-node.stale rect" in css
+    assert "stroke-dasharray" in css
