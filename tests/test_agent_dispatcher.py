@@ -224,3 +224,35 @@ def test_dispatcher_stop_is_idempotent_and_does_not_dispatch_queued_work(tmp_pat
     completed = dispatcher.run_and_wait(task_id, timeout=5)
     assert completed["status"] == "completed"
     dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_rejects_restart_until_old_poll_thread_exits(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    dispatcher = AgentTaskDispatcher(orchestrator, poll_interval=0.1)
+    entered = threading.Event()
+    release = threading.Event()
+    original_dispatch_once = dispatcher.dispatch_once
+
+    def blocked_dispatch_once():
+        entered.set()
+        release.wait(3)
+        return []
+
+    dispatcher.dispatch_once = blocked_dispatch_once
+    dispatcher.start()
+    assert entered.wait(2)
+    assert dispatcher.stop(timeout=0.01) is False
+
+    with pytest.raises(RuntimeError, match="still stopping"):
+        dispatcher.start()
+
+    release.set()
+    dispatcher._thread.join(2)
+    dispatcher.dispatch_once = original_dispatch_once
+    dispatcher.start()
+    task_id = make_plan(orchestrator, "Перезапуск после завершения poller")
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert len(tools.calls) == 1
+    assert dispatcher.stop(timeout=1) is True
