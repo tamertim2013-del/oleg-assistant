@@ -256,3 +256,24 @@ def test_reminder_scheduler_starts_only_after_delivery_subscribers_are_ready(tmp
     assert len(received) == 1
     assert received[0].payload["task_id"] == reminder_id
     assert db.list_pending_reminder_deliveries() == []
+
+
+
+def test_recovery_events_are_delivered_after_subscribers_connect(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить задачу", idempotency_key="deferred-recovery-event")
+    db.update_agent_task(task_id, "running")
+
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    received = []
+    bus.subscribe("agent_task.recovered", received.append)
+
+    assert received == []
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
+
+    engine.start()
+    engine.stop()
+
+    assert len(received) == 1
+    assert received[0].payload["task_id"] == task_id
