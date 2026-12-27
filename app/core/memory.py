@@ -104,6 +104,7 @@ class MemoryManager:
         nodes = [
             node for node in self.db.list_knowledge_nodes()
             if str(node.get("node_type") or "").lower() not in _GRAPH_EXCLUDED_TYPES
+            and (node.get("metadata") or {}).get("projection_status") != "stale"
         ]
         if not nodes:
             return ""
