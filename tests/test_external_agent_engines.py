@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import os
+import json
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +9,37 @@ import pytest
 from app.core.managed_process import ManagedProcess, ManagedProcessError
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine, VideoRuntimeLayout
+
+
+def _write_fake_mcp_server(path: Path) -> None:
+    path.write_text(
+        """import json, sys
+for line in sys.stdin:
+    try:
+        message = json.loads(line)
+    except Exception:
+        continue
+    method = message.get("method")
+    request_id = message.get("id")
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "fake-deskdive", "version": "test"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "desktop_observe", "description": "Observe desktop",
+                             "inputSchema": {"type": "object", "properties": {}}}]}
+    elif method == "tools/call":
+        result = {"content": [{"type": "text", "text": "observed"}], "isError": False}
+    elif method == "shutdown":
+        result = {}
+    elif method == "exit":
+        break
+    else:
+        continue
+    if request_id is not None:
+        print(json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}), flush=True)
+""",
+        encoding="utf-8",
+    )
 
 
 def test_managed_process_starts_and_stops_python_child() -> None:
@@ -33,19 +63,26 @@ def test_managed_process_rejects_missing_executable(tmp_path: Path) -> None:
         process.start()
 
 
-def test_deskdive_engine_reports_process_only_capability(tmp_path: Path) -> None:
-    executable = Path(sys.executable)
+def test_deskdive_engine_initializes_mcp_and_discovers_tools(tmp_path: Path) -> None:
+    server = tmp_path / "fake_mcp_server.py"
+    _write_fake_mcp_server(server)
     engine = DeskDiveEngine(
-        executable,
-        args=("-c", "import time; time.sleep(30)"),
-        working_directory=executable.parent,
-        startup_grace=0.05,
+        sys.executable,
+        args=("-u", str(server)),
+        working_directory=tmp_path,
+        request_timeout=2.0,
     )
     engine.start()
     health = engine.health()
     assert health.state.value == "running"
     assert health.details["process_alive"] is True
-    assert health.details["mcp_transport_ready"] is False
+    assert health.details["mcp_transport_ready"] is True
+    assert health.details["tool_count"] == 1
+    assert engine.list_tools()[0]["name"] == "desktop_observe"
+    result = engine.call_tool("desktop_observe", {})
+    assert result["content"][0]["text"] == "observed"
+    with pytest.raises(ValueError, match="not advertised"):
+        engine.call_tool("unlisted_tool", {})
     engine.stop()
     assert engine.health().state.value == "degraded"
 
