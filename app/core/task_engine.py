@@ -63,7 +63,10 @@ class TaskEngine(QObject):
         existing = self.db.get_agent_task_by_idempotency_key(task_key)
         if existing:
             return existing["id"]
-        for dependency_id in dependencies or []:
+        # A dependency edge is a set relationship; repeated IDs must not create
+        # duplicate INSERT attempts or leave a partially-created task behind.
+        dependencies = list(dict.fromkeys(dependencies or []))
+        for dependency_id in dependencies:
             if not self.db.get_agent_task(dependency_id):
                 raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
         task_id = self.db.create_agent_task(
@@ -89,6 +92,8 @@ class TaskEngine(QObject):
             )
         if not self.db.get_agent_task(depends_on_task_id):
             raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
+        if depends_on_task_id in self.db.get_task_dependencies(task_id):
+            return
         if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
             raise ValueError("Зависимости образуют цикл. Создать такую связь нельзя.")
         self.db.add_task_dependency(task_id, depends_on_task_id)
@@ -117,7 +122,14 @@ class TaskEngine(QObject):
         task = self._require_task(task_id)
         retry_at = task.get("next_retry_at")
         if retry_at:
-            retry_datetime = datetime.fromisoformat(retry_at)
+            try:
+                retry_datetime = datetime.fromisoformat(retry_at)
+            except ValueError as exc:
+                raise ValueError("У задачи сохранена некорректная дата следующей попытки.") from exc
+            # Legacy naive timestamps are interpreted in the machine's local timezone.
+            if retry_datetime.tzinfo is None:
+                retry_datetime = retry_datetime.astimezone()
+            retry_datetime = retry_datetime.astimezone(timezone.utc)
             if datetime.now(timezone.utc) < retry_datetime:
                 raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
         if not self.db.dependencies_completed(task_id):
