@@ -159,3 +159,19 @@ def test_reminder_update_normalizes_timezone_and_rejects_invalid_dates(tmp_path)
     with pytest.raises(ValueError, match="ISO 8601"):
         db.update_task(reminder_id, "Некорректная дата", "завтра вечером")
 
+
+def test_malformed_legacy_reminder_remains_visible_but_is_not_fired(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    with db.connection() as conn:
+        conn.execute(
+            "INSERT INTO tasks (id,title,due_at,status,created_at) "
+            "VALUES ('legacy-invalid','Legacy reminder','завтра вечером','scheduled',?)",
+            (db.now(),),
+        )
+
+    reminders = db.list_tasks()
+    due = db.get_due_tasks("2026-12-27T23:59:00+00:00")
+
+    assert len(reminders) == 1
+    assert reminders[0]["due_at"] == "завтра вечером"
+    assert due == []
