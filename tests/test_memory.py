@@ -25,3 +25,84 @@ def test_ordinary_message_is_not_automatically_saved(tmp_path):
 
     assert memory.try_save_explicit("Мне нравится разрабатывать приложения") is None
     assert db.list_memories() == []
+
+
+def test_chat_context_includes_only_relevant_explicit_graph_neighbors(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    anchor = db.upsert_knowledge_node(
+        "project", "CROWN REALM", "Historical simulation project",
+        source_type="memory", source_id="project-crown",
+    )
+    accepted_neighbor = db.upsert_knowledge_node(
+        "decision", "Construction simulation", "Workers install individual building elements",
+        source_type="decision", source_id="decision-build",
+    )
+    pending_neighbor = db.upsert_knowledge_node(
+        "idea", "Unreviewed diplomacy model", "Potential future system",
+        source_type="idea", source_id="idea-diplomacy",
+    )
+    finance_node = db.upsert_knowledge_node(
+        "finance_transaction", "CROWN REALM budget", "CROWN REALM expense 999999 RUB",
+        source_type="finance", source_id="finance-secret",
+    )
+    db.create_knowledge_edge(
+        anchor, accepted_neighbor, "uses",
+        "Source: explicit user-created relationship.",
+    )
+    db.add_knowledge_edge_suggestion(
+        source_id=anchor,
+        target_id=pending_neighbor,
+        relation_type="related_to",
+        evidence_text="Unreviewed AI hypothesis",
+        evidence_source_type="test",
+        evidence_source_id="pending-1",
+        confidence=0.5,
+    )
+
+    context = MemoryManager(db).graph_context_for("Tell me about CROWN REALM")
+
+    assert "CROWN REALM" in context
+    assert "Construction simulation" in context
+    assert "explicit user-created relationship" in context
+    assert "memory/project-crown" in context
+    assert "decision/decision-build" in context
+    assert "Unreviewed diplomacy model" not in context
+    assert "Unreviewed AI hypothesis" not in context
+    assert "999999" not in context
+    assert "finance-secret" not in context
+
+
+def test_graph_context_is_bounded_and_appended_separately_from_long_term_memory(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    memory = MemoryManager(db)
+    saved = memory.try_save_explicit(
+        "Запомни: проект CROWN REALM использует локальную историческую симуляцию"
+    )
+    assert saved is not None
+    anchor = db.upsert_knowledge_node(
+        "project", "CROWN REALM", "Historical simulation project",
+        source_type="memory", source_id="project-crown",
+    )
+    for index in range(8):
+        neighbor = db.upsert_knowledge_node(
+            "decision", f"Decision {index}", f"Details for decision {index}",
+            source_type="decision", source_id=f"decision-{index}",
+        )
+        db.create_knowledge_edge(anchor, neighbor, "related")
+
+    graph_context = memory.graph_context_for("CROWN REALM", max_neighbors=2, max_chars=900)
+    full_context = memory.context_for("CROWN REALM")
+
+    assert graph_context.count("[источник: decision/") <= 2
+    assert len(graph_context) <= 900
+    assert "Проверенные записи долговременной памяти пользователя" in full_context
+    assert "Связанный контекст графа" in full_context
+    assert "неподтверждённые предложения исключены" in full_context
+
+
+def test_graph_context_does_not_inject_unrelated_nodes_without_query_match(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.upsert_knowledge_node("project", "Oleg assistant", "Local desktop assistant")
+    db.upsert_knowledge_node("project", "CROWN REALM", "Historical strategy simulation")
+
+    assert MemoryManager(db).graph_context_for("Tell me about astronomy") == ""
