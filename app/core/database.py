@@ -406,35 +406,65 @@ class Database:
             rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC").fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _normalize_task_due_at(value: str | None) -> str | None:
+        """Store reminder instants in UTC so offsets never affect ordering or due checks."""
+        if value is None or not str(value).strip():
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise ValueError("Дата напоминания должна быть корректной датой ISO 8601.") from exc
+        # A timezone-naive value is interpreted in the machine's local timezone.
+        return parsed.astimezone(timezone.utc).isoformat()
+
     def create_task(self, title: str, due_at: str | None) -> str:
         task_id = str(uuid4())
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
             conn.execute("INSERT INTO tasks (id,title,due_at,status,created_at) VALUES (?,?,?,'scheduled',?)",
-                         (task_id, title, due_at, self.now()))
+                         (task_id, title, normalized_due_at, self.now()))
         return task_id
 
     def list_tasks(self) -> list[dict[str, Any]]:
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, due_at"
+                "SELECT * FROM tasks ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, created_at DESC"
             ).fetchall()
-        return [dict(row) for row in rows]
+        tasks = [dict(row) for row in rows]
+        def due_key(task: dict[str, Any]) -> tuple[int, datetime]:
+            due_at = self._normalize_task_due_at(task.get("due_at"))
+            return (1, datetime.max.replace(tzinfo=timezone.utc)) if due_at is None else (
+                0, datetime.fromisoformat(due_at)
+            )
+        return sorted(tasks, key=lambda task: (
+            0 if task["status"] == "scheduled" else 1,
+            *due_key(task),
+            task["created_at"],
+        ))
 
     def update_task(self, task_id: str, title: str, due_at: str | None) -> None:
+        normalized_due_at = self._normalize_task_due_at(due_at)
         with self.connection() as conn:
-            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, due_at, task_id))
+            conn.execute("UPDATE tasks SET title=?, due_at=? WHERE id=?", (title, normalized_due_at, task_id))
 
     def delete_task(self, task_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
 
     def get_due_tasks(self, now_iso: str) -> list[dict[str, Any]]:
+        now = datetime.fromisoformat(self._normalize_task_due_at(now_iso) or self.now())
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL AND due_at<=?",
-                (now_iso,),
+                "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL",
             ).fetchall()
-        return [dict(row) for row in rows]
+        due = []
+        for row in rows:
+            task = dict(row)
+            due_at = self._normalize_task_due_at(task.get("due_at"))
+            if due_at and datetime.fromisoformat(due_at) <= now:
+                due.append(task)
+        return due
 
     def complete_task(self, task_id: str) -> None:
         with self.connection() as conn:
