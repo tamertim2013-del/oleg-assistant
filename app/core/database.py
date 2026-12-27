@@ -356,6 +356,12 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_all_conversation_ids(self) -> set[str]:
+        """Return every conversation ID for safe source-projection reconciliation."""
+        with self.connection() as conn:
+            rows = conn.execute("SELECT id FROM conversations").fetchall()
+        return {str(row["id"]) for row in rows}
+
     def title_conversation_from_first_message(self, conversation_id: str, message: str) -> None:
         """Set a useful title only while the conversation still has its default title."""
         title = " ".join((message or "").strip().split())
@@ -588,6 +594,39 @@ class Database:
                 item["metadata"] = {}
             result.append(item)
         return result
+
+    def mark_stale_knowledge_nodes(
+        self, source_type: str, active_source_ids: set[str] | list[str],
+    ) -> int:
+        """Mark missing projected sources without deleting nodes or any user-authored edges."""
+        clean_source = str(source_type or "").strip().lower()
+        active = {str(value) for value in active_source_ids}
+        if not clean_source:
+            raise ValueError("A projected source type is required")
+        marked = 0
+        now = self.now()
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,source_id,metadata_json FROM knowledge_nodes WHERE source_type=?",
+                (clean_source,),
+            ).fetchall()
+            for row in rows:
+                if str(row["source_id"]) in active:
+                    continue
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, ValueError):
+                    metadata = {}
+                if metadata.get("projection_status") == "stale":
+                    continue
+                metadata["projection_status"] = "stale"
+                metadata["stale_since"] = now
+                conn.execute(
+                    "UPDATE knowledge_nodes SET metadata_json=?,updated_at=? WHERE id=?",
+                    (json.dumps(metadata, ensure_ascii=False, sort_keys=True), now, row["id"]),
+                )
+                marked += 1
+        return marked
 
     def create_knowledge_edge(
         self, source_id: str, target_id: str, relation_type: str,
