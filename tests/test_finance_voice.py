@@ -55,3 +55,14 @@ def test_category_aliases_match_stems_without_substring_false_positives():
     assert food is not None
     assert food.category == "\u043f\u0440\u043e\u0434\u0443\u043a\u0442\u044b"
     assert parse_finance_voice("\u041f\u043e\u0442\u0440\u0430\u0442\u0438\u043b 850 \u0440\u0443\u0431\u043b\u0435\u0439 \u043d\u0430 \u043f\u043e\u0431\u0435\u0434\u0443") is None
+
+
+def test_parse_amount_with_thousands_separator():
+    draft = parse_finance_voice("\u041f\u043e\u0442\u0440\u0430\u0442\u0438\u043b 1 500 \u0440\u0443\u0431\u043b\u0435\u0439 \u043d\u0430 \u043f\u0440\u043e\u0434\u0443\u043a\u0442\u044b")
+    assert draft is not None
+    assert draft.amount == Decimal("1500")
+    assert draft.category == "\u043f\u0440\u043e\u0434\u0443\u043a\u0442\u044b"
+
+    draft_nbsp = parse_finance_voice("\u041f\u043e\u0442\u0440\u0430\u0442\u0438\u043b 12\u00a0500,50 \u0440\u0443\u0431 \u043d\u0430 \u043f\u0440\u043e\u0434\u0443\u043a\u0442\u044b")
+    assert draft_nbsp is not None
+    assert draft_nbsp.amount == Decimal("12500.50")

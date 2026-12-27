@@ -18,8 +18,9 @@ class FinanceVoiceDraft:
 
 _KIND_EXPENSE = re.compile(r"\b(?:потратил(?:а)?|оплатил(?:а)?|купил(?:а)?|расход|покупка|заплатил(?:а)?)\b", re.I)
 _KIND_INCOME = re.compile(r"\b(?:получил(?:а)?|заработал(?:а)?|поступил(?:о)?|доход|зарплата|выручка)\b", re.I)
-_AMOUNT = re.compile(r"(?<!\w)(\d+(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:лей|ля|ль)?\.?|р\.?)(?!\w)", re.I)
-_AMOUNT_BARE = re.compile(r"(?<!\w)(\d+(?:[.,]\d{1,2})?)(?!\w)")
+_NUMBER_PATTERN = r"(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,]\d{1,2})?"
+_AMOUNT = re.compile(rf"(?<!\w)({_NUMBER_PATTERN})\s*(?:\u20bd|\u0440\u0443\u0431(?:\u043b\u0435\u0439|\u043b\u044f|\u043b\u044c)?\.?|\u0440\.?)(?!\w)", re.I)
+_AMOUNT_BARE = re.compile(rf"(?<!\w)({_NUMBER_PATTERN})(?!\w)")
 _CATEGORY_ALIASES = {
     "продукты": ("продукт", "магазин", "супермаркет", "еда", r"ед"),
     "транспорт": ("такси", "бензин", "топливо", "проезд", "метро", "автобус"),
@@ -65,7 +66,7 @@ def parse_finance_voice(text: str, now: Optional[datetime] = None) -> Optional[F
         return None
     amount_match = _AMOUNT.search(raw) or amount_candidates[0]
     try:
-        amount = Decimal(amount_match.group(1).replace(",", "."))
+        amount = Decimal(amount_match.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
     except InvalidOperation:
         return None
     if not amount.is_finite() or amount <= 0 or amount > Decimal("1000000000"):
