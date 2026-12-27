@@ -76,3 +76,9 @@ Project-facing documentation, release notes, issues, pull requests and architect
 - User instructions / Инструкция: `docs/DEV29_USER_HANDOFF_RU_EN.md`
 - Concept comparison / Сравнение концепции: `docs/DEV29_CONCEPT_COMPARISON_RU_EN.md`
 - Video runtime licenses / Лицензии видеосреды: `docs/VIDEO_RUNTIME_LICENSES_RU_EN.md`
+
+
+## Latest DEV29 Windows feature candidate / Последняя Windows-сборка DEV29
+
+- **EN:** CI #102 passed end-to-end for commit `179a2c0160d5af4813d28d743022aa45dc7ab097`; local suite: **264 passed, 2 skipped**. The build validated DeskDive MCP, packaged Video Agent rendering and frozen `Олег.exe` startup. [Download Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52117277479/artifacts/17979896189). Size: 644,977,988 bytes; GitHub artifact digest: `sha256:a54b867e76b89382202ee5c6fba8107198e6729b4a5f6cd10311ae3bfc341530`; expires 2027-01-03. This is a feature candidate, not the complete MVP.
+- **RU:** CI #102 полностью прошёл для commit `179a2c0160d5af4813d28d743022aa45dc7ab097`; локальные тесты: **264 passed, 2 skipped**. Сборка проверила DeskDive MCP, рендер Video Agent после упаковки и запуск frozen `Олег.exe`. [Скачать Oleg-Windows-Feature-Candidate #17979896189](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52117277479/artifacts/17979896189). Размер: 644 977 988 байт; GitHub artifact digest: `sha256:a54b867e76b89382202ee5c6fba8107198e6729b4a5f6cd10311ae3bfc341530`; срок хранения до 03.01.2027. Это feature candidate, а не полная MVP-сборка.
