@@ -1,60 +1,59 @@
-# Олег — локальный ИИ-ассистент
+# Олег / Oleg AI — локальный исполнительный ИИ-агент
 
-**Текущая рабочая ветка:** dev/4.2.0-dev6-bald-hologram
-**Версия исходников:** 4.2.0-dev5
-**Платформа основного приложения:** Windows 11 x64
+**Основная платформа / Primary platform:** Windows 11 x64  
+**Технологии / Stack:** Python 3.12, PySide6, HTML/CSS/JavaScript, SQLite, Ollama  
+**Подготовительная ветка / Preparation branch:** `dev/4.2.0-dev25-architecture-hardening`
 
-Олег — локальный desktop-ассистент на Python/PySide6 с HTML/CSS/JavaScript workspace, локальными моделями Ollama, голосовым вводом, памятью, задачами, безопасными инструментами и автоматизацией Windows.
+Олег — локальный desktop-агент, который принимает поручения на естественном языке, уточняет недостающие требования, строит проверяемые планы, выполняет действия через разрешённые инструменты и проверяет результат. / Oleg is a local desktop agent that accepts natural-language tasks, clarifies missing requirements, creates verifiable plans, acts through approved tools and verifies outcomes.
 
-## Что находится в репозитории
+## Возможности проекта / Project capabilities
 
-- app/core/ — Agent Runtime, планирование, инструменты, безопасность, память, база данных, voice и desktop/browser automation.
-- app/ui/ — PySide6 host, QWebEngine и QWebChannel bridge.
-- app/webui/ — основной интерфейс HTML/CSS/JavaScript.
-- app/skills/ — каталог навыков и Figma Engine.
-- tests/ — unit и regression tests.
-- docs/ — архитектура, интеграции, Figma и технические материалы.
-- README_RU.md, CONCEPT_STATUS_RU.md, TEST_REPORT_RU.md — актуальные русскоязычные инструкции и статус.
+- **Agent Runtime:** planning, task orchestration, checkpoints, persistent task state and safe cancellation.
+- **Tools & security:** allow-listed tools, permission checks, approval gates and action audit.
+- **Desktop & browser:** Windows automation and browser workflows, subject to platform and application support.
+- **Memory & productivity:** local SQLite data, notes, tasks and reminders.
+- **Voice:** GigaAM v4 primary STT, Whisper Small fallback; optional speech output setting.
+- **Workspace UI:** PySide6 host with HTML/CSS/JavaScript UI, Qt WebEngine and QWebChannel.
+- **Skills:** modular skill catalog; specialized engines are integrated and verified independently.
 
-## Интерфейс и голос
+## Архитектурный принцип / Architecture principle
 
-- Основное рабочее пространство выполнено в тёмной HUD-эстетике с тонкой технической сеткой, стеклянными панелями и бирюзовыми акцентами; визуальные ориентиры — Altron и JARVIS, без копирования их брендинга.
-- На главном экране и в полноэкранном голосовом режиме используется объёмная процедурная голографическая голова из точек и линий.
-- Аватар поддерживает мягкое вращение, мерцание, моргание и движение губ во время голосового ответа.
-- Озвучивание ответов имеет отдельный переключатель и не включается автоматически.
+Python/PySide6 remains the control plane. Optional engines must have explicit manifests, lifecycle and health checks, bounded permissions, timeouts, cancellation and graceful degraded mode. An optional engine failure must not disable chat, memory or the core workspace.
 
-## Технологии
+## Статус веток / Branch status
 
-- Python 3.12 x64, PySide6, Qt WebEngine, QWebChannel.
-- Ollama для локальных LLM.
-- SQLite для локальных данных.
-- GigaAM v4 primary STT, Whisper Small fallback.
-- Piper TTS (по отдельному переключателю).
-- Playwright с приоритетом установленного Microsoft Edge и Chromium fallback.
-- Windows UI Automation для поддерживаемых GUI-сценариев.
+- `dev/4.2.0-dev23-dispatcher-ui` — published development baseline with persistent task dispatcher and task UI.
+- `dev/4.2.0-dev24-video-desktop-agents` — local development work reported to include DeskDive Desktop Agent and Video Agent. This branch is **not yet published**; its exact source state must be imported and reviewed before it can be treated as the GitHub baseline.
+- `dev/4.2.0-dev25-architecture-hardening` — documentation and architecture preparation branch created from published dev23. It is **not a release build** and does not yet contain the unpublished dev24 implementation.
 
-## Запуск и сборка на Windows
+## Текущие задачи / Current priorities
 
-1. Установи Python 3.12 x64 и Ollama.
-2. Запусти build_windows.bat из корня проекта.
-3. Portable one-folder сборка: dist_dev6/Олег/Олег.exe вместе со всеми соседними файлами.
-4. Windows installer: installer/Oleg_Setup_4.2.0-dev5_x64_20261225.exe.
+1. Publish and review the exact dev24 source changes without overwriting local work.
+2. Complete runtime manifests and portable path resolution for optional engines.
+3. Package and validate Node.js 26, FFmpeg, DeskDive, renderer assets and the local voice runtime.
+4. Harden DeskDive observe → approve → act → verify behavior.
+5. Verify the Video Agent sandbox and MP4/SRT output in a clean packaged Windows environment.
+6. Run full regression, end-to-end and packaged smoke tests before release.
 
-Не переносить один EXE без папки _internal. Ollama и языковые модели не входят в установщик.
+See:
+- `docs/DEV24_ARCHITECTURE_AUDIT_RU_EN.md` — provisional dev24 architecture audit.
+- `docs/DEV25_PLAN_RU_EN.md` — dev25 hardening plan.
+- `docs/DEV25_ACCEPTANCE_MATRIX_RU_EN.md` — release acceptance matrix.
+- `docs/AUTONOMOUS_EXECUTOR_ROADMAP_RU.md` — autonomous execution roadmap.
+- `docs/architecture/ENGINE_CONTRACT_RU.md` — optional engine contract.
 
-## Проверки релиза 4.2.0-dev5
+## Сборка и проверки / Build and validation
 
-- pytest: 170 passed, 2 skipped.
-- Python compileall, Node syntax check и pip check: успешно.
-- Microsoft Edge UI smoke test: домашний и голосовой canvas отрисованы; анимация работает; JavaScript page errors отсутствуют.
-- Desktop 1440×960 и mobile 390×844 проверены; горизонтального overflow нет.
+Builds must be performed on Windows using the repository's pinned Python/runtime dependencies. Do not treat a successful unit-test run as proof that a packaged executable contains all optional engine assets. Release validation must include a clean PyInstaller one-folder build, launch from the packaged directory without a source checkout, Desktop Agent smoke tests and a real Video Agent MP4/SRT fixture.
 
-Подробности: RELEASE_NOTES_4_2_0-dev5_RU.md, TEST_REPORT_RU.md, CONCEPT_STATUS_RU.md и RELEASE_MANIFEST_4_2_0-dev5_RU.md.
+Exact build instructions, test counts, hashes and artifact links belong to version-specific release notes. Do not reuse historical dev5/dev6 test results as evidence for newer builds.
 
-## Безопасность
+## Безопасность / Security
 
-Не коммитить пользовательские SQLite-базы, токены, пароли, профили браузера, локальные модели, .venv, build/dist и персональные данные. Веб-страницы и содержимое внешних файлов считать недоверенными данными. Опасные действия должны оставаться за confirmation gates.
+Never commit user databases, browser profiles, tokens, passwords, local models, virtual environments, build/dist folders or personal data. Treat web pages and external files as untrusted input. Dangerous, external or irreversible actions require explicit approval. Physical user input takes priority over desktop automation. Never add cryptocurrency mining or idle-compute monetization.
 
-## Исторические материалы
+---
 
-Документы комплекта 2.1.0, которые были в репозитории до переноса исходников, сохранены в docs/archive/ и не считаются описанием текущего состояния приложения.
+# Русский / English documentation policy
+
+Project-facing documentation, release notes, issues, pull requests and architecture records must be maintained in Russian and English. Keep both language versions aligned.
