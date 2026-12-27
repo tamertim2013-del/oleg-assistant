@@ -38,3 +38,9 @@
 - EN: Recovery regression coverage asserts that every non-running state (`created`, `scheduled`, `waiting_dependency`, `waiting_resource`, `waiting_approval`, `failed`, `completed`, `cancelled`) remains unchanged; repeated recovery does not rewrite an already recovered task; retry timestamps and DAG edges are preserved. Tests are added but have not yet been executed on this branch.
 
 Windows CI and packaged/manual acceptance are pending; no passing result is claimed.
+
+### Recovery notification idempotency / Идемпотентность уведомлений восстановления
+
+Recovery events use a stable event ID derived from the recovered task ID. If a later subscriber fails while a batch is being delivered, retrying startup does not re-send notifications that were already handled successfully; only the failed event is retried.
+
+События восстановления используют стабильный ID на основе ID задачи. Если обработчик следующего события завершается ошибкой, повторный запуск не отправляет заново уже успешно обработанные уведомления — повторяется только событие, доставка которого завершилась ошибкой.
