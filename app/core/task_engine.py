@@ -90,8 +90,11 @@ class TaskEngine(QObject):
             raise ValueError(
                 "Зависимости можно менять только до начала выполнения задачи."
             )
-        if not self.db.get_agent_task(depends_on_task_id):
+        dependency = self.db.get_agent_task(depends_on_task_id)
+        if not dependency:
             raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
+        if dependency["status"] == "cancelled":
+            raise ValueError("Нельзя добавлять зависимость от отменённой задачи.")
         if depends_on_task_id in self.db.get_task_dependencies(task_id):
             return
         if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
