@@ -50,3 +50,11 @@ This branch combines three independent Draft workstreams into one validation can
 - EN: Workflow filters now include pull requests targeting `dev/**` and pushes to `integration/**`. GitHub created Windows CI run [#187](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163020102), but `test-windows` failed before any steps appeared; the step list is empty and logs are unavailable (404). This is not an evidenced pytest or code failure: the runner/infrastructure cause remains undetermined. Windows CI still needs to execute on a real runner.
 - RU: Повторный запуск для следующего head, run [#190](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163092599), дал тот же результат: `test-windows` failure без шагов и без доступных логов; build пропущен. Повторяемость подтверждает, что пока нет фактического исполнения тестов.
 - EN: A subsequent head triggered run [#190](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/52163092599) with the same result: `test-windows` failed with no steps or accessible logs; build was skipped. The repeated outcome confirms that tests have not actually executed yet.
+
+## Final branch sync / Синхронизация веток
+
+- RU: Интеграционный кандидат синхронизирован с последним DEV29 (ahead 97, behind 0). Исходные PR #16, #17 и #18 также синхронизированы с DEV29; все четыре PR (#16–#19) остаются открытыми Draft и сейчас mergeable=true. Никаких слияний PR не выполнялось.
+- EN: The integration candidate is synchronized with the latest DEV29 (ahead 97, behind 0). Source PRs #16, #17, and #18 are also synchronized with DEV29; all four PRs (#16–#19) remain open Draft and currently report mergeable=true. No pull request has been merged.
+
+- RU: Для PR #16–#19 GitHub создал CI runs #195, #199, #200 и #201. Во всех job `test-windows` отмечен failure до появления шагов; список шагов пуст, журналы недоступны, build job skipped. Ни один запуск не подтверждает фактическое исполнение pytest, compileall или JS syntax check.
+- EN: GitHub created CI runs #195, #199, #200, and #201 for PRs #16–#19. In every run, `test-windows` is marked failure before any steps appear; the step list is empty, logs are unavailable, and the build job is skipped. None of these runs evidences actual pytest, compileall, or JavaScript syntax-check execution.
