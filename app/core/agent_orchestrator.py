@@ -417,6 +417,26 @@ class AgentOrchestrator:
                 self.task_engine.fail_agent_task(task_id, str(exc))
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": str(exc)}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": str(exc)}
+            except Exception as exc:
+                # An unexpected handler/transport exception may happen after an
+                # external side effect. Preserve the running attempt as ambiguous;
+                # never turn this into an ordinary failed step that can be retried.
+                self.task_engine.set_waiting_resource(task_id)
+                self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
+                    "status": "interrupted", "tool": step["tool"],
+                    "error": str(exc), "attempt_id": attempt_id,
+                    "interrupted_at": datetime.now(timezone.utc).isoformat(),
+                    "message": "Инструмент завершился с неожиданной ошибкой. Внешнее действие могло произойти; автоматический повтор запрещён до проверки.",
+                })
+                self._emit("agent_plan.step_interrupted", task_id, {
+                    "step": index, "tool": step["tool"], "error": str(exc),
+                    "reason": "unexpected_dispatch_exception",
+                }, "high")
+                return {
+                    "status": "interrupted", "task_id": task_id,
+                    "interrupted_step": index, "tool": step["tool"],
+                    "message": "Неожиданная ошибка при выполнении инструмента; требуется ручная сверка результата перед повтором.",
+                }
 
             if result.get("status") == "approval_required":
                 if cancel_event is not None and cancel_event.is_set():
