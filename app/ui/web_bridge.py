@@ -50,6 +50,14 @@ class OlegWebBridge(QObject):
     def stopMobileGateway(self) -> None:
         self.main_window.stop_mobile_gateway()
 
+    @Slot(result=str)
+    def getMobileDevices(self) -> str:
+        return self.main_window.list_mobile_devices()
+
+    @Slot(str, result=str)
+    def revokeMobileDevice(self, device_id: str) -> str:
+        return self.main_window.revoke_mobile_device(str(device_id or ""))
+
     @Slot(str)
     def sendMessage(self, text: str) -> None:
         self.main_window.send_message(str(text or "").strip())
