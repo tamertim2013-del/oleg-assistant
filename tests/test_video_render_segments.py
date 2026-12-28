@@ -10,6 +10,7 @@ from app.skills.video_agent.render_segments import (
     project_source_digest,
     read_segment_metadata,
     validate_segment_probe,
+    write_concat_manifest,
     write_segment_metadata,
 )
 
@@ -91,3 +92,24 @@ def test_segment_metadata_is_atomic_and_bound_to_fingerprint(tmp_path):
     with pytest.raises(SegmentArtifactError, match="stale"):
         read_segment_metadata(path, expected_fingerprint="c" * 64)
     assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 1
+
+
+def test_concat_manifest_is_atomic_and_escapes_special_path_characters(tmp_path):
+    segment = tmp_path / "folder with spaces" / "scene'one.mp4"
+    segment.parent.mkdir()
+    segment.write_bytes(b"mp4")
+    manifest = tmp_path / "render_segments" / "concat.txt"
+
+    write_concat_manifest(manifest, [segment])
+
+    contents = manifest.read_text(encoding="utf-8")
+    assert contents == f"file '{segment.resolve().as_posix().replace(chr(39), chr(92) + chr(39))}'\\n"
+    assert not list(manifest.parent.glob("*.tmp"))
+
+
+def test_concat_manifest_rejects_missing_or_unsafe_segments(tmp_path):
+    manifest = tmp_path / "concat.txt"
+    with pytest.raises(SegmentArtifactError, match="At least one"):
+        write_concat_manifest(manifest, [])
+    with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
+        write_concat_manifest(manifest, [tmp_path / "missing.mp4"])
