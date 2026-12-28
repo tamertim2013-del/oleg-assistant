@@ -42,10 +42,10 @@ class SkillRegistry:
                 resolved_dir = directory.resolve(strict=True)
                 if not resolved_dir.is_relative_to(self.skills_dir):
                     raise SkillRegistryError("Каталог skill выходит за пределы skills root.")
-                raw = json.loads(manifest_path.read_text(encoding="utf-8"))
                 resolved_manifest = manifest_path.resolve(strict=True)
                 if not resolved_manifest.is_relative_to(resolved_dir):
                     raise SkillRegistryError("Manifest не может ссылаться за пределы каталога skill.")
+                raw = json.loads(resolved_manifest.read_text(encoding="utf-8"))
                 skill = self._validate_manifest(raw, directory.name)
                 duplicates = [tool for tool in skill["tools"] if tool in self._tool_map]
                 if duplicates:
