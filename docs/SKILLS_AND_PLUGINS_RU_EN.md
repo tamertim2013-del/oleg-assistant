@@ -8,18 +8,19 @@ Skills описывают встроенные возможности Олега
 
 Единый `SkillRegistry` обнаруживает оба типа расширений. Каталоги:
 - `app/skills/` — встроенные навыки, поставляемые вместе с приложением;
+- `%LOCALAPPDATA%/OlegAssistant/skills/` — пользовательские declarative skill manifests;
 - `%LOCALAPPDATA%/OlegAssistant/plugins/` — пользовательские plugin manifests.
 
 ### Реализовано в Skills & Plugins Management
 
-- Обнаружение и валидация встроенных Skills и пользовательских Plugins.
+- Обнаружение и валидация встроенных Skills, пользовательских Skills и Plugins.
 - Список, версия, описание, provider, список связанных инструментов, декларативные permissions, источник и состояние включения.
 - Включение/отключение встроенных Skills и установленных Plugins с сохранением состояния в SQLite settings.
 - Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым.
 - Обновление manifest пользовательского Skill или Plugin; после обновления расширение снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
 - Удаление пользовательских Skills и Plugins. Встроенные Skills удалить нельзя.
 - Обновление каталога и обработка ошибок обнаружения.
-- Plugin может ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
+- Пользовательские Skills и Plugins могут ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
 - Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
 - Manifest — только данные. `entrypoint` не импортируется и не исполняется; установка не загружает Python/JS-код и не выполняет post-install scripts.
 - Удаление и обновление отказываются затрагивать каталоги с дополнительными файлами, которые менеджер не создавал.
@@ -28,8 +29,8 @@ Skills описывают встроенные возможности Олега
 
 - Permissions в manifest — декларация запрашиваемых capabilities, а не самостоятельная выдача доступа.
 - SecurityManager продолжает проверять каждый вызов инструмента, включая approval gates, аудит и правила риска.
-- Plugin не может зарегистрировать новый tool, изменить Core allow-list или обойти SecurityManager.
-- Plugin должен привязываться только к существующим инструментам, не принадлежащим другому расширению.
+- Пользовательский Skill или Plugin не может зарегистрировать новый tool, изменить Core allow-list или обойти SecurityManager.
+- Пользовательское расширение должно привязываться только к существующим инструментам, не принадлежащим другому расширению.
 - Пользовательские manifests хранятся отдельно от каталога приложения (`%LOCALAPPDATA%/OlegAssistant/skills/` и `%LOCALAPPDATA%/OlegAssistant/plugins/`); установка и обновление не меняют исходники приложения.
 
 ### Что сознательно не входит в эту безопасную версию
@@ -38,7 +39,7 @@ Skills описывают встроенные возможности Олега
 - Marketplace, подписи издателей и автоматические сетевые обновления каталога.
 - Изолированные процессы/контейнеры для сторонних workers.
 - UI-конструктор сложных многошаговых skill chains. Для задач с зависимостями уже используется Agent Task/Plan engine; отдельное связывание таких планов с версиями Skills — следующий этап.
-- Реальные сторонние интеграции, для которых ещё нет Core tool adapter: сначала требуется адаптер/worker и тесты, затем plugin manifest может объявить его инструменты.
+- Реальные сторонние интеграции, для которых ещё нет Core tool adapter: сначала требуется адаптер/worker и тесты, затем skill/plugin manifest может объявить его инструменты.
 
 ### Проверки и приёмка
 
@@ -52,18 +53,19 @@ Skills describe Oleg's built-in capabilities and bind them to Core tools. Plugin
 
 A single `SkillRegistry` discovers both extension types:
 - `app/skills/` — built-in skills shipped with the application;
+- `%LOCALAPPDATA%/OlegAssistant/skills/` — user-installed declarative skill manifests;
 - `%LOCALAPPDATA%/OlegAssistant/plugins/` — user-installed plugin manifests.
 
 ### Implemented in Skills & Plugins Management
 
-- Discovery and validation of built-in Skills and user Plugins.
+- Discovery and validation of built-in Skills, user-installed Skills and Plugins.
 - Listing version, description, provider, mapped tools, declared permissions, origin and enabled state.
 - Enable/disable built-in Skills and installed Plugins with state persisted in SQLite settings.
 - Install a plugin from a JSON manifest through the UI; every new plugin starts disabled.
 - Update an installed plugin manifest; after update it is disabled again so the user can re-review tools and permissions.
 - Uninstall user-installed plugins; built-in extensions cannot be removed.
 - Refresh the catalog and surface discovery errors.
-- Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
+- User Skills and Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
 - A disabled extension blocks all its mapped tool calls before Security Manager authorization.
 - Manifests are data only. `entrypoint` is never imported or executed; installation does not load Python/JS code or run post-install scripts.
 - Update/uninstall refuse to touch extension directories containing unmanaged extra files.
@@ -72,8 +74,8 @@ A single `SkillRegistry` discovers both extension types:
 
 - Manifest permissions declare requested capabilities; they do not grant access.
 - SecurityManager remains authoritative for every tool call, including approval gates, audit and risk rules.
-- A plugin cannot register a new tool, modify the Core allow-list or bypass SecurityManager.
-- Plugins can bind only existing tools not already owned by another extension.
+- A user Skill or Plugin cannot register a new tool, modify the Core allow-list or bypass SecurityManager.
+- User extensions can bind only existing tools not already owned by another extension.
 - User manifests are stored outside the application package (`%LOCALAPPDATA%/OlegAssistant/skills/` and `%LOCALAPPDATA%/OlegAssistant/plugins/`); install/update does not modify application source files.
 
 ### Explicitly out of scope for this safe version
@@ -82,8 +84,8 @@ A single `SkillRegistry` discovers both extension types:
 - Marketplace, publisher signatures and automatic network catalog updates.
 - Isolated processes/containers for third-party workers.
 - A visual builder for complex multi-step skill chains. Agent Task/Plan already handles dependent task steps; binding reusable plans to versioned Skills is a follow-up.
-- External integrations without a Core tool adapter. An adapter/worker and tests must exist before a plugin manifest can expose its tools.
+- External integrations without a Core tool adapter. An adapter/worker and tests must exist before a Skill or Plugin manifest can expose its tools.
 
 ### Verification and acceptance
 
-The PR adds tests for discovery, unknown permissions, tool ownership conflicts, installation, default-disabled behavior, allow-list validation, persisted enablement, update-and-disable behavior, uninstall, built-in protection, unmanaged-file protection and plugin-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
+The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, unmanaged-file protection and user-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
