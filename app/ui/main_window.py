@@ -1646,6 +1646,35 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Не удалось обновить plugin", str(exc))
         self._refresh_workspace_data()
 
+    def run_skill_from_ui(self, name: str) -> None:
+        try:
+            extension = next(
+                (item for item in self.tool_registry.skill_registry.list_extensions()["extensions"]
+                 if item["name"] == name and item["kind"] == "skill"),
+                None,
+            )
+            if extension is None:
+                raise ValueError("Skill не найден.")
+            if not self.tool_registry.skill_registry.is_enabled(name):
+                raise ValueError("Сначала включи skill и проверь его capabilities.")
+            steps = extension.get("steps") or []
+            if not steps:
+                raise ValueError("У этого skill пока нет настроенной цепочки шагов.")
+            task_id = self.agent_orchestrator.create_plan(
+                title=f"Skill {name} · v{extension['version']}",
+                goal=f"Выполнить декларативную цепочку skill «{name}»: {extension['description']}",
+                steps=steps,
+                priority="normal",
+            )
+            queued = self.agent_orchestrator.dispatcher.enqueue(task_id)
+            self.web_bridge.toastRequested.emit(
+                "Цепочка skill добавлена в очередь",
+                f"{name} · задача {task_id} · {queued.get('status', 'queued')}",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить skill", str(exc))
+        self._refresh_workspace_data()
+
     def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
         try:
             result = self.tool_registry.skill_registry.set_enabled(name, enabled)
