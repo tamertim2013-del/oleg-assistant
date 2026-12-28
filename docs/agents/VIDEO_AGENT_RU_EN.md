@@ -181,3 +181,22 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Added tests for tolerance handling, review warnings and path containment.
 
 **Ограничения / Limitations:** duration-only QA is not waveform/lip-sync validation; no automatic retiming, TTS provider, MP4 render or Windows acceptance is included. Tests are authored but have not been executed.
+
+
+## Implementation log — 2026-12-28 (local Ollama planner adapter)
+
+**RU — Добавлено в исходный код (не запускалось):**
+- Подключён адаптер `OllamaScenarioPlanner` к уже существующему `app.core.ollama_client.OllamaClient`.
+- Адаптер выполняет анализ темы и отдельный запрос на генерацию трёх сценариев с раскадровкой; сцены преобразуются в существующие типизированные модели `TopicAnalysis`, `ScenarioOption`, `SceneSpec`.
+- Сохраняются локальная обработка через Ollama, запрет reasoning-режима по умолчанию и строгая проверка обязательных полей, длительностей, переходов и разнообразия вариантов.
+- Добавлены unit-тесты с подменным клиентом: проверка полного цикла планирования, пустого ответа и некорректного перехода.
+- Адаптер экспортирован из пакета Video Agent.
+
+**EN — Added in source (not executed):**
+- Added `OllamaScenarioPlanner`, backed by Oleg's existing `app.core.ollama_client.OllamaClient`.
+- It performs topic analysis and a separate request for three storyboard alternatives, converting responses into the typed `TopicAnalysis`, `ScenarioOption` and `SceneSpec` models.
+- Processing stays local through Ollama; reasoning is disabled by default, and required fields, scene durations, transitions and scenario diversity are validated.
+- Added mock-client unit tests for the planning flow, empty responses and invalid transitions.
+- Exported the adapter from the Video Agent package.
+
+**Ограничения / Limitations:** this is a provider adapter, not proof that a suitable model is installed or that inference works on the user's PC. Prompt quality, JSON reliability and long-storyboard behavior still require execution against the actual local model. Tests are authored, not run.
