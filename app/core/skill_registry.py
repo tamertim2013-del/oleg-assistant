@@ -110,6 +110,8 @@ class SkillRegistry:
                     resolved_manifest = manifest_path.resolve(strict=True)
                     if not resolved_manifest.is_relative_to(resolved_dir):
                         raise SkillRegistryError("Manifest не может ссылаться за пределы каталога расширения.")
+                    if resolved_manifest.stat().st_size > 32_000:
+                        raise SkillRegistryError("Manifest не должен превышать 32 КБ.")
                     raw = json.loads(resolved_manifest.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
                     extension = self._validate_manifest(raw, directory.name, default_kind)
                     if not builtin and extension["entrypoint"] != "declarative":
