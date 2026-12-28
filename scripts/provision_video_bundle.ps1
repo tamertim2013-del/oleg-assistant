@@ -197,6 +197,9 @@ else {
         'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];',
         'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";',
         "const qualityLevels = {",
+        'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        "t: (firstFrame + i) / film.fps",
+        'outFile(dir, "render_segments", segmentId + ".mp4")',
         "...codecArgs",
         "...filterArgs"
     )
