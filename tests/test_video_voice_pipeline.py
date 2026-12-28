@@ -125,10 +125,31 @@ def test_build_voice_rejects_say_rules_that_change_word_count(tmp_path: Path, fa
 
 def test_build_voice_without_narration_does_not_require_models(tmp_path: Path):
     project = make_project(tmp_path, lines=[])
+    audio_dir = project / "audio"
+    audio_dir.mkdir()
+    (audio_dir / "voice.wav").write_bytes(b"stale narration")
+    (audio_dir / "words.json").write_text('{"words":[{"w":"stale"}]}', encoding="utf-8")
     result = build_voice(project, tmp_path / "missing-models")
     assert result["success"] is True
     assert result["voice"] is None
     assert result["words"] == 0
+    assert not (audio_dir / "voice.wav").exists()
+    assert not (audio_dir / "words.json").exists()
+
+
+def test_build_voice_without_narration_fails_closed_on_symlinked_audio_artifact(tmp_path: Path):
+    project = make_project(tmp_path, lines=[])
+    audio_dir = project / "audio"
+    audio_dir.mkdir()
+    outside = tmp_path / "outside-voice.wav"
+    outside.write_bytes(b"keep")
+    try:
+        (audio_dir / "voice.wav").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("file symlinks are unavailable on this platform")
+    with pytest.raises(VoicePipelineError, match="не может быть символической ссылкой"):
+        build_voice(project, tmp_path / "missing-models")
+    assert outside.read_bytes() == b"keep"
 
 
 def test_build_voice_rejects_invalid_say_rule_shape(tmp_path: Path, fake_voice_runtime: Path):
