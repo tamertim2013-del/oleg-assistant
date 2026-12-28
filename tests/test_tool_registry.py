@@ -562,3 +562,26 @@ def test_figma_document_mutations_require_one_time_approval_policy():
 
     for name in ("figma_create_frame", "figma_create_text", "figma_create_rectangle"):
         assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
+
+
+def test_google_workspace_tools_are_registered_with_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "google_workspace_status", "google_workspace_connect",
+        "google_calendar_list_events", "google_calendar_create_event",
+        "gmail_search_messages", "gmail_create_draft",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["google_calendar_create_event"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["gmail_create_draft"]["risk"] == "dangerous"
+
+
+def test_google_workspace_status_does_not_start_oauth_flow(tmp_path, monkeypatch):
+    _db, tools = make_tools(tmp_path)
+    monkeypatch.setattr(tools.google_workspace_auth, "status", lambda: {"connected": False})
+    result = tools.execute("google_workspace_status", {}, correlation_id="workspace-status", call_index=1)
+    assert result == {"connected": False}
