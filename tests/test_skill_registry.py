@@ -88,6 +88,40 @@ def test_skill_registry_rejects_duplicate_tool_ownership(tmp_path):
     assert registry.list_skills()["count"] < 2
 
 
+def test_user_skill_install_update_and_uninstall_lifecycle(tmp_path):
+    builtin_skills = tmp_path / "builtin_skills"
+    builtin_skills.mkdir()
+    user_skills = tmp_path / "user_skills"
+    settings = Settings()
+    registry = SkillRegistry(
+        builtin_skills, settings, plugins_dir=tmp_path / "plugins",
+        user_skills_dir=user_skills,
+    )
+    registry.set_available_tools({"sample_run", "second_run"})
+
+    installed = registry.install_skill(manifest("custom_skill"))
+    assert installed == {"success": True, "name": "custom_skill", "enabled": False}
+    assert registry.skill_for_tool("sample_run") == "custom_skill"
+    assert registry.is_enabled("custom_skill") is False
+    assert registry.list_skills()["skills"][0]["origin"] == "user"
+
+    registry.set_enabled("custom_skill", True)
+    updated = registry.update_skill(
+        "custom_skill",
+        manifest("custom_skill", version="2.0.0", tools=["second_run"]),
+    )
+    assert updated == {
+        "success": True, "name": "custom_skill", "version": "2.0.0", "enabled": False
+    }
+    assert registry.skill_for_tool("sample_run") is None
+    assert registry.skill_for_tool("second_run") == "custom_skill"
+    assert registry.is_enabled("custom_skill") is False
+
+    removed = registry.uninstall_skill("custom_skill")
+    assert removed == {"success": True, "name": "custom_skill", "removed": True}
+    assert registry.skill_for_tool("second_run") is None
+
+
 def test_plugin_install_is_disabled_by_default_and_maps_existing_tool(tmp_path):
     skills = tmp_path / "skills"
     skills.mkdir()
