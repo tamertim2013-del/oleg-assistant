@@ -638,3 +638,43 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
     assert len(actual_names) == len(set(actual_names)) == 72
     assert actual_names == expected_names
     assert actual == expected
+
+
+def test_every_registered_tool_has_an_explicit_dispatch_branch():
+    import ast
+    from pathlib import Path
+
+    source_path = Path(__file__).parents[1] / "app" / "core" / "tool_registry.py"
+    module = ast.parse(source_path.read_text(encoding="utf-8"))
+    registry_class = next(
+        node for node in module.body
+        if isinstance(node, ast.ClassDef) and node.name == "ToolRegistry"
+    )
+    execute_method = next(
+        node for node in registry_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "execute"
+    )
+
+    dispatched_names = set()
+    for node in ast.walk(execute_method):
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+            continue
+        comparison = node.test
+        if not isinstance(comparison.left, ast.Name) or comparison.left.id != "name":
+            continue
+        if len(comparison.ops) != 1 or len(comparison.comparators) != 1:
+            continue
+        comparator = comparison.comparators[0]
+        if isinstance(comparison.ops[0], ast.Eq) and isinstance(comparator, ast.Constant):
+            if isinstance(comparator.value, str):
+                dispatched_names.add(comparator.value)
+        elif isinstance(comparison.ops[0], ast.In) and isinstance(comparator, ast.Set):
+            dispatched_names.update(
+                item.value for item in comparator.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            )
+
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    schemas = json.loads(fixture_path.read_text(encoding="utf-8"))
+    registered_names = {item["function"]["name"] for item in schemas}
+    assert dispatched_names == registered_names
