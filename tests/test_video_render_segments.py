@@ -8,6 +8,7 @@ from app.skills.video_agent.render_segments import (
     SegmentArtifactError,
     build_segment_fingerprint,
     project_source_digest,
+    renderer_source_digest,
     read_segment_metadata,
     validate_segment_probe,
     write_concat_manifest,
@@ -113,3 +114,18 @@ def test_concat_manifest_rejects_missing_or_unsafe_segments(tmp_path):
         write_concat_manifest(manifest, [])
     with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
         write_concat_manifest(manifest, [tmp_path / "missing.mp4"])
+
+
+def test_renderer_digest_tracks_exact_source_bundle_and_rejects_missing_files(tmp_path):
+    renderer = tmp_path / "renderer"
+    renderer.mkdir()
+    (renderer / "film.mjs").write_text("frame A", encoding="utf-8")
+    (renderer / "host.mjs").write_text("worker A", encoding="utf-8")
+    first = renderer_source_digest(renderer, ("film.mjs", "host.mjs"))
+    assert renderer_source_digest(renderer, ("film.mjs", "host.mjs")) == first
+
+    (renderer / "host.mjs").write_text("worker B", encoding="utf-8")
+    assert renderer_source_digest(renderer, ("film.mjs", "host.mjs")) != first
+
+    with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
+        renderer_source_digest(renderer, ("film.mjs", "score.mjs"))
