@@ -69,15 +69,11 @@ def make_run_window(extension, enabled=True):
     dispatcher = SimpleNamespace(
         enqueue=lambda task_id: {"task_id": task_id, "status": "queued"}
     )
-    orchestrator = SimpleNamespace(
-        create_plan=lambda **kwargs: calls.setdefault("plan", kwargs) or "task-2",
-        dispatcher=dispatcher,
-    )
-    # Avoid the truthy dict returned by setdefault being mistaken for a task ID.
     def create_plan(**kwargs):
         calls["plan"] = kwargs
         return "task-2"
-    orchestrator.create_plan = create_plan
+
+    orchestrator = SimpleNamespace(create_plan=create_plan, dispatcher=dispatcher)
     db = SimpleNamespace(
         merge_agent_task_payload=lambda task_id, payload: calls.setdefault("payload", (task_id, payload))
     )
