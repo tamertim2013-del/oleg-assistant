@@ -94,6 +94,8 @@ def main() -> int:
     poster_path = Path(result["poster_path"]) if result.get("poster_path") else None
     if not video_path.is_file() or video_path.stat().st_size < 2048:
         raise SystemExit("The final MP4 is missing or unexpectedly small.")
+    if not poster_path or not poster_path.is_file():
+        raise SystemExit("The final render did not produce its poster image.")
     if result.get("resolution") != "1280x720":
         raise SystemExit(f"Unexpected video resolution: {result.get('resolution')!r}")
     if not 4.5 <= float(result.get("duration_seconds") or 0) <= 5.5:
