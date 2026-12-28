@@ -1185,6 +1185,40 @@ class Database:
                         unlocked.append(dependent_id)
             return "completed", unlocked
 
+    def cancel_agent_task_if_unreferenced(self, task_id: str) -> str:
+        """Atomically cancel a task only when no active dependent references it."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing"
+            allowed = {
+                "created", "scheduled", "running", "waiting_resource",
+                "waiting_approval", "waiting_dependency", "failed",
+            }
+            if task["status"] not in allowed:
+                return f"invalid_state:{task['status']}"
+            dependents = conn.execute(
+                """SELECT 1 FROM task_dependencies d
+                   JOIN agent_tasks t ON t.id=d.task_id
+                   WHERE d.depends_on_task_id=?
+                     AND t.status NOT IN ('completed','cancelled')
+                   LIMIT 1""",
+                (task_id,),
+            ).fetchone()
+            if dependents:
+                return "has_active_dependents"
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='cancelled', updated_at=?, next_retry_at=NULL
+                   WHERE id=? AND status=?""",
+                (now, task_id, task["status"]),
+            )
+            return "cancelled" if cursor.rowcount == 1 else "invalid_state:changed"
+
     def update_agent_task(
         self, task_id: str, status: str, *, error_message: str | None = None,
         next_retry_at: str | None = None, increment_retry: bool = False,
