@@ -1412,6 +1412,25 @@
       });
     }
 
+    const projectHost = $('videoProjectsList');
+    projectHost.replaceChildren();
+    const savedProjects = Array.isArray(state.video.projects) ? state.video.projects : [];
+    if (!savedProjects.length) {
+      projectHost.appendChild(el('div', 'empty-state-card', 'Сохранённых проектов пока нет или список ещё не обновлялся.'));
+    } else {
+      savedProjects.forEach(project => {
+        const row = el('div', 'video-project-item' + (project.rendered ? ' is-rendered' : ''));
+        const info = el('div');
+        info.appendChild(el('strong', '', project.project_id));
+        info.appendChild(el('small', '', (project.rendered ? 'MP4 готов' : 'Рендер не завершён') + ' · ' + (project.updated_at || 'дата неизвестна')));
+        const open = el('button', 'secondary-action', 'Открыть');
+        open.type = 'button';
+        open.addEventListener('click', () => state.bridge?.openVideoProject(project.project_id));
+        row.append(info, open);
+        projectHost.appendChild(row);
+      });
+    }
+
     const runtime = state.video.runtime || {};
     const checks = runtime.checks || {};
     const labels = {
@@ -1537,6 +1556,7 @@
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('videoRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoAgent());
+    $('videoProjectRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoProjects());
     $('videoPlanBtn')?.addEventListener('click', () => {
       const topic = $('videoTopic').value.trim();
       if (!topic) { showToast('Укажи тему ролика', 'Сценарному агенту нужна хотя бы одна тема.'); return; }
