@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import secrets
+import socket
+import ssl
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+
+class MobileGatewayError(RuntimeError):
+    """Raised when the optional mobile gateway cannot be started safely."""
+
+
+class MobileGateway:
+    """Opt-in, TLS-only LAN API for the Android companion.
+
+    The mobile surface is deliberately narrow: pairing, conversation metadata,
+    conversation history and chat messages. It never exposes arbitrary tools,
+    file paths, shell commands, approvals or raw database access.
+    """
+
+    PAIRING_TTL_SECONDS = 300
+    MAX_PAIRING_ATTEMPTS = 5
+    MAX_MESSAGE_LENGTH = 12_000
+
+    def __init__(self, database: Any, agent_runtime: Any, model_name: str) -> None:
+        self.db = database
+        self.agent_runtime = agent_runtime
+        self.model_name = str(model_name or "").strip()
+        if not self.model_name:
+            raise ValueError("Для мобильного шлюза необходимо указать активную модель.")
+        self._pairing_code: str | None = None
+        self._pairing_expires_at: datetime | None = None
+        self._pairing_attempts: dict[str, int] = {}
+        self._pairing_lock = threading.Lock()
+        self._conversation_locks: dict[str, threading.Lock] = {}
+        self._conversation_locks_guard = threading.Lock()
+        self._init_schema()
+
+    def _init_schema(self) -> None:
+        with self.db.connection() as conn:
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS mobile_devices (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    revoked_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS mobile_request_dedup (
+                    device_id TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    response TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (device_id, request_id),
+                    FOREIGN KEY(device_id) REFERENCES mobile_devices(id) ON DELETE CASCADE
+                );
+            """)
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    @staticmethod
+    def certificate_fingerprint(certificate_path: str | Path) -> str:
+        """Return SHA-256 of the DER certificate, formatted for QR pairing."""
+        pem = Path(certificate_path).read_text(encoding="ascii")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+        return hashlib.sha256(der).hexdigest()
+
+    def issue_pairing_code(self) -> dict[str, Any]:
+        with self._pairing_lock:
+            self._pairing_code = f"{secrets.randbelow(100_000_000):08d}"
+            self._pairing_expires_at = self._now() + timedelta(seconds=self.PAIRING_TTL_SECONDS)
+            self._pairing_attempts.clear()
+            return {
+                "code": self._pairing_code,
+                "expires_at": self._pairing_expires_at.isoformat(),
+                "expires_in_seconds": self.PAIRING_TTL_SECONDS,
+            }
+
+    def _pair(self, code: str, device_name: str, source_ip: str) -> dict[str, str]:
+        name = " ".join(str(device_name or "").split())[:48]
+        if not name:
+            raise ValueError("Укажи название устройства.")
+        with self._pairing_lock:
+            attempts = self._pairing_attempts.get(source_ip, 0)
+            if attempts >= self.MAX_PAIRING_ATTEMPTS:
+                raise PermissionError("Слишком много попыток сопряжения. Создай новый код на компьютере.")
+            expected = self._pairing_code or ""
+            expires = self._pairing_expires_at
+            valid = bool(
+                expected and expires and self._now() < expires
+                and isinstance(code, str) and hmac.compare_digest(code, expected)
+            )
+            if not valid:
+                self._pairing_attempts[source_ip] = attempts + 1
+                raise PermissionError("Код сопряжения неверен или истёк.")
+            self._pairing_code = None
+            self._pairing_expires_at = None
+
+        device_id = str(uuid4())
+        token = secrets.token_urlsafe(32)
+        now = self._now().isoformat()
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self.db.connection() as conn:
+            conn.execute(
+                "INSERT INTO mobile_devices(id,name,token_hash,created_at,last_seen_at,revoked_at) "
+                "VALUES(?,?,?,?,?,NULL)",
+                (device_id, name, token_hash, now, now),
+            )
+        return {"device_id": device_id, "device_name": name, "access_token": token}
+
+    def _authenticate(self, authorization: str | None) -> dict[str, str]:
+        if not authorization or not authorization.startswith("Bearer "):
+            raise PermissionError("Требуется авторизация устройства.")
+        token = authorization[7:].strip()
+        if len(token) < 32 or len(token) > 256:
+            raise PermissionError("Недействительный токен устройства.")
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,name,token_hash FROM mobile_devices WHERE revoked_at IS NULL"
+            ).fetchall()
+            for row in rows:
+                if hmac.compare_digest(str(row["token_hash"]), token_hash):
+                    conn.execute(
+                        "UPDATE mobile_devices SET last_seen_at=? WHERE id=?",
+                        (self._now().isoformat(), row["id"]),
+                    )
+                    return {"id": str(row["id"]), "name": str(row["name"])}
+        raise PermissionError("Устройство не авторизовано или доступ отозван.")
+
+    def _conversation_lock(self, conversation_id: str) -> threading.Lock:
+        with self._conversation_locks_guard:
+            return self._conversation_locks.setdefault(conversation_id, threading.Lock())
+
+    def _conversation_exists(self, conversation_id: str) -> bool:
+        with self.db.connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM conversations WHERE id=?", (conversation_id,)
+            ).fetchone() is not None
+
+    def create_app(self):
+        try:
+            from fastapi import FastAPI, Header, HTTPException, Request
+            from pydantic import BaseModel, Field
+        except ImportError as exc:
+            raise MobileGatewayError(
+                "Для мобильного шлюза установи зависимости: pip install -e '.[mobile]'."
+            ) from exc
+
+        gateway = self
+        app = FastAPI(
+            title="Oleg Mobile Gateway",
+            version="1.0.0",
+            docs_url=None,
+            redoc_url=None,
+            openapi_url=None,
+        )
+
+        class PairRequest(BaseModel):
+            code: str = Field(min_length=8, max_length=8, pattern=r"^[0-9]{8}$")
+            device_name: str = Field(min_length=1, max_length=48)
+
+        class ConversationCreate(BaseModel):
+            title: str = Field(default="Мобильный диалог", max_length=44)
+
+        class MessageRequest(BaseModel):
+            conversation_id: str = Field(min_length=36, max_length=36)
+            request_id: str = Field(min_length=16, max_length=64)
+            text: str = Field(min_length=1, max_length=MobileGateway.MAX_MESSAGE_LENGTH)
+
+        def require_device(authorization: str | None):
+            try:
+                return gateway._authenticate(authorization)
+            except PermissionError as exc:
+                raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+        @app.get("/v1/status")
+        def status():
+            return {"service": "oleg-mobile-gateway", "version": "1.0.0", "pairing_required": True}
+
+        @app.post("/v1/pair")
+        def pair(payload: PairRequest, request: Request):
+            source_ip = request.client.host if request.client else "unknown"
+            try:
+                ipaddress.ip_address(source_ip)
+                return gateway._pair(payload.code, payload.device_name, source_ip)
+            except PermissionError as exc:
+                raise HTTPException(status_code=429 if "много попыток" in str(exc) else 401,
+                                    detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        @app.get("/v1/devices")
+        def devices(authorization: str | None = Header(default=None)):
+            device = require_device(authorization)
+            with gateway.db.connection() as conn:
+                rows = conn.execute(
+                    "SELECT id,name,created_at,last_seen_at FROM mobile_devices "
+                    "WHERE revoked_at IS NULL ORDER BY created_at DESC"
+                ).fetchall()
+            return {"current_device_id": device["id"], "devices": [dict(row) for row in rows]}
+
+        @app.delete("/v1/devices/me")
+        def revoke_self(authorization: str | None = Header(default=None)):
+            device = require_device(authorization)
+            with gateway.db.connection() as conn:
+                conn.execute(
+                    "UPDATE mobile_devices SET revoked_at=? WHERE id=?",
+                    (gateway._now().isoformat(), device["id"]),
+                )
+            return {"revoked": True}
+
+        @app.get("/v1/conversations")
+        def conversations(authorization: str | None = Header(default=None)):
+            require_device(authorization)
+            return {"conversations": gateway.db.list_conversations(limit=50)}
+
+        @app.post("/v1/conversations")
+        def create_conversation(payload: ConversationCreate,
+                                authorization: str | None = Header(default=None)):
+            require_device(authorization)
+            title = " ".join(payload.title.split()) or "Мобильный диалог"
+            conversation_id = gateway.db.create_conversation(title[:44])
+            return {"id": conversation_id, "title": title[:44]}
+
+        @app.get("/v1/conversations/{conversation_id}/messages")
+        def messages(conversation_id: str, authorization: str | None = Header(default=None)):
+            require_device(authorization)
+            if not gateway._conversation_exists(conversation_id):
+                raise HTTPException(status_code=404, detail="Диалог не найден.")
+            return {"conversation_id": conversation_id,
+                    "messages": gateway.db.get_messages(conversation_id, limit=100)}
+
+        @app.post("/v1/messages")
+        def send_message(payload: MessageRequest,
+                         authorization: str | None = Header(default=None)):
+            device = require_device(authorization)
+            text = payload.text.strip()
+            if not text:
+                raise HTTPException(status_code=422, detail="Сообщение пустое.")
+            lock = gateway._conversation_lock(payload.conversation_id)
+            if not lock.acquire(blocking=False):
+                raise HTTPException(status_code=409, detail="В этом диалоге уже обрабатывается запрос.")
+            try:
+                if not gateway._conversation_exists(payload.conversation_id):
+                    raise HTTPException(status_code=404, detail="Диалог не найден.")
+                with gateway.db.connection() as conn:
+                    prior = conn.execute(
+                        "SELECT response FROM mobile_request_dedup WHERE device_id=? AND request_id=?",
+                        (device["id"], payload.request_id),
+                    ).fetchone()
+                if prior:
+                    return {"conversation_id": payload.conversation_id,
+                            "response": str(prior["response"]), "replayed": True}
+
+                gateway.db.add_message(payload.conversation_id, "user", text)
+                gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
+                history = gateway.db.get_messages(payload.conversation_id, limit=8)
+                system_prompt = gateway.agent_runtime.build_system_prompt(text)
+                answer = gateway.agent_runtime.run(
+                    gateway.model_name,
+                    [{"role": "system", "content": system_prompt}] + history,
+                    conversation_id=payload.conversation_id,
+                )
+                gateway.db.add_message(payload.conversation_id, "assistant", answer)
+                with gateway.db.connection() as conn:
+                    conn.execute(
+                        "INSERT INTO mobile_request_dedup(device_id,request_id,conversation_id,response) "
+                        "VALUES(?,?,?,?,?)",
+                        (device["id"], payload.request_id, payload.conversation_id,
+                         json.dumps(answer, ensure_ascii=False), gateway._now().isoformat()),
+                    )
+                return {"conversation_id": payload.conversation_id,
+                        "response": answer, "replayed": False}
+            finally:
+                lock.release()
+
+        return app
+
+    @staticmethod
+    def create_tls_context(certificate_path: str | Path, private_key_path: str | Path) -> ssl.SSLContext:
+        cert = Path(certificate_path)
+        key = Path(private_key_path)
+        if not cert.is_file() or not key.is_file():
+            raise MobileGatewayError("Не найдены TLS-сертификат и приватный ключ.")
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            context.load_cert_chain(str(cert), str(key))
+        except (OSError, ssl.SSLError) as exc:
+            raise MobileGatewayError(f"Не удалось загрузить TLS-сертификат: {exc}") from exc
+        return context
+
+    def pairing_payload(self, base_url: str, certificate_path: str | Path) -> dict[str, str]:
+        if not base_url.startswith("https://"):
+            raise MobileGatewayError("Сопряжение разрешено только по HTTPS.")
+        issued = self.issue_pairing_code()
+        return {
+            "base_url": base_url.rstrip("/"),
+            "certificate_sha256": self.certificate_fingerprint(certificate_path),
+            "pairing_code": issued["code"],
+            "expires_at": issued["expires_at"],
+        }
