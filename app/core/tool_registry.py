@@ -3,7 +3,10 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import math
 import operator
+from pathlib import Path
+import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
 
@@ -15,10 +18,14 @@ from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
+from app.core.skill_registry import SkillRegistry, SkillRegistryError
+from app.skills import __path__ as skills_package_path
+from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
 from app.skills.video_agent.engine import VideoEngineError
 from app.skills.figma.engine import FigmaEngine, FigmaEngineError
+from app.skills.photoshop.engine import PhotoshopEngine, PhotoshopEngineError
 if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
 
@@ -50,6 +57,13 @@ class ToolRegistry:
         if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
             self.video_engine.set_workspace_dir(self.security.workspace_dir)
         self.figma = FigmaEngine()
+        self.photoshop = PhotoshopEngine(self.security.workspace_dir)
+        self.google_workspace_auth = GoogleWorkspaceAuth(get_data_dir())
+        skills_root = Path(next(iter(skills_package_path)))
+        if not skills_root.is_dir():
+            bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+            skills_root = bundle_root / "app" / "skills"
+        self.skill_registry = SkillRegistry(skills_root, db)
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
@@ -195,7 +209,7 @@ class ToolRegistry:
                 "type": "function",
                 "function": {
                     "name": "open_url",
-                    "description": "Open a user-requested HTTP or HTTPS web address in the default browser. Do not use for javascript:, file: or other schemes.",
+                    "description": "Open a user-requested HTTP or HTTPS web address in Oleg’s isolated browser, where each request and redirect is network-validated.",
                     "parameters": {"type": "object", "properties": {
                         "url": {"type": "string", "description": "HTTP or HTTPS URL"}},
                         "required": ["url"]},
@@ -384,7 +398,7 @@ class ToolRegistry:
                     "name": "figma_create_frame",
                     "description": "Create a named frame in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"}}, "required": ["name", "width", "height"]},
+                        "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 10000}, "height": {"type": "number", "minimum": 1, "maximum": 10000}}, "required": ["name", "width", "height"]},
                 },
             },
             {
@@ -393,7 +407,7 @@ class ToolRegistry:
                     "name": "figma_create_text",
                     "description": "Create a text node in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "text": {"type": "string"}, "fontSize": {"type": "number"}}, "required": ["name", "text", "fontSize"]},
+                        "name": {"type": "string"}, "text": {"type": "string"}, "fontSize": {"type": "number", "minimum": 1, "maximum": 512}}, "required": ["name", "text", "fontSize"]},
                 },
             },
             {
@@ -402,7 +416,7 @@ class ToolRegistry:
                     "name": "figma_create_rectangle",
                     "description": "Create a rectangle in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"},
+                        "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 10000}, "height": {"type": "number", "minimum": 1, "maximum": 10000},
                         "color": {"type": "object", "properties": {"r": {"type": "number"}, "g": {"type": "number"}, "b": {"type": "number"}}, "required": ["r", "g", "b"]}}, "required": ["name", "width", "height", "color"]},
                 },
             },
@@ -586,6 +600,96 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}}, "additionalProperties": False},
             }},
         ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "google_workspace_status",
+                "description": "Check whether separate Gmail and Google Calendar OAuth scopes are connected.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "google_workspace_connect",
+                "description": "Open Google's OAuth consent flow for Gmail and Calendar. Use only after the user explicitly asks to connect Google Workspace.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "google_calendar_list_events",
+                "description": "List Google Calendar events between two ISO 8601 datetimes that include timezone offsets.",
+                "parameters": {"type": "object", "properties": {
+                    "time_min": {"type": "string"}, "time_max": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}},
+                    "required": ["time_min", "time_max"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "google_calendar_create_event",
+                "description": "Create a Google Calendar event. This is an external side effect and requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "summary": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
+                    "description": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}},
+                    "calendar_id": {"type": "string"}},
+                    "required": ["summary", "start", "end"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "gmail_search_messages",
+                "description": "Search Gmail and return message headers and snippets only; message bodies and attachments are not downloaded.",
+                "parameters": {"type": "object", "properties": {
+                    "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}},
+                    "required": [], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "gmail_create_draft",
+                "description": "Create a Gmail draft. It does not send the message and requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
+                    "required": ["to", "subject", "body"], "additionalProperties": False},
+            }},
+        ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "photoshop_engine_status",
+                "description": "Check whether Adobe Photoshop COM automation is available and inspect the active document.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_create_document",
+                "description": "Create a blank RGB Photoshop document with bounded dimensions. Requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 12000},
+                    "height": {"type": "number", "minimum": 1, "maximum": 12000},
+                    "resolution": {"type": "number", "minimum": 72, "maximum": 600, "default": 300}},
+                    "required": ["name", "width", "height"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_add_text_layer",
+                "description": "Add a bounded text layer to the active Photoshop document. Requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "text": {"type": "string"},
+                    "font_size": {"type": "number", "minimum": 1, "maximum": 512}},
+                    "required": ["name", "text"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_save_document",
+                "description": "Save the active Photoshop document as a new PSD inside Oleg's workspace. Existing files are never overwritten. Requires one-time approval.",
+                "parameters": {"type": "object", "properties": {"destination": {"type": "string"}},
+                    "required": ["destination"], "additionalProperties": False},
+            }},
+        ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "list_skills",
+                "description": "List built-in Oleg skills, their permissions and enabled state. Manifests are declarative and never execute code.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "set_skill_enabled",
+                "description": "Enable or disable a built-in skill. Disabled skills cannot invoke their mapped tools.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "enabled": {"type": "boolean"}},
+                    "required": ["name", "enabled"], "additionalProperties": False},
+            }},
+        ])
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
@@ -600,6 +704,31 @@ class ToolRegistry:
         if len(value) > maximum:
             raise ToolExecutionError(f"Поле «{field}» слишком длинное (максимум {maximum} символов).")
         return value
+
+    @staticmethod
+    def _validate_canvas_size(width: Any, height: Any) -> tuple[float, float]:
+        values = (width, height)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+            raise ToolExecutionError("Размеры объектов Figma должны быть числами.")
+        try:
+            numbers = tuple(float(value) for value in values)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ToolExecutionError("Размеры объектов Figma выходят за допустимый диапазон.") from exc
+        if any(not math.isfinite(value) or not 1 <= value <= 10000 for value in numbers):
+            raise ToolExecutionError("Размеры объектов Figma должны быть конечными числами от 1 до 10000 px.")
+        return numbers
+
+    @staticmethod
+    def _validate_font_size(value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ToolExecutionError("Размер шрифта Figma должен быть числом.")
+        try:
+            number = float(value)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ToolExecutionError("Размер шрифта Figma выходит за допустимый диапазон.") from exc
+        if not math.isfinite(number) or not 1 <= number <= 512:
+            raise ToolExecutionError("Размер шрифта Figma должен быть конечным числом от 1 до 512 px.")
+        return number
 
     @staticmethod
     def _safe_calculate(expression: str) -> int | float:
@@ -658,6 +787,14 @@ class ToolRegistry:
             )
             raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
 
+        skill_name = self.skill_registry.skill_for_tool(name)
+        if skill_name and not self.skill_registry.is_enabled(skill_name):
+            reason = f"Skill «{skill_name}» отключён в каталоге навыков."
+            self.security.record_audit(
+                "tool_invocation", name, "sensitive", "denied", reason,
+                correlation_id, {"skill": skill_name},
+            )
+            raise ToolExecutionError(reason)
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
         if authorization.status == "denied":
             raise ToolExecutionError(authorization.reason)
@@ -868,7 +1005,7 @@ class ToolRegistry:
                                              correlation_id=correlation_id))
         elif name == "open_url":
             url = self._require_text(arguments.get("url"), "url", 2048)
-            result = self.windows.open_url(url)
+            result = self.automation.browser.open(url)
             self.event_bus.publish(AppEvent("windows.url_opened", "tool:open_url", result,
                                              correlation_id=correlation_id))
         elif name == "list_windows":
@@ -937,27 +1074,79 @@ class ToolRegistry:
             result = self.figma.plugin_command("get_document_summary", {})
         elif name == "figma_create_frame":
             name_value = self._require_text(arguments.get("name"), "name", 120)
-            width, height = arguments.get("width"), arguments.get("height")
-            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
-                raise ToolExecutionError("Размеры фрейма должны быть числами.")
+            width, height = self._validate_canvas_size(arguments.get("width"), arguments.get("height"))
             result = self.figma.plugin_command("create_frame", {"name": name_value, "width": width, "height": height})
         elif name == "figma_create_text":
             name_value = self._require_text(arguments.get("name"), "name", 120)
             text_value = self._require_text(arguments.get("text"), "text", 4000)
             font_size = arguments.get("fontSize", 24)
-            if not isinstance(font_size, (int, float)):
-                raise ToolExecutionError("Размер шрифта должен быть числом.")
+            font_size = self._validate_font_size(font_size)
             result = self.figma.plugin_command("create_text", {"name": name_value, "text": text_value, "fontSize": font_size})
         elif name == "figma_create_rectangle":
             name_value = self._require_text(arguments.get("name"), "name", 120)
             width, height, color = arguments.get("width"), arguments.get("height"), arguments.get("color")
-            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
-                raise ToolExecutionError("Размеры прямоугольника должны быть числами.")
+            width, height = self._validate_canvas_size(width, height)
             if not isinstance(color, dict) or any(not isinstance(color.get(k), (int, float)) for k in ("r", "g", "b")):
                 raise ToolExecutionError("Цвет должен содержать числовые каналы r, g, b от 0 до 1.")
             if any(not 0 <= float(color[k]) <= 1 for k in ("r", "g", "b")):
                 raise ToolExecutionError("Каналы цвета должны находиться в диапазоне 0–1.")
             result = self.figma.plugin_command("create_rectangle", {"name": name_value, "width": width, "height": height, "color": color})
+
+
+        elif name == "list_skills":
+            result = self.skill_registry.list_skills()
+        elif name == "set_skill_enabled":
+            skill_name = self._require_text(arguments.get("name"), "name", 64)
+            enabled = arguments.get("enabled")
+            if not isinstance(enabled, bool):
+                raise ToolExecutionError("enabled должен быть boolean.")
+            result = self.skill_registry.set_enabled(skill_name, enabled)
+        elif name == "google_workspace_status":
+            result = self.google_workspace_auth.status()
+        elif name == "google_workspace_connect":
+            result = self.google_workspace_auth.connect()
+        elif name == "google_calendar_list_events":
+            credentials = self.google_workspace_auth.credentials()
+            result = {"events": list_calendar_events(
+                credentials, self._require_text(arguments.get("time_min"), "time_min", 64),
+                self._require_text(arguments.get("time_max"), "time_max", 64),
+                limit=arguments.get("limit", 30))}
+        elif name == "google_calendar_create_event":
+            credentials = self.google_workspace_auth.credentials()
+            attendees = arguments.get("attendees", [])
+            if not isinstance(attendees, list):
+                raise ToolExecutionError("attendees должен быть списком адресов.")
+            result = create_calendar_event(
+                credentials, self._require_text(arguments.get("summary"), "summary", 200),
+                self._require_text(arguments.get("start"), "start", 64),
+                self._require_text(arguments.get("end"), "end", 64),
+                description=arguments.get("description", ""), attendees=attendees,
+                calendar_id=arguments.get("calendar_id", "primary"))
+        elif name == "gmail_search_messages":
+            credentials = self.google_workspace_auth.credentials()
+            result = {"messages": search_gmail_messages(
+                credentials, arguments.get("query", ""), limit=arguments.get("limit", 20))}
+        elif name == "gmail_create_draft":
+            credentials = self.google_workspace_auth.credentials()
+            result = create_gmail_draft(
+                credentials, self._require_text(arguments.get("to"), "to", 320),
+                self._require_text(arguments.get("subject"), "subject", 200),
+                self._require_text(arguments.get("body"), "body", 100000))
+
+        elif name == "photoshop_engine_status":
+            result = self.photoshop.status()
+        elif name == "photoshop_create_document":
+            result = self.photoshop.create_document(
+                self._require_text(arguments.get("name"), "name", 120),
+                arguments.get("width"), arguments.get("height"), arguments.get("resolution", 300))
+        elif name == "photoshop_add_text_layer":
+            result = self.photoshop.add_text_layer(
+                self._require_text(arguments.get("name"), "name", 120),
+                self._require_text(arguments.get("text"), "text", 10000),
+                arguments.get("font_size", 24))
+        elif name == "photoshop_save_document":
+            result = self.photoshop.save_document(
+                self._require_text(arguments.get("destination"), "destination", 2000))
         elif name == "create_agent_plan":
             title = self._require_text(arguments.get("title"), "title", 200)
             goal = self._require_text(arguments.get("goal"), "goal", 4000)

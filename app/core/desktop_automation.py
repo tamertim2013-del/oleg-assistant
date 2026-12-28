@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import queue
 import re
+import socket
 import sys
 import threading
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunsplit
 
 
 class DesktopAutomationError(ValueError):
@@ -30,6 +32,7 @@ class BrowserSession:
         self._thread: threading.Thread | None = None
         self._thread_lock = threading.Lock()
         self._stopped = False
+        self._allowed_local_origin: tuple[str, str, int] | None = None
 
     def _ensure_worker(self) -> None:
         with self._thread_lock:
@@ -56,6 +59,7 @@ class BrowserSession:
             "user_data_dir": str(user_data_dir),
             "headless": False,
             "accept_downloads": False,
+            "service_workers": "block",
             "viewport": {"width": 1440, "height": 900},
             "args": ["--disable-features=Translate", "--no-default-browser-check"],
         }
@@ -100,6 +104,10 @@ class BrowserSession:
                     context = self._launch_persistent_context(
                         playwright, user_data_dir=self.profile_dir,
                     )
+                    context.route("**/*", self._guard_route)
+                    if not hasattr(context, "route_web_socket"):
+                        raise DesktopAutomationError("Эта версия Playwright не поддерживает обязательную проверку WebSocket.")
+                    context.route_web_socket("**/*", self._guard_websocket)
                     context.set_default_timeout(8000)
                     pages = context.pages
                     page = pages[0] if pages else context.new_page()
@@ -110,13 +118,19 @@ class BrowserSession:
                     url = args[0] if args else "about:blank"
                     if url != "about:blank":
                         self._validate_http_url(url)
+                        self._allowed_local_origin = self._loopback_origin(url)
                         page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                        self._allowed_local_origin = self._loopback_origin(page.url)
+                    else:
+                        self._allowed_local_origin = None
                     page.bring_to_front()
                     result = {"success": True, "title": page.title(), "url": page.url,
                               "profile_dir": str(self.profile_dir)}
                 elif action == "navigate":
                     url = self._validate_http_url(args[0])
+                    self._allowed_local_origin = self._loopback_origin(url)
                     page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                     page.bring_to_front()
                     result = {"success": True, "title": page.title(), "url": page.url}
                 elif action == "inspect":
@@ -127,8 +141,10 @@ class BrowserSession:
                     result = self._fill_field(page, args[0], args[1])
                 elif action == "click_link":
                     result = self._click_link(page, args[0])
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                 elif action == "click_button":
                     result = self._click_button(page, args[0])
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                 else:
                     raise DesktopAutomationError("Неизвестная операция браузера.")
                 future.set_result(result)
@@ -155,7 +171,8 @@ class BrowserSession:
         return f"Playwright: {text[:400]}"
 
     @staticmethod
-    def _validate_http_url(value: str) -> str:
+    def _validate_http_url(value: str, *, allowed_local_origin: tuple[str, str, int] | None = None,
+                           require_local_origin: bool = False) -> str:
         if not isinstance(value, str) or not value.strip() or len(value) > 2048:
             raise DesktopAutomationError("Укажи корректный HTTP(S)-адрес длиной до 2048 символов.")
         url = value.strip()
@@ -166,7 +183,83 @@ class BrowserSession:
             raise DesktopAutomationError("Адреса со встроенными логином и паролем запрещены.")
         if any(ord(ch) < 32 for ch in url):
             raise DesktopAutomationError("Адрес содержит управляющие символы.")
+        try:
+            port = parsed.port or (443 if parsed.scheme.casefold() == "https" else 80)
+        except ValueError as exc:
+            raise DesktopAutomationError("Некорректный порт в адресе.") from exc
+
+        hostname = parsed.hostname.rstrip(".").casefold()
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            origin = (parsed.scheme.casefold(), hostname, port)
+            if require_local_origin and origin != allowed_local_origin:
+                raise DesktopAutomationError("Локальный адрес разрешён только при прямом открытии этого origin пользователем.")
+            return url
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            try:
+                records = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+                addresses = {
+                    ipaddress.ip_address(record[4][0].split("%", 1)[0])
+                    for record in records
+                }
+            except (OSError, ValueError, IndexError) as exc:
+                raise DesktopAutomationError("Не удалось безопасно разрешить DNS-имя; переход заблокирован.") from exc
+            if not addresses or any(not item.is_global for item in addresses):
+                raise DesktopAutomationError("Переход к локальным, приватным или специальным сетевым адресам запрещён.")
+        else:
+            if address.is_loopback:
+                origin = (parsed.scheme.casefold(), hostname, port)
+                if require_local_origin and origin != allowed_local_origin:
+                    raise DesktopAutomationError("Локальный адрес разрешён только при прямом открытии этого origin пользователем.")
+            elif not address.is_global:
+                raise DesktopAutomationError("Переход к приватным или специальным IP-адресам запрещён.")
         return url
+
+    @staticmethod
+    def _loopback_origin(value: str) -> tuple[str, str, int] | None:
+        try:
+            parsed = urlparse(value)
+            hostname = (parsed.hostname or "").rstrip(".").casefold()
+            if hostname == "localhost" or hostname.endswith(".localhost"):
+                return (parsed.scheme.casefold(), hostname, parsed.port or (443 if parsed.scheme.casefold() == "https" else 80))
+            address = ipaddress.ip_address(hostname)
+            if address.is_loopback:
+                return (parsed.scheme.casefold(), hostname, parsed.port or (443 if parsed.scheme.casefold() == "https" else 80))
+        except (ValueError, TypeError):
+            return None
+        return None
+
+    def _guard_route(self, route: Any) -> None:
+        """Validate every request; local access is limited to the explicitly opened loopback origin."""
+        try:
+            self._validate_http_url(
+                route.request.url,
+                allowed_local_origin=self._allowed_local_origin,
+                require_local_origin=True,
+            )
+        except Exception:
+            route.abort("blockedbyclient")
+            return
+        route.continue_()
+
+    def _guard_websocket(self, route: Any) -> None:
+        """Apply the same destination policy to WebSocket handshakes."""
+        try:
+            parsed = urlparse(route.url)
+            if parsed.scheme.casefold() not in {"ws", "wss"} or not parsed.hostname:
+                raise DesktopAutomationError("Недопустимый WebSocket URL.")
+            http_scheme = "https" if parsed.scheme.casefold() == "wss" else "http"
+            http_url = urlunsplit((http_scheme, parsed.netloc, parsed.path, parsed.query, ""))
+            self._validate_http_url(
+                http_url,
+                allowed_local_origin=self._allowed_local_origin,
+                require_local_origin=True,
+            )
+        except Exception:
+            route.close(code=1008, reason="Blocked by Oleg network policy")
+            return
+        route.connect_to_server()
 
     @staticmethod
     def _inspect_page(page: Any) -> dict[str, Any]:

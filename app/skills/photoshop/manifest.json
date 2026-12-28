@@ -1,0 +1,18 @@
+{
+  "name": "photoshop",
+  "version": "1.0.0",
+  "description": "Ограниченная автоматизация Adobe Photoshop через Windows COM и фиксированные операции.",
+  "entrypoint": "app.skills.photoshop.engine.PhotoshopEngine",
+  "tools": [
+    "photoshop_engine_status",
+    "photoshop_create_document",
+    "photoshop_add_text_layer",
+    "photoshop_save_document"
+  ],
+  "permissions": [
+    "desktop_control",
+    "write_workspace",
+    "external_side_effect"
+  ],
+  "enabled": true
+}

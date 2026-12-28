@@ -215,7 +215,7 @@ def test_figma_tools_have_explicit_security_policies(tmp_path):
     assert expected <= names
     assert names <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["figma_get_document_summary"]["risk"] == "safe"
-    assert SecurityManager.TOOL_POLICIES["figma_create_frame"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["figma_create_frame"]["risk"] == "dangerous"
 
 
 def test_file_tools_are_registered_with_security_policies(tmp_path):
@@ -536,3 +536,87 @@ def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path)
     )
     assert result["status"] == "approval_required"
     assert result["success"] is False
+
+
+
+def test_figma_canvas_dimensions_are_bounded_and_finite():
+    from app.core.tool_registry import ToolRegistry, ToolExecutionError
+
+    assert ToolRegistry._validate_canvas_size(1920, 1080) == (1920.0, 1080.0)
+    for width, height in [(0, 100), (10001, 100), (float("inf"), 100), (True, 100), (10**10000, 100)]:
+        with pytest.raises(ToolExecutionError):
+            ToolRegistry._validate_canvas_size(width, height)
+
+
+def test_figma_font_size_is_bounded_and_finite():
+    from app.core.tool_registry import ToolRegistry, ToolExecutionError
+
+    assert ToolRegistry._validate_font_size(24) == 24.0
+    for value in [0, 513, float("nan"), True, 10**10000]:
+        with pytest.raises(ToolExecutionError):
+            ToolRegistry._validate_font_size(value)
+
+
+def test_figma_document_mutations_require_one_time_approval_policy():
+    from app.core.security import SecurityManager
+
+    for name in ("figma_create_frame", "figma_create_text", "figma_create_rectangle"):
+        assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
+
+
+def test_google_workspace_tools_are_registered_with_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "google_workspace_status", "google_workspace_connect",
+        "google_calendar_list_events", "google_calendar_create_event",
+        "gmail_search_messages", "gmail_create_draft",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["google_calendar_create_event"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["gmail_create_draft"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["google_workspace_connect"]["risk"] == "dangerous"
+
+
+def test_google_workspace_status_does_not_start_oauth_flow(tmp_path, monkeypatch):
+    _db, tools = make_tools(tmp_path)
+    monkeypatch.setattr(tools.google_workspace_auth, "status", lambda: {"connected": False})
+    result = tools.execute("google_workspace_status", {}, correlation_id="workspace-status", call_index=1)
+    assert result == {"connected": False}
+
+
+def test_photoshop_tools_are_registered_with_explicit_approval_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "photoshop_engine_status", "photoshop_create_document",
+        "photoshop_add_text_layer", "photoshop_save_document",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    for name in expected - {"photoshop_engine_status"}:
+        assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
+
+
+def test_skill_catalog_tools_are_registered_and_have_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert {"list_skills", "set_skill_enabled"} <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    result = tools.execute("list_skills", {}, correlation_id="skills-list", call_index=1)
+    assert result["count"] >= 4
+
+
+def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    tools.execute("set_skill_enabled", {"name": "photoshop", "enabled": False},
+                  correlation_id="skills-disable", call_index=1)
+    with pytest.raises(ToolExecutionError, match="отключён"):
+        tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)

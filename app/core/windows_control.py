@@ -334,13 +334,11 @@ class WindowsControl:
         self._require_windows()
         if not isinstance(url, str) or len(url) > 2048:
             raise WindowsControlError("Некорректный адрес страницы.")
-        parsed = urlparse(url.strip())
-        if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
-            raise WindowsControlError("Разрешено открывать только веб-адреса HTTP или HTTPS.")
-        if parsed.username or parsed.password:
-            raise WindowsControlError("Адреса со встроенными логином или паролем запрещены.")
-        if any(ord(ch) < 32 for ch in url):
-            raise WindowsControlError("Адрес содержит недопустимые управляющие символы.")
+        try:
+            from app.core.desktop_automation import BrowserSession, DesktopAutomationError
+            BrowserSession._validate_http_url(url.strip())
+        except DesktopAutomationError as exc:
+            raise WindowsControlError(str(exc)) from exc
         opened = self._browser_open(url, new=2)
         if not opened:
             raise WindowsControlError("Не удалось открыть страницу в браузере по умолчанию.")

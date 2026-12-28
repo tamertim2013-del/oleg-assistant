@@ -42,7 +42,11 @@ def test_unknown_application_is_rejected(tmp_path):
         control.open_application("powershell")
 
 
-def test_open_url_accepts_only_http_and_https(tmp_path):
+def test_open_url_accepts_only_public_http_and_https(tmp_path, monkeypatch):
+    import socket
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, type=0: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+    ])
     opened = []
     control = WindowsControl(
         tmp_path / "workspace", is_windows=True,
@@ -51,7 +55,8 @@ def test_open_url_accepts_only_http_and_https(tmp_path):
     result = control.open_url("https://example.com/docs")
     assert result["success"] is True
     assert opened == [("https://example.com/docs", 2)]
-    for url in ("javascript:alert(1)", "file:///C:/secret.txt", "https://user:pass@example.com"):
+    for url in ("javascript:alert(1)", "file:///C:/secret.txt", "https://user:pass@example.com",
+                "http://192.168.1.1", "http://169.254.169.254"):
         with pytest.raises(WindowsControlError):
             control.open_url(url)
 

@@ -409,12 +409,33 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 
 ## Security follow-up / Дополнительная задача безопасности
 
-- 🟡 Browser network boundary: URL validation currently enforces HTTP(S) and rejects credentials/control characters, but does not yet constrain loopback, private, link-local destinations, or redirects. Hardening must preserve intentional localhost workflows and define private-LAN policy before implementation. No remediation is claimed yet.
-- 🟡 Browser navigation tests: add coverage for IPv4/IPv6 loopback, RFC1918, link-local, localhost subdomains, redirects, DNS resolution failures, and public hosts.
+- 🟡 Browser network boundary: every HTTP(S) request/redirect now passes a route guard; RFC1918, link-local, reserved and non-global destinations are blocked. Explicitly opened localhost/loopback origin remains allowed; public redirects to local origins are blocked. Private LAN is denied by default.
+- 🟡 Residual DNS rebinding/TOCTOU and Windows/Playwright runtime acceptance remain open. Regression tests cover public hosts, localhost, IPv4/IPv6 loopback, private ranges, mixed DNS answers and route interception; tests have not run.
 - 🟡 Static review confirmed the stale-RAG regression test's empty active-source set correctly marks all RAG document projections stale. Runtime execution remains pending.
 
 ## Security follow-up / Дополнительная задача безопасности (EN)
 
-- 🟡 Browser network boundary: current URL validation enforces HTTP(S) and rejects credentials/control characters, but does not constrain loopback, private, link-local destinations, or redirects. Hardening must preserve intentional localhost workflows and define private-LAN policy first. No remediation is claimed.
-- 🟡 Browser navigation tests: add coverage for IPv4/IPv6 loopback, RFC1918, link-local, localhost subdomains, redirects, DNS failures, and public hosts.
+- 🟡 Browser network boundary: every HTTP(S) request/redirect now passes a route guard; RFC1918, link-local, reserved and non-global destinations are blocked. The explicitly opened localhost/loopback origin remains allowed; public redirects to local origins are blocked. Private LAN is denied by default.
+- 🟡 Residual DNS rebinding/TOCTOU and Windows/Playwright runtime acceptance remain open. Regression tests cover public hosts, localhost, IPv4/IPv6 loopback, private ranges, mixed DNS answers and route interception; tests have not run.
 - 🟡 Static review confirmed the stale-RAG regression test's empty active-source set correctly marks all RAG document projections stale. Runtime execution is still pending.
+
+
+## Release completion update / Обновление подготовки релиза
+
+**Branch / Ветка:** `feat/dev29-release-completion`
+
+| Area / Направление | Current evidence / Подтверждение | Remaining gate / Что осталось |
+|---|---|---|
+| Voice output / Голосовой вывод | RHVoice SAPI5 with Piper fallback, stop support, persisted UI toggle and unit tests exist in DEV29. | Windows SAPI5 runtime, audio device, installation and manual acceptance. |
+| Google Sheets | Finance sync adapter and OAuth worker exist. | User OAuth, live API validation and permission/error review. |
+| Gmail and Calendar | REST adapter, separate OAuth manager/token, explicit connect tool and Agent Core tools for events, Gmail search and drafts. Writes require one-time approval. | User OAuth consent, live API acceptance and dedicated settings UI remain. Sending mail is intentionally not exposed. |
+| Figma / Photoshop | Figma read-only REST metadata and allow-listed local plugin bridge exist. A bounded Windows Photoshop COM adapter is now wired into Agent Core for status, new documents, text layers and PSD save. | Figma plugin and Photoshop COM acceptance on Windows remain. Photoshop mutations require one-time approval; PSD save is workspace-contained and never overwrites. |
+| Skills / Plugins | Declarative manifests are now bundled for Desktop Agent, Video Agent, Figma, Photoshop and Google Workspace. SkillRegistry lists them, persists enable/disable state and blocks tools belonging to disabled skills. | Marketplace install/update, dependency resolution, and a dedicated management UI remain. SecurityManager remains the authority for actual permissions. |
+| Autonomy | Agent Runtime, persistent plan orchestration, checkpoints, dispatcher, approval gates and recovery exist. | Cross-feature E2E, cancellation/idempotency and recovery acceptance remain. |
+| Android | No verified Android companion implementation is included in this branch evidence. | Mobile client implementation, build, install and device acceptance remain. |
+
+### EN — release status
+The new branch adds Google Calendar/Gmail REST operations and hardens Figma document mutations with bounded inputs and one-time approval. Google Workspace adapter tests are added but have not been executed. OAuth and ToolRegistry wiring, Photoshop and Android are not claimed complete. Hosted GitHub runners still fail before job steps; no CI success is inferred.
+
+### RU — статус релиза
+Новая ветка добавляет REST-операции Google Calendar/Gmail и усиливает защиту изменений документа Figma: ограничения размеров и одноразовое подтверждение. Тесты Google Workspace добавлены, но не запускались. OAuth и подключение к ToolRegistry, Photoshop и Android не объявляются завершёнными. Hosted runners GitHub по-прежнему не доходят до шагов job; успешный CI не заявляется.

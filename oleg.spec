@@ -8,6 +8,10 @@ datas = [
     (str(ROOT / "app" / "skills" / "figma" / "plugin"), "app/skills/figma/plugin"),
 ]
 
+# Declarative skill manifests are runtime data read by SkillRegistry.
+for skill_manifest in (ROOT / "app" / "skills").glob("*/manifest.json"):
+    datas.append((str(skill_manifest), f"app/skills/{skill_manifest.parent.name}"))
+
 # Bundle the pinned, source-only video skill and its license. Heavy runtimes are
 # optional local assets and are included only when provisioned before the build.
 video_skill = ROOT / "third_party" / "explainer-video" / "skills" / "make"

@@ -212,13 +212,67 @@ def test_ui_automation_rejects_ambiguous_window_and_stale_control_id(tmp_path):
         automation.set_control_text("Другое", fresh["controls"][0]["control_id"], "x")
 
 
-def test_browser_url_validator_allows_http_and_blocks_other_schemes():
+def test_browser_url_validator_allows_public_hosts_and_localhost_but_blocks_private_network(monkeypatch):
+    import socket
+
+    def fake_getaddrinfo(host, port, type=0):
+        if host == "example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        if host == "mixed.example":
+            return [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", port)),
+            ]
+        raise OSError("DNS lookup failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
     assert BrowserSession._validate_http_url("https://example.com/path") == "https://example.com/path"
     assert BrowserSession._validate_http_url("http://localhost:8000") == "http://localhost:8000"
-    for url in ("javascript:alert(1)", "file:///C:/secret.txt", "data:text/html,x",
+    assert BrowserSession._validate_http_url("http://127.0.0.1:8000") == "http://127.0.0.1:8000"
+    assert BrowserSession._validate_http_url("http://[::1]:8000") == "http://[::1]:8000"
+    assert BrowserSession._validate_http_url("http://dev.localhost:8000") == "http://dev.localhost:8000"
+    for url in ("http://192.168.1.1", "http://10.0.0.8",
+                "https://mixed.example", "https://unresolved.example",
+                "javascript:alert(1)", "file:///C:/secret.txt", "data:text/html,x",
                 "https://user:pass@example.com", "ftp://example.com"):
         with pytest.raises(DesktopAutomationError):
             BrowserSession._validate_http_url(url)
+
+
+def test_browser_route_guard_blocks_private_redirects_and_requires_explicit_local_origin(tmp_path):
+    class Request:
+        def __init__(self, url):
+            self.url = url
+
+    class Route:
+        def __init__(self, url):
+            self.request = Request(url)
+            self.aborted = False
+            self.continued = False
+
+        def abort(self, reason):
+            self.aborted = reason
+
+        def continue_(self):
+            self.continued = True
+
+    session = BrowserSession(tmp_path)
+    blocked = Route("http://169.254.169.254/latest/meta-data/")
+    session._guard_route(blocked)
+    assert blocked.aborted == "blockedbyclient"
+
+    unsolicited_local = Route("http://localhost:8000/health")
+    session._guard_route(unsolicited_local)
+    assert unsolicited_local.aborted == "blockedbyclient"
+
+    session._allowed_local_origin = ("http", "localhost", 8000)
+    explicitly_opened_local = Route("http://localhost:8000/health")
+    session._guard_route(explicitly_opened_local)
+    assert explicitly_opened_local.continued is True
+
+    redirected_to_other_local_port = Route("http://localhost:9000/admin")
+    session._guard_route(redirected_to_other_local_port)
+    assert redirected_to_other_local_port.aborted == "blockedbyclient"
 
 
 def test_browser_page_text_is_bounded_and_reports_title_url():
@@ -390,3 +444,41 @@ def test_browser_launch_reports_when_edge_and_playwright_chromium_are_missing(tm
 
     with pytest.raises(DesktopAutomationError, match="Microsoft Edge недоступен"):
         BrowserSession._launch_persistent_context(FakePlaywright(), user_data_dir=tmp_path / "missing-profile")
+
+
+def test_browser_websocket_guard_blocks_private_destinations_and_allows_explicit_local_origin(monkeypatch, tmp_path):
+    import socket
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, type=0: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+    ])
+
+    class FakeWebSocketRoute:
+        def __init__(self, url):
+            self.url = url
+            self.closed = None
+            self.connected = False
+
+        def close(self, code=1000, reason=""):
+            self.closed = (code, reason)
+
+        def connect_to_server(self):
+            self.connected = True
+
+    session = BrowserSession(tmp_path)
+    public = FakeWebSocketRoute("wss://example.com/socket")
+    session._guard_websocket(public)
+    assert public.connected is True
+
+    private = FakeWebSocketRoute("ws://192.168.1.1/socket")
+    session._guard_websocket(private)
+    assert private.closed[0] == 1008
+
+    local_without_explicit_open = FakeWebSocketRoute("ws://localhost:8765/socket")
+    session._guard_websocket(local_without_explicit_open)
+    assert local_without_explicit_open.closed[0] == 1008
+
+    session._allowed_local_origin = ("http", "localhost", 8765)
+    explicitly_opened_local = FakeWebSocketRoute("ws://localhost:8765/socket")
+    session._guard_websocket(explicitly_opened_local)
+    assert explicitly_opened_local.connected is True

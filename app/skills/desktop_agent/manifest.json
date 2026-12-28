@@ -1,0 +1,17 @@
+{
+  "name": "desktop_agent",
+  "version": "1.0.0",
+  "description": "Управление и наблюдение Windows desktop через отдельный Desktop Agent с локальными барьерами.",
+  "entrypoint": "app.skills.desktop_agent.deskdive_engine.DeskDiveEngine",
+  "tools": [
+    "desktop_agent_status",
+    "desktop_observe",
+    "desktop_act"
+  ],
+  "permissions": [
+    "desktop_control",
+    "read_local",
+    "external_side_effect"
+  ],
+  "enabled": true
+}
