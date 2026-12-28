@@ -146,3 +146,16 @@ def test_checkpoint_output_probe_stage_can_be_failed_after_running(tmp_path):
     assert failed["status"] == "failed"
     assert failed["stages"]["output_probe"]["status"] == "failed"
     assert "poster extraction failed" in failed["stages"]["output_probe"]["error"]
+
+
+
+def test_checkpoint_rejects_symlink_project_directory(tmp_path):
+    target = tmp_path / "real-project"
+    target.mkdir()
+    link = tmp_path / "linked-project"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlinks are unavailable on this platform")
+    with pytest.raises(RenderCheckpointError, match="unavailable or unsafe"):
+        RenderCheckpointStore(link)
