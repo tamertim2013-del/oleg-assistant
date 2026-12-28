@@ -84,6 +84,14 @@ def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_p
     assert fourth["reused_segments"] == 0
     assert rendered_ids[-2:] == ["draft-0001", "draft-0002"]
 
+    # A truncated metadata sidecar must invalidate only its own cached segment.
+    corrupted_metadata = project / "render_segments" / "draft-0002.json"
+    corrupted_metadata.write_text("{", encoding="utf-8")
+    fifth = engine._render_segment_set(project, score, quality="draft", render_env={})
+    assert fifth["rendered_segments"] == 1
+    assert fifth["reused_segments"] == 1
+    assert rendered_ids[-1] == "draft-0002"
+
 
 @pytest.mark.parametrize("symlink_kind", ["artifact", "directory"])
 def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monkeypatch, symlink_kind):
