@@ -72,6 +72,7 @@ class VideoProject:
     voice_name: str = "default"
     music_asset: str = ""
     visual_style_id: str = "cinematic_3d"
+    output_resolution: str = "1080p"
 
     def __post_init__(self) -> None:
         if not self.theme.strip():
