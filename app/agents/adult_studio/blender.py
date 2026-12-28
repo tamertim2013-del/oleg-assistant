@@ -111,14 +111,14 @@ class BlenderBackend:
 
     def render_still(self, project: AdultCreativeProject, request: BlenderRenderRequest) -> Path:
         validate_project(project)
-        if not self.available:
-            raise RuntimeError("Blender was not found. Install it or configure its executable path.")
-        executable = str(Path(self.executable).resolve()) if Path(self.executable).is_absolute() else shutil.which(self.executable)
         output_dir = project.output_dir.resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = request.output_path.resolve()
         if output_path != output_dir and output_dir not in output_path.parents:
             raise ValueError("render output must remain inside the project output directory")
+        if not self.available:
+            raise RuntimeError("Blender was not found. Install it or configure its executable path.")
+        executable = str(Path(self.executable).resolve()) if Path(self.executable).is_absolute() else shutil.which(self.executable)
         script_path = output_dir / "blender_scene_generated.py"
         script_path.write_text(build_blender_scene_script(project, request), encoding="utf-8")
         completed = subprocess.run(
