@@ -370,15 +370,16 @@ private fun OlegCompanionApp() {
                     OutlinedTextField(
                         value = draft, onValueChange = { value ->
                             val next = value.take(12_000)
-                            if (pendingRequestId != null && next.trim() != pendingRequestText) {
-                                clearPendingRequest()
-                            }
                             draft = next
                             if (requiresNewRequestAfterInterruption) {
                                 if (next.isBlank()) prefs.edit().remove("interrupted_draft").apply()
                                 else prefs.edit().putString("interrupted_draft", next).apply()
                             }
                         },
+                        // An uncertain request keeps its original ID and exact payload.
+                        // Editing it silently would discard deduplication and could
+                        // repeat external side effects under a new request ID.
+                        enabled = !busy && pendingRequestId == null,
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение Олегу…") },
                     )
                     TextButton(enabled = !busy, onClick = {
