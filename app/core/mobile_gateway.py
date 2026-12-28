@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import socket
 import ssl
@@ -330,7 +331,7 @@ class MobileGateway:
         subject = issuer = x509.Name([
             x509.NameAttribute(NameOID.COMMON_NAME, "Oleg Mobile Gateway"),
         ])
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         cert = (
             x509.CertificateBuilder()
             .subject_name(subject)
@@ -402,7 +403,8 @@ class MobileGateway:
             thread.join(timeout=max(0.1, min(float(timeout), 15.0)))
         self._server = None
         self._server_thread = None
-\n    def pairing_payload(self, base_url: str, certificate_path: str | Path) -> dict[str, str]:
+
+    def pairing_payload(self, base_url: str, certificate_path: str | Path) -> dict[str, str]:
         if not base_url.startswith("https://"):
             raise MobileGatewayError("Сопряжение разрешено только по HTTPS.")
         issued = self.issue_pairing_code()
