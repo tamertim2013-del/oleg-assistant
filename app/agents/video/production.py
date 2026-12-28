@@ -108,7 +108,11 @@ export const videoConfig = {{ id: "oleg-video", component: Video, durationInFram
 '''
 
 
-def write_video_project(\n    project: VideoProject,\n    output_dir: Path,\n    voiceover_files: dict[int, Path] | None = None,\n) -> dict[str, Path]:
+def write_video_project(
+    project: VideoProject,
+    output_dir: Path,
+    voiceover_files: dict[int, Path] | None = None,
+) -> dict[str, Path]:
     """Write editable render source, approved script and subtitle sidecar."""
     output_dir.mkdir(parents=True, exist_ok=True)
     files = {
@@ -120,7 +124,26 @@ def write_video_project(\n    project: VideoProject,\n    output_dir: Path,\n   
         "subtitles": output_dir / "subtitles.srt",
         "voiceover_script": output_dir / "voiceover.txt",
     }
-    remotion_audio: dict[int, str] = {}\n    if voiceover_files:\n        public_audio = output_dir / "public" / "audio"\n        public_audio.mkdir(parents=True, exist_ok=True)\n        for scene_index, source_path in voiceover_files.items():\n            if not 1 <= scene_index <= len(project.selected_variant.scenes):\n                raise IndexError(f"voiceover scene index out of range: {scene_index}")\n            source = Path(source_path)\n            if not source.is_file() or source.stat().st_size <= 0:\n                raise FileNotFoundError(f"voiceover asset is missing or empty: {source}")\n            suffix = source.suffix.lower()\n            if suffix not in {".wav", ".mp3", ".m4a", ".aac", ".ogg"}:\n                raise ValueError(f"unsupported voiceover format: {suffix}")\n            destination = public_audio / f"scene_{scene_index:03d}{suffix}"\n            if source.resolve() != destination.resolve():\n                shutil.copy2(source, destination)\n            remotion_audio[scene_index] = f"audio/scene_{scene_index:03d}{suffix}"\n            files[f"audio_{scene_index:03d}"] = destination\n    files["project"].write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")\n    files["source"].write_text(render_remotion_source(project, remotion_audio), encoding="utf-8")
+    remotion_audio: dict[int, str] = {}
+    if voiceover_files:
+        public_audio = output_dir / "public" / "audio"
+        public_audio.mkdir(parents=True, exist_ok=True)
+        for scene_index, source_path in voiceover_files.items():
+            if not 1 <= scene_index <= len(project.selected_variant.scenes):
+                raise IndexError(f"voiceover scene index out of range: {scene_index}")
+            source = Path(source_path)
+            if not source.is_file() or source.stat().st_size <= 0:
+                raise FileNotFoundError(f"voiceover asset is missing or empty: {source}")
+            suffix = source.suffix.lower()
+            if suffix not in {".wav", ".mp3", ".m4a", ".aac", ".ogg"}:
+                raise ValueError(f"unsupported voiceover format: {suffix}")
+            destination = public_audio / f"scene_{scene_index:03d}{suffix}"
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+            remotion_audio[scene_index] = f"audio/scene_{scene_index:03d}{suffix}"
+            files[f"audio_{scene_index:03d}"] = destination
+    files["project"].write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    files["source"].write_text(render_remotion_source(project, remotion_audio), encoding="utf-8")
     files["root"].write_text(render_root_source(), encoding="utf-8")
     files["entry"].write_text(render_entry_source(), encoding="utf-8")
     files["package"].write_text(render_package_manifest(), encoding="utf-8")
