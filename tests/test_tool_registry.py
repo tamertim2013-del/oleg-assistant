@@ -679,3 +679,102 @@ def test_every_registered_tool_has_an_explicit_dispatch_branch():
     schemas = json.loads(fixture_path.read_text(encoding="utf-8"))
     registered_names = {item["function"]["name"] for item in schemas}
     assert dispatched_names == registered_names
+
+def test_disabled_skill_is_denied_before_tool_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    class DisabledSkillRegistry:
+        def skill_for_tool(self, name):
+            return "sample_skill" if name == "calculate" else None
+
+        def is_enabled(self, name):
+            assert name == "sample_skill"
+            return False
+
+    tools.skill_registry = DisabledSkillRegistry()
+    with pytest.raises(ToolExecutionError, match="отключён"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-disabled-skill", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monkeypatch):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
+
+    with pytest.raises(ToolExecutionError, match="политике безопасности"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-default-deny", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-pending-approval", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert called == []
+    assert db.list_approval_requests("pending", 10)
+
+
+def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+    arguments = {"window_title": "Notepad", "control_id": "0123456789abcdef"}
+
+    pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert tools.security.resolve_approval(pending["approval_id"], True) is True
+
+    executed = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert executed["success"] is True
+    assert len(called) == 1
+
+    second_pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval-retry", call_index=1,
+    )
+    assert second_pending["status"] == "approval_required"
+    assert len(called) == 1
