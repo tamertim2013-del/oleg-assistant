@@ -216,3 +216,10 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - Repeated calls to `RenderCheckpointStore.fail()` no longer overwrite the original failure reason or attempt finish time. Incomplete stages are still moved to `failed`, while completed stages remain `completed`.
 - Added a regression test for repeated failure finalization and preservation of the first exception. The test is authored but not executed.
+
+### Сверка FPS итогового файла / Final FPS conformance
+- Проверка ffprobe теперь не только принимает конечную положительную частоту кадров, но и сверяет её с FPS, запрошенным в `score.json` (допуск 0,01 кадра/с). Это предотвращает ложное подтверждение корректного экспорта при неверной частоте кадров.
+- Обновлённая тестовая имитация ffprobe возвращает кодек, разрешение и FPS; имитация постера создаёт файл требуемого минимального размера. Тесты остаются неисполненными.
+
+- Final ffprobe validation now compares the finite positive frame rate with the FPS requested in `score.json` (0.01 fps tolerance), preventing a wrong-frame-rate export from being accepted.
+- The silent-render test fixture now reports codec, dimensions and FPS, and its poster fixture meets the minimum artifact size. Tests remain unexecuted.
