@@ -787,6 +787,8 @@ class ToolRegistry:
     ) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             raise ToolExecutionError("Аргументы инструмента должны быть объектом.")
+        if not isinstance(correlation_id, str) or not correlation_id.strip() or len(correlation_id) > 256:
+            raise ToolExecutionError("Идентификатор корреляции должен быть непустой строкой длиной не более 256 символов.")
         if isinstance(call_index, bool) or not isinstance(call_index, int) or call_index < 0:
             raise ToolExecutionError("Индекс вызова инструмента должен быть неотрицательным целым числом.")
         allowed_names = {item["function"]["name"] for item in self._schemas}
