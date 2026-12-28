@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QLabel,
@@ -65,6 +66,11 @@ class ProductCardExportDialog(QDialog):
                 else None
             )
 
+        self._transparent = QCheckBox("Сохранить прозрачный фон (PNG)")
+        self._transparent.setChecked(False)
+        self._transparent.setEnabled(False)
+        layout.addWidget(self._transparent)
+
         self._radios[ProductCardExportFormat.FIGMA].setChecked(True)
         layout.addWidget(self._details)
 
@@ -78,13 +84,24 @@ class ProductCardExportDialog(QDialog):
 
     def _update_details(self, export_format: ProductCardExportFormat) -> None:
         self._details.setText(ExportSelection(export_format).description)
+        is_png = export_format == ProductCardExportFormat.PNG
+        self._transparent.setEnabled(is_png)
+        if not is_png:
+            self._transparent.setChecked(False)
 
     def selection(self) -> ExportSelection:
         checked = self._buttons.checkedButton()
         if checked is None:
             raise RuntimeError("No export format has been selected")
         value = checked.property("exportFormat")
-        return ExportSelection(ProductCardExportFormat(value))
+        export_format = ProductCardExportFormat(value)
+        return ExportSelection(
+            export_format,
+            transparent_background=(
+                self._transparent.isChecked()
+                and export_format == ProductCardExportFormat.PNG
+            ),
+        )
 
 
 def choose_product_card_export(parent: QWidget | None = None) -> ExportSelection | None:
