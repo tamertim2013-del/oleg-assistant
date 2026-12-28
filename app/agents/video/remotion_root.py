@@ -23,7 +23,7 @@ def render_package_manifest() -> str:
     return """{
   "private": true,
   "scripts": {
-    "render": "remotion render index.ts OlegVideo.mp4 OlegVideo --codec h264 --audio-codec aac"
+    "render": "remotion render index.ts oleg-video OlegVideo.mp4 --codec h264 --audio-codec aac"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.0",
