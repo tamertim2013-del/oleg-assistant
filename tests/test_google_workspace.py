@@ -139,3 +139,27 @@ def test_workspace_oauth_finds_existing_desktop_client_json_from_sheets_config(t
         json.dumps({"client_file": str(client_file)}), encoding="utf-8")
     auth = GoogleWorkspaceAuth(tmp_path)
     assert auth._client_file() == client_file
+
+
+@pytest.mark.parametrize("address", [
+    "personexample.com",
+    "person@localhost",
+    "person @example.com",
+    "person@example.com\\nBcc:other@example.com",
+    "@example.com",
+    "person@.com",
+])
+def test_calendar_and_gmail_reject_malformed_email_addresses_before_api_call(address):
+    holder = {}
+    with pytest.raises(GoogleWorkspaceError, match="Некорректный адрес участника"):
+        create_calendar_event(
+            object(), "Планёрка", "2026-12-29T10:00:00Z", "2026-12-29T11:00:00Z",
+            attendees=[address], session_factory=factory(holder),
+        )
+    assert "session" not in holder
+
+    with pytest.raises(GoogleWorkspaceError, match="корректный адрес"):
+        create_gmail_draft(
+            object(), address, "Тест", "Текст письма", session_factory=factory(holder),
+        )
+    assert "session" not in holder
