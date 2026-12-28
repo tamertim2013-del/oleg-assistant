@@ -39,6 +39,17 @@ class OlegWebBridge(QObject):
     def refreshState(self) -> None:
         self.stateUpdated.emit(self.main_window.export_ui_state())
 
+    @Slot(result=str)
+    def startMobileGateway(self) -> str:
+        try:
+            return self.main_window.start_mobile_gateway()
+        except Exception as exc:
+            return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+    @Slot()
+    def stopMobileGateway(self) -> None:
+        self.main_window.stop_mobile_gateway()
+
     @Slot(str)
     def sendMessage(self, text: str) -> None:
         self.main_window.send_message(str(text or "").strip())
