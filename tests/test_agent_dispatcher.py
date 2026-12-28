@@ -650,3 +650,24 @@ def test_dispatcher_recovers_retry_wait_after_transient_state_lookup_failure(tmp
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "completed"
     assert len(tools.calls) == 1
     orchestrator.dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_recovers_crash_after_running_marker_before_task_start(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой до старта Task Engine")
+
+    # Simulate process death after Dispatcher persisted its marker but before
+    # TaskEngine.start_agent_task changed the durable task status to running.
+    assert db.get_agent_task(task_id)["status"] == "created"
+    db.save_agent_task_payload(task_id, "dispatcher_state", "running")
+
+    restarted_dispatcher = AgentTaskDispatcher(orchestrator)
+    started = restarted_dispatcher.dispatch_once()
+    assert started == [task_id]
+
+    result = restarted_dispatcher.wait_for_task(task_id, timeout=5)
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "completed"
+    assert len(tools.calls) == 1
+    restarted_dispatcher.stop(timeout=1)
