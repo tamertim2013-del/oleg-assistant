@@ -748,6 +748,32 @@ def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
     assert db.list_approval_requests("pending", 10)
 
 
+def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    attempts = []
+
+    def fail_once(expression):
+        attempts.append(expression)
+        raise RuntimeError("temporary dispatch failure")
+
+    tools._safe_calculate = fail_once
+    with pytest.raises(RuntimeError, match="temporary dispatch failure"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
+
+    tools._safe_calculate = lambda expression: attempts.append(expression) or 42
+    retried = tools.execute(
+        "calculate", arguments,
+        correlation_id="gateway-dispatch-retry", call_index=1,
+    )
+
+    assert retried["result"] == 42
+    assert attempts == ["6 * 7", "6 * 7"]
+
+
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     db, tools = make_tools(tmp_path)
     called = []
