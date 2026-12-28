@@ -237,12 +237,15 @@ class SkillRegistry:
         extension = self._get_extension(name, "plugin")
         if extension["builtin"]:
             raise SkillRegistryError("Встроенный plugin нельзя удалить; его можно отключить.")
-        target = self._origins[name]
-        if target.parent.resolve() != self.plugins_dir.resolve() or target.is_symlink():
+        target = self.plugins_dir / name
+        if target.is_symlink() or target.resolve().parent != self.plugins_dir.resolve():
             raise SkillRegistryError("Отказ: каталог plugin находится вне пользовательского plugins root.")
         manifest = target / "manifest.json"
         if not manifest.is_file() or manifest.is_symlink():
             raise SkillRegistryError("Manifest plugin отсутствует или небезопасен.")
+        entries = list(target.iterdir())
+        if len(entries) != 1 or entries[0] != manifest:
+            raise SkillRegistryError("Plugin содержит дополнительные файлы; автоматическое удаление запрещено.")
         manifest.unlink()
         target.rmdir()
         self.settings_store.set_setting(f"extension_enabled:{name}", "")
