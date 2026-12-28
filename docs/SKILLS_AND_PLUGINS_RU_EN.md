@@ -140,3 +140,10 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Если установка не проходит повторную проверку после записи manifest, каталог частичной установки сначала атомарно переносится за пределы discovery root, затем реестр обновляется и только после этого выполняется рекурсивная очистка. Если очистка не удалась, расширение остаётся отключённым и невидимым для discovery; операция сообщает об оставшемся изолированном каталоге. Это также защищает от вложенных файлов/каталогов, которые нельзя удалить прежней очисткой только верхнего уровня.
 
 **EN:** If post-write validation fails during installation, the partial extension directory is atomically moved outside the discovery root, the registry is refreshed, and only then is recursive cleanup attempted. If cleanup fails, the extension remains disabled and undiscoverable and the operation reports the isolated leftover directory. This also handles nested files/directories that the previous top-level-only cleanup could leave behind. Parameterized regression coverage exercises both Skills and Plugins.
+
+
+## UI manifest parser parity / Единая проверка JSON в UI
+
+**RU:** Все четыре UI-пути установки и обновления Skill/Plugin используют общий `SkillRegistry.parse_manifest_json`. Он отклоняет повторяющиеся JSON-ключи на любой глубине и требует корневой JSON-объект. Это важно, потому что обычный `json.loads` в UI до передачи данных в реестр схлопывал повторяющиеся ключи и обходил защиту, применяемую при повторном discovery manifest с диска. Для update разбор выполняется до отмены активных Agent Plans. Добавлены проверки parser и UI lifecycle; они подготовлены, но не запускались.
+
+**EN:** All four UI install/update paths for Skills and Plugins now use the shared `SkillRegistry.parse_manifest_json`. It rejects duplicate JSON keys at every nesting level and requires a top-level JSON object. This closes a gap where ordinary UI `json.loads` collapsed duplicate keys before the registry could enforce its on-disk discovery protection. Update parsing happens before active Agent Plan cancellation. Parser and UI lifecycle regression tests have been authored but not executed.
