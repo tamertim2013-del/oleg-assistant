@@ -81,7 +81,7 @@ def test_domain_contract_exposes_ordered_definitions_and_explicit_handlers():
 
     assert [item["function"]["name"] for item in definitions] == ["example"]
     assert set(handlers) == {"example"}
-    assert isinstance(handlers["example"], ToolHandler)
+    assert callable(getattr(handlers["example"], "execute", None))
 
 
 def test_handler_receives_arguments_and_invocation_context():
