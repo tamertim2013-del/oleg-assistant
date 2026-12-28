@@ -1,0 +1,19 @@
+{
+  "name": "figma",
+  "version": "1.0.0",
+  "description": "Чтение структуры Figma и ограниченное редактирование через локальный plugin bridge.",
+  "entrypoint": "app.skills.figma.engine.FigmaEngine",
+  "tools": [
+    "figma_engine_status",
+    "figma_rest_get_file",
+    "figma_get_document_summary",
+    "figma_create_frame",
+    "figma_create_text",
+    "figma_create_rectangle"
+  ],
+  "permissions": [
+    "network",
+    "external_side_effect"
+  ],
+  "enabled": true
+}
