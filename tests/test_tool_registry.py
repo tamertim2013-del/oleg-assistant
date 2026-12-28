@@ -869,6 +869,40 @@ def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     assert second_pending["status"] == "approval_required"
     assert len(called) == 1
 
+def test_one_time_approval_is_scoped_to_its_correlation_id(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+    arguments = {"window_title": "Notepad", "control_id": "0123456789abcdef"}
+
+    pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-original", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert tools.security.resolve_approval(pending["approval_id"], True) is True
+
+    # An identical action in a different agent run must not consume approval
+    # granted for the original request identity.
+    other_run = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-other", call_index=1,
+    )
+    assert other_run["status"] == "approval_required"
+    assert called == []
+
+    original_run = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-original", call_index=1,
+    )
+    assert original_run["success"] is True
+    assert len(called) == 1
+
+
 def test_execution_uses_live_security_reference_after_registry_construction(tmp_path):
     from types import SimpleNamespace
 
