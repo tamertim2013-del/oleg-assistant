@@ -84,3 +84,24 @@ The first source foundation is now present on the Draft branch:
 - Product cards: editable SVG composition and a QtSvg PNG export path.
 
 This is an initial implementation slice, not the end-to-end user journeys. No LLM planner, photo vision provider, live Figma adapter, TTS, final MP4 render, or Windows UI wiring is claimed. Regression tests have been added but not executed. Continue with provider adapters and durable project orchestration before declaring either agent usable.
+
+
+## Multi-format editable product-card export / Экспорт редактируемых карточек в нескольких форматах
+
+**RU — Код добавлен, выполнение не подтверждено:**
+- SVG-композиция адаптируется к произвольному холсту через масштабирование и центрирование базовой сетки 1080×1350 без обрезания содержимого.
+- Добавлен `export_product_card_variants()`: один утверждённый дизайн экспортируется в 4:5, 1:1, 9:16 и 16:9.
+- Исходная фотография копируется рядом с SVG, поэтому относительные ссылки на изображение остаются переносимыми.
+- Добавлена валидация slug, размеров, пустого набора и дублирующихся профилей.
+- Добавлены тесты на все четыре формата и переносимость исходного фото.
+
+**Граница:** результат — редактируемые SVG-файлы для импорта в Figma, а не автоматически созданный облачный Figma-файл. Figma API/plugin import, многослойная раскладка с перестройкой композиции под каждый формат, реальные изображения с прозрачным фоном и ручная/автоматическая проверка дизайна ещё впереди. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- SVG composition now scales and centers its 1080×1350 base layout on arbitrary canvases without clipping.
+- Added `export_product_card_variants()` to export one approved design as 4:5, 1:1, 9:16 and 16:9 variants.
+- The source photo is copied beside the SVG files so relative image links remain portable.
+- Added validation for profile slugs, dimensions, empty sets and duplicate IDs.
+- Added tests for all four formats and portable source-photo references.
+
+**Boundary:** output is editable SVG for Figma import, not an automatically created cloud Figma document. Figma API/plugin import, per-format compositional reflow, transparent-background product imagery and design QA remain outstanding. Tests are authored, not executed.
