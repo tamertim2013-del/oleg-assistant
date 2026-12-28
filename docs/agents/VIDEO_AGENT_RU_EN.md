@@ -132,7 +132,7 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 
 После выбора сценария, но до финального производства, Олег показывает несколько визуальных направлений. Для каждого стиля он генерирует набор из 2–3 тестовых кадров по одним и тем же репрезентативным сценам выбранной раскадровки (обычно начало, середина, финал). Сюжет, персонажи, костюмы, локация, действие и композиция фиксируются; меняется только визуальный язык. Это позволяет сравнивать стили честно. Пользователь выбирает стиль, просит другой набор или корректирует его. Тестовые изображения не считаются готовыми ассетами финального ролика без отдельной проверки качества и согласования.
 
-Базовая библиотека стилей: кинематографичный 3D, стилизованный 3D-мультфильм, рисованная 2D-анимация, фотореализм, изометрическая 3D-графика, Motion Design. Олег может предлагать дополнительные стили по теме.
+Базовая библиотека стилей: кинематографичный 3D, стилизованный 3D-мультфильм, рисованная 2D-анимация, фотореализм, изометрическая 3D-графика, Motion Design и динамичная 2D-инфографика (Animated Explainer). Последний стиль использует геометрического маскота, крупную типографику, карточки интерфейсов, схемы, соединительные линии, выноски и контрастную палитру оранжевый/кремовый/тёмно-синий/бирюзовый. Олег может предлагать дополнительные стили по теме.
 
 ### Формат вывода
 До финального рендера Олег уточняет или предлагает выбрать:
@@ -146,7 +146,7 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 
 After the user selects a scenario and before final production, Oleg presents several visual directions. For each style it generates 2–3 test frames from the same representative storyboard scenes (typically opening, middle and ending). Story, characters, wardrobe, location, action and composition remain fixed; only the visual language changes. The user selects a style, requests another set or asks for refinements. Preview images are not treated as final production assets without a separate quality check and approval.
 
-Default style library: cinematic 3D, stylized 3D animation, hand-drawn 2D, photorealistic, isometric 3D and motion design. Oleg may suggest additional styles based on the topic.
+Default style library: cinematic 3D, stylized 3D animation, hand-drawn 2D, photorealistic, isometric 3D, motion design and animated 2D infographic explainer. The latter uses a geometric mascot, bold typography, interface cards, diagrams, connector lines, callouts and an orange/cream/navy/teal palette. Oleg may suggest additional styles based on the topic.
 
 Before final rendering, Oleg asks for or proposes:
 - aspect ratio: landscape 16:9, portrait 9:16 or square 1:1;
@@ -200,3 +200,22 @@ render_remotion_source() now injects those tokens into the Remotion TSX. For 16:
 **Implementation boundary:** this is the first style-aware motion-graphics template layer. It changes typography, backgrounds, graphic elements and composition, but does not by itself turn a text scene into photorealistic footage or a fully modeled 3D scene. Those require real visual assets, image/video generation, compositing and dedicated animated scene components. A real Remotion build and visual MP4 inspection have not yet been run.
 
 Tests were added for six distinct style configurations, orientation-aware safe areas, adaptive TSX output and rejection of unknown style IDs. Tests are authored, not executed.
+
+
+## Дополнительный стиль: динамичная 2D-инфографика / Animated Explainer
+
+**RU — Добавлено в исходный код (тесты написаны, но не запускались):**
+- В библиотеку DEFAULT_VISUAL_STYLES добавлен animated_explainer / «Динамичная 2D-инфографика».
+- Промпт стиля фиксирует плоскую 2D и лёгкую 2.5D-векторную графику, дружелюбного геометрического маскота, крупную редакционную типографику, карточки интерфейсов, схемы, соединительные линии и палитру оранжевый/кремовый/тёмно-синий/бирюзовый.
+- Для Remotion добавлена отдельная цветовая/типографическая конфигурация и процедурные инфографические элементы: геометрический маскот, схематичный интерфейс устройства и связанные смысловые карточки.
+- Стиль включён в тесты каталога и компилятора визуальных токенов.
+
+**Граница реализации:** процедурные элементы — это стартовый шаблон, а не точная копия ролика и не полноценная библиотека анимированных персонажей. Движение отдельных узлов схемы, полноценные экранные макеты, смена светлой/тёмной сцены по storyboard, синхронизация выносок с диктором и реальный рендер MP4 ещё требуют реализации и проверки. Визуальный референс используется как ориентир, а не копируется покадрово.
+
+**EN — Added to source (tests authored, not executed):**
+- Added animated_explainer to DEFAULT_VISUAL_STYLES.
+- Its prompt defines flat 2D and subtle 2.5D vector graphics, a friendly geometric mascot, bold editorial typography, interface cards, diagrams, connector lines and an orange/cream/navy/teal palette.
+- Added a dedicated Remotion color/typography configuration and procedural infographic elements: a geometric mascot, a simplified device UI and connected information cards.
+- Added catalogue and renderer-token tests.
+
+**Implementation boundary:** these procedural elements are a starter template, not a frame-by-frame copy of the reference and not a complete animated-character library. Independently animated diagram nodes, full interface mockups, storyboard-driven light/dark scene changes, narration-synchronized callouts and a real MP4 render still require implementation and verification. The supplied video is treated as a visual direction, not copied shot-for-shot.
