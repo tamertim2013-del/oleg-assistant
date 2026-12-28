@@ -164,6 +164,56 @@ def test_user_skill_install_update_and_uninstall_lifecycle(tmp_path):
     assert registry.skill_for_tool("second_run") is None
 
 
+def test_user_skill_accepts_bounded_declarative_tool_chain(tmp_path):
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    registry = SkillRegistry(
+        builtin, Settings(), plugins_dir=tmp_path / "plugins",
+        user_skills_dir=tmp_path / "user_skills",
+    )
+    registry.set_available_tools({"sample_run"})
+    chain = [
+        {"tool": "sample_run", "arguments": {"query": "hello"}, "label": "Search"},
+        {"tool": "sample_run", "arguments": {"query": "world"}, "label": "Follow-up"},
+    ]
+
+    registry.install_skill(manifest("chain_skill", steps=chain))
+    installed = registry.list_skills()["skills"][0]
+    assert installed["steps"] == chain
+    assert installed["enabled"] is False
+
+
+def test_user_skill_rejects_steps_outside_owned_tools_and_more_than_twenty_steps(tmp_path):
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    registry = SkillRegistry(
+        builtin, Settings(), plugins_dir=tmp_path / "plugins",
+        user_skills_dir=tmp_path / "user_skills",
+    )
+    registry.set_available_tools({"sample_run", "other_run"})
+
+    with pytest.raises(SkillRegistryError, match="входить в список tools"):
+        registry.install_skill(manifest(
+            "bad_chain", steps=[{"tool": "other_run", "arguments": {}}],
+        ))
+    with pytest.raises(SkillRegistryError, match="не более чем из 20"):
+        registry.install_skill(manifest(
+            "long_chain",
+            steps=[{"tool": "sample_run", "arguments": {}} for _ in range(21)],
+        ))
+
+
+def test_plugins_cannot_embed_skill_execution_steps(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
+    registry.set_available_tools({"sample_plugin_run"})
+    with pytest.raises(SkillRegistryError, match="не могут содержать"):
+        registry.install_plugin(plugin(
+            steps=[{"tool": "sample_plugin_run", "arguments": {}}],
+        ))
+
+
 def test_plugin_install_is_disabled_by_default_and_maps_existing_tool(tmp_path):
     skills = tmp_path / "skills"
     skills.mkdir()
