@@ -221,7 +221,10 @@ private fun OlegCompanionApp() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Озвучивать ответы", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(8.dp))
-                Switch(checked = speakReplies, onCheckedChange = { speakReplies = it })
+                Switch(checked = speakReplies, onCheckedChange = { enabled ->
+                    speakReplies = enabled
+                    if (!enabled) tts.stop()
+                })
                 if (speakReplies && !ttsReady) {
                     Text("TTS недоступен", style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
                 }
