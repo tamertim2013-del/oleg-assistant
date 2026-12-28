@@ -122,14 +122,23 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         video_engine=foundation.video_agent_engine,
     )
     agent_orchestrator = tool_registry.orchestrator
-    agent_orchestrator.dispatcher.start()
     shutdown_coordinator = ShutdownCoordinator(
         agent_orchestrator.dispatcher,
         foundation.engine_manager,
         tool_registry,
     )
-    agent_runtime = AgentRuntime(foundation.memory_manager, tool_registry, foundation.bus)
-    mobile_gateway = MobileGateway(foundation.db, agent_runtime, foundation.model_name)
+    try:
+        agent_orchestrator.dispatcher.start()
+        agent_runtime = AgentRuntime(foundation.memory_manager, tool_registry, foundation.bus)
+        mobile_gateway = MobileGateway(foundation.db, agent_runtime, foundation.model_name)
+    except Exception:
+        # If completion fails after dispatcher startup, release the resources
+        # already owned by the application before propagating the original error.
+        try:
+            shutdown_coordinator.shutdown(timeout=2.0)
+        except Exception:
+            pass
+        raise
 
     return RuntimeServices(
         data_dir=foundation.data_dir,
