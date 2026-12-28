@@ -571,3 +571,33 @@ def test_start_agent_task_rechecks_cancelled_dependency_atomically(tmp_path, qt_
 
     assert db.get_agent_task(dependent)["status"] == "waiting_dependency"
     assert db.get_agent_task(prerequisite)["status"] == "cancelled"
+
+
+def test_dependency_cannot_be_added_after_task_starts(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    task_id = engine.create_agent_task("Выполнить работу", idempotency_key="running-task")
+    prerequisite = engine.create_agent_task("Подготовить входные данные", idempotency_key="late-prerequisite")
+    engine.start_agent_task(task_id)
+
+    with pytest.raises(ValueError, match="только до начала выполнения"):
+        engine.add_task_dependency(task_id, prerequisite)
+
+    assert db.get_task_dependencies(task_id) == []
+    assert db.get_agent_task(task_id)["status"] == "running"
+
+
+def test_guarded_dependency_update_detects_cycle_inside_transaction(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    first = engine.create_agent_task("Первая задача", idempotency_key="cycle-first")
+    second = engine.create_agent_task("Вторая задача", idempotency_key="cycle-second")
+    engine.add_task_dependency(first, second)
+
+    with pytest.raises(ValueError, match="цикл"):
+        engine.add_task_dependency(second, first)
+
+    assert db.get_task_dependencies(first) == [second]
+    assert db.get_task_dependencies(second) == []
