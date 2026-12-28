@@ -131,3 +131,16 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Added tests for selection bounds, artifact creation, manifest hashes and project-directory containment.
 
 **Still pending:** a real planner provider, persisted selection UI, TTS, generated assets, audio integration, actual MP4 render, automated media quality checks and Windows execution. The workflow currently prepares source files; it does not render a finished video.
+
+
+## Implementation log — 2026-12-28 (storyboard detail increment)
+
+**Added in source (not executed yet):** each scene now has structured fields for composition, action, camera movement, shot type, lighting, color palette, sound effects, music cue and asset-generation prompt. Palette and sound-effect lists have explicit size/content validation. These fields are retained in the serialized project so later animation, sound and asset providers can consume them.
+
+**Still pending:** map these fields into rich visual animation components and actual generated assets; integrate sound/TTS and validate timing in rendered media.
+
+## Implementation log — 2026-12-28 (storyboard detail increment)
+
+**Added in source (not executed yet):** each scene now has structured fields for composition, action, camera movement, shot type, lighting, color palette, sound effects, music cue and asset-generation prompt. Palette and sound-effect lists have explicit size/content validation. These fields are retained in the serialized project so later animation, sound and asset providers can consume them.
+
+**Still pending:** map these fields into rich visual animation components and actual generated assets; integrate sound/TTS and validate timing in rendered media.
