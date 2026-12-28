@@ -28,9 +28,9 @@ UIA-X — локальный open-source компонент под MIT. Он н�
 
 ### Этапы
 1. Engine adapter + allow-list + approval gate — добавлено в этой ветке.
-2. ToolRegistry wiring, process lifecycle, packaging and Windows CI — следующий этап.
-3. Windows 11 acceptance: Notepad, Explorer, Settings, браузер и нестандартное приложение.
-4. UIA-X fallback policy alongside native APIs, Playwright and DeskDive.
+2. ToolRegistry wiring, SecurityManager policies, process lifecycle hook, optional pinned dependency, sidecar packaging and dedicated Windows CI workflow — added; CI execution is pending.
+3. Windows 11 acceptance: Notepad, Explorer, Settings, browser and a non-standard application — still required.
+4. Tune the fallback policy alongside native APIs, Playwright and DeskDive after real-app acceptance.
 
 Статические тесты адаптера добавлены, но не заявляются как выполненные. Реальный UIA-X MCP handshake и Windows desktop acceptance ещё не проводились.
 
@@ -62,8 +62,8 @@ UIA-X is a local MIT-licensed open-source component. It does not meter actions, 
 
 ### Stages
 1. Engine adapter + allow-list + approval gate — added in this branch.
-2. ToolRegistry wiring, process lifecycle, packaging and Windows CI — next stage.
-3. Windows 11 acceptance against Notepad, Explorer, Settings, a browser and a non-standard app.
-4. UIA-X fallback policy alongside native APIs, Playwright and DeskDive.
+2. ToolRegistry wiring, SecurityManager policies, process lifecycle hook, optional pinned dependency, sidecar packaging and dedicated Windows CI workflow — added; CI execution is pending.
+3. Windows 11 acceptance against Notepad, Explorer, Settings, a browser and a non-standard app — still required.
+4. Tune the fallback policy alongside native APIs, Playwright and DeskDive after real-app acceptance.
 
 Adapter contract tests are authored but not claimed as executed. A real UIA-X MCP handshake and Windows desktop acceptance have not yet been performed.
