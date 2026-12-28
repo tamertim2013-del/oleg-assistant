@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from shutil import copy2
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QByteArray
@@ -30,8 +32,11 @@ def render_product_card_raster(
         raise FileNotFoundError(f"Product photo does not exist: {spec.image_path}")
 
     with TemporaryDirectory(prefix="oleg-figma-raster-") as temp_dir:
-        svg_path = Path(temp_dir) / "render-source.svg"
-        render_product_card_svg(spec, svg_path)
+        temp_root = Path(temp_dir)
+        photo_copy = temp_root / spec.image_path.name
+        copy2(spec.image_path, photo_copy)
+        svg_path = temp_root / "render-source.svg"
+        render_product_card_svg(replace(spec, image_path=photo_copy), svg_path)
         renderer = QSvgRenderer(QByteArray(svg_path.read_bytes()))
         if not renderer.isValid():
             raise ValueError("Generated product-card SVG is invalid")
