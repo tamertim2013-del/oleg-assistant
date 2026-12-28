@@ -73,6 +73,8 @@ class VideoProject:
     music_asset: str = ""
     visual_style_id: str = "cinematic_3d"
     output_resolution: str = "1080p"
+    output_container: str = "mp4"
+    quality_preset: str = "high"
 
     def __post_init__(self) -> None:
         if not self.theme.strip():
@@ -81,6 +83,10 @@ class VideoProject:
             raise ValueError("fps must be one of 24, 25, 30, 50, 60")
         if not 320 <= self.width <= 3840 or not 320 <= self.height <= 3840:
             raise ValueError("video dimensions are outside supported bounds")
+        if self.output_container not in {"mp4", "webm", "mov"}:
+            raise ValueError("output_container must be mp4, webm or mov")
+        if self.quality_preset not in {"draft", "standard", "high", "maximum"}:
+            raise ValueError("quality_preset must be draft, standard, high or maximum")
         validate_video_duration(self.duration_seconds)
 
     @property
