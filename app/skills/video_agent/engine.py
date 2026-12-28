@@ -623,6 +623,24 @@ export default k => {
         }
 
     def render_project(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
+        """Run one render attempt and persist a terminal failure for every uncaught error."""
+        project = None
+        try:
+            project = self._project_path(project_id)
+            return self._render_project_attempt(
+                project_id, quality=quality, generate_voice=generate_voice,
+            )
+        except Exception as exc:
+            if project is not None:
+                try:
+                    from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+                    RenderCheckpointStore(project).fail(str(exc))
+                except Exception:
+                    # Preserve the original render exception if the journal itself is unavailable.
+                    pass
+            raise
+
+    def _render_project_attempt(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
