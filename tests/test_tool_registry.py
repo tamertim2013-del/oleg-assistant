@@ -772,9 +772,11 @@ def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     assert executed["success"] is True
     assert len(called) == 1
 
+    # Reuse the exact same call identity: authorization must run before the
+    # completed-call cache lookup, so the cached result cannot bypass approval.
     second_pending = tools.execute(
         "activate_desktop_control", arguments,
-        correlation_id="gateway-one-time-approval-retry", call_index=1,
+        correlation_id="gateway-one-time-approval", call_index=1,
     )
     assert second_pending["status"] == "approval_required"
     assert len(called) == 1
