@@ -132,3 +132,18 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
     with pytest.raises(VideoEngineError, match="символической ссылкой"):
         engine._render_segment_set(project, {"size": [640, 360], "fps": 30, "duration": 5}, quality="draft", render_env={})
     assert protected_target.read_bytes() == b"preserve this target"
+
+
+@pytest.mark.parametrize("duration", [float("inf"), float("nan")])
+def test_segment_orchestration_rejects_non_finite_timeline_duration(tmp_path, duration):
+    engine = VideoEngine.__new__(VideoEngine)
+    project = tmp_path / "project"
+    project.mkdir()
+
+    with pytest.raises(VideoEngineError, match="конечной и положительной"):
+        engine._render_segment_set(
+            project,
+            {"size": [640, 360], "fps": 30, "duration": duration},
+            quality="draft",
+            render_env={},
+        )
