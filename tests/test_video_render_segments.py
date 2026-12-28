@@ -1,3 +1,4 @@
+import app.skills.video_agent.render_segments as render_segments_module
 from __future__ import annotations
 
 import json
@@ -293,3 +294,33 @@ def test_render_plan_rejects_unknown_segment_and_preserves_invalid_file(tmp_path
             plan_path, "draft", "running", segment_index=2, segment_status="running",
         )
     assert plan_path.read_text(encoding="utf-8") == original
+
+
+def test_segment_metadata_writer_cleans_temp_after_unexpected_error(tmp_path, monkeypatch):
+    target = tmp_path / "render_segments" / "segment.json"
+    target.parent.mkdir()
+
+    def fail_dump(*args, **kwargs):
+        raise RuntimeError("simulated metadata serialization failure")
+
+    monkeypatch.setattr(render_segments_module.json, "dump", fail_dump)
+    with pytest.raises(RuntimeError, match="simulated metadata serialization failure"):
+        write_segment_metadata(target, {"fingerprint": "a" * 64, "status": "completed"})
+    assert not target.exists()
+    assert not list(target.parent.glob("*.tmp"))
+
+
+def test_concat_manifest_writer_cleans_temp_after_unexpected_error(tmp_path, monkeypatch):
+    segment = tmp_path / "segment.mp4"
+    segment.write_bytes(b"fixture")
+    manifest = tmp_path / "render_segments" / "concat.txt"
+    manifest.parent.mkdir()
+
+    def fail_replace(*args, **kwargs):
+        raise RuntimeError("simulated manifest replace failure")
+
+    monkeypatch.setattr(render_segments_module.os, "replace", fail_replace)
+    with pytest.raises(RuntimeError, match="simulated manifest replace failure"):
+        write_concat_manifest(manifest, [segment])
+    assert not manifest.exists()
+    assert not list(manifest.parent.glob("*.tmp"))
