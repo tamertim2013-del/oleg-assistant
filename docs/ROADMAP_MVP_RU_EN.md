@@ -635,3 +635,12 @@ The delivery strategy is now organized around short vertical slices and one Core
 - **RU:** Добавлен регрессионный тест `test_concurrent_reminder_claims_are_serialized_before_select`: два потока одновременно запускают claim; ожидается ровно одна запись outbox для одного напоминания.
 - **EN:** Added `test_concurrent_reminder_claims_are_serialized_before_select`: two threads claim concurrently; exactly one outbox delivery is expected for the reminder.
 - **Verification / Проверка:** source and test presence verified from GitHub after publication. Test authored, not executed. No workflow runs found for the latest commit; Windows/manual acceptance remains pending.
+
+## 2026-12-28 — Atomic idempotent task + DAG creation / Атомарное создание задачи и DAG
+
+- **RU:** Создание Agent Task теперь выполняется в одной SQLite-транзакции `BEGIN IMMEDIATE`: вставка задачи с idempotency key и первоначальных рёбер зависимостей атомарны. Только вызов, реально создавший задачу, может прикрепить переданный набор зависимостей; конкурентный повтор с тем же ключом возвращает уже созданную задачу и не изменяет её DAG.
+- **EN:** Agent Task creation now runs in one SQLite `BEGIN IMMEDIATE` transaction: insertion by idempotency key and initial dependency edges are atomic. Only the call that actually inserts the task may attach its dependency set; a concurrent retry with the same key returns the winning task without mutating its DAG.
+- **RU:** Если начальная зависимость отсутствует или уже отменена, транзакция откатывает и задачу, и связи. TaskEngine использует новый атомарный путь вместо последовательного создания задачи и добавления зависимостей.
+- **EN:** If an initial dependency is missing or cancelled, the transaction rolls back both the task and its edges. TaskEngine now uses this atomic path instead of separate task creation and dependency inserts.
+- **Regression coverage / Регрессионные тесты:** concurrent same-key creation with competing dependency sets; rollback on missing dependency. Tests authored, not executed.
+- **Verification / Проверка:** source and test presence verified after publication. CI/workflow execution and Windows acceptance remain pending.
