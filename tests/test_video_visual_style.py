@@ -105,3 +105,13 @@ def test_generate_style_preview_assets_rejects_provider_path_escape(tmp_path):
 
     with pytest.raises(ValueError, match="outside output directory"):
         generate_style_preview_assets(storyboard(), DEFAULT_VISUAL_STYLES[:1], EscapingProvider(), tmp_path)
+
+
+def test_animated_explainer_style_is_available_and_descriptive():
+    style = next(style for style in DEFAULT_VISUAL_STYLES if style.style_id == "animated_explainer")
+    assert style.name_en == "Animated explainer"
+    assert "маскот" in style.description_ru
+    assert "interface cards" in style.prompt_suffix
+    board = build_style_preview_board(storyboard(), style, max_frames=2)
+    assert len(board.frames) == 2
+    assert all("animated explainer illustration" in frame.generation_prompt for frame in board.frames)
