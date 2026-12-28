@@ -21,7 +21,7 @@ Skills описывают встроенные возможности Олега
 - Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым.
 - Обновление manifest пользовательского Skill или Plugin; после обновления расширение снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
 - Удаление пользовательских Skills и Plugins. Встроенные Skills удалить нельзя.
-- Для пользовательских Skills — декларативные последовательные цепочки до 20 шагов. Каждый шаг вызывает только зарегистрированный Core tool; запуск создаёт Agent Plan и использует существующие checkpoints, cancellation, recovery и Security Manager.
+- Для пользовательских Skills — декларативные последовательные цепочки до 20 шагов. Каждый шаг вызывает только зарегистрированный Core tool; запуск создаёт Agent Plan и использует существующие checkpoints, cancellation, recovery и Security Manager. Отключение, обновление или удаление расширения запрашивает отмену его активных цепочек; уже выполняющийся внешний tool call может завершиться, но следующие шаги не должны стартовать.
 - Обновление каталога и обработка ошибок обнаружения.
 - Пользовательские Skills и Plugins могут ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
 - Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
@@ -69,7 +69,7 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - Install user Skills and Plugins from JSON manifests through the UI; every new extension starts disabled.
 - Update user Skill or Plugin manifests; after update the extension is disabled again so the user can re-review tools and permissions.
 - Uninstall user-installed Skills and Plugins; built-in Skills cannot be removed.
-- User Skills support declarative sequential chains of up to 20 steps. Each step invokes a registered Core tool; execution creates an Agent Plan and reuses existing checkpoints, cancellation, recovery and Security Manager.
+- User Skills support declarative sequential chains of up to 20 steps. Each step invokes a registered Core tool; execution creates an Agent Plan and reuses existing checkpoints, cancellation, recovery and Security Manager. Disabling, updating or uninstalling an extension requests cancellation of its active chains; an already-running external tool call may finish, but subsequent steps must not start.
 - Refresh the catalog and surface discovery errors.
 - User Skills and Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
 - A disabled extension blocks all its mapped tool calls before Security Manager authorization.
