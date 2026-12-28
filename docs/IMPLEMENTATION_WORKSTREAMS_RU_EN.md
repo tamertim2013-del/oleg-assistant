@@ -106,6 +106,6 @@ Parallel development is useful, but these current PRs are not all independently 
 
 - **Code / Код:** Draft PR #24 adds `app/bootstrap/runtime.py` and `RuntimeServices`; `MainWindow` uses `create_runtime_foundation()` for Database/EventBus/EngineManager/domain services, initializes its local voice components, then calls `complete_runtime_services()` for ToolRegistry, dispatcher, AgentRuntime and MobileGateway.
 - **Compatibility / Совместимость:** the existing service instances and UI-facing attributes are preserved on MainWindow; the two-stage factory preserves the previous voice-before-dispatcher startup order, engine registration and dispatcher lifecycle.
-- **Tests / Тесты:** `tests/test_runtime_bootstrap.py` adds focused wiring and model-setting migration tests. Authored, not executed.
+- **Tests / Тесты:** `tests/test_runtime_bootstrap.py` adds focused wiring, model-setting migration, startup-order and partial-start rollback tests. Authored, not executed. The completion stage attempts coordinated shutdown if dispatcher/gateway initialization fails.
 - **Gate / Контрольная точка:** review diff, run focused pytest + full suite on a working runner, then Windows startup/chat/task/voice/mobile-gateway/shutdown smoke tests. No runtime acceptance is claimed yet.
 - **Next / Далее:** inspect the new composition boundary for rollback/partial-start handling, then split ToolRegistry registration by domain behind the same SecurityManager gate.
