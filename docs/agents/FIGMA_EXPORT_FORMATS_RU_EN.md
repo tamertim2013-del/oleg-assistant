@@ -43,3 +43,30 @@ Current implementation: format-selection model and Qt modal, plus dedicated Qt r
 - The `export_selected_product_card()` router connects both raster formats to the user's selection.
 - Figma/PSD currently raise an explicit NotImplementedError. The router never creates a misleading flattened substitute for an editable project.
 - Added tests for file signatures, extensions, alpha-channel behavior and prevention of raster fallback for Figma/PSD. Tests are authored; execution is not confirmed.
+
+
+## Интеграция в интерфейс / Desktop workflow integration
+
+### RU
+В боковой панели рабочего пространства добавлен раздел **«Дизайн карточек»**. Сценарий:
+1. Пользователь выбирает фотографию товара (JPG/PNG/WEBP, до 20 МБ).
+2. Указывает установленную локальную vision-модель Ollama.
+3. Олег анализирует фото и строит первый вариант карточки без выдуманных характеристик и преимуществ.
+4. Показывает SVG-предпросмотр; пользователь подтверждает продолжение или отменяет операцию.
+5. Открывает модальное окно выбора формата.
+6. Для JPEG/PNG предлагает путь сохранения и экспортирует файл. Для PNG можно включить прозрачный фон.
+7. Для Figma/PSD честно сообщает, что нативные экспортёры ещё не подключены; файл не создаётся и растровая подмена не выполняется.
+
+Анализ выполняется через локальный endpoint Ollama. UI не отправляет фотографию во внешний сервис. Если модель не поддерживает vision или недоступна, операция завершается сообщением об ошибке.
+
+### EN
+A **“Product card design”** entry is now available in the workspace sidebar. Workflow:
+1. The user selects a product photo (JPG/PNG/WEBP, up to 20 MB).
+2. The user specifies an installed local Ollama vision model.
+3. Oleg analyzes the photo and creates an initial card without inventing product claims or benefits.
+4. An SVG preview is shown; the user explicitly continues or cancels.
+5. The output-format modal opens.
+6. For JPEG/PNG, the user chooses a save path and the file is exported. PNG supports a transparent background.
+7. For Figma/PSD, the UI clearly reports that native exporters are not connected; no file is created and no flattened raster substitute is produced.
+
+Analysis uses the local Ollama endpoint. The UI does not send the photo to an external service. If the selected model is unavailable or lacks vision support, the workflow stops with an error message.
