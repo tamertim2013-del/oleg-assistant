@@ -86,6 +86,8 @@ class SkillRegistry:
                         raise SkillRegistryError("Manifest не может ссылаться за пределы каталога расширения.")
                     raw = json.loads(resolved_manifest.read_text(encoding="utf-8"))
                     extension = self._validate_manifest(raw, directory.name, default_kind)
+                    if not builtin and extension["entrypoint"] != "declarative":
+                        raise SkillRegistryError("Пользовательские расширения могут использовать только declarative entrypoint.")
                     name = extension["name"]
                     if name in self._extensions:
                         raise SkillRegistryError(f"Расширение с таким именем уже зарегистрировано: {name}")
@@ -122,6 +124,9 @@ class SkillRegistry:
             raise SkillRegistryError(f"В каталоге {default_kind} обнаружен manifest другого типа.")
         version = raw.get("version")
         description = raw.get("description")
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise SkillRegistryError("Поле enabled должно быть boolean.")
         entrypoint = raw.get("entrypoint", "declarative")
         tools = raw.get("tools", [])
         permissions = raw.get("permissions", [])
@@ -157,7 +162,7 @@ class SkillRegistry:
             "description": description.strip(), "entrypoint": entrypoint.strip(),
             "provider": provider.strip() if isinstance(provider, str) else "",
             "tools": list(tools), "permissions": list(permissions),
-            "default_enabled": raw.get("enabled", True) is True,
+            "default_enabled": enabled,
         }
 
     def _get_extension(self, name: str, kind: str | None = None) -> dict[str, Any]:
