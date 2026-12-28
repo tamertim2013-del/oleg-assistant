@@ -403,7 +403,7 @@ class ToolRegistry:
                     "name": "figma_create_rectangle",
                     "description": "Create a rectangle in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"},
+                        "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 10000}, "height": {"type": "number", "minimum": 1, "maximum": 10000},
                         "color": {"type": "object", "properties": {"r": {"type": "number"}, "g": {"type": "number"}, "b": {"type": "number"}}, "required": ["r", "g", "b"]}}, "required": ["name", "width", "height", "color"]},
                 },
             },
