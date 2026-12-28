@@ -26,7 +26,7 @@ def make_runtime(tmp_path: Path, *, patched: bool) -> VideoEngine:
     ) if patched else 'const args = ["-c:v", "libx264"];\n'
     (film / "film.mjs").write_text(source, encoding="utf-8")
     (film / "score.mjs").write_text(
-        "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),\\n" if patched else "phrases: phrases(words, score.captions || {}),\\n",
+        "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),\n" if patched else "phrases: phrases(words, score.captions || {}),\n",
         encoding="utf-8",
     )
     for name in ("mix.mjs", "check.mjs"):
