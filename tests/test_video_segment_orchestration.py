@@ -108,6 +108,7 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
 
     outside = tmp_path / "outside.mp4"
     outside.write_bytes(b"preserve this target")
+    protected_target = outside
     output_dir = project / "render_segments"
     if symlink_kind == "artifact":
         output_dir.mkdir()
@@ -115,7 +116,8 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
     else:
         outside_dir = tmp_path / "outside-cache"
         outside_dir.mkdir()
-        (outside_dir / "draft-0001.mp4").write_bytes(outside.read_bytes())
+        protected_target = outside_dir / "draft-0001.mp4"
+        protected_target.write_bytes(b"preserve this target")
         output_dir.symlink_to(outside_dir, target_is_directory=True)
 
     def fake_run(args, timeout=900, env_overrides=None):
@@ -129,4 +131,4 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
     engine._run = fake_run
     with pytest.raises(VideoEngineError, match="символической ссылкой"):
         engine._render_segment_set(project, {"size": [640, 360], "fps": 30, "duration": 5}, quality="draft", render_env={})
-    assert outside.read_bytes() == b"preserve this target"
+    assert protected_target.read_bytes() == b"preserve this target"
