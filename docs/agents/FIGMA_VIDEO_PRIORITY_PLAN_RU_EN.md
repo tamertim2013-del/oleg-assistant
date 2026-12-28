@@ -105,3 +105,25 @@ This is an initial implementation slice, not the end-to-end user journeys. No LL
 - Added tests for all four formats and portable source-photo references.
 
 **Boundary:** output is editable SVG for Figma import, not an automatically created cloud Figma document. Figma API/plugin import, per-format compositional reflow, transparent-background product imagery and design QA remain outstanding. Tests are authored, not executed.
+
+
+
+## Output format selection modal / Модальное окно формата результата
+
+**RU — код добавлен, выполнение не подтверждено:**
+- После утверждения карточки Figma Agent может открыть модальное окно выбора: проект Figma, JPEG, PNG или многослойный PSD.
+- Для Figma/PSD контракт выбора требует сохранения слоёв, групп, масок, прозрачности и поддерживаемых эффектов.
+- Для JPEG/PNG явно обозначен растровый, сведённый результат; PNG сохраняет прозрачность.
+- Отмена модального окна возвращает `None`, не запускает экспорт.
+- Добавлены тесты контракта выбора формата.
+
+**Важно:** это реализация окна и контракта выбора, а не готовые четыре экспортёра. Нативный Figma-файл и полноценный PSD требуют отдельных адаптеров. Экспортёр обязан проверять эффекты и формировать отчёт о потерях; нельзя выдавать сведённый файл за многослойный проект.
+
+**EN — source added; execution not verified:**
+- After card approval, Figma Agent can show a modal for Figma project, JPEG, PNG or layered PSD.
+- Figma/PSD selections require layer, group, mask, transparency and supported-effect preservation.
+- JPEG/PNG are explicitly described as flattened raster outputs; PNG preserves transparency.
+- Cancelling the modal returns `None` and does not start export.
+- Added tests for the format-selection contract.
+
+**Important:** this implements the modal and selection contract, not all four exporters. Native Figma and full PSD output need dedicated adapters. Exporters must validate effect fidelity and produce a loss report; a flattened file must never be represented as an editable layered project.
