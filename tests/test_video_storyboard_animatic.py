@@ -106,6 +106,10 @@ def test_engine_creates_project_from_storyboard_and_persists_animatic(tmp_path):
     assert "Связанные системы" in module
     assert "Comfort" not in module
     assert (project / "render_plan.json").is_file()
+    inspected = engine.inspect_project(result["project_id"])
+    assert inspected["storyboard"]["title"] == "Город будущего"
+    assert inspected["storyboard"]["scene_count"] == 3
+    assert inspected["storyboard"]["animation_mode"] == "procedural_storyboard_animatic"
 
 
 def test_engine_rejects_invalid_storyboard_before_creating_project(tmp_path):
