@@ -151,3 +151,11 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Добавлен `render_segments.py`: хеш входов проекта, рекурсивный хеш исходников renderer/шрифтов и нативного Canvas, fingerprint сегмента с привязкой к runtime и настройкам, строгая проверка ffprobe, SHA-256 контроль целостности MP4 при повторном использовании, атомарные метаданные и безопасный concat-manifest с корректным экранированием кавычек и переводами строк. Итоговая собранная видеодорожка также проходит ffprobe до QA.
 - Добавлены `tests/test_video_render_segments.py` и `tests/test_video_segment_orchestration.py`. Оркестрационный тест моделирует два сегмента, повторный запуск с переиспользованием, повреждение MP4 и повторный рендер после изменения шрифта. Оба набора включены в cross-platform workflow, но пока не запускались.
 - `VideoEngine` выполняет draft/final рендер сегментов, повторно использует проверенные MP4 только при совпадении хеша проекта, точных исходников renderer, Node/FFmpeg, диапазона и настроек; собирает сегменты через атомарный concat-manifest и проверяет полную видеодорожку ffprobe до QA. Затем выполняется единое микширование аудио и контроль длительности итогового MP4. Код ещё не запускался: нужны Windows-приёмка, проверка границ, реальный crash/restart и синхронизация озвучки.
+
+
+### Дополнительная проверка длительности сегментов / Segment timeline validation
+- Сегментный движок теперь отклоняет NaN и бесконечную длительность до обращения к Node.js/FFmpeg; переполнение при расчёте frame-aligned timeline также преобразуется в контролируемую ошибку VideoEngineError.
+- Добавлены параметризованные регрессионные тесты для NaN и positive infinity. Тесты написаны, но не запускались.
+
+- The segment engine now rejects NaN and infinite timeline durations before invoking Node.js/FFmpeg; overflow during frame-aligned timeline calculation is converted into a controlled VideoEngineError.
+- Added parameterized regression cases for NaN and positive infinity. Tests are authored but not executed.
