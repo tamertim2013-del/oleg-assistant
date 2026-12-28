@@ -1129,6 +1129,62 @@ class Database:
             ).fetchone()
         return row["pending"] == 0
 
+    def complete_agent_task_and_unlock_dependents(self, task_id: str) -> tuple[str, list[str]]:
+        """Atomically complete a running task and release every now-ready dependent.
+
+        The completion and dependent scheduling share one IMMEDIATE transaction,
+        so a crash cannot leave eligible dependents stranded in waiting_dependency.
+        Returns (missing|invalid_state:<status>|completed, unlocked_task_ids).
+        """
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing", []
+            if task["status"] != "running":
+                return f"invalid_state:{task['status']}", []
+
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='completed', completed_at=?, updated_at=?, next_retry_at=NULL
+                   WHERE id=? AND status='running'""",
+                (now, now, task_id),
+            )
+            if cursor.rowcount != 1:
+                return "invalid_state:changed", []
+
+            candidates = conn.execute(
+                """SELECT DISTINCT t.id
+                   FROM agent_tasks t
+                   JOIN task_dependencies d ON d.task_id=t.id
+                   WHERE d.depends_on_task_id=? AND t.status='waiting_dependency'""",
+                (task_id,),
+            ).fetchall()
+            unlocked: list[str] = []
+            for candidate in candidates:
+                dependent_id = candidate["id"]
+                pending = conn.execute(
+                    """SELECT COUNT(*) AS pending
+                       FROM task_dependencies d
+                       LEFT JOIN agent_tasks prerequisite
+                         ON prerequisite.id=d.depends_on_task_id
+                       WHERE d.task_id=?
+                         AND (prerequisite.id IS NULL OR prerequisite.status!='completed')""",
+                    (dependent_id,),
+                ).fetchone()["pending"]
+                if pending == 0:
+                    released = conn.execute(
+                        """UPDATE agent_tasks SET status='scheduled', updated_at=?
+                           WHERE id=? AND status='waiting_dependency'""",
+                        (now, dependent_id),
+                    )
+                    if released.rowcount == 1:
+                        unlocked.append(dependent_id)
+            return "completed", unlocked
+
     def update_agent_task(
         self, task_id: str, status: str, *, error_message: str | None = None,
         next_retry_at: str | None = None, increment_retry: bool = False,
