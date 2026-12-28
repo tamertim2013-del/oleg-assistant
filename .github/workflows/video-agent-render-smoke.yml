@@ -11,6 +11,9 @@ on:
       - "scripts/provision_video_bundle.ps1"
       - "runtime/video-canvas/**"
       - "tests/test_video_agent_encoder.py"
+      - "app/agents/video/**"
+      - "tests/test_video_visual_style.py"
+      - "tests/test_video_batch_export.py"
       - ".gitmodules"
       - ".github/workflows/video-agent-render-smoke.yml"
 
@@ -28,7 +31,7 @@ jobs:
       - name: Install pytest
         run: python -m pip install pytest
       - name: Run Video Agent encoder contract tests
-        run: python -m pytest -q tests/test_video_agent_encoder.py
+        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_visual_style.py tests/test_video_batch_export.py
 
   real-windows-render:
     runs-on: windows-2022
