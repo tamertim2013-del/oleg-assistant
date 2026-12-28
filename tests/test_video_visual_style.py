@@ -72,3 +72,36 @@ def test_style_preview_supports_single_representative_frame():
     board = build_style_preview_board(storyboard(), DEFAULT_VISUAL_STYLES[0], max_frames=1)
     assert len(board.frames) == 1
     assert board.frames[0].scene_index == 4
+
+
+def test_generate_style_preview_assets_calls_provider_for_each_style_and_scene(tmp_path):
+    from app.agents.video.visual_style import generate_style_preview_assets
+
+    class FakeImageProvider:
+        def generate_image(self, prompt, output_path):
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(b"fake-png")
+            return output_path
+
+    styles = DEFAULT_VISUAL_STYLES[:2]
+    assets = generate_style_preview_assets(
+        storyboard(), styles, FakeImageProvider(), tmp_path, frames_per_style=2
+    )
+    assert len(assets) == 4
+    assert {asset.style_id for asset in assets} == {style.style_id for style in styles}
+    assert len({asset.scene_index for asset in assets if asset.style_id == styles[0].style_id}) == 2
+    assert all(asset.image_path.is_file() for asset in assets)
+
+
+def test_generate_style_preview_assets_rejects_provider_path_escape(tmp_path):
+    from app.agents.video.visual_style import generate_style_preview_assets
+
+    outside = tmp_path.parent / "outside.png"
+
+    class EscapingProvider:
+        def generate_image(self, prompt, output_path):
+            outside.write_bytes(b"fake")
+            return outside
+
+    with pytest.raises(ValueError, match="outside output directory"):
+        generate_style_preview_assets(storyboard(), DEFAULT_VISUAL_STYLES[:1], EscapingProvider(), tmp_path)
