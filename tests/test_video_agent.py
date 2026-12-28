@@ -5,7 +5,7 @@ import pytest
 
 from app.core.security import SecurityManager
 from app.skills.video_agent.engine import (
-    VideoEngine, VideoEngineError, _clear_stale_subtitle_artifact, _validate_narration_artifacts, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
+    VideoEngine, VideoEngineError, _clear_stale_subtitle_artifact, _validate_narration_artifacts, _validate_subtitle_artifact, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
 )
 from app.skills.video_agent.voice_pipeline import _norm
 
@@ -448,3 +448,35 @@ def test_stale_subtitle_symlink_fails_closed(tmp_path):
     with pytest.raises(VideoEngineError, match="не может быть символической ссылкой"):
         _clear_stale_subtitle_artifact(project)
     assert outside.read_text(encoding="utf-8") == "keep"
+
+
+def test_subtitle_validation_accepts_ordered_words_within_timeline(tmp_path):
+    srt = tmp_path / "captions.srt"
+    srt.write_text(
+        "1\n00:00:00,100 --> 00:00:01,000\nПривет, мир!\n",
+        encoding="utf-8",
+    )
+    metadata = {"words": [{"w": "Привет,"}, {"w": "мир!"}]}
+    _validate_subtitle_artifact(srt, metadata, 2.0)
+
+
+def test_subtitle_validation_rejects_stale_or_mismatched_caption_text(tmp_path):
+    srt = tmp_path / "captions.srt"
+    srt.write_text(
+        "1\n00:00:00,100 --> 00:00:01,000\nСтарая речь\n",
+        encoding="utf-8",
+    )
+    metadata = {"words": [{"w": "Новая"}, {"w": "речь"}]}
+    with pytest.raises(VideoEngineError, match="не совпадает"):
+        _validate_subtitle_artifact(srt, metadata, 2.0)
+
+
+def test_subtitle_validation_rejects_timestamp_outside_project_duration(tmp_path):
+    srt = tmp_path / "captions.srt"
+    srt.write_text(
+        "1\n00:00:00,100 --> 00:00:03,000\nПривет\n",
+        encoding="utf-8",
+    )
+    metadata = {"words": [{"w": "Привет"}]}
+    with pytest.raises(VideoEngineError, match="выходит за границы"):
+        _validate_subtitle_artifact(srt, metadata, 2.0)
