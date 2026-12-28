@@ -4,6 +4,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from app.agents.video.duration_policy import validate_video_duration
+
 
 @dataclass(frozen=True, slots=True)
 class SceneSpec:
@@ -31,7 +33,7 @@ class SceneSpec:
             if not getattr(self, name).strip():
                 raise ValueError(f"{name} must not be empty")
         if not 0.5 <= float(self.duration_seconds) <= 120:
-            raise ValueError("duration_seconds must be between 0.5 and 120")
+            raise ValueError("scene duration must be between 0.5 and 120 seconds")
         if self.transition not in {"cut", "fade", "wipe"}:
             raise ValueError("unsupported transition")
         if len(self.color_palette) > 8 or any(not item.strip() for item in self.color_palette):
@@ -54,8 +56,8 @@ class StoryboardVariant:
             raise ValueError("variant title and creative direction are required")
         if not self.scenes or len(self.scenes) > 120:
             raise ValueError("a storyboard must contain between 1 and 120 scenes")
-        if not 1 <= int(self.target_duration_seconds) <= 3600:
-            raise ValueError("target duration must be between 1 and 3600 seconds")
+        validate_video_duration(self.target_duration_seconds)
+        validate_video_duration(sum(scene.duration_seconds for scene in self.scenes))
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +79,7 @@ class VideoProject:
             raise ValueError("fps must be one of 24, 25, 30, 50, 60")
         if not 320 <= self.width <= 3840 or not 320 <= self.height <= 2160:
             raise ValueError("video dimensions are outside supported bounds")
+        validate_video_duration(self.duration_seconds)
 
     @property
     def duration_seconds(self) -> float:
