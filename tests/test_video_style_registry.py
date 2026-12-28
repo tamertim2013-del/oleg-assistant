@@ -92,7 +92,7 @@ def test_manifest_rejects_non_semver_versions(version):
 
 
 def test_preview_rejects_windows_separator_for_portability():
-    with pytest.raises(StylePackError, match="relative asset path"):
+    with pytest.raises(StylePackError, match="preview path"):
         validate_style_manifest(manifest(preview="..\\outside.png"))
 
 
