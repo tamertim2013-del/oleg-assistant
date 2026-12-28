@@ -216,7 +216,10 @@ def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_pa
         plan_path, "draft", "running", segment_index=2,
         segment_status="reused", file_name="draft-0002.mp4", sha256="b" * 64,
     )
-    update_render_plan(plan_path, "draft", "completed", rendered_segments=1, reused_segments=1)
+    update_render_plan(
+        plan_path, "draft", "completed", rendered_segments=1,
+        reused_segments=1, assembled_path="look/picture.mp4", duration_seconds=305,
+    )
     update_render_plan(plan_path, "final", "running", segment_count=2)
 
     saved = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -224,6 +227,12 @@ def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_pa
     assert saved["executions"]["draft"]["segments"]["1"]["status"] == "completed"
     assert saved["executions"]["draft"]["segments"]["2"]["status"] == "reused"
     assert saved["executions"]["final"]["status"] == "running"
+    assert saved["executions"]["draft"]["assembled_path"] == "look/picture.mp4"
+
+    update_render_plan(plan_path, "draft", "running", segment_count=1)
+    restarted = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert restarted["executions"]["draft"]["segments"] == {}
+    assert "assembled_path" not in restarted["executions"]["draft"]
     assert not list(tmp_path.glob("*.tmp"))
 
 
