@@ -121,11 +121,11 @@ def test_animated_explainer_style_is_available_and_descriptive():
 @pytest.mark.parametrize(
     "ratio,expected",
     [
-        (AspectRatio.PORTRAIT_4_5, (864, 1080)),
+        (AspectRatio.PORTRAIT_4_5, (1080, 1350)),
         (AspectRatio.LANDSCAPE_3_2, (1620, 1080)),
-        (AspectRatio.PORTRAIT_2_3, (720, 1080)),
+        (AspectRatio.PORTRAIT_2_3, (1080, 1620)),
         (AspectRatio.LANDSCAPE_4_3, (1440, 1080)),
-        (AspectRatio.PORTRAIT_3_4, (810, 1080)),
+        (AspectRatio.PORTRAIT_3_4, (1080, 1440)),
     ],
 )
 def test_social_aspect_ratios_resolve_against_resolution_short_edge(ratio, expected):
