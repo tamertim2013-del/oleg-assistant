@@ -300,7 +300,8 @@ export default k => {
             "success": True,
             "project_id": project.name,
             "output_settings": score["oleg_output"],
-            "applied_to_renderer": ["dimensions", "fps", "mp4_container", "quality_preset_for_render"],
+            "applied_to_renderer": ["dimensions", "fps", "mp4_container"],
+            "scheduled_for_render": ["quality_preset"],
             "pending_renderer_controls": [],
         }
 
