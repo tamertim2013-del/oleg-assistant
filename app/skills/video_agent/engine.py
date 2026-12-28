@@ -429,13 +429,17 @@ export default k => {
             raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
         try:
             renderer_digest = renderer_source_digest(
-                self.film_dir, ("film.mjs", "host.mjs", "score.mjs", "worker.mjs", "canvas.mjs")
+                self.third_party, ("scripts/film", "fonts")
+            )
+            canvas_digest = renderer_source_digest(
+                self.canvas_cache / "node_modules", ("@napi-rs/canvas",)
             )
         except SegmentArtifactError as exc:
             raise VideoEngineError(f"Не удалось подтвердить исходники видеорендерера: {exc}") from exc
         renderer_revision = (
             "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
             + "|" + renderer_digest
+            + "|" + canvas_digest
             + "|" + node_identity["output"].strip()
             + "|" + ffmpeg_identity["output"]
         )
