@@ -233,6 +233,58 @@ class SkillRegistry:
             self.refresh()
             raise
 
+    def update_plugin(self, name: str, raw: Any) -> dict[str, Any]:
+        current = self._get_extension(name, "plugin")
+        if current["builtin"]:
+            raise SkillRegistryError("Встроенный plugin нельзя обновить через пользовательский каталог.")
+        if not isinstance(raw, dict):
+            raise SkillRegistryError("Plugin manifest должен быть JSON-объектом.")
+        manifest = dict(raw)
+        manifest["name"] = name
+        manifest["kind"] = "plugin"
+        manifest["enabled"] = False
+        validated = self._validate_manifest(manifest, name, "plugin")
+        if self._available_tools is not None:
+            unknown = [tool for tool in validated["tools"] if tool not in self._available_tools]
+            if unknown:
+                raise SkillRegistryError("Plugin ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
+        duplicates = [
+            tool for tool in validated["tools"]
+            if tool in self._tool_map and self._tool_map[tool] != name
+        ]
+        if duplicates:
+            raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
+
+        target = self.plugins_dir / name
+        if target.is_symlink() or target.resolve().parent != self.plugins_dir.resolve():
+            raise SkillRegistryError("Отказ: каталог plugin находится вне пользовательского plugins root.")
+        manifest_path = target / "manifest.json"
+        if not manifest_path.is_file() or manifest_path.is_symlink():
+            raise SkillRegistryError("Manifest plugin отсутствует или небезопасен.")
+        entries = list(target.iterdir())
+        if len(entries) != 1 or entries[0] != manifest_path:
+            raise SkillRegistryError("Plugin содержит дополнительные файлы; автоматическое обновление запрещено.")
+
+        previous = manifest_path.read_text(encoding="utf-8")
+        temporary = target / ".manifest.json.tmp"
+        try:
+            temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(manifest_path)
+            self.refresh()
+            updated = self._extensions.get(name)
+            if updated is None or updated["kind"] != "plugin":
+                raise SkillRegistryError("Обновлённый plugin не прошёл повторную проверку каталога.")
+            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
+            return {"success": True, "name": name, "version": updated["version"], "enabled": False}
+        except Exception:
+            if temporary.exists():
+                temporary.unlink()
+            restore = target / ".manifest.json.restore"
+            restore.write_text(previous, encoding="utf-8")
+            restore.replace(manifest_path)
+            self.refresh()
+            raise
+
     def uninstall_plugin(self, name: str) -> dict[str, Any]:
         extension = self._get_extension(name, "plugin")
         if extension["builtin"]:
