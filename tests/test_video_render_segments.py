@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.skills.video_agent.render_segments import (
+    SegmentArtifactError,
+    build_segment_fingerprint,
+    project_source_digest,
+    read_segment_metadata,
+    validate_segment_probe,
+    write_segment_metadata,
+)
+
+
+def test_project_digest_is_stable_and_ignores_generated_render_outputs(tmp_path):
+    (tmp_path / "score.json").write_text('{"fps":30}', encoding="utf-8")
+    first = project_source_digest(tmp_path)
+    (tmp_path / "look").mkdir()
+    (tmp_path / "look" / "picture.mp4").write_bytes(b"render output")
+    (tmp_path / "render_state.json").write_text("{}", encoding="utf-8")
+    assert project_source_digest(tmp_path) == first
+    (tmp_path / "film.mjs").write_text("export default () => {};", encoding="utf-8")
+    assert project_source_digest(tmp_path) != first
+
+
+def test_project_digest_rejects_symlinked_inputs(tmp_path):
+    source = tmp_path / "source.txt"
+    source.write_text("input", encoding="utf-8")
+    link = tmp_path / "linked.txt"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable")
+    with pytest.raises(SegmentArtifactError, match="symbolic link"):
+        project_source_digest(tmp_path)
+
+
+def test_segment_fingerprint_changes_with_timeline_or_render_settings():
+    common = dict(
+        project_digest="a" * 64, renderer_revision="pinned-commit",
+        segment_index=1, start_seconds=0, end_seconds=300,
+        width=1920, height=1080, fps=30, quality="final", encoder="h264_mf",
+    )
+    original = build_segment_fingerprint(**common)
+    assert build_segment_fingerprint(**common) == original
+    assert build_segment_fingerprint(**{**common, "start_seconds": 300}) != original
+    assert build_segment_fingerprint(**{**common, "fps": 60}) != original
+    assert build_segment_fingerprint(**{**common, "renderer_revision": "new-commit"}) != original
+
+
+def test_segment_probe_requires_matching_duration_dimensions_fps_codec_and_audio():
+    probe = {
+        "format": {"duration": "300.0"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "h264",
+            "width": 1920, "height": 1080, "avg_frame_rate": "30/1",
+        }],
+    }
+    checked = validate_segment_probe(
+        probe, duration_seconds=300, width=1920, height=1080,
+        fps=30, video_codec="h264", audio_expected=False,
+    )
+    assert checked["duration_seconds"] == 300
+    with pytest.raises(SegmentArtifactError, match="duration"):
+        validate_segment_probe(
+            probe, duration_seconds=299, width=1920, height=1080,
+            fps=30, video_codec="h264",
+        )
+    with pytest.raises(SegmentArtifactError, match="frame rate"):
+        validate_segment_probe(
+            {**probe, "streams": [{**probe["streams"][0], "avg_frame_rate": "25/1"}]},
+            duration_seconds=300, width=1920, height=1080,
+            fps=30, video_codec="h264",
+        )
+
+
+def test_segment_metadata_is_atomic_and_bound_to_fingerprint(tmp_path):
+    path = tmp_path / "render_segments" / "segment-0001.json"
+    write_segment_metadata(path, {"fingerprint": "b" * 64, "status": "completed"})
+    loaded = read_segment_metadata(path, expected_fingerprint="b" * 64)
+    assert loaded["status"] == "completed"
+    with pytest.raises(SegmentArtifactError, match="stale"):
+        read_segment_metadata(path, expected_fingerprint="c" * 64)
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 1
