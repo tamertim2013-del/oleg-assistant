@@ -103,7 +103,7 @@ class SecurityManager:
         "run_shell": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
 
         "google_workspace_status": {"risk": "safe", "decision": "Проверка статуса OAuth Gmail/Calendar без чтения содержимого"},
-        "google_workspace_connect": {"risk": "sensitive", "decision": "Запуск OAuth-подключения только по явному запросу пользователя"},
+        "google_workspace_connect": {"risk": "dangerous", "decision": "Запуск OAuth-подключения только по явному запросу пользователя"},
         "google_calendar_list_events": {"risk": "sensitive", "decision": "Чтение личных событий календаря с записью в аудит"},
         "google_calendar_create_event": {"risk": "dangerous", "decision": "Создание внешнего события календаря требует одноразового подтверждения"},
         "gmail_search_messages": {"risk": "sensitive", "decision": "Чтение заголовков и сниппетов писем с записью в аудит"},
