@@ -131,6 +131,31 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     assert render_envs and all(item["OLEG_VIDEO_QUALITY_PRESET"] == "maximum" for item in render_envs)
 
 
+def test_inspect_project_exposes_segment_plan_and_stage_journal(tmp_path):
+    from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Progress inspection", narration="", target_duration=305)
+    project = Path(created["project_path"])
+    plan = json.loads((project / "render_plan.json").read_text(encoding="utf-8"))
+    plan["executions"] = {
+        "draft": {
+            "status": "running",
+            "segments": {"1": {"status": "completed"}, "2": {"status": "running"}},
+        },
+    }
+    (project / "render_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    checkpoint = RenderCheckpointStore(project)
+    checkpoint.start("draft")
+    checkpoint.mark("draft", "running", segment_count=2)
+
+    inspected = engine.inspect_project(created["project_id"])
+    assert inspected["render_plan"]["executions"]["draft"]["segments"]["2"]["status"] == "running"
+    assert inspected["render_state"]["status"] == "running"
+    assert inspected["render_state"]["stages"]["draft"]["segment_count"] == 2
+    assert inspected["render_progress_error"] is None
+
+
 def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
     engine = make_engine(tmp_path)
     created = engine.create_project("Safe project", narration="")
