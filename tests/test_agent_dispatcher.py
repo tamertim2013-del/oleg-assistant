@@ -629,3 +629,24 @@ def test_dispatcher_preserves_scheduled_retry_when_retry_event_delivery_fails(tm
     assert checkpoint["status"] == "failed"
     assert len(tools.calls) == 1
     orchestrator.dispatcher.stop(timeout=1)
+
+
+def test_dispatcher_recovers_retry_wait_after_transient_state_lookup_failure(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Восстановление сохранённого повтора")
+    due_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    db.update_agent_task(task_id, "scheduled", next_retry_at=due_at)
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "failed", "tool": "calculate", "attempt_id": "failed-attempt",
+    })
+    db.save_agent_task_payload(task_id, "dispatcher_state", "interrupted")
+
+    started = orchestrator.dispatcher.dispatch_once()
+    assert started == [task_id]
+    result = orchestrator.dispatcher.wait_for_task(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "completed"
+    assert len(tools.calls) == 1
+    orchestrator.dispatcher.stop(timeout=1)
