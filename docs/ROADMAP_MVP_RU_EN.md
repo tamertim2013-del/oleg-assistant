@@ -409,14 +409,14 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 
 ## Security follow-up / Дополнительная задача безопасности
 
-- 🟡 Browser network boundary: URL validation currently enforces HTTP(S) and rejects credentials/control characters, but does not yet constrain loopback, private, link-local destinations, or redirects. Hardening must preserve intentional localhost workflows and define private-LAN policy before implementation. No remediation is claimed yet.
-- 🟡 Browser navigation tests: add coverage for IPv4/IPv6 loopback, RFC1918, link-local, localhost subdomains, redirects, DNS resolution failures, and public hosts.
+- 🟡 Browser network boundary: every HTTP(S) request/redirect now passes a route guard; RFC1918, link-local, reserved and non-global destinations are blocked. Explicitly opened localhost/loopback origin remains allowed; public redirects to local origins are blocked. Private LAN is denied by default.
+- 🟡 Residual DNS rebinding/TOCTOU and Windows/Playwright runtime acceptance remain open. Regression tests cover public hosts, localhost, IPv4/IPv6 loopback, private ranges, mixed DNS answers and route interception; tests have not run.
 - 🟡 Static review confirmed the stale-RAG regression test's empty active-source set correctly marks all RAG document projections stale. Runtime execution remains pending.
 
 ## Security follow-up / Дополнительная задача безопасности (EN)
 
-- 🟡 Browser network boundary: current URL validation enforces HTTP(S) and rejects credentials/control characters, but does not constrain loopback, private, link-local destinations, or redirects. Hardening must preserve intentional localhost workflows and define private-LAN policy first. No remediation is claimed.
-- 🟡 Browser navigation tests: add coverage for IPv4/IPv6 loopback, RFC1918, link-local, localhost subdomains, redirects, DNS failures, and public hosts.
+- 🟡 Browser network boundary: every HTTP(S) request/redirect now passes a route guard; RFC1918, link-local, reserved and non-global destinations are blocked. The explicitly opened localhost/loopback origin remains allowed; public redirects to local origins are blocked. Private LAN is denied by default.
+- 🟡 Residual DNS rebinding/TOCTOU and Windows/Playwright runtime acceptance remain open. Regression tests cover public hosts, localhost, IPv4/IPv6 loopback, private ranges, mixed DNS answers and route interception; tests have not run.
 - 🟡 Static review confirmed the stale-RAG regression test's empty active-source set correctly marks all RAG document projections stale. Runtime execution is still pending.
 
 
