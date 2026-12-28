@@ -229,6 +229,22 @@ class OlegWebBridge(QObject):
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
 
+    @Slot(str)
+    def installPlugin(self, manifest_json: str) -> None:
+        self.main_window.install_plugin_from_ui(str(manifest_json or ""))
+
+    @Slot(str, bool)
+    def setExtensionEnabled(self, name: str, enabled: bool) -> None:
+        self.main_window.set_extension_enabled_from_ui(str(name or ""), bool(enabled))
+
+    @Slot(str)
+    def uninstallPlugin(self, name: str) -> None:
+        self.main_window.uninstall_plugin_from_ui(str(name or ""))
+
+    @Slot()
+    def refreshExtensions(self) -> None:
+        self.main_window.refresh_extensions_from_ui()
+
     @Slot()
     def chooseDeveloperWorkspace(self) -> None:
         self.main_window.choose_developer_workspace()
