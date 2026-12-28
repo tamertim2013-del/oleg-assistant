@@ -66,6 +66,9 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
     assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
     assert 'const qualityLevels = {' in script
+    assert 'draft: { mf: "60", x264: "28", nvenc: "30", mpeg4: "8" }' in script
+    assert 'maximum: { mf: "95", x264: "14", nvenc: "16", mpeg4: "1" }' in script
+    assert "Upgraded the existing encoder patch with quality-preset controls." in script
     assert "$newEncoderArgs = '...codecArgs'" in script
     assert "$newFilterArgs = '...filterArgs'" in script
 
