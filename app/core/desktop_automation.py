@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import queue
 import re
+import socket
 import sys
 import threading
 from concurrent.futures import Future
@@ -100,6 +102,7 @@ class BrowserSession:
                     context = self._launch_persistent_context(
                         playwright, user_data_dir=self.profile_dir,
                     )
+                    context.route("**/*", self._guard_route)
                     context.set_default_timeout(8000)
                     pages = context.pages
                     page = pages[0] if pages else context.new_page()
@@ -166,7 +169,41 @@ class BrowserSession:
             raise DesktopAutomationError("Адреса со встроенными логином и паролем запрещены.")
         if any(ord(ch) < 32 for ch in url):
             raise DesktopAutomationError("Адрес содержит управляющие символы.")
+        try:
+            port = parsed.port or (443 if parsed.scheme.casefold() == "https" else 80)
+        except ValueError as exc:
+            raise DesktopAutomationError("Некорректный порт в адресе.") from exc
+
+        hostname = parsed.hostname.rstrip(".").casefold()
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return url
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            try:
+                records = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+                addresses = {
+                    ipaddress.ip_address(record[4][0].split("%", 1)[0])
+                    for record in records
+                }
+            except (OSError, ValueError, IndexError) as exc:
+                raise DesktopAutomationError("Не удалось безопасно разрешить DNS-имя; переход заблокирован.") from exc
+            if not addresses or any(not item.is_global for item in addresses):
+                raise DesktopAutomationError("Переход к локальным, приватным или специальным сетевым адресам запрещён.")
+        else:
+            if not address.is_global and not address.is_loopback:
+                raise DesktopAutomationError("Переход к приватным или специальным IP-адресам запрещён.")
         return url
+
+    @classmethod
+    def _guard_route(cls, route: Any) -> None:
+        """Validate every browser request, including redirects and subresources."""
+        try:
+            cls._validate_http_url(route.request.url)
+        except Exception:
+            route.abort("blockedbyclient")
+            return
+        route.continue_()
 
     @staticmethod
     def _inspect_page(page: Any) -> dict[str, Any]:
