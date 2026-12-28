@@ -290,6 +290,10 @@ def update_render_plan(
     run = executions.setdefault(quality, {"status": "pending", "segments": {}})
     if not isinstance(run, dict) or not isinstance(run.get("segments", {}), dict):
         raise SegmentArtifactError("Render plan quality execution is invalid.")
+    if status == "running" and segment_index is None:
+        run["segments"] = {}
+        for stale_key in ("assembled_path", "duration_seconds", "error"):
+            run.pop(stale_key, None)
     run.update({"status": status, **details})
     if segment_index is not None:
         if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 1:
