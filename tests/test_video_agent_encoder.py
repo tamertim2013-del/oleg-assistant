@@ -99,6 +99,26 @@ def test_video_runtime_does_not_claim_encoder_when_ffmpeg_probe_fails(tmp_path: 
     assert status["ready_for_silent_video"] is False
 
 
+def test_video_encoder_probe_can_recover_after_runtime_is_repaired(tmp_path: Path, monkeypatch):
+    engine = make_runtime(tmp_path, patched=True)
+    state = {"ready": False}
+
+    def changing_run(args, **kwargs):
+        executable = Path(args[0]).name.lower()
+        if executable == "ffmpeg.exe" and "-encoders" in args:
+            if state["ready"]:
+                return SimpleNamespace(returncode=0, stdout=" V..... h264_mf Media Foundation H.264 Encoder", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="temporary runtime failure")
+        if executable == "node.exe":
+            return SimpleNamespace(returncode=0, stdout="canvas-ok" if "-e" in args else "v26.1.0", stderr="")
+        return SimpleNamespace(returncode=0, stdout="runtime version 1.0", stderr="")
+
+    monkeypatch.setattr("app.skills.video_agent.engine.subprocess.run", changing_run)
+    assert engine._video_encoder() == "unavailable"
+    state["ready"] = True
+    assert engine._video_encoder() == "h264_mf"
+
+
 def test_video_runtime_reports_canvas_module_load_failure(tmp_path: Path, monkeypatch):
     engine = make_runtime(tmp_path, patched=True)
 

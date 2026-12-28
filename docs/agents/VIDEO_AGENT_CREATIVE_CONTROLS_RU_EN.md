@@ -316,5 +316,5 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Диагностика возвращает версии/ошибки по каждому компоненту. Добавлены тестовые сценарии успешных probe, отказа FFmpeg и ошибки загрузки Canvas; они написаны, но не исполнялись.
 
 - `status()` now runs short, bounded probes for Node.js, FFmpeg and ffprobe, plus an actual `@napi-rs/canvas` load through Node. The presence of EXE/DLL files alone is no longer treated as proof of readiness.
-- Encoder selection now parses encoder-table rows; if FFmpeg cannot run or no known encoder is present, it returns `unavailable` instead of a misleading `mpeg4` fallback. Readiness blocks silent rendering when the executable runtime or Canvas probe fails.
+- Encoder selection now parses encoder-table rows; if FFmpeg cannot run or no known encoder is present, it returns `unavailable` instead of a misleading `mpeg4` fallback. A failed probe is not cached, so readiness can recover after runtime repair without restarting Oleg. Readiness blocks silent rendering when the executable runtime or Canvas probe fails.
 - Diagnostics expose per-component versions/errors. Tests cover successful probes, FFmpeg failure and Canvas load failure; they are authored but not executed.
