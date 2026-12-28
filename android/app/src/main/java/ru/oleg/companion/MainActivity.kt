@@ -47,6 +47,7 @@ private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
 private data class Conversation(val id: String, val title: String)
 private data class ChatMessage(val role: String, val content: String)
+private class ApiException(val statusCode: Int, message: String) : IllegalStateException(message)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,6 +82,7 @@ private fun OlegCompanionApp() {
     var pendingRequestId by remember { mutableStateOf(prefs.getString("pending_request_id", null)) }
     var pendingRequestText by remember { mutableStateOf(prefs.getString("pending_request_text", null)) }
     var pendingConversationId by remember { mutableStateOf(prefs.getString("pending_conversation_id", null)) }
+    var requiresNewRequestAfterInterruption by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(pendingRequestText ?: "") }
     var busy by remember { mutableStateOf(false) }
     var speakReplies by remember { mutableStateOf(false) }
@@ -175,7 +177,7 @@ private fun OlegCompanionApp() {
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(raw).optString("detail") }.getOrDefault(raw)
-                error(detail.ifBlank { "HTTP ${response.code}" })
+                throw ApiException(response.code, detail.ifBlank { "HTTP ${response.code}" })
             }
             return if (raw.isBlank()) JSONObject() else JSONObject(raw)
         }
@@ -411,11 +413,32 @@ private fun OlegCompanionApp() {
                                     refreshMessages(requestConversationId)
                                 }
                                 clearPendingRequest()
+                                requiresNewRequestAfterInterruption = false
                                 status = speechWarning ?: "Ответ получен."
-                            } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
+                            } catch (e: Exception) {
+                                if (e is ApiException && e.statusCode == 409) {
+                                    // The server quarantined an uncertain execution.
+                                    // A deliberate retry must use a fresh request identity.
+                                    clearPendingRequest()
+                                    requiresNewRequestAfterInterruption = true
+                                    draft = outgoing
+                                    status = "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
+                                } else {
+                                    status = e.message ?: "Ошибка отправки"
+                                    draft = outgoing
+                                }
+                            }
                             finally { busy = false }
                         }
-                    }) { Text(if (pendingRequestId != null) "Повторить" else "➤") }
+                    }) {
+                        Text(
+                            when {
+                                pendingRequestId != null -> "Повторить"
+                                requiresNewRequestAfterInterruption -> "Новая попытка"
+                                else -> "➤"
+                            }
+                        )
+                    }
                 }
             }
         }
