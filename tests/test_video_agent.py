@@ -82,8 +82,11 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     (project / "look" / "picture.mp4").write_bytes(b"picture" * 1024)
     monkeypatch.setattr(engine, "status", lambda: {"checks": {key: True for key in ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch")}})
     calls = []
+    render_envs = []
 
-    def fake_run(args, timeout=900):
+    def fake_run(args, timeout=900, env_overrides=None):
+        if env_overrides is not None:
+            render_envs.append(dict(env_overrides))
         command = [str(part) for part in args]
         calls.append(command)
         if any(part.endswith("mix.mjs") for part in command):
@@ -108,6 +111,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     assert result["audio"] is False
     assert Path(result["video_path"]).is_file()
     assert any("-an" in command for command in calls)
+    assert render_envs and all(item["OLEG_VIDEO_QUALITY_PRESET"] == "high" for item in render_envs)
 
 
 def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
@@ -173,9 +177,10 @@ def test_primary_engine_applies_social_dimensions_and_fps(tmp_path):
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
     assert score["size"] == [1080, 1350]
     assert score["fps"] == 50
-    assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container"]
+    assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container", "quality_preset_for_render"]
     assert result["output_settings"]["quality_preset"] == "maximum"
-    assert result["pending_renderer_controls"] == ["quality_preset"]
+    assert result["pending_renderer_controls"] == []
+    assert score["oleg_output"]["quality_preset_configured"] is True
     assert score["oleg_output"]["quality_preset_applied"] is False
 
 
