@@ -25,6 +25,7 @@ class FakePiperVoice:
 
 class FakeWhisperModel:
     token_sets: list[list[str]] = []
+    timestamp_sets: list[list[tuple[float, float]]] | None = None
 
     def __init__(self, model_path: str, *, device: str, compute_type: str):
         assert Path(model_path).is_dir()
@@ -38,8 +39,13 @@ class FakeWhisperModel:
         assert kwargs["word_timestamps"] is True
         tokens = self.token_sets[self.call_index]
         self.call_index += 1
+        times = self.timestamp_sets[self.call_index - 1] if self.timestamp_sets is not None else None
         words = [
-            SimpleNamespace(word=token, start=index * 0.25, end=(index + 1) * 0.25)
+            SimpleNamespace(
+                word=token,
+                start=times[index][0] if times is not None else index * 0.25,
+                end=times[index][1] if times is not None else (index + 1) * 0.25,
+            )
             for index, token in enumerate(tokens)
         ]
         return [SimpleNamespace(text=" ".join(tokens), words=words)], None
@@ -126,4 +132,41 @@ def test_build_voice_rejects_invalid_say_rule_shape(tmp_path: Path, fake_voice_r
     FakeWhisperModel.token_sets = []
     project = make_project(tmp_path, lines=[{"text": "Олег готов."}], say=["not-a-pair"])
     with pytest.raises(VoicePipelineError, match="должно быть парой"):
+        build_voice(project, fake_voice_runtime)
+
+
+def test_build_voice_rejects_non_finite_or_boolean_timing(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = []
+    project = make_project(tmp_path, lines=[{"text": "Олег готов.", "gap": True}])
+    with pytest.raises(VoicePipelineError, match="gap строки 1 должен быть числом"):
+        build_voice(project, fake_voice_runtime)
+
+
+def test_build_voice_rejects_malformed_line_before_loading_models(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = []
+    project = make_project(tmp_path, lines=[{"text": 42}])
+    with pytest.raises(VoicePipelineError, match="Текст строки 1"):
+        build_voice(project, fake_voice_runtime)
+
+
+def test_build_voice_rejects_invalid_whisper_timestamps(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = [["Привет,", "мир!"], ["Агент", "готов."]]
+    FakeWhisperModel.timestamp_sets = [[(0.0, 0.25), (0.25, 99.0)], [(0.0, 0.25), (0.25, 0.5)]]
+    project = make_project(tmp_path)
+    try:
+        with pytest.raises(VoicePipelineError, match="недопустимые или несогласованные временные метки"):
+            build_voice(project, fake_voice_runtime)
+        assert not (project / "audio" / "voice.wav").exists()
+        assert not list((project / "audio").glob(".align-*.wav"))
+    finally:
+        FakeWhisperModel.timestamp_sets = None
+
+
+def test_build_voice_rejects_invalid_lead_and_malformed_say(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = []
+    project = make_project(tmp_path, lines=[{"text": "Олег готов."}])
+    score = json.loads((project / "score.json").read_text(encoding="utf-8"))
+    score["lead"] = float("nan")
+    (project / "score.json").write_text(json.dumps(score), encoding="utf-8")
+    with pytest.raises(VoicePipelineError, match="lead должен находиться"):
         build_voice(project, fake_voice_runtime)
