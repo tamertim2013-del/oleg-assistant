@@ -27,3 +27,19 @@ def test_product_card_rejects_invalid_colors_and_too_many_benefits(tmp_path: Pat
         ProductCardSpec("Товар", tmp_path / "photo.jpg", accent_color="red")
     with pytest.raises(ValueError, match="four benefits"):
         ProductCardSpec("Товар", tmp_path / "photo.jpg", benefits=("1", "2", "3", "4", "5"))
+
+
+
+def test_product_card_can_export_png_when_qt_svg_is_available(tmp_path: Path):
+    pytest.importorskip("PySide6.QtSvg")
+    from PySide6.QtGui import QImage
+    from app.agents.figma.product_card import render_product_card_png
+
+    photo = tmp_path / "source.png"
+    source = QImage(16, 16, QImage.Format_ARGB32)
+    source.fill(0xFF336699)
+    assert source.save(str(photo), "PNG")
+    spec = ProductCardSpec(product_name="Товар", image_path=photo)
+    output = render_product_card_png(spec, tmp_path / "card.png")
+    assert output.exists()
+    assert output.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n")
