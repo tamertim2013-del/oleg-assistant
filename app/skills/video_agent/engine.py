@@ -1264,6 +1264,21 @@ export default k => {
         except (OSError, ValueError, RuntimeError) as exc:
             detail = f"render_state.json: {exc}"
             render_progress_error = f"{render_progress_error}; {detail}" if render_progress_error else detail
+        storyboard_summary = None
+        storyboard_path = project / "storyboard.json"
+        if storyboard_path.is_file() and not storyboard_path.is_symlink():
+            try:
+                storyboard_data = json.loads(storyboard_path.read_text(encoding="utf-8-sig"))
+                scenario = storyboard_data.get("scenario", {}) if isinstance(storyboard_data, dict) else {}
+                scenes = scenario.get("scenes", []) if isinstance(scenario, dict) else []
+                storyboard_summary = {
+                    "title": scenario.get("title", ""),
+                    "scene_count": len(scenes) if isinstance(scenes, list) else 0,
+                    "target_duration_seconds": storyboard_data.get("target_duration_seconds"),
+                    "animation_mode": storyboard_data.get("animation_mode", ""),
+                }
+            except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+                storyboard_summary = {"error": "storyboard.json is invalid"}
         video = project / f"{project.name}.mp4"
         return {
             "success": True, "project_id": project.name, "project_path": str(project),
@@ -1272,6 +1287,7 @@ export default k => {
             "aspect_ratio": score.get("size"),
             "fps": score.get("fps", 30),
             "output_profile": score.get("oleg_output"),
+            "storyboard": storyboard_summary,
             "render_plan": render_plan,
             "render_state": render_state,
             "render_progress_error": render_progress_error,
