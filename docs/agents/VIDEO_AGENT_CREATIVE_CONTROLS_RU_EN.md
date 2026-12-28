@@ -68,7 +68,15 @@ Each style pack must include: stable ID and version, description, preview, suppo
 - Built-in catalogue expanded with original anime-inspired, documentary, paper-cutout, clay stop-motion, miniature-world and whiteboard families, in addition to the existing 3D, 2D, photoreal, isometric, motion-design and explainer presets.
 - The focused registry and runtime-adapter tests are included in the cross-platform Video Agent contract workflow. They are authored; execution remains unverified until a runner actually starts.
 
-## 5. Video reference and motion transfer / Видео-референс и перенос движений
+## 5. Local narration and word timing / Локальная озвучка и синхронизация слов
+
+- The primary local voice pipeline uses Piper TTS (piper-tts, Russian Dmitri voice) to synthesize narration and faster-whisper Small on CPU (int8) to align recognized words to the generated speech.
+- The pipeline writes audio/voice.wav and audio/words.json; each word retains its original script spelling and receives start/end timestamps. The final mix consumes the generated audio and word timing for captions.
+- say pronunciation substitutions are intentionally restricted to one-to-one word-count replacements. If Whisper does not reproduce the spoken token sequence exactly, the pipeline fails closed instead of silently publishing misaligned captions.
+- A mocked contract suite (tests/test_video_voice_pipeline.py) now covers successful alignment, mismatch rejection, invalid substitutions, invalid rule shapes and the no-narration fast path. It uses no downloaded voice models.
+- CI mocks do not prove acoustic quality, real Piper/Whisper compatibility, pronunciation accuracy or end-to-end audio/video synchronization. Those still require a Windows acceptance run with the pinned local models and a rendered narrated MP4.
+
+## 6. Video reference and motion transfer / Видео-референс и перенос движений
 
 ### Analysis / Анализ
 - Accept a user-provided reference video and inspect its duration, frame rate, resolution and audio presence.
@@ -88,7 +96,7 @@ Each style pack must include: stable ID and version, description, preview, suppo
 - Process locally where feasible; disclose any external processing before sending reference frames or derived data to a provider.
 - Store derived motion data as a separate project asset with deletion controls and source provenance.
 
-## 6. Proposed project manifest / Предлагаемый манифест проекта
+## 7. Proposed project manifest / Предлагаемый манифест проекта
 
 Persist settings as a versioned manifest rather than relying on UI state:
 - `schema_version`
