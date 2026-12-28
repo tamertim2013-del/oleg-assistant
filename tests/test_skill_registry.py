@@ -183,6 +183,29 @@ def test_user_skill_install_update_and_uninstall_lifecycle(tmp_path):
     assert registry.skill_for_tool("second_run") is None
 
 
+def test_user_skill_reinstall_ignores_stale_legacy_enabled_setting(tmp_path):
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    settings = Settings()
+    settings.values["skill_enabled:reinstall_skill"] = "1"
+    registry = SkillRegistry(
+        builtin, settings, plugins_dir=tmp_path / "plugins",
+        user_skills_dir=tmp_path / "user_skills",
+    )
+    registry.set_available_tools({"sample_run"})
+
+    first = registry.install_skill(manifest("reinstall_skill"))
+    assert first["enabled"] is False
+    assert settings.values["extension_enabled:reinstall_skill"] == "0"
+
+    registry.uninstall_skill("reinstall_skill")
+    assert settings.values["extension_enabled:reinstall_skill"] == "0"
+
+    second = registry.install_skill(manifest("reinstall_skill", version="2.0.0"))
+    assert second["enabled"] is False
+    assert registry.is_enabled("reinstall_skill") is False
+
+
 def test_user_skill_accepts_bounded_declarative_tool_chain(tmp_path):
     builtin = tmp_path / "builtin"
     builtin.mkdir()
@@ -249,6 +272,27 @@ def test_plugins_cannot_embed_skill_execution_steps(tmp_path):
         registry.install_plugin(plugin(
             steps=[{"tool": "sample_plugin_run", "arguments": {}}],
         ))
+
+
+def test_plugin_reinstall_is_disabled_even_with_stale_extension_setting(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    settings = Settings()
+    settings.values["extension_enabled:sample_plugin"] = "1"
+    registry = SkillRegistry(skills, settings, plugins_dir=tmp_path / "plugins")
+    registry.set_available_tools({"sample_plugin_run"})
+
+    first = registry.install_plugin(plugin())
+    assert first["enabled"] is False
+    assert settings.values["extension_enabled:sample_plugin"] == "0"
+
+    registry.set_enabled("sample_plugin", True)
+    registry.uninstall_plugin("sample_plugin")
+    assert settings.values["extension_enabled:sample_plugin"] == "0"
+
+    second = registry.install_plugin(plugin(version="2.0.0"))
+    assert second["enabled"] is False
+    assert registry.is_enabled("sample_plugin") is False
 
 
 def test_plugin_install_is_disabled_by_default_and_maps_existing_tool(tmp_path):
