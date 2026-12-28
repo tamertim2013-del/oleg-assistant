@@ -253,12 +253,14 @@ class MobileGateway:
         @app.get("/v1/devices")
         def devices(authorization: str | None = Header(default=None)):
             device = require_device(authorization)
-            with gateway.db.connection() as conn:
-                rows = conn.execute(
-                    "SELECT id,name,created_at,last_seen_at FROM mobile_devices "
-                    "WHERE revoked_at IS NULL ORDER BY created_at DESC"
-                ).fetchall()
-            return {"current_device_id": device["id"], "devices": [dict(row) for row in rows]}
+            with gateway._device_lifecycle_lock(device["id"]):
+                device = require_device(authorization)
+                with gateway.db.connection() as conn:
+                    rows = conn.execute(
+                        "SELECT id,name,created_at,last_seen_at FROM mobile_devices "
+                        "WHERE revoked_at IS NULL ORDER BY created_at DESC"
+                    ).fetchall()
+                return {"current_device_id": device["id"], "devices": [dict(row) for row in rows]}
 
         @app.delete("/v1/devices/me")
         def revoke_self(authorization: str | None = Header(default=None)):
@@ -274,24 +276,30 @@ class MobileGateway:
 
         @app.get("/v1/conversations")
         def conversations(authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            return {"conversations": gateway.db.list_conversations(limit=50)}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                return {"conversations": gateway.db.list_conversations(limit=50)}
 
         @app.post("/v1/conversations")
         def create_conversation(payload: ConversationCreate,
                                 authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            title = " ".join(payload.title.split()) or "Мобильный диалог"
-            conversation_id = gateway.db.create_conversation(title[:44])
-            return {"id": conversation_id, "title": title[:44]}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                title = " ".join(payload.title.split()) or "Мобильный диалог"
+                conversation_id = gateway.db.create_conversation(title[:44])
+                return {"id": conversation_id, "title": title[:44]}
 
         @app.get("/v1/conversations/{conversation_id}/messages")
         def messages(conversation_id: str, authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            if not gateway._conversation_exists(conversation_id):
-                raise HTTPException(status_code=404, detail="Диалог не найден.")
-            return {"conversation_id": conversation_id,
-                    "messages": gateway.db.get_messages(conversation_id, limit=100)}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                if not gateway._conversation_exists(conversation_id):
+                    raise HTTPException(status_code=404, detail="Диалог не найден.")
+                return {"conversation_id": conversation_id,
+                        "messages": gateway.db.get_messages(conversation_id, limit=100)}
 
         @app.post("/v1/messages")
         def send_message(payload: MessageRequest,
