@@ -39,6 +39,25 @@ def plugin(name="sample_plugin", **overrides):
     return data
 
 
+def test_skill_registry_rejects_duplicate_json_manifest_keys(tmp_path):
+    root = tmp_path / "skills"
+    folder = root / "duplicate_skill"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(
+        '{"name":"duplicate_skill","name":"duplicate_skill",'
+        '"version":"1.0.0","description":"Ambiguous manifest",'
+        '"tools":["sample_run"],"tools":["other_run"],'
+        '"permissions":[],"enabled":false}',
+        encoding="utf-8",
+    )
+
+    registry = SkillRegistry(root, Settings())
+
+    assert registry.list_skills()["count"] == 0
+    errors = registry.list_skills()["discovery_errors"]
+    assert any("повторяющийся JSON-ключ" in error for error in errors)
+
+
 def test_skill_registry_discovers_manifests_without_importing_entrypoints(tmp_path):
     root = tmp_path / "skills"
     folder = root / "sample"
