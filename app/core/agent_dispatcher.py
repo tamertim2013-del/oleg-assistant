@@ -161,7 +161,38 @@ class AgentTaskDispatcher:
                 if task["status"] not in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
                     continue
                 payload = self.db.get_agent_task_payload(task_id)
-                if payload.get("dispatcher_state") != "queued":
+                dispatcher_state = payload.get("dispatcher_state")
+                if task["status"] == "waiting_resource" and dispatcher_state == "running":
+                    # A persisted running marker with no in-process worker is
+                    # stale after restart. Reconcile ambiguous checkpoints
+                    # before considering the task for dispatch.
+                    active_future = self._futures.get(task_id)
+                    if active_future is not None and not active_future.done():
+                        continue
+                    interrupted = self.orchestrator.mark_ambiguous_steps_interrupted(task_id)
+                    plan = self.orchestrator._get_plan_checkpoint(task_id)
+                    states = [
+                        self.orchestrator._get_step_checkpoint(task_id, index)
+                        for index in range(1, len(plan["steps"]) + 1)
+                    ]
+                    ambiguous_steps = interrupted or [
+                        index for index, item in enumerate(states, start=1)
+                        if item and item.get("status") == "interrupted"
+                    ]
+                    if ambiguous_steps:
+                        payload["dispatcher_state"] = "interrupted"
+                        self._save_payload(task_id, payload)
+                        self.orchestrator._emit(
+                            "agent_dispatcher.blocked_ambiguous_step", task_id,
+                            {"steps": ambiguous_steps}, "high",
+                        )
+                        continue
+                    # No step was started (or all checkpoints are safe), so
+                    # normal queue recovery is permitted.
+                    payload["dispatcher_state"] = "queued"
+                    self._save_payload(task_id, payload)
+                    dispatcher_state = "queued"
+                if dispatcher_state != "queued":
                     continue
                 if task["status"] == "waiting_resource":
                     interrupted = self.orchestrator.mark_ambiguous_steps_interrupted(task_id)
