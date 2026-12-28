@@ -301,7 +301,7 @@ def update_render_plan(
     run.update({"status": status, **details})
     if status == "failed":
         failure = str(details.get("error", "render execution failed"))[:2000]
-        for segment_state in segment_states.values()
+        for segment_state in segment_states.values():
             if isinstance(segment_state, dict) and segment_state.get("status") == "running":
                 segment_state["status"] = "failed"
                 segment_state["error"] = failure
