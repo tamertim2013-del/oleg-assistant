@@ -1,0 +1,93 @@
+# Video Agent — Creative Controls & Motion Reference Roadmap / Управление видео и перенос движений
+
+**Status / Статус:** planned / запланировано. This document defines the target product contract; it does not claim these capabilities are implemented.
+
+## Product sequence / Очерёдность
+
+1. **Reliable local render / Надёжный локальный рендер.** First prove the existing integrated VideoEngine can produce a real MP4 on supported Windows systems. Keep the renderer, visual QA, poster and metadata checks as the first delivery gate.
+2. **Project controls / Параметры проекта.** Add validated, explicit project settings and preserve them in the project manifest.
+3. **Style library / Библиотека стилей.** Add versioned, extensible style packs with previews and compatibility metadata.
+4. **Reference analysis / Анализ референсов.** Extract motion and camera information from user-supplied videos.
+5. **Motion transfer / Перенос движений.** Retarget approved motion data to a selected character/scene, preview it, then render.
+
+Do not delay the first real MP4 milestone to implement later-stage features.
+
+## 1. Output formats and aspect ratios / Форматы и соотношения сторон
+
+- Container/format selection: MP4 (H.264/H.265 where available), WebM (VP9/AV1 where available), and MOV when the selected codec/container combination is supported.
+- Aspect ratios: 16:9, 9:16, 1:1, 4:5, 2:3, 3:2, plus custom width/height.
+- Presets must describe container, video codec, audio codec, dimensions, pixel format and compatibility. Never show an unsupported combination as available.
+- Preserve the original project timeline and regenerate output variants from the same project rather than duplicating scene logic.
+
+## 2. Quality and frame rate / Качество и частота кадров
+
+- Resolution presets: 480p, 720p, 1080p, 1440p, 2160p (4K), plus custom dimensions within hardware/runtime limits.
+- Frame-rate presets: 24, 25, 30, 50 and 60 FPS; allow other values only when the renderer supports them.
+- Expose quality presets (Draft / Standard / High / Maximum) mapped to codec-specific settings, bitrate or rate-control, scaling and render passes.
+- Before rendering, estimate disk space, duration and hardware suitability. Explain when a requested setting falls back; never silently claim a higher resolution/FPS than the output metadata confirms.
+- Final delivery gate: ffprobe metadata, non-empty file, poster, visual QA, and audio-stream validation where audio is requested.
+
+## 3. Duration and timeline / Длительность и таймлайн
+
+- Support short clips through long-form projects, with duration limited by available storage, compute, model and provider constraints rather than a misleading hard-coded promise.
+- Timeline is scene-based: scene duration, transitions, narration, subtitles, sound cues and animation timing are explicit.
+- For long projects, render in recoverable segments, checkpoint completed scenes, resume after interruption and assemble only after segment validation.
+- Estimate render time before final rendering and allow cancellation without corrupting the project.
+
+## 4. Extensible style library / Расширяемая библиотека стилей
+
+Initial style families:
+- Cinematic photorealism / Кинематографичный фотореализм
+- Stylized and cinematic 3D / Стилизованный и кинематографичный 3D
+- Hand-drawn 2D and illustration / Рисованная 2D-анимация и иллюстрация
+- Anime-inspired original designs / Оригинальная аниме-эстетика
+- Motion design and typography / Моушн-дизайн и типографика
+- Isometric and miniature worlds / Изометрия и миниатюрные миры
+- Documentary and educational explainer / Документальный и образовательный ролик
+- Stop-motion, paper craft and clay / Покадровая анимация, бумага и пластилин
+
+Each style pack must include: stable ID and version, description, preview, supported aspect ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance, safety notes, and compatibility tests. User-installed styles must be isolated and removable. A style name is not a promise that a specific external model/provider is available.
+
+## 5. Video reference and motion transfer / Видео-референс и перенос движений
+
+### Analysis / Анализ
+- Accept a user-provided reference video and inspect its duration, frame rate, resolution and audio presence.
+- Extract time-aligned body pose/keypoints, skeletal motion, gesture phases, trajectory, rhythm, camera movement and optional facial-expression signals where technically supported.
+- Keep source timestamps and confidence values. Flag occlusion, multiple subjects, low confidence and camera cuts.
+- Separate motion analysis from appearance: transfer movement, not the reference person's identity or likeness.
+
+### Retargeting / Ретаргетинг
+- Map the extracted motion to a selected compatible rig/character or scene.
+- Offer controls for motion intensity, speed, smoothing, range, mirroring, root movement and camera-motion influence.
+- Preserve scene constraints and avoid impossible joint positions; expose warnings when retargeting quality is poor.
+- Provide a low-cost preview and allow correction before final render.
+
+### Consent, rights and privacy / Согласие, права и приватность
+- Require users to have rights and appropriate consent for reference footage and any identifiable person's likeness/voice.
+- Do not provide non-consensual deceptive impersonation. Do not infer consent from mere upload.
+- Process locally where feasible; disclose any external processing before sending reference frames or derived data to a provider.
+- Store derived motion data as a separate project asset with deletion controls and source provenance.
+
+## 6. Proposed project manifest / Предлагаемый манифест проекта
+
+Persist settings as a versioned manifest rather than relying on UI state:
+- `schema_version`
+- `output.container`, `output.video_codec`, `output.audio_codec`
+- `output.width`, `output.height`, `output.fps`, `output.quality_preset`
+- `timeline.duration_seconds`, scene and transition definitions
+- `style.id`, `style.version`, `style.parameters`
+- `reference.source_asset_id`, analysis version and consent/provenance metadata
+- `motion.retarget_profile`, intensity, speed and smoothing
+- render profile, resource estimate, checkpoints and verified output metadata
+
+The manifest must be validated, migrated between schema versions, and remain readable without the style pack or reference asset being installed.
+
+## Acceptance criteria / Критерии приёмки
+
+- The same project can export multiple supported formats/resolutions without changing its authored scene timeline.
+- UI options are derived from runtime capabilities; unsupported combinations are disabled with an explanation.
+- Actual output metadata matches the selected settings, or a clearly reported fallback is recorded.
+- Style packs are versioned, previewable, testable and independently removable.
+- Motion reference analysis produces timestamped, confidence-scored data; the user can preview and adjust retargeting before final render.
+- Long renders can resume from validated checkpoints.
+- All claims are backed by automated tests and real Windows acceptance evidence; planned features are never reported as complete.
