@@ -92,6 +92,7 @@ def test_dispatcher_resumes_durable_queued_task_but_not_running_task(tmp_path):
 
     assert restarted_dispatcher.dispatch_once() == []
     assert db.get_agent_task(ambiguous_task)["status"] == "waiting_resource"
+    assert db.get_agent_task_payload(ambiguous_task)["dispatcher_state"] == "interrupted"
     step = orchestrator._get_step_checkpoint(ambiguous_task, 1)
     assert step["status"] == "interrupted"
     assert "автоматический повтор запрещён" in step["message"]
