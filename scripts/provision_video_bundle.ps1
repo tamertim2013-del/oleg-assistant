@@ -143,6 +143,49 @@ if ($Target -eq "Repo") {
     else {
         throw "Unexpected explainer-video renderer source. Refusing to apply an unverified patch."
     }
+
+    # Add frame-aligned, absolute-timestamp segment rendering to the pinned renderer.
+    # This is deliberately source-checked: a changed upstream implementation must be reviewed.
+    $segmentStart = '    const n = Math.round(film.duration * film.fps), t0 = Date.now(), to = look("picture.mp4");'
+    $segmentFrames = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: i / film.fps, blur })), async a => {'
+    $segmentStartPatched = @'
+    const fromFlag = flags.find(a => a.startsWith("--from="));
+    const toFlag = flags.find(a => a.startsWith("--to="));
+    const segmentFlag = flags.find(a => a.startsWith("--segment="));
+    const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;
+    const segmentTo = toFlag ? Number(toFlag.slice(5)) : film.duration;
+    const segmentId = segmentFlag ? segmentFlag.slice(10) : null;
+    if (!Number.isFinite(segmentFrom) || !Number.isFinite(segmentTo) || segmentFrom < 0 || segmentTo <= segmentFrom || segmentTo > film.duration + 1e-6) throw new Error("invalid video segment range");
+    const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);
+    if (Math.abs(firstFrame / film.fps - segmentFrom) > 1e-6 || Math.abs(endFrame / film.fps - segmentTo) > 1e-6) throw new Error("segment bounds must align to frame boundaries");
+    if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId)) throw new Error("invalid segment output id");
+    const n = endFrame - firstFrame, t0 = Date.now();
+    const to = segmentId ? outFile(dir, "render_segments", segmentId + ".mp4") : look("picture.mp4");
+'@
+    $segmentFramesPatched = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: (firstFrame + i) / film.fps, blur })), async a => {'
+    $segmentEnd = '    console.log(`${to}: ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
+    $segmentEndPatched = '    console.log(`${to}: frames ${firstFrame}–${endFrame - 1} (absolute timeline), ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
+    $segmentMarkers = @(
+        'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        'const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);',
+        't: (firstFrame + i) / film.fps',
+        'render_segments'
+    )
+    $missingSegmentMarkers = @($segmentMarkers | Where-Object { !$filmSource.Contains($_) })
+    if ($missingSegmentMarkers.Count -eq 0) {
+        Write-Host "Explainer-video absolute-timestamp segment renderer patch already applied."
+    }
+    elseif ($filmSource.Contains($segmentStart) -and $filmSource.Contains($segmentFrames) -and $filmSource.Contains($segmentEnd)) {
+        $filmSource = $filmSource.Replace($segmentStart, $segmentStartPatched.TrimEnd())
+        $filmSource = $filmSource.Replace($segmentFrames, $segmentFramesPatched)
+        $filmSource = $filmSource.Replace($segmentEnd, $segmentEndPatched)
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Applied absolute-timestamp segment rendering patch."
+    }
+    else {
+        throw "Unexpected explainer-video film CLI source. Refusing to apply an unverified segment patch."
+    }
+
 }
 else {
     # AppData provisioning must never mutate the installed application bundle.
