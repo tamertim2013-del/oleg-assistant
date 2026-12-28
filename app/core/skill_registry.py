@@ -129,6 +129,12 @@ class SkillRegistry:
     def _validate_manifest(raw: Any, directory_name: str, default_kind: str) -> dict[str, Any]:
         if not isinstance(raw, dict):
             raise SkillRegistryError("Manifest должен быть JSON-объектом.")
+        try:
+            serialized = json.dumps(raw, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise SkillRegistryError("Manifest должен быть JSON-совместимым.") from exc
+        if len(serialized.encode("utf-8")) > 32_000:
+            raise SkillRegistryError("Manifest не должен превышать 32 КБ.")
         unknown_fields = set(raw) - _ALLOWED_MANIFEST_FIELDS
         if unknown_fields:
             raise SkillRegistryError("Manifest содержит неизвестные поля: " + ", ".join(sorted(unknown_fields)))
