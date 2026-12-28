@@ -573,6 +573,32 @@ def test_start_agent_task_rechecks_cancelled_dependency_atomically(tmp_path, qt_
     assert db.get_agent_task(prerequisite)["status"] == "cancelled"
 
 
+def test_task_completion_atomically_releases_only_fully_satisfied_dependents(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    first = engine.create_agent_task("Первый prerequisite", idempotency_key="complete-parent-a")
+    second = engine.create_agent_task("Второй prerequisite", idempotency_key="complete-parent-b")
+    child = engine.create_agent_task(
+        "Зависимая задача",
+        dependencies=[first, second],
+        idempotency_key="complete-child",
+    )
+    assert db.get_agent_task(child)["status"] == "waiting_dependency"
+
+    engine.start_agent_task(first)
+    engine.complete_agent_task(first)
+
+    assert db.get_agent_task(first)["status"] == "completed"
+    assert db.get_agent_task(child)["status"] == "waiting_dependency"
+
+    engine.start_agent_task(second)
+    engine.complete_agent_task(second)
+
+    assert db.get_agent_task(second)["status"] == "completed"
+    assert db.get_agent_task(child)["status"] == "scheduled"
+
+
 def test_dependency_cannot_be_added_after_task_starts(tmp_path, qt_app):
     db = Database(tmp_path / "oleg.sqlite3")
     engine = TaskEngine(db, EventBus())
