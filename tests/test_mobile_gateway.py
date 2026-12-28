@@ -85,6 +85,9 @@ def test_chat_endpoint_persists_messages_and_deduplicates_retries(tmp_path):
     assert first.status_code == 200
     assert retry.status_code == 200
     assert retry.json()["replayed"] is True
+    changed_payload = {**payload, "text": "Другой текст"}
+    conflict = client.post("/v1/messages", headers=headers, json=changed_payload)
+    assert conflict.status_code == 409
     assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user", "assistant"]
 
 
