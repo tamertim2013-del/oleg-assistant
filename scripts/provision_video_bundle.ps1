@@ -18,23 +18,27 @@ if (!(Test-Path -LiteralPath $filmScript)) {
     throw "Pinned explainer-video film.mjs is missing. Run git submodule update --init --recursive first."
 }
 $filmSource = [System.IO.File]::ReadAllText($filmScript)
+$oldFilterArgs = '"-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"'
+$newFilterArgs = '"-vf", \`scale=out_color_matrix=bt709:out_range=tv,format=\${pixelFormat}\`'
 $oldEncoderArgs = '"-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"'
 $newEncoderArgs = '...codecArgs'
 $codecDeclaration = @'
     const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
+    const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";
     const codecArgs = encoder === "h264_mf"
-      ? ["-c:v", "h264_mf", "-b:v", "12M"]
+      ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85"]
       : encoder === "libx264"
         ? ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"]
         : encoder === "h264_nvenc"
           ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
           : ["-c:v", "mpeg4", "-q:v", "3"];
 '@
-if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs)) {
+if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";')) {
     Write-Host "Explainer-video encoder compatibility patch already applied."
 }
-elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
+elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
     $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
+    $filmSource = $filmSource.Replace($oldFilterArgs, $newFilterArgs)
     $filmSource = $filmSource.Replace('    const ff = spawn("ffmpeg",', $codecDeclaration + '    const ff = spawn("ffmpeg",')
     [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Applied Windows LGPL FFmpeg encoder compatibility patch."
