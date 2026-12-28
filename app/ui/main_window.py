@@ -15,7 +15,7 @@ from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
-from app.bootstrap.runtime import create_runtime_services
+from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
 from app.ui.agent_pages import ActivityLogPage, AgentTasksPage, MemoryPage
@@ -320,17 +320,17 @@ class MainWindow(QMainWindow):
             self.setMinimumSize(900, 560)
             self.resize(1280, 760)
 
-        runtime = create_runtime_services()
-        self.runtime_services = runtime
-        data_dir = runtime.data_dir
-        self.db = runtime.db
-        self.knowledge_graph = runtime.knowledge_graph
-        self.bus = runtime.bus
-        self.engine_manager = runtime.engine_manager
-        self.deskdive_engine = runtime.deskdive_engine
-        self.video_agent_engine = runtime.video_agent_engine
-        self.conversation_id = runtime.conversation_id
-        self.model_name = runtime.model_name
+        foundation = create_runtime_foundation()
+        self.runtime_foundation = foundation
+        data_dir = foundation.data_dir
+        self.db = foundation.db
+        self.knowledge_graph = foundation.knowledge_graph
+        self.bus = foundation.bus
+        self.engine_manager = foundation.engine_manager
+        self.deskdive_engine = foundation.deskdive_engine
+        self.video_agent_engine = foundation.video_agent_engine
+        self.conversation_id = foundation.conversation_id
+        self.model_name = foundation.model_name
 
         self.worker: OllamaWorker | None = None
         self._active_chat_lock = None
@@ -367,6 +367,8 @@ class MainWindow(QMainWindow):
             self.db.set_setting("voice_stt_model", saved_voice_backend)
         self.voice_model_name = saved_voice_backend
 
+        runtime = complete_runtime_services(foundation)
+        self.runtime_services = runtime
         self.tool_registry = runtime.tool_registry
         self.agent_orchestrator = runtime.agent_orchestrator
         self.shutdown_coordinator = runtime.shutdown_coordinator
