@@ -21,8 +21,8 @@ from app.skills.video_agent.runtime import VideoAgentEngine
 
 
 @dataclass(slots=True)
-class RuntimeServices:
-    """Application-owned services shared by the UI and background adapters."""
+class RuntimeFoundation:
+    """Core services that must exist before UI-dependent startup work."""
 
     data_dir: Path
     install_dir: Path
@@ -37,6 +37,12 @@ class RuntimeServices:
     memory_manager: MemoryManager
     task_engine: TaskEngine
     security_manager: SecurityManager
+
+
+@dataclass(slots=True)
+class RuntimeServices(RuntimeFoundation):
+    """Complete application service graph shared by UI and background adapters."""
+
     tool_registry: ToolRegistry
     agent_orchestrator: AgentOrchestrator
     shutdown_coordinator: ShutdownCoordinator
@@ -44,17 +50,16 @@ class RuntimeServices:
     mobile_gateway: MobileGateway
 
 
-def create_runtime_services(
+def create_runtime_foundation(
     *,
     data_dir: Path | None = None,
     install_dir: Path | None = None,
-) -> RuntimeServices:
-    """Build the trusted Oleg runtime graph without depending on Qt widgets.
+) -> RuntimeFoundation:
+    """Build the database, event, engine and domain-service foundation.
 
-    This is the composition root for application services. It deliberately
-    preserves the existing Core dependency order and lifecycle startup behavior.
-    UI-only objects (Qt pages, timers, recorders and presentation workers) stay
-    in the UI layer.
+    This first stage deliberately excludes dispatcher startup and the mobile
+    gateway. MainWindow can initialize its local voice/UI services between
+    foundation creation and completion, preserving the historical startup order.
     """
     resolved_data_dir = Path(data_dir) if data_dir is not None else get_data_dir()
     resolved_install_dir = Path(install_dir) if install_dir is not None else get_install_dir()
@@ -88,26 +93,7 @@ def create_runtime_services(
     task_engine = TaskEngine(db, bus)
     security_manager = SecurityManager(db, bus)
 
-    tool_registry = ToolRegistry(
-        db,
-        task_engine,
-        bus,
-        security_manager,
-        engine_manager=engine_manager,
-        deskdive_engine=deskdive_engine,
-        video_engine=video_agent_engine,
-    )
-    agent_orchestrator = tool_registry.orchestrator
-    agent_orchestrator.dispatcher.start()
-    shutdown_coordinator = ShutdownCoordinator(
-        agent_orchestrator.dispatcher,
-        engine_manager,
-        tool_registry,
-    )
-    agent_runtime = AgentRuntime(memory_manager, tool_registry, bus)
-    mobile_gateway = MobileGateway(db, agent_runtime, model_name)
-
-    return RuntimeServices(
+    return RuntimeFoundation(
         data_dir=resolved_data_dir,
         install_dir=resolved_install_dir,
         db=db,
@@ -121,9 +107,57 @@ def create_runtime_services(
         memory_manager=memory_manager,
         task_engine=task_engine,
         security_manager=security_manager,
+    )
+
+
+def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
+    """Attach the agent dispatcher, tool catalog and client gateway to Core."""
+    tool_registry = ToolRegistry(
+        foundation.db,
+        foundation.task_engine,
+        foundation.bus,
+        foundation.security_manager,
+        engine_manager=foundation.engine_manager,
+        deskdive_engine=foundation.deskdive_engine,
+        video_engine=foundation.video_agent_engine,
+    )
+    agent_orchestrator = tool_registry.orchestrator
+    agent_orchestrator.dispatcher.start()
+    shutdown_coordinator = ShutdownCoordinator(
+        agent_orchestrator.dispatcher,
+        foundation.engine_manager,
+        tool_registry,
+    )
+    agent_runtime = AgentRuntime(foundation.memory_manager, tool_registry, foundation.bus)
+    mobile_gateway = MobileGateway(foundation.db, agent_runtime, foundation.model_name)
+
+    return RuntimeServices(
+        data_dir=foundation.data_dir,
+        install_dir=foundation.install_dir,
+        db=foundation.db,
+        knowledge_graph=foundation.knowledge_graph,
+        bus=foundation.bus,
+        engine_manager=foundation.engine_manager,
+        deskdive_engine=foundation.deskdive_engine,
+        video_agent_engine=foundation.video_agent_engine,
+        conversation_id=foundation.conversation_id,
+        model_name=foundation.model_name,
+        memory_manager=foundation.memory_manager,
+        task_engine=foundation.task_engine,
+        security_manager=foundation.security_manager,
         tool_registry=tool_registry,
         agent_orchestrator=agent_orchestrator,
         shutdown_coordinator=shutdown_coordinator,
         agent_runtime=agent_runtime,
         mobile_gateway=mobile_gateway,
     )
+
+
+def create_runtime_services(
+    *,
+    data_dir: Path | None = None,
+    install_dir: Path | None = None,
+) -> RuntimeServices:
+    """Convenience factory for non-UI entrypoints that need the complete graph."""
+    foundation = create_runtime_foundation(data_dir=data_dir, install_dir=install_dir)
+    return complete_runtime_services(foundation)
