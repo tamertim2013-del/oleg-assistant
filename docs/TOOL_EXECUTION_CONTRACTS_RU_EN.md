@@ -173,3 +173,19 @@ Tests must be run on the user's Windows environment or a functioning CI runner b
 - `docs/TOOL_REGISTRY_MODULARIZATION_RU_EN.md`: 72-schema inventory and staged extraction plan.
 
 Static inspection only. No local tests, CI runs, Windows runtime checks or manual acceptance were performed for this document.
+
+## 11. C2a security-gate baseline / Базовые тесты защитных шлюзов
+
+**RU.** Перед извлечением Core Execution Gateway добавлены регрессионные проверки текущего поведения ToolRegistry.execute():
+- отключённый Skill блокирует вызов до доменной диспетчеризации;
+- отсутствие явной политики остаётся default-deny;
+- ожидающее подтверждение опасное действие не вызывает адаптер;
+- одноразовое подтверждение допускает ровно один фактический вызов, а повторный вызов снова требует подтверждения.
+
+**EN.** Before extracting the Core Execution Gateway, regression tests now characterize the current ToolRegistry.execute() behavior:
+- a disabled Skill blocks execution before domain dispatch;
+- a missing explicit policy remains default-deny;
+- a dangerous call awaiting approval never invokes its adapter;
+- a one-time approval permits exactly one actual dispatch, while a later call requires a new approval.
+
+These tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
