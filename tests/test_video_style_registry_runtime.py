@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+from app.skills.video_agent.engine import VideoEngineError
 from app.skills.video_agent.runtime import VideoAgentEngine
 
 
@@ -93,7 +96,7 @@ def test_runtime_enforces_installed_style_output_capabilities(tmp_path):
     )
     engine.install_style_pack(source)
 
-    with pytest.raises(Exception, match="не поддерживает формат"):
+    with pytest.raises(VideoEngineError, match="не поддерживает формат"):
         engine.create_project(
             "Unsupported ratio", style_id="limited_style", aspect_ratio="9:16",
             narration="", target_duration=5,
