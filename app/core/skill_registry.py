@@ -16,11 +16,6 @@ _ALLOWED_MANIFEST_FIELDS = {
     "kind", "name", "version", "description", "provider", "entrypoint",
     "tools", "permissions", "enabled",
 }
-_RESERVED_PLUGIN_TOOLS = {"list_skills", "set_skill_enabled"}
-_ALLOWED_MANIFEST_FIELDS = {
-    "kind", "name", "version", "description", "provider", "entrypoint",
-    "tools", "permissions", "enabled",
-}
 
 
 class SkillRegistryError(ValueError):
@@ -157,11 +152,6 @@ class SkillRegistry:
         reserved = sorted(set(tools) & _RESERVED_EXTENSION_TOOLS)
         if reserved:
             raise SkillRegistryError("Расширение не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
-        if kind == "plugin" and entrypoint.strip() != "declarative":
-            raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
-        reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
-        if kind == "plugin" and reserved:
-            raise SkillRegistryError("Plugin не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
         return {
             "name": name, "kind": kind, "version": version.strip(),
             "description": description.strip(), "entrypoint": entrypoint.strip(),
