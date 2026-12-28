@@ -236,6 +236,26 @@ def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_pa
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_render_plan_marks_interrupted_segment_failed_on_render_error(tmp_path):
+    from app.skills.video_agent.render_segments import update_render_plan
+
+    plan_path = tmp_path / "render_plan.json"
+    plan_path.write_text(json.dumps({
+        "schema_version": 1,
+        "segments": [{"index": 1, "start_seconds": 0, "end_seconds": 300}],
+        "executions": {"draft": {
+            "status": "running",
+            "segments": {"1": {"status": "running"}},
+        }},
+    }), encoding="utf-8")
+
+    update_render_plan(plan_path, "draft", "failed", error="encoder failed")
+    saved = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert saved["executions"]["draft"]["status"] == "failed"
+    assert saved["executions"]["draft"]["segments"]["1"]["status"] == "failed"
+    assert saved["executions"]["draft"]["segments"]["1"]["error"] == "encoder failed"
+
+
 def test_render_plan_reconciles_segments_to_actual_narration_duration(tmp_path):
     from app.skills.video_agent.render_segments import update_render_plan
 
