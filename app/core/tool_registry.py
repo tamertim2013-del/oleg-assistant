@@ -6,6 +6,7 @@ import json
 import math
 import operator
 from pathlib import Path
+import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
 
@@ -58,7 +59,11 @@ class ToolRegistry:
         self.figma = FigmaEngine()
         self.photoshop = PhotoshopEngine(self.security.workspace_dir)
         self.google_workspace_auth = GoogleWorkspaceAuth(get_data_dir())
-        self.skill_registry = SkillRegistry(Path(next(iter(skills_package_path))), db)
+        skills_root = Path(next(iter(skills_package_path)))
+        if not skills_root.is_dir():
+            bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+            skills_root = bundle_root / "app" / "skills"
+        self.skill_registry = SkillRegistry(skills_root, db)
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
