@@ -387,3 +387,8 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 
 - 🟡 Завершён статический аудит совместимости UI восстановления, контрактов WebBridge/Qt-сигналов, повторной доставки EventBus и инициализации тестов. На проверенных участках блокирующих проблем не найдено; подтверждения выполнения пока нет.
 - 🟡 GitHub Actions по-прежнему останавливается до шагов заданий на Linux- и Windows-runner (последний известный запуск #231). Тесты и сборка не выполнялись; см. issue #20.
+
+## 2026-12-28 — DAG guardrails enforcement fix / Исправление проверок DAG
+
+- 🟡 Implemented missing TaskEngine enforcement for dependency mutation states, cancelled prerequisites, duplicate dependency inputs, and prerequisite cancellation with unfinished dependents. Existing regression tests are present; execution remains unverified.
+- 🟡 Реализовано недостающее enforcement-ограничение в TaskEngine: допустимые состояния для изменения зависимостей, запрет отменённых prerequisite, дедупликация входных зависимостей и запрет отмены prerequisite с незавершёнными зависимыми задачами. Регрессионные тесты уже есть, но выполнение пока не подтверждено.
