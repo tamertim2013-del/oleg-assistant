@@ -3,7 +3,9 @@ import json
 import pytest
 
 from app.core.security import SecurityManager
-from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.skills.video_agent.engine import (
+    VideoEngine, VideoEngineError, _score_dimensions, _score_has_sound_cues,
+)
 from app.skills.video_agent.voice_pipeline import _norm
 
 
@@ -333,3 +335,34 @@ def test_video_project_path_rejects_symlink_parent_component(tmp_path):
     with pytest.raises(VideoEngineError, match="символическими ссылками"):
         engine.inspect_project("linked-parent/nested-project")
 
+
+
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [
+        ({"size": "16:9"}, (1920, 1080)),
+        ({"size": "9:16"}, (1080, 1920)),
+        ({"size": [1600, 900]}, (1600, 900)),
+        ({"size": [1620, 1080]}, (1620, 1080)),
+    ],
+)
+def test_score_dimensions_resolve_supported_ratio_and_custom_profiles(score, expected):
+    assert _score_dimensions(score) == expected
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        [0, 1080], [-2, 1080], [1920, 1079], [True, 1080],
+        [1920.0, 1080], [1920], "3:2", None,
+    ],
+)
+def test_score_dimensions_reject_invalid_or_ambiguous_profiles(size):
+    with pytest.raises(ValueError):
+        _score_dimensions({"size": size})
+
+
+def test_sound_request_detection_ignores_non_sound_cues():
+    assert _score_has_sound_cues({"cues": [{"id": "title", "at": 1}]}) is False
+    assert _score_has_sound_cues({"cues": [{"id": "impact", "at": 1, "sound": "impact"}]}) is True
+    assert _score_has_sound_cues({"cues": "malformed"}) is False
