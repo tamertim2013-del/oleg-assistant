@@ -330,7 +330,7 @@ class SkillRegistry:
                     target.rename(quarantine)
                     self.refresh()
                     shutil.rmtree(quarantine)
-                except OSError as cleanup_error:
+                except Exception as cleanup_error:
                     try:
                         self.refresh()
                     except Exception:
@@ -488,7 +488,7 @@ class SkillRegistry:
                     target.rename(quarantine)
                     self.refresh()
                     shutil.rmtree(quarantine)
-                except OSError as cleanup_error:
+                except Exception as cleanup_error:
                     try:
                         self.refresh()
                     except Exception:
