@@ -421,7 +421,7 @@ export default k => {
         if duration <= 0:
             raise VideoEngineError("Не удалось определить длительность таймлайна для сегментного рендера.")
 
-        encoder = render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
+        encoder = os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER") or os.environ.get("FFMPEG_VIDEO_ENCODER") or render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
         codec = "mpeg4" if encoder == "mpeg4" else "h264"
         node_identity = self._run([str(self.node), "--version"], timeout=15)
         ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15)
