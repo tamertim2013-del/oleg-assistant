@@ -39,7 +39,7 @@
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки'
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
   };
 
   function safeDate(value) {
@@ -1461,6 +1461,7 @@
       const commandId = $('developerCommandSelect')?.value || '';
       if (commandId) state.bridge?.runDeveloperCommand(commandId);
     });
+    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
     $('developerRunBtn')?.addEventListener('click', () => {
       const task = $('developerTaskInput').value.trim();
       if (task) state.bridge?.runDeveloperTask(task);

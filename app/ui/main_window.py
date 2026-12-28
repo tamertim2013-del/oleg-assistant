@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
+from tempfile import TemporaryDirectory
+from shutil import copy2
 import json
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel,
     QStackedWidget, QFrame, QSystemTrayIcon, QMessageBox, QMenu, QApplication, QStyle,
-    QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog,
+    QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog, QDialog, QInputDialog,
 )
 
 from app.core.event_bus import AppEvent
@@ -26,6 +30,12 @@ from app.ui.voice_page import VoicePage
 from app.ui.icons import icon
 from app.ui.web_bridge import OlegWebBridge
 from app.ui.html_app import HtmlAppPage
+from app.agents.figma.photo_intake import inspect_product_photo
+from app.agents.figma.ollama_vision import OllamaProductPhotoAnalyzer
+from app.agents.figma.product_card import render_product_card_svg
+from app.agents.figma.export_dialog import choose_product_card_export
+from app.agents.figma.export_selection import ProductCardExportFormat
+from app.agents.figma.export_result import export_selected_product_card
 from app.core.developer_mode import create_developer_runtime, run_developer_task, resume_developer_task
 from app.core.developer_inspector import inspect_git_workspace, run_project_tests
 from app.core.developer_terminal import run_developer_command
@@ -302,6 +312,24 @@ class KnowledgeGraphAIWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+class FigmaAnalysisWorker(QThread):
+    completed = Signal(object, object)
+    failed = Signal(str)
+
+    def __init__(self, image_path: Path, model_name: str, parent=None) -> None:
+        super().__init__(parent)
+        self.image_path = image_path
+        self.model_name = model_name
+
+    def run(self) -> None:
+        try:
+            analyzer = OllamaProductPhotoAnalyzer(self.model_name)
+            analysis, spec = inspect_product_photo(self.image_path, analyzer)
+            self.completed.emit(analysis, spec)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -333,6 +361,7 @@ class MainWindow(QMainWindow):
         self.model_name = foundation.model_name
 
         self.worker: OllamaWorker | None = None
+        self.figma_analysis_worker: FigmaAnalysisWorker | None = None
         self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
@@ -610,6 +639,133 @@ class MainWindow(QMainWindow):
         self.show_page(0, "chat")
         self.refresh_conversation_list()
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+
+    def start_figma_export_from_ui(self) -> None:
+        """Start local product-photo analysis without blocking the desktop UI."""
+        if self.figma_analysis_worker and self.figma_analysis_worker.isRunning():
+            self.web_bridge.toastRequested.emit(
+                "Figma Agent уже работает",
+                "Дождись завершения анализа текущей фотографии.",
+            )
+            return
+        image_name, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выбрать фотографию товара",
+            "",
+            "Изображения (*.jpg *.jpeg *.png *.webp)",
+        )
+        if not image_name:
+            return
+
+        model_name, accepted = QInputDialog.getText(
+            self,
+            "Локальная vision-модель",
+            "Имя установленной в Ollama vision-модели:",
+            text=self.model_name,
+        )
+        if not accepted or not model_name.strip():
+            return
+
+        self.figma_analysis_worker = FigmaAnalysisWorker(
+            Path(image_name), model_name.strip(), self
+        )
+        self.figma_analysis_worker.completed.connect(
+            self._continue_figma_export_after_analysis
+        )
+        self.figma_analysis_worker.failed.connect(self._figma_export_analysis_failed)
+        self.figma_analysis_worker.start()
+        self.web_bridge.toastRequested.emit(
+            "Анализ фотографии начат",
+            "Олег обрабатывает изображение локальной Ollama-моделью.",
+        )
+
+    def _figma_export_analysis_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self,
+            "Не удалось проанализировать фотографию",
+            f"Проверь Ollama, название vision-модели и файл изображения.\n\n{error}",
+        )
+
+    def _continue_figma_export_after_analysis(self, analysis, spec) -> None:
+        """Show the approved preview, then collect format and destination."""
+        # Keep the SVG and its relative photo reference alive while the preview is open.
+        with TemporaryDirectory(prefix="oleg-figma-preview-") as temp_dir:
+            preview_photo = Path(temp_dir) / f"preview{spec.image_path.suffix.lower()}"
+            copy2(spec.image_path, preview_photo)
+            preview_svg = Path(temp_dir) / "preview.svg"
+            render_product_card_svg(replace(spec, image_path=preview_photo), preview_svg)
+
+            preview_dialog = QDialog(self)
+            preview_dialog.setWindowTitle("Проверка дизайна карточки")
+            preview_dialog.setMinimumSize(520, 650)
+            preview_layout = QVBoxLayout(preview_dialog)
+            preview_note = QLabel(
+                "Проверь макет. Экспорт начнётся только после твоего подтверждения."
+            )
+            preview_note.setWordWrap(True)
+            preview_layout.addWidget(preview_note)
+            preview_widget = QSvgWidget(str(preview_svg), preview_dialog)
+            preview_widget.setMinimumSize(440, 520)
+            preview_layout.addWidget(preview_widget, 1)
+            summary = QLabel(
+                f"Распознано: {analysis.product_label}\n"
+                f"Описание: {analysis.visual_summary}\n"
+                f"Уверенность модели: {analysis.confidence:.0%}"
+            )
+            summary.setWordWrap(True)
+            preview_layout.addWidget(summary)
+            preview_buttons = QHBoxLayout()
+            continue_button = QPushButton("Продолжить к выбору формата")
+            continue_button.setObjectName("primaryButton")
+            cancel_button = QPushButton("Отмена")
+            continue_button.clicked.connect(preview_dialog.accept)
+            cancel_button.clicked.connect(preview_dialog.reject)
+            preview_buttons.addWidget(continue_button)
+            preview_buttons.addWidget(cancel_button)
+            preview_layout.addLayout(preview_buttons)
+
+            if preview_dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+
+        selection = choose_product_card_export(self)
+        if selection is None:
+            return
+        if selection.format in {ProductCardExportFormat.FIGMA, ProductCardExportFormat.PSD}:
+            label = "Нативный проект Figma" if selection.format == ProductCardExportFormat.FIGMA else "Многослойный PSD"
+            QMessageBox.information(
+                self,
+                "Экспорт пока не подключён",
+                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\n"
+                "Файл не создан; макет не будет незаметно сведён в PNG/JPEG.",
+            )
+            return
+
+        if selection.format == ProductCardExportFormat.PNG:
+            default_name = "product_card.png"
+            file_filter = "PNG (*.png)"
+        else:
+            default_name = "product_card.jpg"
+            file_filter = "JPEG (*.jpg *.jpeg)"
+        output_name, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить карточку товара", default_name, file_filter
+        )
+        if not output_name:
+            return
+        output_path = Path(output_name)
+        expected_suffix = ".png" if selection.format == ProductCardExportFormat.PNG else ".jpg"
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(expected_suffix)
+        try:
+            result = export_selected_product_card(spec, output_path, selection)
+        except Exception as exc:
+            QMessageBox.warning(self, "Ошибка экспорта", str(exc))
+            return
+        QMessageBox.information(
+            self,
+            "Экспорт завершён",
+            f"Файл сохранён: {result}",
+        )
 
     def choose_developer_workspace(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Выбрать проект для Олега")
