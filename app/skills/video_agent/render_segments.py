@@ -29,11 +29,10 @@ def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ..
         raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
     digest = hashlib.sha256()
     for name in source_files:
+        if not isinstance(name, str) or not name:
+            raise SegmentArtifactError("Renderer source names must be safe relative paths.")
         relative_root = Path(name)
-        if (
-            not isinstance(name, str) or not name
-            or relative_root.is_absolute() or ".." in relative_root.parts
-        ):
+        if relative_root.is_absolute() or ".." in relative_root.parts:
             raise SegmentArtifactError("Renderer source names must be safe relative paths.")
         target = root / relative_root
         if target.is_symlink() or not target.exists():
