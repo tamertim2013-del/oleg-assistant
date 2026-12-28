@@ -1014,6 +1014,53 @@ class Database:
             ).fetchall()
         return [row["depends_on_task_id"] for row in rows]
 
+    def start_agent_task_if_dependencies_completed(self, task_id: str) -> str:
+        """Atomically validate prerequisites and claim a task for execution.
+
+        BEGIN IMMEDIATE serializes this decision with prerequisite state changes,
+        so a task cannot pass a stale dependency check and start after a
+        prerequisite has been cancelled or otherwise left incomplete.
+        Returns "running", "blocked_dependency", "missing", or "invalid_state:<status>".
+        """
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing"
+            status = task["status"]
+            runnable_statuses = {
+                "created", "scheduled", "waiting_dependency",
+                "waiting_resource", "waiting_approval", "failed",
+            }
+            if status not in runnable_statuses:
+                return f"invalid_state:{status}"
+
+            pending = conn.execute(
+                """SELECT COUNT(*) AS pending
+                   FROM task_dependencies d
+                   LEFT JOIN agent_tasks t ON t.id=d.depends_on_task_id
+                   WHERE d.task_id=? AND (t.id IS NULL OR t.status!='completed')""",
+                (task_id,),
+            ).fetchone()["pending"]
+            if pending:
+                if status in {"created", "scheduled", "waiting_dependency"}:
+                    conn.execute(
+                        "UPDATE agent_tasks SET status='waiting_dependency', updated_at=? WHERE id=?",
+                        (self.now(), task_id),
+                    )
+                return "blocked_dependency"
+
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='running', started_at=COALESCE(started_at,?), updated_at=?
+                   WHERE id=? AND status=?""",
+                (now, now, task_id, status),
+            )
+            return "running" if cursor.rowcount == 1 else "invalid_state:changed"
+
     def dependencies_completed(self, task_id: str) -> bool:
         with self.connection() as conn:
             row = conn.execute(
