@@ -454,7 +454,7 @@ export default k => {
         except (TypeError, ValueError, KeyError) as exc:
             raise VideoEngineError(f"Раскадровка не прошла проверку: {exc}") from exc
         duration = int(round(scenario.duration_seconds))
-        narration = "\\n".join(scene.narration for scene in scenario.scenes)
+        narration = "\n".join(scene.narration for scene in scenario.scenes)
         result = self.create_project(
             title or scenario.title,
             narration=narration,
@@ -476,7 +476,7 @@ export default k => {
             storyboard_tmp = storyboard_path.with_suffix(".json.tmp")
             film_tmp = film_path.with_suffix(".mjs.tmp")
             storyboard_tmp.write_text(
-                json.dumps(storyboard, ensure_ascii=True, indent=2) + "\\n",
+                json.dumps(storyboard, ensure_ascii=True, indent=2) + "\n",
                 encoding="utf-8",
             )
             film_tmp.write_text(build_storyboard_animatic_module(scenario), encoding="utf-8")
@@ -485,12 +485,12 @@ export default k => {
             project_file = project / "PROJECT.md"
             with project_file.open("a", encoding="utf-8") as stream:
                 stream.write(
-                    "\\n## Selected scenario / Выбранный сценарий\\n"
-                    f"- Scenario: {scenario.title}\\n"
-                    f"- Creative direction: {scenario.creative_direction}\\n"
-                    f"- Storyboard scenes: {len(scenario.scenes)}\\n"
-                    f"- Planned duration: {scenario.duration_seconds:.1f} s\\n"
-                    "- Scene rendering: deterministic procedural storyboard animatic; no external footage is generated.\\n"
+                    "\n## Selected scenario / Выбранный сценарий\n"
+                    f"- Scenario: {scenario.title}\n"
+                    f"- Creative direction: {scenario.creative_direction}\n"
+                    f"- Storyboard scenes: {len(scenario.scenes)}\n"
+                    f"- Planned duration: {scenario.duration_seconds:.1f} s\n"
+                    "- Scene rendering: deterministic procedural storyboard animatic; no external footage is generated.\n"
                 )
             settings = self.configure_output_settings(
                 result["project_id"],
