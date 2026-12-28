@@ -543,7 +543,7 @@ def test_figma_canvas_dimensions_are_bounded_and_finite():
     from app.core.tool_registry import ToolRegistry, ToolExecutionError
 
     assert ToolRegistry._validate_canvas_size(1920, 1080) == (1920.0, 1080.0)
-    for width, height in [(0, 100), (10001, 100), (float("inf"), 100), (True, 100)]:
+    for width, height in [(0, 100), (10001, 100), (float("inf"), 100), (True, 100), (10**10000, 100)]:
         with pytest.raises(ToolExecutionError):
             ToolRegistry._validate_canvas_size(width, height)
 
@@ -552,7 +552,7 @@ def test_figma_font_size_is_bounded_and_finite():
     from app.core.tool_registry import ToolRegistry, ToolExecutionError
 
     assert ToolRegistry._validate_font_size(24) == 24.0
-    for value in [0, 513, float("nan"), True]:
+    for value in [0, 513, float("nan"), True, 10**10000]:
         with pytest.raises(ToolExecutionError):
             ToolRegistry._validate_font_size(value)
 
