@@ -509,7 +509,19 @@ class AgentOrchestrator:
                     "message": "Текущий инструмент завершился и сохранён; дальнейшие шаги отменены.",
                 }
 
-        self.task_engine.complete_agent_task(task_id)
+        # Linearize completion against cancel(): whichever acquires the
+        # dispatcher lock first determines whether the task completes or cancels.
+        if not self.dispatcher.complete_if_not_cancelled(task_id, cancel_event):
+            self.task_engine.cancel_agent_task(task_id)
+            self._emit("agent_plan.cancelled", task_id, {
+                "completed_steps": completed_now,
+                "reason": "cancellation_requested_at_completion_gate",
+            }, "high")
+            return {
+                "status": "cancelled", "task_id": task_id,
+                "completed_steps": completed_now,
+                "message": "Отмена поступила до фиксации завершения; план остановлен.",
+            }
         self._emit("agent_plan.completed", task_id, {"plan_id": plan["plan_id"]})
         return {"status": "completed", "task_id": task_id, "completed_steps": len(plan["steps"])}
 
