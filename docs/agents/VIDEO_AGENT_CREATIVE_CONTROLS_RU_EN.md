@@ -189,3 +189,16 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Symlink detection now runs before path resolution so a project-directory link cannot be hidden by path normalization.
 - Added a test that expects rejection of a symlink pointing to a project directory. The test skips on platforms without directory-symlink support.
 - The test is authored but not executed.
+
+### Контракт озвученного MP4 и терминальное состояние / Narrated MP4 contract and terminal checkpoint state
+- Финальная проверка теперь отклоняет MP4, если ffprobe не подтверждает непустой кодек, положительные ширину/высоту, конечный положительный FPS или размер файла, совпадающий с фактическим размером артефакта.
+- Если сценарий содержит дикторский текст, итоговый MP4 обязан иметь аудиопоток, а проект — непустые voice.wav, words.json и .srt; метаданные Whisper должны содержать слова и конечную положительную длительность. Запрошенные звуковые события также требуют аудиопоток.
+- Завершение output_probe больше не стирает отказ более раннего этапа. Например, если финальный рендер остановлен после неуспешного visual QA, итоговый checkpoint остаётся failed, даже если черновой MP4 успешно собран и проверен.
+- При статическом просмотре тестового файла checkpoint обнаружена буквальная последовательность \\n внутри import-строки; она исправлена на реальный перевод строки. Это исправление устраняет синтаксическую блокировку, но не является результатом запуска тестов.
+- Все новые тесты написаны, но не исполнялись. CI и Windows-приёмка остаются неподтверждёнными.
+
+- Final output validation now rejects an MP4 unless ffprobe confirms a non-empty codec, positive width/height, finite positive frame rate, and a reported file size matching the actual artifact size.
+- When narration is present, the final MP4 must contain an audio stream and the project must contain non-empty voice.wav, words.json, and .srt; Whisper metadata must contain words and a finite positive duration. Requested sound cues also require an audio stream.
+- Completing output_probe no longer clears a failure from an earlier stage. For example, when final rendering is stopped by failed visual QA, the overall checkpoint remains failed even if a draft MP4 is assembled and probed successfully.
+- Static inspection found a literal \\n sequence embedded in the checkpoint test import line; it has been corrected to a real line break. This removes a syntax blocker but is not evidence that tests have run.
+- All new tests are authored but not executed. CI and Windows acceptance remain unverified.
