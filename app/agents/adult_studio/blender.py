@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from .models import AdultCreativeProject
+from .character_geometry import build_character_geometry_script
 from .safety import validate_project
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ def build_blender_scene_script(project: AdultCreativeProject, request: BlenderRe
     validate_project(project)
     output_literal = json.dumps(str(request.output_path.resolve()))
     title_literal = json.dumps(project.title[:120])
+    character_script = build_character_geometry_script()
     return f'''import bpy
 import mathutils
 
@@ -61,12 +63,8 @@ bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=1.15, depth=0.25, locati
 plinth = bpy.context.object
 plinth.name = "Display Plinth"
 
-bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=0.72, location=(0, 0, 1.05))
-hero = bpy.context.object
-hero.name = "Abstract Hero Form"
-hero_mat = bpy.data.materials.new("Soft Porcelain")
-hero_mat.diffuse_color = (0.72, 0.58, 0.48, 1)
-hero.data.materials.append(hero_mat)
+# Character geometry is a modestly clothed procedural blockout.
+{character_script}
 
 def area_light(name, location, energy, size, color):
     data = bpy.data.lights.new(name=name, type="AREA")
