@@ -70,7 +70,7 @@ class VideoOutputSettings:
             raise ValueError("custom_width and custom_height must be provided together")
         if self.custom_width is not None:
             for name, value in (("custom_width", self.custom_width), ("custom_height", self.custom_height)):
-                if isinstance(value, bool) or not isinstance(value, int) or value < 320 or value > 7680 or value % 2:
+                if isinstance(value, bool) or not isinstance(value, int) or value < 320 or value > 3840 or value % 2:
                     raise ValueError(f"{name} must be an even integer between 320 and 7680")
         if self.aspect_ratio == AspectRatio.CUSTOM and self.custom_width is None:
             raise ValueError("custom aspect ratio requires custom_width and custom_height")
@@ -99,6 +99,8 @@ class VideoOutputSettings:
         ratio = self._ratio_value(self.aspect_ratio)
         if self.aspect_ratio == AspectRatio.LANDSCAPE:
             return long_side
+        if self.aspect_ratio == AspectRatio.PORTRAIT:
+            return short_side
         return round(short_side * ratio / 2) * 2
 
     @property
