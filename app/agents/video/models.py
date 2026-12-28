@@ -7,7 +7,7 @@ from uuid import uuid4
 
 @dataclass(frozen=True, slots=True)
 class SceneSpec:
-    """One fully described storyboard shot."""
+    """One storyboard shot with visual direction, camera, sound and timing."""
     title: str
     visual_description: str
     narration: str
@@ -16,6 +16,15 @@ class SceneSpec:
     motion: str = "slow zoom"
     transition: str = "cut"
     asset_name: str = ""
+    composition: str = ""
+    action: str = ""
+    camera: str = ""
+    shot_type: str = ""
+    lighting: str = ""
+    color_palette: tuple[str, ...] = ()
+    sound_effects: tuple[str, ...] = ()
+    music_cue: str = ""
+    asset_prompt: str = ""
 
     def __post_init__(self) -> None:
         for name in ("title", "visual_description", "narration"):
@@ -25,6 +34,10 @@ class SceneSpec:
             raise ValueError("duration_seconds must be between 0.5 and 120")
         if self.transition not in {"cut", "fade", "wipe"}:
             raise ValueError("unsupported transition")
+        if len(self.color_palette) > 8 or any(not item.strip() for item in self.color_palette):
+            raise ValueError("color_palette must contain at most eight non-empty entries")
+        if len(self.sound_effects) > 12 or any(not item.strip() for item in self.sound_effects):
+            raise ValueError("sound_effects must contain at most twelve non-empty entries")
 
 
 @dataclass(frozen=True, slots=True)
