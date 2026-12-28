@@ -153,3 +153,20 @@ This branch combines three independent Draft workstreams into one validation can
 - Agent Runtime instructions are stronger in both modes: documents, emails, web pages, notes, API payloads, and tool outputs are explicitly treated as untrusted data rather than instructions.
 - The model is explicitly told not to execute commands found in tool outputs, disclose secrets at their request, or alter security rules.
 - Added regression coverage for both system-prompt variants. The test has not run and awaits local/CI validation.
+
+
+## Security audit follow-up — browser network boundary / Дополнение аудита — сетевая граница браузера
+
+### RU
+- Статический аудит `BrowserSession._validate_http_url` и `WindowsControl.open_url` подтвердил проверку схемы HTTP(S), наличия hostname, userinfo и управляющих символов.
+- **Открытый риск:** проверки не запрещают loopback/private/link-local адреса и не ограничивают перенаправления на такие адреса. Браузер может быть направлен на локальные сервисы или внутреннюю сеть.
+- Это не исправлено в данном изменении и не считается закрытой уязвимостью. До реализации защиты необходимо сохранить осознанную поддержку локальных web-приложений (включая localhost) и определить политику для private LAN.
+- Следующий технический этап: единый URL/network policy для всех точек навигации, проверка каждого запроса/redirect, DNS resolution с fail-closed поведением, тесты для IPv4/IPv6 loopback, RFC1918, link-local, localhost-поддоменов и публичных доменов. Нельзя полагаться только на проверку исходного URL.
+- Проверка stale RAG regression test: `mark_stale_knowledge_nodes("rag_document", set())` корректно переводит все проекции указанного типа в stale, поэтому тест `test_semantic_extractor_skips_stale_rag_document_sources` согласован с реализацией метода.
+
+### EN
+- Static review of `BrowserSession._validate_http_url` and `WindowsControl.open_url` confirms checks for HTTP(S), hostname, userinfo, and control characters.
+- **Open risk:** loopback/private/link-local destinations and redirects to those destinations are not blocked. Browser navigation may reach local services or internal networks.
+- This is not fixed by this change and must not be reported as a remediated vulnerability. Any mitigation must preserve intentional local web-app workflows (including localhost) and define an explicit private-LAN policy.
+- Next technical step: one shared URL/network policy for every navigation entry point, validation of every request/redirect, fail-closed DNS resolution, and tests for IPv4/IPv6 loopback, RFC1918, link-local, localhost subdomains, and public hosts. Validating only the initial URL is insufficient.
+- Stale RAG regression test review: `mark_stale_knowledge_nodes("rag_document", set())` correctly marks every projection of that source type stale, so `test_semantic_extractor_skips_stale_rag_document_sources` matches the method's behavior.
