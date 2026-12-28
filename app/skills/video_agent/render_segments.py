@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+
+SEGMENT_SCHEMA_VERSION = 1
+_GENERATED_DIRS = {"look", "render_segments"}
+_GENERATED_FILES = {"render_state.json", "poster.jpg"}
+
+
+class SegmentArtifactError(ValueError):
+    """A segment artifact or its metadata is missing, stale or invalid."""
+
+
+def project_source_digest(project_dir: str | Path) -> str:
+    """Hash project inputs deterministically, excluding generated render outputs."""
+    root = Path(project_dir).expanduser().resolve()
+    if root.is_symlink() or not root.is_dir():
+        raise SegmentArtifactError("Project directory is unavailable or unsafe.")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix()):
+        relative = path.relative_to(root)
+        if any(part in _GENERATED_DIRS for part in relative.parts):
+            continue
+        if relative.as_posix() in _GENERATED_FILES or path.name.endswith(".tmp"):
+            continue
+        if path.is_symlink():
+            raise SegmentArtifactError(f"Project input contains a symbolic link: {relative}")
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise SegmentArtifactError(f"Project input is not a regular file: {relative}")
+        digest.update(relative.as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def build_segment_fingerprint(
+    *,
+    project_digest: str,
+    renderer_revision: str,
+    segment_index: int,
+    start_seconds: float,
+    end_seconds: float,
+    width: int,
+    height: int,
+    fps: int,
+    quality: str,
+    encoder: str,
+) -> str:
+    """Return a stable cache key for one independently rendered timeline segment."""
+    if not project_digest or not renderer_revision or not encoder:
+        raise SegmentArtifactError("Project digest, renderer revision and encoder are required.")
+    if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 1:
+        raise SegmentArtifactError("Segment index must be a positive integer.")
+    if not (0 <= start_seconds < end_seconds):
+        raise SegmentArtifactError("Segment bounds must satisfy 0 <= start < end.")
+    if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in (width, height, fps)):
+        raise SegmentArtifactError("Segment dimensions and FPS must be positive integers.")
+    if quality not in {"draft", "final"}:
+        raise SegmentArtifactError("Quality must be draft or final.")
+    payload = {
+        "schema_version": SEGMENT_SCHEMA_VERSION,
+        "project_digest": project_digest,
+        "renderer_revision": renderer_revision,
+        "segment_index": segment_index,
+        "start_seconds": round(float(start_seconds), 9),
+        "end_seconds": round(float(end_seconds), 9),
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "quality": quality,
+        "encoder": encoder,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _rate(value: Any) -> float | None:
+    if not isinstance(value, str) or "/" not in value:
+        return None
+    numerator, denominator = value.split("/", 1)
+    try:
+        top, bottom = float(numerator), float(denominator)
+    except ValueError:
+        return None
+    if bottom == 0:
+        return None
+    return top / bottom
+
+
+def validate_segment_probe(
+    probe: dict[str, Any],
+    *,
+    duration_seconds: float,
+    width: int,
+    height: int,
+    fps: int,
+    video_codec: str,
+    audio_expected: bool = False,
+) -> dict[str, Any]:
+    """Fail closed unless ffprobe confirms the segment's expected media properties."""
+    if not isinstance(probe, dict):
+        raise SegmentArtifactError("ffprobe result must be an object.")
+    fmt = probe.get("format")
+    streams = probe.get("streams")
+    if not isinstance(fmt, dict) or not isinstance(streams, list):
+        raise SegmentArtifactError("ffprobe result is missing format or streams.")
+    video = next((item for item in streams if isinstance(item, dict) and item.get("codec_type") == "video"), None)
+    if video is None:
+        raise SegmentArtifactError("Segment has no video stream.")
+    try:
+        actual_duration = float(fmt.get("duration"))
+    except (TypeError, ValueError):
+        raise SegmentArtifactError("Segment duration is missing or invalid.") from None
+    tolerance = max(0.025, 1.0 / fps + 0.005)
+    if abs(actual_duration - duration_seconds) > tolerance:
+        raise SegmentArtifactError("Segment duration does not match its planned time range.")
+    if video.get("width") != width or video.get("height") != height:
+        raise SegmentArtifactError("Segment dimensions do not match the output profile.")
+    if video.get("codec_name") != video_codec:
+        raise SegmentArtifactError("Segment video codec does not match the selected encoder.")
+    actual_fps = _rate(video.get("avg_frame_rate"))
+    if actual_fps is None or abs(actual_fps - fps) > 0.01:
+        raise SegmentArtifactError("Segment frame rate does not match the output profile.")
+    has_audio = any(isinstance(item, dict) and item.get("codec_type") == "audio" for item in streams)
+    if has_audio != audio_expected:
+        raise SegmentArtifactError("Segment audio-stream presence does not match the expected profile.")
+    return {
+        "duration_seconds": actual_duration,
+        "width": width,
+        "height": height,
+        "fps": actual_fps,
+        "video_codec": video_codec,
+        "audio": has_audio,
+    }
+
+
+def write_segment_metadata(path: str | Path, metadata: dict[str, Any]) -> None:
+    """Persist segment provenance atomically after its media file has passed ffprobe."""
+    target = Path(path)
+    if target.is_symlink():
+        raise SegmentArtifactError("Segment metadata path cannot be a symbolic link.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    payload = {"schema_version": SEGMENT_SCHEMA_VERSION, **metadata}
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+            json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise SegmentArtifactError(f"Could not persist segment metadata: {exc}") from exc
+
+
+def read_segment_metadata(path: str | Path, *, expected_fingerprint: str) -> dict[str, Any]:
+    """Read a checkpoint only when its schema and exact render fingerprint match."""
+    target = Path(path)
+    if target.is_symlink() or not target.is_file():
+        raise SegmentArtifactError("Segment metadata is missing or unsafe.")
+    try:
+        metadata = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SegmentArtifactError("Segment metadata is unreadable.") from exc
+    if not isinstance(metadata, dict) or metadata.get("schema_version") != SEGMENT_SCHEMA_VERSION:
+        raise SegmentArtifactError("Unsupported segment metadata schema.")
+    if metadata.get("fingerprint") != expected_fingerprint:
+        raise SegmentArtifactError("Segment metadata fingerprint is stale.")
+    return metadata
