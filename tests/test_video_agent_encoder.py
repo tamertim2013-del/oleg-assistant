@@ -50,3 +50,34 @@ def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path)
     status = engine.status()
     assert status["checks"]["ffmpeg_encoder_patch"] is True
     assert status["ready_for_silent_video"] is True
+
+
+
+def test_repo_provisioning_contains_the_verified_encoder_patch():
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
+    assert 'if ($Target -eq "Repo") {' in script
+    assert 'const codecArgs = encoder === "h264_mf"' in script
+    assert 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in script
+    assert 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in script
+    assert "$newEncoderArgs = '...codecArgs'" in script
+    assert "$newFilterArgs = '...filterArgs'" in script
+
+
+def test_appdata_provisioning_verifies_without_mutating_packaged_source():
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
+    appdata_guard = script.index("else {\n    # AppData provisioning must never mutate")
+    appdata_section = script[appdata_guard:script.index("# Node.js:", appdata_guard)]
+    assert "requiredPatchMarkers" in appdata_section
+    assert "WriteAllText" not in appdata_section
+    assert "Packaged LGPL encoder compatibility patch verified; installed source was not modified." in appdata_section
+
+
+def test_render_smoke_runs_the_integrated_final_quality_gate():
+    repo_root = Path(__file__).resolve().parents[1]
+    smoke = (repo_root / "scripts" / "video_agent_render_smoke.py").read_text(encoding="utf-8")
+    assert 'engine.render_project(project_id, quality="final", generate_voice=False)' in smoke
+    assert 'result.get("quality_check_passed")' in smoke
+    assert 'result.get("video_codec")' in smoke
+    assert 'report_path.write_text' in smoke
