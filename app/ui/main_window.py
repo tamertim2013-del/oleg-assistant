@@ -17,6 +17,7 @@ from app.core.shutdown_coordinator import ShutdownCoordinator
 from app.core.memory import MemoryManager
 from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.agent_runtime import AgentRuntime
+from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.tool_registry import ToolRegistry
 from app.core.paths import get_data_dir, get_install_dir
@@ -405,6 +406,8 @@ class MainWindow(QMainWindow):
         self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
         self.dispatcher_ui_timer.start()
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
+        self.mobile_gateway: MobileGateway | None = None
+        self.mobile_gateway_pairing_info: dict[str, str] = {}
         self.developer_workspace = ""
         self.developer_runtime = None
         self.developer_worker: DeveloperTaskWorker | None = None
@@ -1382,6 +1385,40 @@ class MainWindow(QMainWindow):
         self.chat_page.send_button.setIcon(icon("send", "#191919", 19))
         self.web_bridge.busyChanged.emit(False)
 
+
+    def start_mobile_gateway(self) -> str:
+        """Start the opt-in LAN gateway and return short-lived manual pairing details."""
+        if self.mobile_gateway and getattr(self.mobile_gateway, "_server_thread", None):
+            thread = self.mobile_gateway._server_thread
+            if thread and thread.is_alive():
+                return json.dumps(self.mobile_gateway_pairing_info, ensure_ascii=False)
+        addresses = MobileGateway.detect_lan_addresses()
+        if not addresses:
+            raise MobileGatewayError(
+                "Не удалось определить LAN-адрес. Подключи ПК к локальной сети и повтори запуск."
+            )
+        gateway = MobileGateway(self.db, self.agent_runtime, self.model_name)
+        certificate_path, private_key_path = gateway.generate_tls_identity(get_data_dir(), addresses)
+        gateway.start_server("0.0.0.0", 8765, certificate_path, private_key_path)
+        payload = gateway.pairing_payload(f"https://{addresses[0]}:8765", certificate_path)
+        payload["lan_addresses"] = ", ".join(addresses)
+        payload["port"] = "8765"
+        payload["security_note"] = (
+            "Только доверенная локальная сеть. Не публикуй порт в интернете. "
+            "Разреши входящее подключение в Windows Firewall только для частной сети, если потребуется."
+        )
+        self.mobile_gateway = gateway
+        self.mobile_gateway_pairing_info = payload
+        self.statusBar().showMessage("Мобильный шлюз запущен · TLS · сопряжение по одноразовому коду", 10000)
+        return json.dumps(payload, ensure_ascii=False)
+
+    def stop_mobile_gateway(self) -> None:
+        if self.mobile_gateway:
+            self.mobile_gateway.stop_server()
+        self.mobile_gateway = None
+        self.mobile_gateway_pairing_info = {}
+        self.statusBar().showMessage("Мобильный шлюз остановлен", 5000)
+
     def export_ui_state(self) -> str:
         graph_state = self.knowledge_graph.snapshot()
         state = {
@@ -1757,6 +1794,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.microphone_recorder.abort()
         self.stop_speech()
+        if self.mobile_gateway:
+            self.mobile_gateway.stop_server()
         if self.speech_worker and self.speech_worker.isRunning():
             self.speech_worker.wait(5000)
             if self.speech_worker.isRunning():
