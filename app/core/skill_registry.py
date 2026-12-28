@@ -16,6 +16,11 @@ _ALLOWED_MANIFEST_FIELDS = {
     "kind", "name", "version", "description", "provider", "entrypoint",
     "tools", "permissions", "enabled",
 }
+_RESERVED_PLUGIN_TOOLS = {"list_skills", "set_skill_enabled"}
+_ALLOWED_MANIFEST_FIELDS = {
+    "kind", "name", "version", "description", "provider", "entrypoint",
+    "tools", "permissions", "enabled",
+}
 
 
 class SkillRegistryError(ValueError):
@@ -140,6 +145,11 @@ class SkillRegistry:
             raise SkillRegistryError("Для plugin требуется непустое поле provider длиной до 120 символов.")
         if kind == "plugin" and not tools:
             raise SkillRegistryError("Plugin должен быть привязан хотя бы к одному зарегистрированному инструменту.")
+        if kind == "plugin" and entrypoint.strip() != "declarative":
+            raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
+        reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
+        if kind == "plugin" and reserved:
+            raise SkillRegistryError("Plugin не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
         if kind == "plugin" and entrypoint.strip() != "declarative":
             raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
         reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
