@@ -101,10 +101,10 @@ class VideoAgentEngine:
             project_doc = project_path / "PROJECT.md"
             content = project_doc.read_text(encoding="utf-8")
             content += (
-                f"\\n## Selected style pack\\n"
-                f"- ID: {selected_style['style_id']}\\n"
-                f"- Version: {selected_style['version']}\\n"
-                f"- Prompt direction: {selected_style['prompt_suffix']}\\n"
+                f"\n## Selected style pack\n"
+                f"- ID: {selected_style['style_id']}\n"
+                f"- Version: {selected_style['version']}\n"
+                f"- Prompt direction: {selected_style['prompt_suffix']}\n"
             )
             project_doc.write_text(content, encoding="utf-8")
         return result
