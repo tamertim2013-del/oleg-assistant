@@ -105,8 +105,9 @@ class BrowserSession:
                         playwright, user_data_dir=self.profile_dir,
                     )
                     context.route("**/*", self._guard_route)
-                    if hasattr(context, "route_web_socket"):
-                        context.route_web_socket("**/*", self._guard_websocket)
+                    if not hasattr(context, "route_web_socket"):
+                        raise DesktopAutomationError("Эта версия Playwright не поддерживает обязательную проверку WebSocket.")
+                    context.route_web_socket("**/*", self._guard_websocket)
                     context.set_default_timeout(8000)
                     pages = context.pages
                     page = pages[0] if pages else context.new_page()
