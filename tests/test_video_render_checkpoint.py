@@ -159,3 +159,18 @@ def test_checkpoint_rejects_symlink_project_directory(tmp_path):
         pytest.skip("directory symlinks are unavailable on this platform")
     with pytest.raises(RenderCheckpointError, match="unavailable or unsafe"):
         RenderCheckpointStore(link)
+
+
+def test_output_probe_completion_does_not_clear_earlier_failed_stage(tmp_path):
+    store = RenderCheckpointStore(tmp_path)
+    store.start("final")
+    store.mark("visual_qa", "completed", passed=False)
+    store.mark("final_picture", "failed", error="Visual QA did not pass.")
+    store.mark("audio_mix", "completed")
+    completed = store.mark("output_probe", "completed", duration_seconds=5.0)
+
+    assert completed["status"] == "failed"
+    assert completed["stages"]["final_picture"]["status"] == "failed"
+    assert completed["stages"]["output_probe"]["status"] == "completed"
+    assert completed["last_error"] == "Visual QA did not pass."
+
