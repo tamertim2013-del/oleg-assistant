@@ -5,5 +5,6 @@ from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnal
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest
 from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_assets
 from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationProbe, measure_voiceover_synchronization
+from app.agents.video.ollama_planner import OllamaScenarioPlanner
 
-__all__ = ["SceneSpec", "StoryboardVariant", "VideoProject", "build_srt", "render_remotion_source", "write_video_project", "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan", "create_topic_scenario_plan", "validate_scenario_options", "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest", "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe", "PyAVAudioDurationProbe", "measure_voiceover_synchronization"]
+__all__ = ["SceneSpec", "StoryboardVariant", "VideoProject", "build_srt", "render_remotion_source", "write_video_project", "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan", "create_topic_scenario_plan", "validate_scenario_options", "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest", "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe", "PyAVAudioDurationProbe", "measure_voiceover_synchronization", "OllamaScenarioPlanner"]
