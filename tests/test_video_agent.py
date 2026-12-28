@@ -107,6 +107,18 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
         return {"returncode": 0, "output": ""}
 
     monkeypatch.setattr(engine, "_run", fake_run)
+
+    def fake_segment_set(project_root, score, *, quality, render_env):
+        render_envs.append(dict(render_env))
+        return {
+            "path": str(project / "look" / "picture.mp4"),
+            "segments": [{"index": 1, "path": str(project / "look" / "picture.mp4"), "reused": False}],
+            "rendered_segments": 1,
+            "reused_segments": 0,
+            "output": f"mocked {quality} segment assembly",
+        }
+
+    monkeypatch.setattr(engine, "_render_segment_set", fake_segment_set)
     result = engine.render_project(created["project_id"], quality="final", generate_voice=False)
 
     assert result["success"] is True
