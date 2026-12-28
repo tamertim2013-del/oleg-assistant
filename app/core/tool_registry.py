@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import operator
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
 
@@ -16,6 +17,8 @@ from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
+from app.core.skill_registry import SkillRegistry, SkillRegistryError
+from app.skills import __path__ as skills_package_path
 from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
@@ -55,6 +58,7 @@ class ToolRegistry:
         self.figma = FigmaEngine()
         self.photoshop = PhotoshopEngine(self.security.workspace_dir)
         self.google_workspace_auth = GoogleWorkspaceAuth(get_data_dir())
+        self.skill_registry = SkillRegistry(Path(next(iter(skills_package_path))), db)
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
@@ -666,6 +670,21 @@ class ToolRegistry:
                     "required": ["destination"], "additionalProperties": False},
             }},
         ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "list_skills",
+                "description": "List built-in Oleg skills, their permissions and enabled state. Manifests are declarative and never execute code.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "set_skill_enabled",
+                "description": "Enable or disable a built-in skill. Disabled skills cannot invoke their mapped tools.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "enabled": {"type": "boolean"}},
+                    "required": ["name", "enabled"], "additionalProperties": False},
+            }},
+        ])
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
@@ -754,6 +773,9 @@ class ToolRegistry:
             )
             raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
 
+        skill_name = self.skill_registry.skill_for_tool(name)
+        if skill_name and not self.skill_registry.is_enabled(skill_name):
+            raise ToolExecutionError(f"Skill «{skill_name}» отключён в каталоге навыков.")
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
         if authorization.status == "denied":
             raise ToolExecutionError(authorization.reason)
@@ -1051,6 +1073,15 @@ class ToolRegistry:
                 raise ToolExecutionError("Каналы цвета должны находиться в диапазоне 0–1.")
             result = self.figma.plugin_command("create_rectangle", {"name": name_value, "width": width, "height": height, "color": color})
 
+
+        elif name == "list_skills":
+            result = self.skill_registry.list_skills()
+        elif name == "set_skill_enabled":
+            skill_name = self._require_text(arguments.get("name"), "name", 64)
+            enabled = arguments.get("enabled")
+            if not isinstance(enabled, bool):
+                raise ToolExecutionError("enabled должен быть boolean.")
+            result = self.skill_registry.set_enabled(skill_name, enabled)
         elif name == "google_workspace_status":
             result = self.google_workspace_auth.status()
         elif name == "google_workspace_connect":
