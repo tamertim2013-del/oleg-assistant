@@ -1409,7 +1409,7 @@ class MainWindow(QMainWindow):
             )
         gateway = MobileGateway(self.db, self.agent_runtime, self.model_name)
         certificate_path, private_key_path = gateway.generate_tls_identity(get_data_dir(), addresses)
-        gateway.start_server("0.0.0.0", 8765, certificate_path, private_key_path)
+        gateway.start_server(addresses[0], 8765, certificate_path, private_key_path)
         payload = gateway.pairing_payload(f"https://{addresses[0]}:8765", certificate_path)
         payload["lan_addresses"] = ", ".join(addresses)
         payload["port"] = "8765"
