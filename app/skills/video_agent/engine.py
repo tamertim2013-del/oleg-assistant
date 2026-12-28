@@ -63,6 +63,9 @@ class VideoEngine:
         return (
             'const codecArgs = encoder === "h264_mf"' in source
             and "...codecArgs" in source
+            and 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in source
+            and "...filterArgs" in source
+            and 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in source
         )
 
     def status(self) -> dict[str, Any]:
