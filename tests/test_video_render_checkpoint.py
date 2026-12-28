@@ -6,7 +6,8 @@ import json
 
 import pytest
 
-from app.skills.video_agent.engine import VideoEngine, VideoEngineError\nfrom app.skills.video_agent.render_checkpoint import (
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.skills.video_agent.render_checkpoint import (
     RENDER_STAGES,
     RenderCheckpointError,
     RenderCheckpointStore,
