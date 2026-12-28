@@ -1,0 +1,36 @@
+name: Video Render Smoke
+
+on:
+  pull_request:
+    paths:
+      - "app/agents/video/**"
+      - "scripts/video_render_smoke.py"
+      - "tests/test_video_rendering.py"
+      - "pyproject.toml"
+      - ".github/workflows/video-render-smoke.yml"
+  workflow_dispatch:
+
+jobs:
+  windows-real-render:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Oleg video render dependencies
+        run: python -m pip install -e ".[dev,video_render]"
+      - name: Run video render unit tests
+        run: python -m pytest -q tests/test_video_rendering.py tests/test_video_render_worker.py
+      - name: Generate and render a real five-second MP4
+        run: python scripts/video_render_smoke.py --output-dir artifacts/video_render_smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oleg-video-render-smoke-windows
+          path: artifacts/video_render_smoke
+          if-no-files-found: error
