@@ -2,35 +2,88 @@
 
 ## RU
 
-В ветке feat/dev29-release-completion добавлен декларативный каталог встроенных навыков.
+### Назначение и архитектура
 
-### Встроенные manifests
-- desktop_agent
-- video_agent
-- figma
-- photoshop
-- google_workspace
+Skills описывают встроенные возможности Олега и связывают их с инструментами Core. Plugins — устанавливаемые декларативные пакеты, которые могут владеть группой уже зарегистрированных инструментов. Это не микросервисы и не механизм произвольного запуска кода.
 
-Каждый manifest содержит имя, версию, описание, entrypoint, список связанных tool names и декларативные permissions. Manifest не исполняется и не импортирует код. SkillRegistry проверяет slug, дубли инструментов, разрешённые permission labels и containment файлов в каталоге skills.
+Единый `SkillRegistry` обнаруживает оба типа расширений. Каталоги:
+- `app/skills/` — встроенные навыки, поставляемые вместе с приложением;
+- `%LOCALAPPDATA%/OlegAssistant/plugins/` — пользовательские plugin manifests.
 
-### Инструменты Agent Core
-- list_skills — список навыков, версия, описание, инструменты, permissions и enabled state.
-- set_skill_enabled — включить/отключить навык.
-- Отключённый навык блокирует все tool calls, привязанные к его manifest.
-- Фактическое разрешение действий по-прежнему определяется SecurityManager; manifest не может сам выдать себе доступ.
+### Реализовано в Skills & Plugins Management
 
-### Что ещё не реализовано
-- Marketplace и установка сторонних пакетов.
-- Проверка подписей/происхождения внешних skill bundles.
-- Автоматическое разрешение зависимостей и обновление версий.
-- UI управления каталогом.
+- Обнаружение и валидация встроенных Skills и пользовательских Plugins.
+- Список, версия, описание, provider, список связанных инструментов, декларативные permissions, источник и состояние включения.
+- Включение/отключение встроенных Skills и установленных Plugins с сохранением состояния в SQLite settings.
+- Установка plugin из JSON manifest через UI; новый plugin всегда устанавливается отключённым.
+- Обновление manifest установленного plugin; после обновления plugin снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
+- Удаление пользовательского plugin. Встроенные расширения удалить нельзя.
+- Обновление каталога и обработка ошибок обнаружения.
+- Plugin может ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
+- Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
+- Manifest — только данные. `entrypoint` не импортируется и не исполняется; установка не загружает Python/JS-код и не выполняет post-install scripts.
+- Удаление и обновление отказываются затрагивать каталоги с дополнительными файлами, которые менеджер не создавал.
+
+### Границы безопасности
+
+- Permissions в manifest — декларация запрашиваемых capabilities, а не самостоятельная выдача доступа.
+- SecurityManager продолжает проверять каждый вызов инструмента, включая approval gates, аудит и правила риска.
+- Plugin не может зарегистрировать новый tool, изменить Core allow-list или обойти SecurityManager.
+- Plugin должен привязываться только к существующим инструментам, не принадлежащим другому расширению.
+- Пользовательские manifests хранятся отдельно от каталога приложения; установка и обновление не меняют исходники приложения.
+
+### Что сознательно не входит в эту безопасную версию
+
+- Загрузка и выполнение стороннего Python/JavaScript-кода.
+- Marketplace, подписи издателей и автоматические сетевые обновления каталога.
+- Изолированные процессы/контейнеры для сторонних workers.
+- UI-конструктор сложных многошаговых skill chains. Для задач с зависимостями уже используется Agent Task/Plan engine; отдельное связывание таких планов с версиями Skills — следующий этап.
+- Реальные сторонние интеграции, для которых ещё нет Core tool adapter: сначала требуется адаптер/worker и тесты, затем plugin manifest может объявить его инструменты.
+
+### Проверки и приёмка
+
+В PR добавлены тесты для discovery, запрета неизвестных permissions, конфликтов владения tools, установки, default-disabled, allow-list validation, сохранения enabled state, обновления с повторным отключением, удаления, защиты встроенных plugins, отказа при дополнительных файлах и symlink root. Тесты подготовлены, но не запускались в текущем окружении. Нужны pytest, Windows UI и ручная проверка на целевой сборке.
 
 ## EN
 
-The feat/dev29-release-completion branch adds a declarative built-in skill catalog.
+### Purpose and architecture
 
-Manifests are provided for desktop_agent, video_agent, figma, photoshop and google_workspace. Each manifest declares its name, version, description, entrypoint, tool names and permission labels. Manifests are data only: they are never executed or imported. SkillRegistry validates names, duplicate tool ownership, permission labels and path containment.
+Skills describe Oleg's built-in capabilities and bind them to Core tools. Plugins are installable declarative packages that may own groups of already registered tools. They are not microservices and do not provide arbitrary code execution.
 
-Agent Core exposes list_skills and set_skill_enabled. Disabling a skill blocks all tool calls mapped to its manifest. SecurityManager remains the authority for actual access; a manifest cannot grant itself permissions.
+A single `SkillRegistry` discovers both extension types:
+- `app/skills/` — built-in skills shipped with the application;
+- `%LOCALAPPDATA%/OlegAssistant/plugins/` — user-installed plugin manifests.
 
-Not implemented yet: third-party marketplace/install, bundle provenance/signature verification, dependency resolution, version updates and a dedicated management UI.
+### Implemented in Skills & Plugins Management
+
+- Discovery and validation of built-in Skills and user Plugins.
+- Listing version, description, provider, mapped tools, declared permissions, origin and enabled state.
+- Enable/disable built-in Skills and installed Plugins with state persisted in SQLite settings.
+- Install a plugin from a JSON manifest through the UI; every new plugin starts disabled.
+- Update an installed plugin manifest; after update it is disabled again so the user can re-review tools and permissions.
+- Uninstall user-installed plugins; built-in extensions cannot be removed.
+- Refresh the catalog and surface discovery errors.
+- Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
+- A disabled extension blocks all its mapped tool calls before Security Manager authorization.
+- Manifests are data only. `entrypoint` is never imported or executed; installation does not load Python/JS code or run post-install scripts.
+- Update/uninstall refuse to touch plugin directories containing unmanaged extra files.
+
+### Security boundaries
+
+- Manifest permissions declare requested capabilities; they do not grant access.
+- SecurityManager remains authoritative for every tool call, including approval gates, audit and risk rules.
+- A plugin cannot register a new tool, modify the Core allow-list or bypass SecurityManager.
+- Plugins can bind only existing tools not already owned by another extension.
+- User manifests are stored outside the application package; install/update does not modify application source files.
+
+### Explicitly out of scope for this safe version
+
+- Downloading or executing third-party Python/JavaScript code.
+- Marketplace, publisher signatures and automatic network catalog updates.
+- Isolated processes/containers for third-party workers.
+- A visual builder for complex multi-step skill chains. Agent Task/Plan already handles dependent task steps; binding reusable plans to versioned Skills is a follow-up.
+- External integrations without a Core tool adapter. An adapter/worker and tests must exist before a plugin manifest can expose its tools.
+
+### Verification and acceptance
+
+The PR adds tests for discovery, unknown permissions, tool ownership conflicts, installation, default-disabled behavior, allow-list validation, persisted enablement, update-and-disable behavior, uninstall, built-in protection, unmanaged-file protection and plugin-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
