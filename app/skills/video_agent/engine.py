@@ -339,7 +339,7 @@ export default k => {
         ], timeout=60)
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-            "format=duration,size:stream=codec_type,width,height", "-of", "json", str(video_path),
+            "format=duration,size:stream=codec_type,codec_name,width,height", "-of", "json", str(video_path),
         ], timeout=30)
         metadata: dict[str, Any] = {}
         if probe["returncode"] == 0:
@@ -363,6 +363,7 @@ export default k => {
             "duration_seconds": float(fmt.get("duration") or 0),
             "file_size_bytes": int(fmt.get("size") or video_path.stat().st_size),
             "resolution": f"{video_stream.get('width', 0)}x{video_stream.get('height', 0)}" if video_stream else None,
+            "video_codec": video_stream.get("codec_name"),
             "audio": bool(audio_stream),
             "render_log": (draft["output"] + "\n" + mixed["output"])[-5000:],
             "message": "Финальный ролик создан и проверен." if quality_ok and quality == "final" else "Создан черновой ролик. Проверь отчёт качества и при необходимости поправь film.mjs.",
