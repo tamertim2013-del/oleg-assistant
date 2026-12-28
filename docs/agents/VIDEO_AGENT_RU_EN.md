@@ -1,104 +1,101 @@
-# Video Agent — спецификация и план реализации / Specification and Implementation Plan
+# Video Agent — спецификация / Specification
 
-**Статус / Status:** design baseline; provider generation and Windows acceptance are not yet verified.  
-**Приоритет / Priority:** P1 — developed in parallel with Figma Agent after Core execution/security stabilization.
+**Приоритет:** обязательный пользовательский минимум Олега.  
+**Статус:** требования зафиксированы; реализация и Windows acceptance не подтверждены.
 
-## 1. Цель / Goal
+## RU — Пользовательский сценарий
 
-**RU:** Video Agent должен превращать запрос в готовый к производству видеопроект: концепция → сценарий → раскадровка → список кадров → промпты и ассеты → генерация через подключённый провайдер → проверка результата → экспорт/отчёт. Если генерация недоступна, агент всё равно должен подготовить проверяемый пакет производства, но не выдавать промпт за готовое видео.
+### Вход
+Пользователь сообщает только **тему ролика**. Олег не должен требовать от пользователя готовый сценарий, раскадровку, промпты, монтажный план или технические параметры. Он самостоятельно анализирует тему и при необходимости делает разумные предположения. Уточняющий вопрос задаётся только тогда, когда без ответа невозможно подготовить корректный результат.
 
-**EN:** Video Agent turns a request into a production-ready video project: concept → script → storyboard → shot list → prompts/assets → generation through a connected provider → result review → export/report. If generation is unavailable, it must still deliver a reviewable production package without presenting a prompt as a rendered video.
+### Этап 1. Анализ темы
+Олег определяет цель, целевую аудиторию, ключевую мысль, фактические тезисы, эмоциональную подачу, подходящий формат, предполагаемую длительность и визуальный стиль. Для фактических/актуальных тем предусматривается исследовательский этап с источниками; неподтверждённые утверждения не выдаются за факты.
 
-## 2. MVP user journeys / Пользовательские сценарии MVP
+### Этап 2. Несколько сценариев на выбор
+Олег готовит не менее **трёх существенно различающихся концепций** (если тема допускает): например, документальная, кинематографическая и динамичная объясняющая. Для каждой показывает:
+- название, идею, целевую аудиторию и предполагаемую длительность;
+- полный текст сценария и дикторский текст;
+- полный storyboard по сценам и кадрам;
+- для каждого кадра: таймкод/длительность, композицию, объекты и персонажей, действие, план/ракурс, движение камеры, свет, палитру, переход, экранный текст;
+- реплики, звуковые эффекты, музыку/атмосферу и точки синхронизации;
+- перечень необходимых визуальных ассетов и способ их получения;
+- технический план анимации и сборки.
 
-1. **Brief intake:** identify purpose, audience, platform, duration, aspect ratio, language, tone and supplied assets. Ask only for essential missing information.
-2. **Pre-production:** produce concept, hook/title options, script, storyboard, shot list, voice-over text, captions and asset checklist.
-3. **Prompt preparation:** generate provider-specific prompts from a provider-neutral scene specification; validate duration, aspect ratio, character consistency and content constraints.
-4. **Generation:** submit only through a configured provider adapter. Track job ID/status and preserve provider URLs/asset IDs.
-5. **Review:** inspect returned preview/metadata when supported; compare against the brief; flag missing scenes, artifacts, unsupported text/audio and factual claims.
-6. **Revision:** create a targeted revision plan; do not silently regenerate expensive outputs.
-7. **Export:** collect final clips, audio, captions, project manifest and provenance into a deliverable package.
+Пользователь выбирает вариант, просит объединить элементы или отправляет на доработку. **До выбора финальной концепции платная генерация и финальный рендер не запускаются.**
 
-## 3. Architecture / Архитектура
+### Этап 3. Код анимированного видео
+После выбора Олег создаёт воспроизводимый проект и исполняемый исходный код анимации. Код является основным способом сборки, а не только набором промптов. Предпочтительный стек выбирается по типу ролика:
+- Remotion/React — композиции, текст, графика, сцены и программная анимация;
+- Python/MoviePy — процедурная графика и сборка;
+- FFmpeg — финальное сведение, кодирование, микширование и mux;
+- генераторы изображений/видео — только для ассетов или сцен, где процедурной анимации недостаточно.
 
-- VideoAgent — creative direction, orchestration and user-facing report.
-- VideoProject — durable project metadata, brief, script, scenes, assets, provider jobs and revisions.
-- SceneSpec — typed scene description: duration, aspect ratio, shot, camera movement, subject, action, setting, lighting, style, audio direction and negative constraints.
-- VideoProvider — provider-neutral contract: capabilities, submit, poll, cancel (if supported), retrieve output and estimate limits (only when provider supplies them).
-- Provider adapters are independent; the agent must not hard-code one vendor's URL or claim model access from a skill name.
-- AssetManager — local asset references, generated asset provenance and safe file handling.
-- ReviewStage — checklist-based review with explicit unavailable checks; no invented quality scores.
-- All provider actions use ToolRegistry, Core Execution Gateway and Security Manager. Credentials remain in protected local storage.
+Проект должен содержать scene-компоненты, timeline, параметры, ассеты, шрифты/стили, аудио и скрипты воспроизводимой сборки. Не подменять код набором промптов.
 
-## 4. First MVP workflow / Первый рабочий конвейер
+### Этап 4. Озвучка и субтитры
+Олег генерирует или подготавливает озвучку через подключённый TTS/voice provider, синхронизирует её с таймлайном, формирует субтитры (SRT и/или WebVTT) и при необходимости встраивает их в изображение. Текст субтитров сверяется с фактической озвучкой. Голос, язык, музыка и платные операции должны быть доступны через capability discovery и согласованные настройки.
 
-1. Create a project from a brief and persist it.
-2. Generate a 3–6 scene storyboard with per-scene duration and total duration validation.
-3. Produce one provider-specific prompt per scene.
-4. Validate prompt and project constraints before submission.
-5. Submit one scene or a bounded batch; persist provider job IDs before polling.
-6. Recover polling after restart without duplicate submission.
-7. Save returned media locally with source/provider metadata and checksums.
-8. Build a review report and export manifest.
+### Этап 5. Рендер, контроль и выдача
+Итоговый пакет по умолчанию:
+- MP4 (H.264/AAC; целевой профиль 1080p, частота кадров выбирается проектом);
+- отдельный файл субтитров SRT и/или VTT;
+- исходный код проекта и manifest;
+- озвучка отдельным аудиофайлом, если возможно;
+- превью/постер и отчёт проверки.
 
-For providers limited to short clips, longer videos are assembled from separate clips. Audio, dialogue, on-screen text, lip-sync and multi-shot behavior are only promised when the selected provider explicitly supports them.
+По умолчанию формат 16:9; вертикальный 9:16 и квадратный 1:1 поддерживаются как варианты. Перед выдачей Олег проверяет: открываемость файла, длительность, разрешение, наличие сцен, синхронизацию речи и субтитров, уровни звука, отсутствие пустых/чёрных кадров и обрезанного текста. Ошибки исправляются и рендер повторяется в пределах доступных ресурсов.
 
-## 5. Safety, rights and reliability / Безопасность, права и надёжность
+## Архитектура
+- `VideoProject`: тема, анализ, выбранная концепция, версия сценария, параметры вывода, статус и артефакты.
+- `ScenarioOption`: самостоятельная концепция со сценарием и полной раскадровкой.
+- `SceneSpec`: длительность, таймкод, кадрирование, камера, действие, ассеты, титры, голос, звук, переходы.
+- `Timeline`: точные позиции видео-, аудио-, графических и субтитровых дорожек.
+- `AnimationCodeProject`: исходники, зависимости, lockfile, ресурсы, build command и render manifest.
+- `VoiceProvider`, `VisualAssetProvider`, `VideoProvider`: адаптеры с явным перечнем возможностей.
+- `RenderWorker`: изолированный процесс рендера с ограничениями времени, памяти и файловой системы.
+- `QualityGate`: автоматические технические проверки и отчёт; визуальные/смысловые проверки не имитируются, если нет соответствующего анализатора.
 
-- Use original characters and user-authorized assets; do not imitate a real person's voice/likeness without appropriate authorization.
-- Use original or licensed music; do not recreate copyrighted songs.
-- Do not fabricate testimonials, factual events, sources, product claims or performance results.
-- Respect provider duration, format, moderation and rate limits.
-- Validate uploads, MIME type, file size and local destination; reject path traversal and unsafe archive extraction.
-- Never store API keys in prompts, project JSON, logs or Git.
-- Persist submission state before polling; use provider idempotency keys when supported.
-- If a provider's submission outcome is ambiguous, inspect job history before retrying to avoid duplicate charges.
-- User approval is required before paid generation, publication, deletion or external sharing unless a separate explicit policy authorizes it.
+## Безопасность и расходы
+- Платная генерация, платный TTS и внешняя публикация требуют явного согласия пользователя.
+- Перед повтором неоднозначно завершившейся платной операции проверять статус провайдера, чтобы не создавать двойное списание.
+- API-ключи хранятся только в локальном защищённом хранилище.
+- Не использовать чужую музыку, голоса или внешность без прав/разрешения; не выдавать вымышленные отзывы и факты за настоящие.
+- Исходный код и ассеты сохраняются локально; архивы распаковываются безопасно, пути проверяются.
+- Не исполнять произвольный код из скачанных ассетов или пользовательских manifest.
 
-## 6. Initial logical tool contract / Начальный контракт инструментов
+## Логические инструменты
+`video_analyze_topic`, `video_generate_scenarios`, `video_get_storyboard`, `video_select_scenario`, `video_revise_scenario`, `video_generate_animation_code`, `video_generate_voiceover`, `video_generate_captions`, `video_render_project`, `video_validate_output`, `video_export_package`. Это целевые контракты, а не утверждение, что инструменты уже зарегистрированы.
 
-| Tool | Access | Purpose |
-|---|---|---|
-| video_project_create | local write | Create project and brief |
-| video_storyboard_generate | local compute | Create script and scene specs |
-| video_prompt_validate | local compute/provider | Validate prompt and constraints |
-| video_provider_capabilities | read | Discover connected provider features |
-| video_job_submit | external write | Submit approved generation |
-| video_job_status | read | Poll persisted job |
-| video_job_cancel | external write | Cancel when provider supports it |
-| video_asset_import | local write | Safely import generated media |
-| video_project_export | local write | Package final deliverables |
+## Критерии приёмки
+1. Только по теме Олег выдаёт минимум три различающихся сценария с полной покадровой раскадровкой.
+2. До выбора пользователя не выполняет финальную платную генерацию.
+3. Выбранный вариант преобразуется в проект с исполняемым исходным кодом анимации.
+4. Код воспроизводимо собирает видео на Windows.
+5. Формируются озвучка и синхронизированные субтитры.
+6. Выдаётся MP4 и исходный проект; результат проходит автоматические проверки.
+7. Проект, состояние рендера и артефакты переживают перезапуск приложения.
+8. Ошибки провайдера/рендера отображаются честно; промпт или storyboard не выдаются за видео.
 
-These are logical names for the planned contract, not a statement that these tools are already implemented or connected.
+## План реализации
+1. Типизированные модели TopicAnalysis, ScenarioOption, StoryboardFrame, Timeline и AnimationCodeProject.
+2. Сохранение проекта/сценариев и UI выбора.
+3. Генератор сценариев и storyboard с проверкой полноты.
+4. Компилятор storyboard → Remotion/Python animation project.
+5. Локальный тестовый render pipeline и FFmpeg validation.
+6. TTS + SRT/VTT synchronization.
+7. Подключение визуальных провайдеров для ассетов.
+8. Windows UI, recovery, пакет экспорта и end-to-end acceptance.
 
-## 7. MVP acceptance criteria / Критерии приёмки
+## EN — Product requirement
 
-- A brief reliably produces a persisted project, script and scene list.
-- Total duration and per-scene limits are validated.
-- Every scene has a provider-neutral spec and a provider-specific prompt.
-- A fake provider verifies submit/poll/restart recovery without duplicate jobs.
-- A real connected provider can submit and return at least one test clip after user approval.
-- Generated assets are stored with provenance and checksums.
-- The agent distinguishes generated media, prompt-only output and provider failure.
-- The export package contains media references, script, captions and project manifest.
-- Windows acceptance verifies the end-to-end flow and recovery after app restart.
+The user provides only a **video topic**. Oleg researches/analyzes it, creates at least three meaningfully different concepts, and presents each with a complete scene-by-scene storyboard and full narration/script. The user selects or requests revisions. Only after selection, Oleg writes an executable animation project (Remotion/React or Python/MoviePy as appropriate), generates voice-over, creates synchronized SRT/VTT captions, renders and validates an MP4, and delivers the video plus source project. Prompts alone are not a finished deliverable. Paid generation, TTS and publication require explicit approval.
 
-## 8. Delivery sequence / Очерёдность
-
-1. Project/scene schemas and local persistence.
-2. Brief → script → storyboard pipeline.
-3. Prompt compiler and validation.
-4. Fake provider, job state machine and restart recovery.
-5. First real provider adapter.
-6. Asset import, review and export.
-7. Windows UI, progress display and user approvals.
-
-## 9. Не входит в первый срез / Out of scope for first slice
-
-Full nonlinear editor replacement, guaranteed perfect lip-sync, unlimited video length in one generation, automatic public posting, training custom foundation video models and unattended paid generation.
-
----
-
-## English summary
-
-The first Video Agent release is a durable production pipeline, not merely a prompt generator. It creates a project and storyboard, validates scene prompts, submits approved jobs through a provider adapter, recovers job tracking after restart, imports media safely, and exports a reviewable package. A fake provider enables deterministic tests before real paid generation is enabled.
+### Acceptance
+- Topic-only intake produces three complete alternatives.
+- Each storyboard specifies timing, composition, action, camera, transitions, on-screen text, narration and sound.
+- User selection gates final production.
+- Selected storyboard compiles to reproducible executable animation code.
+- Windows render produces MP4, voice-over and synchronized captions.
+- Automated checks validate media metadata, duration, audio/subtitle presence and basic frame integrity.
+- Project and render recovery survive app restart.
+- Tests and real Windows acceptance are reported separately.
