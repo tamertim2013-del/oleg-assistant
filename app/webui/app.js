@@ -611,10 +611,17 @@
       const permissions = (item.permissions || []).join(', ') || 'Нет дополнительных декларативных разрешений';
       card.appendChild(el('div', 'data-meta', 'Инструменты: ' + ((item.tools || []).join(', ') || 'не привязаны')));
       card.appendChild(el('div', 'data-meta', 'Запрошенные capabilities: ' + permissions));
+      if (item.kind === 'skill') card.appendChild(el('div', 'data-meta', 'Шагов в цепочке: ' + ((item.steps || []).length)));
       const actions = el('div', 'card-actions');
       const toggle = el('button', 'mini-action', item.enabled ? 'Отключить' : 'Включить');
       toggle.addEventListener('click', () => state.bridge?.setExtensionEnabled(item.name, !item.enabled));
       actions.appendChild(toggle);
+      if (item.kind === 'skill' && (item.steps || []).length) {
+        const run = el('button', 'mini-action', item.enabled ? 'Запустить цепочку' : 'Включи для запуска');
+        run.disabled = !item.enabled;
+        run.addEventListener('click', () => state.bridge?.runSkill(item.name));
+        actions.appendChild(run);
+      }
       if (item.origin !== 'builtin') {
         const update = el('button', 'mini-action', 'Обновить');
         update.addEventListener('click', () => installExtensionFromPrompt(item.kind, item));
@@ -653,10 +660,24 @@
     const choices = [...new Set([...(existing?.tools || []), ...(state.available_plugin_tools || [])])];
     const available = choices.join(', ');
     const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ') || available) || '').trim();
-    const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    let tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    let steps = [];
+    if (kind === 'skill') {
+      const stepsRaw = prompt('Цепочка шагов в JSON-массиве. Каждый шаг: {"tool":"...","arguments":{},"label":"..."}. Для навыка без цепочки оставь [].', JSON.stringify(existing?.steps || [], null, 2));
+      if (stepsRaw === null) return;
+      try {
+        steps = JSON.parse(stepsRaw);
+        if (!Array.isArray(steps)) throw new Error('Ожидается JSON-массив.');
+      } catch (error) {
+        alert('Некорректная цепочка: ' + error.message);
+        return;
+      }
+      tools = [...new Set([...tools, ...steps.map(step => step?.tool).filter(value => typeof value === 'string')])];
+    }
     const permissionsRaw = (prompt('Запрашиваемые capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
     const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
     const manifest = { kind, name, version, description, entrypoint: 'declarative', tools, permissions, enabled: false };
+    if (kind === 'skill') manifest.steps = steps;
     if (kind === 'plugin') manifest.provider = provider;
     if (existing) {
       if (kind === 'plugin') state.bridge?.updatePlugin(existing.name, JSON.stringify(manifest));
