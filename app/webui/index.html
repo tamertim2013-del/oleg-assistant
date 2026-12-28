@@ -25,6 +25,7 @@
     <div class="side-section-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
     <nav class="nav-list" aria-label="Разделы">
       <button class="nav-item active" data-page="chat"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-4A7.5 7.5 0 1 1 20 11.5Z"/></svg><span>Агент-сессии</span></button>
+      <button class="nav-item" data-page="video"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg><span>Видеостудия</span></button>
       <button class="nav-item" data-page="tasks"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg><span>Задачи</span><span class="nav-count" id="taskCount">0</span></button>
       <button class="nav-item" data-page="finance"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/></svg><span>???????</span></button>
       <button class="nav-item" data-page="reminders"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg><span>Напоминания</span></button>
@@ -230,6 +231,38 @@
                 <div class="permission-item permission-approval"><strong>Требует подтверждения</strong><span>Изменение файлов через агента, произвольные команды, установка пакетов, сетевые действия, публикация и операции вне рабочей папки.</span></div>
                 <div class="permission-item permission-denied"><strong>Заблокировано этим терминалом</strong><span>Свободный shell-ввод, цепочки команд, команды с перенаправлением, запуск произвольных исполняемых файлов и обход выбранной рабочей области.</span></div>
               </div>
+            </div>
+          </div>
+        </section>
+        <section class="page-view" id="page-video">
+          <div class="section-page video-page">
+            <div class="section-intro section-intro-actions">
+              <div><span class="page-eyebrow">OLEG · VIDEO AGENT</span><h1>Видеостудия</h1><p>Создай локальный видеопроект, проверь готовность компонентов и запусти рендер MP4. Сценарный генератор подключим отдельным следующим этапом.</p></div>
+              <button class="secondary-action" id="videoRefreshBtn">Проверить систему</button>
+            </div>
+            <div class="video-status-card">
+              <div><strong>Состояние видеоконтура</strong><small id="videoStatusText">Ожидание диагностики.</small></div>
+              <span class="video-state-pill" id="videoStatusPill">Не проверено</span>
+            </div>
+            <div class="video-runtime-grid" id="videoRuntimeChecks"><div class="empty-state-card">Нажми «Проверить систему», чтобы выполнить реальные проверки Node.js, FFmpeg, ffprobe и Canvas.</div></div>
+            <div class="developer-panel video-create-panel">
+              <div class="developer-panel-heading"><div><strong>Новый видеопроект</strong><small>Параметры передаются существующему VideoEngine.</small></div></div>
+              <div class="video-form-grid">
+                <label>Название проекта<input id="videoTitle" maxlength="160" placeholder="Например, История древнего города"></label>
+                <label>Формат кадра<select id="videoAspect"><option value="9:16">9:16 · вертикальный</option><option value="4:5">4:5 · социальные сети</option><option value="1:1">1:1 · квадрат</option><option value="16:9">16:9 · широкий</option><option value="3:2">3:2</option><option value="2:3">2:3</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></label>
+                <label>Длительность, секунд<input id="videoDuration" type="number" min="5" max="3600" step="1" value="30"></label>
+                <label>Разрешение<select id="videoResolution"><option value="720p">HD · 720p</option><option value="1080p" selected>Full HD · 1080p</option><option value="1440p">2K · 1440p</option><option value="2160p">4K · 2160p</option></select></label>
+                <label>Частота кадров<select id="videoFps"><option value="24">24 FPS</option><option value="30" selected>30 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option></select></label>
+                <label>Профиль качества<select id="videoQuality"><option value="standard">Стандартный</option><option value="high" selected>Высокий</option><option value="maximum">Максимальный</option></select></label>
+              </div>
+              <label class="video-narration-label">Текст озвучки · необязательно<textarea id="videoNarration" rows="4" maxlength="8000" placeholder="Добавь готовый текст. Автоматическое создание сценариев будет подключено следующим этапом."></textarea></label>
+              <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект</button></div>
+            </div>
+            <div class="developer-panel video-progress-panel">
+              <div class="developer-panel-heading"><div><strong>Проект и рендер</strong><small id="videoProjectMeta">Проект ещё не создан.</small></div><button class="primary-action" id="videoRenderBtn" disabled>Запустить рендер</button></div>
+              <div class="video-progress-track"><span id="videoProgressBar"></span></div>
+              <pre id="videoProjectDetails">Здесь появится путь к проекту, состояние этапов и итоговый MP4.</pre>
+              <div class="video-output-row"><label>Режим рендера<select id="videoRenderQuality"><option value="draft" selected>Черновик</option><option value="final">Финальный</option></select></label><span id="videoOutputPath"></span></div>
             </div>
           </div>
         </section>
