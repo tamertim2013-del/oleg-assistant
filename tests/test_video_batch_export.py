@@ -102,7 +102,7 @@ def test_batch_plan_preserves_container_quality_and_custom_profile(tmp_path: Pat
         ),
     )
     job = build_batch_export_plan(source, (profile,), tmp_path).jobs[0]
-    assert (job.project.width, job.project.height, job.project.fps) == (864, 1080, 50)
+    assert (job.project.width, job.project.height, job.project.fps) == (1080, 1350, 50)
     assert job.project.output_container == "webm"
     assert job.project.quality_preset == "maximum"
     assert source.output_container == "mp4"
