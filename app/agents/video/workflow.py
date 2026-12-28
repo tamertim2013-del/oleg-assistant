@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from app.agents.video.duration_policy import build_render_segments
 from app.agents.video.models import VideoProject
 from app.agents.video.planning import ScenarioPlanner, TopicScenarioPlan, create_topic_scenario_plan
 from app.agents.video.production import write_video_project
@@ -68,6 +69,7 @@ def build_artifact_manifest(
             raise FileNotFoundError(f"generated artifact is missing: {path}")
         digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
         entries[role] = {"path": relative.as_posix(), "sha256": digest}
+    segments = build_render_segments(project.duration_seconds)
     return {
         "schema_version": 1,
         "project_id": project.project_id,
@@ -77,6 +79,15 @@ def build_artifact_manifest(
         "fps": project.fps,
         "width": project.width,
         "height": project.height,
+        "render_segments": [
+            {
+                "index": segment.index,
+                "start_seconds": segment.start_seconds,
+                "end_seconds": segment.end_seconds,
+                "duration_seconds": segment.duration_seconds,
+            }
+            for segment in segments
+        ],
         "production_status": "source_prepared",
         "voiceover_status": "not_generated",
         "render_status": "not_rendered",
