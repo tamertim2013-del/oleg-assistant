@@ -171,7 +171,7 @@ def test_primary_engine_applies_social_dimensions_and_fps(tmp_path):
         quality_preset="maximum",
     )
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
-    assert score["size"] == [864, 1080]
+    assert score["size"] == [1080, 1350]
     assert score["fps"] == 50
     assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container"]
     assert result["output_settings"]["quality_preset"] == "maximum"
@@ -221,3 +221,11 @@ def test_primary_engine_rejects_invalid_output_profiles(tmp_path, kwargs):
     created = engine.create_project("Invalid output", narration="", target_duration=5)
     with pytest.raises(VideoEngineError, match="Некорректные параметры"):
         engine.configure_output_settings(created["project_id"], **kwargs)
+
+
+
+def test_primary_project_scaffold_encodes_extended_aspect_ratios_as_pixel_dimensions(tmp_path):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Wide social", narration="", aspect_ratio="3:2", target_duration=5)
+    score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
+    assert score["size"] == [1620, 1080]
