@@ -13,9 +13,9 @@
 
 ## Architecture direction / Архитектурное направление
 
-**RU:** целевой подход — Modular Core + Managed Workers. Олег остаётся локальным модульным приложением с единым SecurityManager и SQLite; отдельные процессы выделяются по фактической необходимости. Первый шаг Composition Root реализован в коде отдельного Draft PR #24: сборка сервисов перенесена из MainWindow в `app/bootstrap/runtime.py`. Добавлены тесты связности, но они ещё не запускались; Windows smoke test ожидает локальной приёмки.
+**RU:** целевой подход — Modular Core + Managed Workers. Олег остаётся локальным модульным приложением с единым SecurityManager и SQLite; отдельные процессы выделяются по фактической необходимости. Первый шаг Composition Root реализован в коде отдельного Draft PR #24: сборка сервисов перенесена в двухэтапный `app/bootstrap/runtime.py`: Core foundation создаётся до локальных voice-сервисов, а dispatcher/AgentRuntime/MobileGateway — после них. Добавлены тесты связности и порядка запуска, но они ещё не запускались; Windows smoke test ожидает локальной приёмки.
 
-**EN:** the target is Modular Core + Managed Workers. Oleg remains a local modular application with one SecurityManager authority and SQLite; processes are extracted only when justified. The first Composition Root slice is implemented in Draft PR #24: service wiring has moved from MainWindow into `app/bootstrap/runtime.py`. Focused tests have been authored but not run; Windows smoke acceptance is pending.
+**EN:** the target is Modular Core + Managed Workers. Oleg remains a local modular application with one SecurityManager authority and SQLite; processes are extracted only when justified. The first Composition Root slice is implemented in Draft PR #24: service wiring has moved into a two-stage `app/bootstrap/runtime.py`: the Core foundation is built before local voice services, while dispatcher/AgentRuntime/MobileGateway are completed afterward. Focused wiring and startup-order tests have been authored but not run; Windows smoke acceptance is pending.
 
 See [architecture decision and migration map](ARCHITECTURE_MODULAR_CORE_RU_EN.md) and [PR #24](https://github.com/tamertim2013-del/oleg-assistant/pull/24).
 
