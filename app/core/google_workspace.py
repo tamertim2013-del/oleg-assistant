@@ -61,6 +61,13 @@ def _aware_iso(value: str, field: str) -> str:
     return parsed.isoformat()
 
 
+def _calendar_events_url(calendar_id: str) -> str:
+    if (not isinstance(calendar_id, str) or not calendar_id or len(calendar_id) > 256
+            or any(ord(char) < 32 for char in calendar_id)):
+        raise GoogleWorkspaceError("Некорректный calendar_id.")
+    return f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events"
+
+
 def list_calendar_events(credentials: Any, time_min: str, time_max: str, *,
                          calendar_id: str = "primary", limit: int = 30,
                          session_factory=None) -> list[dict[str, Any]]:
@@ -69,9 +76,7 @@ def list_calendar_events(credentials: Any, time_min: str, time_max: str, *,
         raise GoogleWorkspaceError("time_max должен быть позже time_min.")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise GoogleWorkspaceError("limit должен быть целым числом от 1 до 100.")
-    if not isinstance(calendar_id, str) or not calendar_id or len(calendar_id) > 256:
-        raise GoogleWorkspaceError("Некорректный calendar_id.")
-    url = f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events"
+    url = _calendar_events_url(calendar_id)
     response = _session(credentials, session_factory).get(
         url, params={"timeMin": start, "timeMax": end, "maxResults": limit,
                      "singleEvents": "true", "orderBy": "startTime"}, timeout=30)
@@ -97,6 +102,8 @@ def create_calendar_event(credentials: Any, summary: str, start: str, end: str, 
         raise GoogleWorkspaceError("Окончание события должно быть позже начала.")
     if not isinstance(description, str) or len(description) > 8000:
         raise GoogleWorkspaceError("Описание события должно быть строкой до 8000 символов.")
+    if isinstance(attendees, (str, bytes)):
+        raise GoogleWorkspaceError("attendees должен быть списком email-адресов, а не строкой.")
     attendee_rows = []
     for address in attendees:
         if not isinstance(address, str) or not _EMAIL.fullmatch(address.strip()):
@@ -105,7 +112,7 @@ def create_calendar_event(credentials: Any, summary: str, start: str, end: str, 
     payload = {"summary": title, "description": description,
                "start": {"dateTime": start_iso}, "end": {"dateTime": end_iso},
                "attendees": attendee_rows}
-    url = f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events"
+    url = _calendar_events_url(calendar_id)
     response = _session(credentials, session_factory).post(url, json=payload, timeout=30)
     _raise_response(response, "создание события календаря")
     item = response.json()
