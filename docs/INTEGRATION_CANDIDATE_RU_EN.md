@@ -96,3 +96,17 @@ This branch combines three independent Draft workstreams into one validation can
 - Verified ROOT/WEBUI definitions in tests/test_web_ui.py and the Qt fallback in tests/test_task_engine.py.
 - No blocking incompatibility was found in the reviewed static paths. This does not replace execution: integrated pytest, compileall, JS syntax checks, Windows build, and manual acceptance remain unverified.
 - Latest known CI run #231: both Linux and Windows jobs ended without a runner, steps, or logs; build was skipped. The infrastructure blocker remains tracked in issue #20.
+
+## 2026-12-28 — DAG guardrail implementation gap fixed / Исправлено отсутствие защитных проверок DAG
+
+**RU**
+- Повторная сверка реализации с уже добавленными регрессионными тестами выявила, что часть документированных ограничений DAG была описана и протестирована, но не обеспечивалась в TaskEngine.
+- Исправлено: зависимости можно менять только у задач в состояниях created, scheduled и waiting_dependency; отменённая задача не может стать prerequisite; создание задачи заранее проверяет все prerequisite до вставки новой записи; повторяющиеся ID зависимостей дедуплицируются до добавления.
+- Исправлено: prerequisite нельзя отменить, пока существует незавершённая downstream-задача, напрямую от неё зависящая. Сначала нужно завершить или отменить зависимые задачи.
+- Существующие regression tests в tests/test_task_dependency_guardrails.py покрывают эти случаи. Тесты не запускались: GitHub Actions runner blocker остаётся, локальный запуск на ПК недоступен.
+
+**EN**
+- A second comparison of implementation against the existing regression tests found that some documented DAG constraints were tested and documented but not enforced by TaskEngine.
+- Fixed: dependencies can only be changed for tasks in created, scheduled, or waiting_dependency states; cancelled tasks cannot be prerequisites; all prerequisites are validated before inserting a new task; duplicate dependency IDs are deduplicated before insertion.
+- Fixed: a prerequisite cannot be cancelled while an unfinished downstream task directly depends on it. Dependents must be completed or cancelled first.
+- Existing regression tests in tests/test_task_dependency_guardrails.py cover these cases. Tests were not run because the GitHub Actions runner blocker remains and local PC execution is unavailable.
