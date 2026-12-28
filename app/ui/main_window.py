@@ -406,7 +406,7 @@ class MainWindow(QMainWindow):
         self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
         self.dispatcher_ui_timer.start()
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
-        self.mobile_gateway: MobileGateway | None = None
+        self.mobile_gateway: MobileGateway | None = MobileGateway(self.db, self.agent_runtime, self.model_name)
         self.mobile_gateway_pairing_info: dict[str, str] = {}
         self.developer_workspace = ""
         self.developer_runtime = None
@@ -1407,7 +1407,8 @@ class MainWindow(QMainWindow):
             raise MobileGatewayError(
                 "Не удалось определить LAN-адрес. Подключи ПК к локальной сети и повтори запуск."
             )
-        gateway = MobileGateway(self.db, self.agent_runtime, self.model_name)
+        gateway = self.mobile_gateway or MobileGateway(self.db, self.agent_runtime, self.model_name)
+        gateway.model_name = self.model_name
         certificate_path, private_key_path = gateway.generate_tls_identity(get_data_dir(), addresses)
         gateway.start_server(addresses[0], 8765, certificate_path, private_key_path)
         payload = gateway.pairing_payload(f"https://{addresses[0]}:8765", certificate_path)
@@ -1423,10 +1424,24 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Мобильный шлюз запущен · TLS · сопряжение по одноразовому коду", 10000)
         return json.dumps(payload, ensure_ascii=False)
 
+
+    def list_mobile_devices(self) -> str:
+        devices = self.mobile_gateway.list_devices() if self.mobile_gateway else []
+        return json.dumps({"devices": devices}, ensure_ascii=False, default=str)
+
+    def revoke_mobile_device(self, device_id: str) -> str:
+        if not self.mobile_gateway:
+            return json.dumps({"revoked": False, "error": "Мобильный шлюз не инициализирован."}, ensure_ascii=False)
+        revoked = self.mobile_gateway.revoke_device(device_id)
+        self.statusBar().showMessage(
+            "Доступ мобильного устройства отозван" if revoked else "Устройство уже отключено или не найдено",
+            5000,
+        )
+        return json.dumps({"revoked": revoked}, ensure_ascii=False)
+
     def stop_mobile_gateway(self) -> None:
         if self.mobile_gateway:
             self.mobile_gateway.stop_server()
-        self.mobile_gateway = None
         self.mobile_gateway_pairing_info = {}
         self.statusBar().showMessage("Мобильный шлюз остановлен", 5000)
 
