@@ -64,6 +64,17 @@ def test_scenario_payload_rejects_unexpected_scene_fields():
         validate_scenario_payload(payload)
 
 
+def test_scenario_payload_rejects_malformed_palette_and_oversized_scene_text():
+    payload = sample_scenario()
+    payload["scenes"][0]["color_palette"] = [42]
+    with pytest.raises(ValueError, match="color_palette"):
+        validate_scenario_payload(payload)
+    payload = sample_scenario()
+    payload["scenes"][0]["visual_description"] = "x" * 1801
+    with pytest.raises(ValueError, match="visual_description"):
+        validate_scenario_payload(payload)
+
+
 def test_storyboard_module_contains_validated_content_not_executable_model_code():
     payload = sample_scenario()
     payload["scenes"][0]["title"] = '"); process.exit(1); //'
