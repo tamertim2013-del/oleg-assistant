@@ -387,6 +387,9 @@ class AgentTaskDispatcher:
             return {"status": "running", "task_id": task_id, "message": "Задача продолжает выполняться в фоне."}
 
     def cancel(self, task_id: str) -> dict[str, Any]:
+        # Keep the no-Future fallback under the same lock as scheduling. Otherwise
+        # dispatch_once can create a Future after the initial lookup but before
+        # the fallback cancels the durable task, leaving an uncancelled tool call.
         with self._lock:
             future = self._futures.get(task_id)
             cancel_event = self._cancel_events.get(task_id)
@@ -402,13 +405,17 @@ class AgentTaskDispatcher:
                     return {"task_id": task_id, "status": "not_cancellable"}
                 cancel_event.set()
                 return {"task_id": task_id, "status": "cancellation_requested"}
-        task = self.db.get_agent_task(task_id)
-        if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
-            self.orchestrator._get_plan_checkpoint(task_id)
-            self.task_engine.cancel_agent_task(task_id)
-            self._set_dispatch_state(task_id, "cancelled")
-            return {"task_id": task_id, "status": "cancelled"}
-        return {"task_id": task_id, "status": "not_cancellable"}
+
+            # No worker was visible at the first lookup. Recheck and transition
+            # while holding _lock so a concurrent dispatch cannot slip between
+            # the check and the durable cancellation.
+            task = self.db.get_agent_task(task_id)
+            if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+                self.orchestrator._get_plan_checkpoint(task_id)
+                self.task_engine.cancel_agent_task(task_id)
+                self._set_dispatch_state(task_id, "cancelled")
+                return {"task_id": task_id, "status": "cancelled"}
+            return {"task_id": task_id, "status": "not_cancellable"}
 
     def wait_for_task(self, task_id: str, timeout: float | None = None) -> dict[str, Any]:
         with self._lock:
