@@ -17,6 +17,7 @@ on:
       - "tests/test_video_style_registry.py"
       - "tests/test_video_style_registry_runtime.py"
       - "tests/test_video_batch_export.py"
+      - "tests/test_video_voice_pipeline.py"
       - ".gitmodules"
       - ".github/workflows/video-agent-render-smoke.yml"
 
