@@ -636,7 +636,8 @@
     if (!provider) return;
     const description = (prompt('Что делает plugin:', '') || '').trim();
     if (!description) return;
-    const toolsRaw = (prompt('Имена уже зарегистрированных инструментов через запятую:', '') || '').trim();
+    const available = (state.available_plugin_tools || []).join(', ');
+    const toolsRaw = (prompt('Выбери только свободные инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов') , available) || '').trim();
     const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
     const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', 'network') || '').trim();
     const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
