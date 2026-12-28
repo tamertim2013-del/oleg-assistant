@@ -548,6 +548,10 @@ class Database:
         now = datetime.fromisoformat(normalized_now or self.now())
         claimed: list[dict[str, Any]] = []
         with self.connection() as conn:
+            # Lock before reading candidates: a deferred transaction would let
+            # concurrent schedulers select the same due reminders before either
+            # one upgrades its transaction to a writer.
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL"
             ).fetchall()
