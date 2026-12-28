@@ -625,3 +625,5 @@ The delivery strategy is now organized around short vertical slices and one Core
 
 
 - **Additional expiry race guard / Дополнительная защита гонки истечения срока:** approval transition to `approved` is now conditional on `expires_at > database_now` inside the same SQLite update. If the deadline has passed, the database marks the pending request expired instead. Added a database-boundary regression test. / Переход в `approved` теперь условно выполняется только при `expires_at > database_now` внутри того же SQLite UPDATE; иначе запись переводится в `expired`. Добавлен регрессионный тест на уровне БД.
+
+- **Expired pending refresh / Обновление просроченного pending:** the atomic get-or-create path now expires stale matching pending requests before lookup, so a new authorization attempt receives a fresh approval ID instead of reusing an expired request. Added a regression test. / Атомарный get-or-create сначала переводит просроченный pending в expired, чтобы новый запрос получал новое подтверждение, а не переиспользовал просроченное.
