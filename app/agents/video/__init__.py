@@ -9,6 +9,7 @@ from app.agents.video.duration_policy import (
     validate_video_duration,
 )
 from app.agents.video.production import build_srt, render_remotion_source, write_video_project
+from app.agents.video.rendering import RenderCommandError, RenderResult, VideoProbe, render_remotion_project, probe_video_file
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
 from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_assets
@@ -24,6 +25,7 @@ __all__ = [
     "DEFAULT_RENDER_SEGMENT_SECONDS", "RenderSegment",
     "build_render_segments", "validate_video_duration",
     "build_srt", "render_remotion_source", "write_video_project",
+    "RenderCommandError", "RenderResult", "VideoProbe", "render_remotion_project", "probe_video_file",
     "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
     "create_topic_scenario_plan", "validate_scenario_options",
     "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest",

@@ -219,3 +219,24 @@ Tests were added for six distinct style configurations, orientation-aware safe a
 - Added catalogue and renderer-token tests.
 
 **Implementation boundary:** these procedural elements are a starter template, not a frame-by-frame copy of the reference and not a complete animated-character library. Independently animated diagram nodes, full interface mockups, storyboard-driven light/dark scene changes, narration-synchronized callouts and a real MP4 render still require implementation and verification. The supplied video is treated as a visual direction, not copied shot-for-shot.
+
+
+## Локальный Remotion render worker / Local Remotion render worker
+
+**RU — Исходный код добавлен, выполнение не подтверждено:**
+- Добавлен `app/agents/video/rendering.py`: локальный worker запускает Remotion CLI без shell-интерпретации, ограничивает время каждой команды и проверяет наличие непустых MP4-сегментов.
+- Длинный проект разбивается на пяти минутные части по точным диапазонам кадров; затем FFmpeg объединяет сегменты с повторным кодированием H.264/AAC и fast-start metadata.
+- Добавлена проверка, что итоговый файл и промежуточные артефакты остаются внутри каталога проекта.
+- Добавлен ffprobe metadata reader для длительности, размеров, кодека и наличия аудиодорожек.
+- Добавлены unit-тесты с подменённым process runner: успешный сегментный pipeline, отсутствие проекта, path traversal, ошибка команды и чтение метаданных.
+
+**Граница:** это первый исполняемый orchestration слой, но он не подтверждает, что конкретный сгенерированный TSX успешно компилируется в установленной версии Remotion. Необходимо установить зависимости проекта, выполнить настоящий рендер на Windows и проверить, как Remotion обрабатывает audio при разбиении на frame ranges. UI, render queue/resume, thumbnail generation, subtitle burn-in и автоматическая коррекция аудио ещё не готовы. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `app/agents/video/rendering.py`: a local worker invokes Remotion CLI without a shell, applies per-command timeouts and verifies non-empty MP4 segment artifacts.
+- Long projects are split into five-minute frame ranges; FFmpeg then joins segments with H.264/AAC re-encoding and fast-start metadata.
+- Output and intermediate artifacts are constrained to the project directory.
+- Added an ffprobe metadata reader for duration, dimensions, codec and audio-stream count.
+- Added mocked-runner unit tests for successful segmented orchestration, missing project files, path traversal, command failure and metadata parsing.
+
+**Boundary:** this is the first executable orchestration layer, not proof that generated TSX compiles against the installed Remotion version. A real Windows dependency install/render is still required, including validation of audio behavior across frame-range segments. UI, resumable render queue, thumbnails, subtitle burn-in and automatic audio correction remain outstanding. Tests are authored, not executed.
