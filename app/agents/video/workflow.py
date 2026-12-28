@@ -82,3 +82,15 @@ def build_artifact_manifest(
         "render_status": "not_rendered",
         "artifacts": entries,
     }
+
+
+def plan_video_with_local_ollama(
+    theme: str,
+    model: str,
+    *,
+    client: Any | None = None,
+) -> TopicScenarioPlan:
+    """Convenience entry point for local topic analysis and storyboard generation."""
+    from app.agents.video.ollama_planner import OllamaScenarioPlanner
+
+    return plan_video_from_topic(theme, OllamaScenarioPlanner(model, client=client))
