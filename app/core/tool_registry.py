@@ -37,6 +37,15 @@ class ToolExecutionError(ValueError):
 class ToolRegistry:
     """Allow-list of local, low-risk tools exposed to the language model."""
 
+    # These tools report live state. Replaying a prior result for the same
+    # call identity would make status and clock reads stale rather than
+    # preventing a duplicate side effect.
+    _NON_CACHEABLE_TOOLS = frozenset({
+        "get_current_datetime",
+        "desktop_agent_status",
+        "video_engine_status",
+    })
+
     def __init__(
         self, db: Database, task_engine: "TaskEngine", event_bus: EventBus,
         security: SecurityManager | None = None, windows: WindowsControl | None = None,
@@ -1220,12 +1229,13 @@ class ToolRegistry:
             audit_reason, correlation_id,
             {"argument_keys": sorted(str(key) for key in arguments)},
         )
-        if len(self._completed_calls) >= 256:
-            self._completed_calls.pop(next(iter(self._completed_calls)))
-        # Only terminal successful results are replay-safe. Transient or failed
-        # outcomes (paused, waiting_resource, approval_required, success=False)
-        # must be allowed to execute again with the same call identity.
-        if audit_decision == "completed":
+        # Only terminal successful, replay-safe results enter the cache.
+        # Live observations (clock/engine status) must be refreshed on every
+        # call, and transient/failed outcomes must remain retryable. Do not
+        # evict a valid entry unless this invocation will actually be cached.
+        if audit_decision == "completed" and name not in self._NON_CACHEABLE_TOOLS:
+            if len(self._completed_calls) >= 256:
+                self._completed_calls.pop(next(iter(self._completed_calls)))
             self._completed_calls[call_fingerprint] = dict(result)
         return result
 
