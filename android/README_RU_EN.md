@@ -4,7 +4,7 @@ Architecture and API details: [ANDROID_COMPANION_RU_EN.md](../docs/ANDROID_COMPA
 
 ## RU
 
-Это исходный проект Android Companion (Kotlin + Jetpack Compose), не готовый APK. Минимальная версия включает сопряжение по одноразовому коду, TLS certificate pinning, защищённое хранение токена Android Keystore через EncryptedSharedPreferences, список диалогов, историю и отправку сообщений.
+Это исходный проект Android Companion (Kotlin + Jetpack Compose), не готовый APK. Минимальная версия включает сопряжение по одноразовому коду, TLS certificate pinning, защищённое хранение токена Android Keystore через EncryptedSharedPreferences, список диалогов, историю и отправку сообщений. Desktop и mobile используют общую блокировку на уровне процесса для каждого диалога.
 
 ### Сборка
 1. Открой каталог `android/` в Android Studio (JDK 17, Android SDK 35).
