@@ -113,3 +113,25 @@ def test_render_project_wrapper_records_uncaught_pipeline_failure(tmp_path, monk
     assert state["status"] == "failed"
     assert state["stages"]["timeline"]["status"] == "failed"
     assert state["last_error"] == "unexpected timeline exception"
+
+
+
+def test_render_project_preflight_error_does_not_fail_previous_attempt(tmp_path, monkeypatch):
+    engine = VideoEngine.__new__(VideoEngine)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(engine, "_project_path", lambda project_id: project)
+    store = RenderCheckpointStore(project)
+    store.start("draft")
+    store.mark("output_probe", "completed")
+
+    def fail_before_start(project_id, *, quality, generate_voice):
+        raise VideoEngineError("invalid render options")
+
+    monkeypatch.setattr(engine, "_render_project_attempt", fail_before_start)
+    with pytest.raises(VideoEngineError, match="invalid render options"):
+        engine.render_project("project", quality="draft")
+    state = store.snapshot()
+    assert state["status"] == "running"
+    assert state["stages"]["output_probe"]["status"] == "completed"
+    assert state["attempt"] == 1
