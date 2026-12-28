@@ -177,3 +177,22 @@ def test_duplicate_approved_rows_are_consumed_as_one_scoped_grant(tmp_path):
     assert db.get_approval_request(duplicate_id)["status"] == "consumed"
     second = security.authorize_tool("run_shell", arguments, "corr-legacy-duplicates")
     assert second.status == "approval_required"
+
+
+def test_expired_approval_cannot_be_approved_at_database_boundary(tmp_path):
+    db, _security = make_security(tmp_path)
+    now = datetime.now(timezone.utc)
+    request_id = "already-expired-approval"
+    db.create_approval_request(
+        request_id=request_id,
+        created_at=(now - timedelta(minutes=10)).isoformat(),
+        expires_at=(now - timedelta(seconds=1)).isoformat(),
+        tool_name="run_shell",
+        arguments_hash="expired-hash",
+        arguments_preview={"command": "format disk"},
+        risk_level="dangerous",
+        correlation_id="corr-expired",
+    )
+
+    assert db.resolve_approval_request(request_id, "approved") is False
+    assert db.get_approval_request(request_id)["status"] == "expired"
