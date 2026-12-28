@@ -1393,7 +1393,15 @@ class MainWindow(QMainWindow):
         if self.mobile_gateway and getattr(self.mobile_gateway, "_server_thread", None):
             thread = self.mobile_gateway._server_thread
             if thread and thread.is_alive():
-                return json.dumps(self.mobile_gateway_pairing_info, ensure_ascii=False)
+                certificate_path = self.mobile_gateway_certificate_path
+                payload = self.mobile_gateway.pairing_payload(
+                    self.mobile_gateway_pairing_info["base_url"], certificate_path,
+                )
+                payload["lan_addresses"] = self.mobile_gateway_pairing_info["lan_addresses"]
+                payload["port"] = "8765"
+                payload["security_note"] = self.mobile_gateway_pairing_info["security_note"]
+                self.mobile_gateway_pairing_info = payload
+                return json.dumps(payload, ensure_ascii=False)
         addresses = MobileGateway.detect_lan_addresses()
         if not addresses:
             raise MobileGatewayError(
@@ -1410,6 +1418,7 @@ class MainWindow(QMainWindow):
             "Разреши входящее подключение в Windows Firewall только для частной сети, если потребуется."
         )
         self.mobile_gateway = gateway
+        self.mobile_gateway_certificate_path = certificate_path
         self.mobile_gateway_pairing_info = payload
         self.statusBar().showMessage("Мобильный шлюз запущен · TLS · сопряжение по одноразовому коду", 10000)
         return json.dumps(payload, ensure_ascii=False)
