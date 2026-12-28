@@ -978,19 +978,24 @@ class MainWindow(QMainWindow):
             self.video_agent_project_id = str(result["project_id"])
         if result.get("checks") is not None:
             self.video_agent_state = {
-                "status": "ready" if result.get("ready") else "blocked",
-                "message": "Проверка локального видеоконтура завершена.",
+                "status": "ready" if result.get("ready_for_silent_video") else "blocked",
+                "message": result.get("message") or "Проверка локального видеоконтура завершена.",
                 "runtime": result,
             }
         elif self.video_agent_state.get("status") == "create":
             self.video_agent_state = {"status": "project_created", "message": "Проект создан.", "result": result}
         else:
+            inspected = None
+            if self.video_agent_project_id:
+                try:
+                    inspected = self.video_agent_engine.inspect_project(self.video_agent_project_id)
+                except Exception:
+                    inspected = None
             self.video_agent_state = {
                 "status": "completed", "message": result.get("message", "Операция завершена."),
-                "result": result,
+                "result": result, "project": inspected,
             }
-        if self.video_agent_state.get("status") != "rendering":
-            self.video_agent_poll_timer.stop()
+        self.video_agent_poll_timer.stop()
         self._emit_video_agent_state()
 
     def _video_agent_worker_failed(self, error: str) -> None:
