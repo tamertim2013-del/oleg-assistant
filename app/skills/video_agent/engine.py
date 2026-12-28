@@ -385,6 +385,9 @@ export default k => {
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        checkpoint = RenderCheckpointStore(project)
+        checkpoint.start(quality)
         score_path, scene_path = project / "score.json", project / "film.mjs"
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
@@ -404,33 +407,51 @@ export default k => {
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Видеодвижок не готов: " + ", ".join(missing))
+        checkpoint.mark("voice", "running")
         if has_narration and generate_voice:
             voice = self._run([
                 str(self.video_python), str(self.voice_script),
                 "--project", str(project), "--models", str(self.data_dir / "models"),
             ], timeout=240)
             if voice["returncode"] != 0:
+                checkpoint.mark("voice", "failed", error=voice["output"][-2000:])
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+        checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
 
         node = str(self.node)
+        checkpoint.mark("timeline", "running")
         times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90)
         if times["returncode"] != 0:
+            checkpoint.mark("timeline", "failed", error=times["output"][-2000:])
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
+        checkpoint.mark("timeline", "completed")
 
+        checkpoint.mark("draft", "running")
         draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900, env_overrides=render_env)
         if draft["returncode"] != 0:
+            checkpoint.mark("draft", "failed", error=draft["output"][-2000:])
             raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
+        checkpoint.mark("draft", "completed")
+        checkpoint.mark("visual_qa", "running")
         checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900)
         quality_ok = checks["returncode"] == 0
+        checkpoint.mark("visual_qa", "completed", passed=quality_ok, report=checks["output"][-2000:])
+        checkpoint.mark("final_picture", "running")
         if quality == "final" and quality_ok:
             final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200, env_overrides=render_env)
             if final_picture["returncode"] != 0:
+                checkpoint.mark("final_picture", "failed", error=final_picture["output"][-2000:])
                 raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
+            checkpoint.mark("final_picture", "completed")
         elif quality == "final" and not quality_ok:
+            checkpoint.mark("final_picture", "failed", error="Visual QA did not pass; final render was not started.")
             quality = "draft"
+        else:
+            checkpoint.mark("final_picture", "completed", skipped=True)
 
+        checkpoint.mark("audio_mix", "running")
         mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600)
         video_path = project / f"{project.name}.mp4"
         if mixed["returncode"] != 0:
@@ -447,6 +468,7 @@ export default k => {
             )
             picture_path = project / "look" / "picture.mp4"
             if not silent_without_audio or not picture_path.is_file():
+                checkpoint.mark("audio_mix", "failed", error=mix_output[-2000:])
                 raise VideoEngineError("Сборка MP4/звука не прошла проверку: " + mix_output[-4000:])
             video_only = self._run([
                 str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
@@ -455,9 +477,14 @@ export default k => {
             ], timeout=120)
             if video_only["returncode"] != 0:
                 raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
+            if video_only["returncode"] != 0:
+                checkpoint.mark("audio_mix", "failed", error=video_only["output"][-2000:])
+                raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
         if not video_path.is_file() or video_path.stat().st_size < 2048:
+            checkpoint.mark("audio_mix", "failed", error="Final MP4 is missing or smaller than 2 KB.")
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
+        checkpoint.mark("audio_mix", "completed", audio_requested=has_narration or bool(score.get("cues")))
         poster = project / "poster.jpg"
         poster_result = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
@@ -473,10 +500,19 @@ export default k => {
                 metadata = json.loads(probe["output"])
             except json.JSONDecodeError:
                 metadata = {}
+        if probe["returncode"] != 0 or not metadata:
+            checkpoint.mark("output_probe", "failed", error=probe["output"][-2000:])
+            raise VideoEngineError("Не удалось подтвердить метаданные готового MP4 через ffprobe.")
         streams = metadata.get("streams", [])
         video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
+        if not video_stream or not float(fmt.get("duration") or 0) > 0:
+            checkpoint.mark("output_probe", "failed", error="ffprobe did not report a video stream and positive duration.")
+            raise VideoEngineError("ffprobe не подтвердил видеопоток или длительность MP4.")
+        checkpoint.mark("output_probe", "completed", duration_seconds=float(fmt.get("duration") or 0),
+                        file_size_bytes=int(fmt.get("size") or video_path.stat().st_size),
+                        video_codec=video_stream.get("codec_name"), audio=bool(audio_stream))
         return {
             "success": True,
             "project_id": project.name,
