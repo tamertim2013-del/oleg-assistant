@@ -444,3 +444,41 @@ def test_browser_launch_reports_when_edge_and_playwright_chromium_are_missing(tm
 
     with pytest.raises(DesktopAutomationError, match="Microsoft Edge недоступен"):
         BrowserSession._launch_persistent_context(FakePlaywright(), user_data_dir=tmp_path / "missing-profile")
+
+
+def test_browser_websocket_guard_blocks_private_destinations_and_allows_explicit_local_origin(monkeypatch, tmp_path):
+    import socket
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, type=0: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+    ])
+
+    class FakeWebSocketRoute:
+        def __init__(self, url):
+            self.url = url
+            self.closed = None
+            self.connected = False
+
+        def close(self, code=1000, reason=""):
+            self.closed = (code, reason)
+
+        def connect_to_server(self):
+            self.connected = True
+
+    session = BrowserSession(tmp_path)
+    public = FakeWebSocketRoute("wss://example.com/socket")
+    session._guard_websocket(public)
+    assert public.connected is True
+
+    private = FakeWebSocketRoute("ws://192.168.1.1/socket")
+    session._guard_websocket(private)
+    assert private.closed[0] == 1008
+
+    local_without_explicit_open = FakeWebSocketRoute("ws://localhost:8765/socket")
+    session._guard_websocket(local_without_explicit_open)
+    assert local_without_explicit_open.closed[0] == 1008
+
+    session._allowed_local_origin = ("http", "localhost", 8765)
+    explicitly_opened_local = FakeWebSocketRoute("ws://localhost:8765/socket")
+    session._guard_websocket(explicitly_opened_local)
+    assert explicitly_opened_local.connected is True
