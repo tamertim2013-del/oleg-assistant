@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from app.agents.video.models import VideoProject
+from app.agents.video.remotion_root import render_entry_source, render_package_manifest, render_root_source
 
 
 def _timestamp(seconds: float) -> str:
@@ -76,11 +77,17 @@ def write_video_project(project: VideoProject, output_dir: Path) -> dict[str, Pa
     files = {
         "project": output_dir / "video_project.json",
         "source": output_dir / "Video.tsx",
+        "root": output_dir / "Root.tsx",
+        "entry": output_dir / "index.ts",
+        "package": output_dir / "package.json",
         "subtitles": output_dir / "subtitles.srt",
         "voiceover_script": output_dir / "voiceover.txt",
     }
     files["project"].write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     files["source"].write_text(render_remotion_source(project), encoding="utf-8")
+    files["root"].write_text(render_root_source(), encoding="utf-8")
+    files["entry"].write_text(render_entry_source(), encoding="utf-8")
+    files["package"].write_text(render_package_manifest(), encoding="utf-8")
     files["subtitles"].write_text(build_srt(project), encoding="utf-8")
     script = "\n\n".join(scene.narration.strip() for scene in project.selected_variant.scenes)
     files["voiceover_script"].write_text(script + "\n", encoding="utf-8")
