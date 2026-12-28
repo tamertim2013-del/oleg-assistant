@@ -59,8 +59,8 @@ def test_canvas_layout_adapts_safe_areas_and_orientation() -> None:
 def test_remotion_source_embeds_style_tokens_and_portrait_safe_layout() -> None:
     source = render_remotion_source(_project("motion_design", 1080, 1920))
 
-    assert 'style_id: "motion_design"' in source
-    assert 'orientation: "portrait"' in source
+    assert '"style_id":"motion_design"' in source
+    assert '"orientation":"portrait"' in source
     assert "visualStyle.verticalLayout" in source
     assert "visualStyle.safeMargin" in source
     assert "width: 1080, height: 1920" in source
