@@ -59,12 +59,16 @@ class MobileGateway:
                     device_id TEXT NOT NULL,
                     request_id TEXT NOT NULL,
                     conversation_id TEXT NOT NULL,
+                    request_hash TEXT NOT NULL DEFAULT '',
                     response TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (device_id, request_id),
                     FOREIGN KEY(device_id) REFERENCES mobile_devices(id) ON DELETE CASCADE
                 );
             """)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(mobile_request_dedup)")}
+            if "request_hash" not in columns:
+                conn.execute("ALTER TABLE mobile_request_dedup ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _now() -> datetime:
@@ -257,10 +261,17 @@ class MobileGateway:
                     raise HTTPException(status_code=404, detail="Диалог не найден.")
                 with gateway.db.connection() as conn:
                     prior = conn.execute(
-                        "SELECT response FROM mobile_request_dedup WHERE device_id=? AND request_id=?",
+                        "SELECT conversation_id,request_hash,response FROM mobile_request_dedup "
+                        "WHERE device_id=? AND request_id=?",
                         (device["id"], payload.request_id),
                     ).fetchone()
+                request_hash = hashlib.sha256(
+                    (payload.conversation_id + "\\0" + text).encode("utf-8")
+                ).hexdigest()
                 if prior:
+                    if (str(prior["conversation_id"]) != payload.conversation_id
+                            or str(prior["request_hash"]) != request_hash):
+                        raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
                     return {"conversation_id": payload.conversation_id,
                             "response": str(prior["response"]), "replayed": True}
 
@@ -276,10 +287,11 @@ class MobileGateway:
                 gateway.db.add_message(payload.conversation_id, "assistant", answer)
                 with gateway.db.connection() as conn:
                     conn.execute(
-                        "INSERT INTO mobile_request_dedup(device_id,request_id,conversation_id,response) "
-                        "VALUES(?,?,?,?,?)",
+                        "INSERT INTO mobile_request_dedup"
+                        "(device_id,request_id,conversation_id,request_hash,response,created_at) "
+                        "VALUES(?,?,?,?,?,?)",
                         (device["id"], payload.request_id, payload.conversation_id,
-                         answer, gateway._now().isoformat()),
+                         request_hash, answer, gateway._now().isoformat()),
                     )
                 return {"conversation_id": payload.conversation_id,
                         "response": answer, "replayed": False}
