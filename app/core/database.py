@@ -999,6 +999,64 @@ class Database:
         with self.connection() as conn:
             conn.execute("DELETE FROM agent_tasks WHERE id=? AND status NOT IN ('running','completed')", (task_id,))
 
+    def add_task_dependency_guarded(self, task_id: str, depends_on_task_id: str) -> str:
+        """Atomically add a DAG edge only while the dependent task is not running."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing_task"
+            if task["status"] not in {"created", "scheduled", "waiting_dependency"}:
+                return f"invalid_task_state:{task['status']}"
+            dependency = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (depends_on_task_id,),
+            ).fetchone()
+            if not dependency:
+                return "missing_dependency"
+            if dependency["status"] == "cancelled":
+                return "cancelled_dependency"
+            if task_id == depends_on_task_id:
+                return "cycle"
+
+            cycle = conn.execute(
+                """WITH RECURSIVE reachable(id) AS (
+                       SELECT ?
+                       UNION
+                       SELECT d.depends_on_task_id
+                       FROM task_dependencies d
+                       JOIN reachable r ON d.task_id=r.id
+                   )
+                   SELECT 1 FROM reachable WHERE id=? LIMIT 1""",
+                (depends_on_task_id, task_id),
+            ).fetchone()
+            if cycle:
+                return "cycle"
+
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)",
+                (task_id, depends_on_task_id),
+            )
+            pending = conn.execute(
+                """SELECT COUNT(*) AS pending
+                   FROM task_dependencies d
+                   LEFT JOIN agent_tasks t ON t.id=d.depends_on_task_id
+                   WHERE d.task_id=? AND (t.id IS NULL OR t.status!='completed')""",
+                (task_id,),
+            ).fetchone()["pending"]
+            next_status = task["status"]
+            if pending and next_status in {"created", "scheduled"}:
+                next_status = "waiting_dependency"
+            elif not pending and next_status == "waiting_dependency":
+                next_status = "scheduled"
+            if next_status != task["status"]:
+                conn.execute(
+                    "UPDATE agent_tasks SET status=?, updated_at=? WHERE id=?",
+                    (next_status, self.now(), task_id),
+                )
+            return "added" if cursor.rowcount == 1 else "exists"
+
     def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
         with self.connection() as conn:
             conn.execute(
