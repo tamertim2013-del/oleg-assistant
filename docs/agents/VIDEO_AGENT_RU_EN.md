@@ -154,3 +154,28 @@ Before final rendering, Oleg asks for or proposes:
 - frame rate: 24/25/30/50/60 FPS (30 FPS default).
 
 Dimensions are derived from resolution and aspect ratio. Full HD examples: 1920×1080, 1080×1920 and 1080×1080. Oleg explains that 4K and higher frame rates increase render time and memory/storage requirements. A sensible preset may be suggested for users who do not want to choose technical details, but final rendering waits for confirmation.
+
+
+## Пакетный экспорт нескольких форматов (планирование добавлено в исходники)
+
+Один утверждённый сценарий и визуальный стиль могут быть использованы для нескольких независимых выходных версий. Пользователь выбирает готовые профили или собственные сочетания соотношения сторон, разрешения и FPS. Для каждого профиля создаётся отдельный производственный job с собственными параметрами кадра и каталогом результата. Сценарий, дикторский текст, язык и выбранный визуальный стиль сохраняются общими.
+
+Начальные профили:
+- YouTube: 16:9, 4K, 30 FPS;
+- Shorts / Reels / TikTok: 9:16, 1080p, 30 FPS;
+- VK / Telegram: 1:1, 1080p, 30 FPS;
+- облегчённая версия: 16:9, 720p, 25 FPS.
+
+Реализован только планировщик пакета: он создаёт независимые конфигурации проектов, не меняя исходный проект. Он не выполняет рендер, не генерирует дополнительные изображения и пока не перестраивает композицию сцен под вертикальный/квадратный кадр. Layout-aware reflow, отдельный рендер каждого job, очередь/возобновление, FFmpeg mux и итоговая проверка файлов остаются следующими этапами. Наличие планировщика не означает, что MP4-файлы уже создаются.
+
+## Multi-format batch export (planning added to source)
+
+One approved storyboard and visual style can drive several independent delivery variants. The user may select built-in presets or custom aspect-ratio, resolution and FPS combinations. Each profile receives its own production job, frame dimensions and output directory, while the approved storyboard, narration, language and visual style remain shared.
+
+Initial presets:
+- YouTube: 16:9, 4K, 30 FPS;
+- Shorts / Reels / TikTok: 9:16, 1080p, 30 FPS;
+- VK / Telegram: 1:1, 1080p, 30 FPS;
+- lightweight: 16:9, 720p, 25 FPS.
+
+Only batch planning is implemented: it creates independent project configurations without mutating the source project. It does not render media, generate additional images or reflow scene composition for portrait/square frames yet. Layout-aware reflow, per-job rendering, queue/recovery, FFmpeg muxing and final file validation remain future work. The planner does not mean MP4 outputs are already being produced.
