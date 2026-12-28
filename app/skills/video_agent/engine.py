@@ -476,8 +476,6 @@ export default k => {
                 "-movflags", "+faststart", str(video_path),
             ], timeout=120)
             if video_only["returncode"] != 0:
-                raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
-            if video_only["returncode"] != 0:
                 checkpoint.mark("audio_mix", "failed", error=video_only["output"][-2000:])
                 raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
