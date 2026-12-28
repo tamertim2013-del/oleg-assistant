@@ -1373,7 +1373,12 @@
       const renderState = project.render_state || {};
       const plan = project.render_plan || {};
       const progress = renderState.progress;
-      const percent = Number.isFinite(Number(progress)) ? Math.max(0, Math.min(100, Number(progress))) : (project.rendered ? 100 : 0);
+      const execution = (plan.executions || {}).final || (plan.executions || {}).draft || {};
+      const segmentStates = Object.values(execution.segments || {});
+      const completedSegments = segmentStates.filter(item => item && item.status === 'completed').length;
+      const segmentTotal = Array.isArray(plan.segments) ? plan.segments.length : 0;
+      const derivedProgress = segmentTotal ? (completedSegments / segmentTotal) * 100 : 0;
+      const percent = Number.isFinite(Number(progress)) ? Math.max(0, Math.min(100, Number(progress))) : (project.rendered ? 100 : derivedProgress);
       $('videoProgressBar').style.width = percent + '%';
       $('videoProjectDetails').textContent =
         'Папка: ' + (project.project_path || '—') + '\n' +
