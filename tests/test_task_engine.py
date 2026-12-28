@@ -1,5 +1,6 @@
 """Unit tests for task logic. A tiny QtCore stub is used only when PySide6 is absent."""
 
+import json
 import sys
 import types
 
@@ -125,3 +126,362 @@ def test_failed_task_uses_retry_backoff(tmp_path, qt_app):
     db.update_agent_task(task_id, "scheduled", next_retry_at=past)
     engine.start_agent_task(task_id)
     assert db.get_agent_task(task_id)["status"] == "running"
+
+def test_reminder_storage_normalizes_timezone_offsets_to_utc(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+
+    db.create_task("Напомнить о встрече", "2026-12-27T21:00:00+05:00")
+
+    reminder = db.list_tasks()[0]
+    assert reminder["due_at"] == "2026-12-27T16:00:00+00:00"
+
+
+def test_due_reminders_compare_instants_not_iso_string_offsets(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    with db.connection() as conn:
+        conn.execute(
+            "INSERT INTO tasks (id,title,due_at,status,created_at) "
+            "VALUES ('legacy-offset','Legacy reminder','2026-12-27T21:00:00+05:00','scheduled',?)",
+            (db.now(),),
+        )
+
+    due = db.get_due_tasks("2026-12-27T16:00:00+00:00")
+
+    assert [task["id"] for task in due] == ["legacy-offset"]
+
+
+def test_reminder_update_normalizes_timezone_and_rejects_invalid_dates(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task("Напоминание", "2026-12-27T09:00:00+03:00")
+
+    db.update_task(reminder_id, "Обновлённое напоминание", "2026-12-27T21:00:00+05:00")
+    assert db.list_tasks()[0]["due_at"] == "2026-12-27T16:00:00+00:00"
+
+    with pytest.raises(ValueError, match="ISO 8601"):
+        db.update_task(reminder_id, "Некорректная дата", "завтра вечером")
+
+
+def test_malformed_legacy_reminder_remains_visible_but_is_not_fired(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    with db.connection() as conn:
+        conn.execute(
+            "INSERT INTO tasks (id,title,due_at,status,created_at) "
+            "VALUES ('legacy-invalid','Legacy reminder','завтра вечером','scheduled',?)",
+            (db.now(),),
+        )
+
+    reminders = db.list_tasks()
+    due = db.get_due_tasks("2026-12-27T23:59:00+00:00")
+
+    assert len(reminders) == 1
+    assert reminders[0]["due_at"] == "завтра вечером"
+    assert due == []
+
+
+def test_due_reminder_outbox_recovers_after_restart(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Позвонить клиенту",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+
+    # Simulate the process stopping after the atomic claim but before event dispatch.
+    claimed = db.claim_due_reminders(datetime.now(timezone.utc).isoformat())
+    assert len(claimed) == 1
+    assert claimed[0]["task_id"] == reminder_id
+    assert db.list_tasks()[0]["status"] == "completed"
+
+    received = []
+    bus = EventBus()
+    bus.subscribe("task.reminder_due", received.append)
+    engine = TaskEngine(db, bus)
+    engine.check_due_tasks()
+
+    assert len(received) == 1
+    assert received[0].event_id == claimed[0]["id"]
+    assert received[0].payload["title"] == "Позвонить клиенту"
+    assert db.list_pending_reminder_deliveries() == []
+
+
+def test_reminder_outbox_retries_when_event_subscriber_fails(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    db.create_task(
+        "Проверить оплату",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    attempts = {"count": 0}
+    bus = EventBus()
+
+    def flaky_handler(event):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary UI delivery failure")
+
+    bus.subscribe("task.reminder_due", flaky_handler)
+    engine = TaskEngine(db, bus)
+
+    with pytest.raises(RuntimeError, match="temporary UI delivery failure"):
+        engine.check_due_tasks()
+    assert len(db.list_pending_reminder_deliveries()) == 1
+
+    engine.check_due_tasks()
+
+    assert attempts["count"] == 2
+    assert db.list_pending_reminder_deliveries() == []
+
+
+def test_reminder_scheduler_starts_only_after_delivery_subscribers_are_ready(tmp_path, qt_app):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Напомнить после запуска",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    bus = EventBus()
+    received = []
+    engine = TaskEngine(db, bus)
+
+    # Constructing the engine must not consume a due reminder before the host
+    # has connected its UI/event subscribers.
+    assert db.list_tasks()[0]["id"] == reminder_id
+    assert db.list_tasks()[0]["status"] == "scheduled"
+
+    bus.subscribe("task.reminder_due", received.append)
+    engine.start()
+
+    assert len(received) == 1
+    assert received[0].payload["task_id"] == reminder_id
+    assert db.list_pending_reminder_deliveries() == []
+
+
+
+def test_recovery_events_are_delivered_after_subscribers_connect(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить задачу", idempotency_key="deferred-recovery-event")
+    db.update_agent_task(task_id, "running")
+
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    received = []
+    bus.subscribe("agent_task.recovered", received.append)
+
+    assert received == []
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
+
+    engine.start()
+    engine.stop()
+
+    assert len(received) == 1
+    assert received[0].payload["task_id"] == task_id
+
+
+
+def test_recovery_start_can_retry_after_subscriber_failure(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить после сбоя обработчика", idempotency_key="recovery-handler-retry")
+    db.update_agent_task(task_id, "running")
+
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    attempts = {"count": 0}
+
+    def flaky_handler(event):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary recovery notification failure")
+
+    bus.subscribe("agent_task.recovered", flaky_handler)
+
+    with pytest.raises(RuntimeError, match="temporary recovery notification failure"):
+        engine.start()
+
+    assert not engine._timer.isActive()
+    engine.start()
+    engine.stop()
+
+    assert attempts["count"] == 2
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
+
+def test_recovery_batch_retry_does_not_redeliver_prior_successful_events(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    task_ids = [
+        db.create_agent_task("Восстановить первую задачу", idempotency_key="recovery-batch-first"),
+        db.create_agent_task("Восстановить вторую задачу", idempotency_key="recovery-batch-second"),
+    ]
+    for task_id in task_ids:
+        db.update_agent_task(task_id, "running")
+
+    recovered_engine = TaskEngine(db, bus)
+    recovery_order = list(recovered_engine._recovered_task_ids)
+    assert len(recovery_order) == 2
+    attempts = {task_id: 0 for task_id in recovery_order}
+    delivered = []
+
+    def flaky_handler(event):
+        task_id = event.payload["task_id"]
+        attempts[task_id] += 1
+        if task_id == recovery_order[1] and attempts[task_id] == 1:
+            raise RuntimeError("temporary second recovery notification failure")
+        delivered.append(task_id)
+
+    bus.subscribe("agent_task.recovered", flaky_handler)
+    with pytest.raises(RuntimeError, match="temporary second recovery notification failure"):
+        recovered_engine.start()
+
+    assert delivered == [recovery_order[0]]
+    assert attempts[recovery_order[0]] == 1
+    assert not recovered_engine._timer.isActive()
+
+    recovered_engine.start()
+    recovered_engine.stop()
+
+    assert delivered == recovery_order
+    assert attempts[recovery_order[0]] == 1
+    assert attempts[recovery_order[1]] == 2
+
+def test_crash_recovery_requires_explicit_ack_and_preserves_checkpoint(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Отправить отчёт", idempotency_key="crash-recovery-ack")
+    engine.start_agent_task(task_id)
+    engine.save_checkpoint(task_id, "before_external_send", {"message_id": "draft-42"})
+
+    recovered = db.recover_interrupted_agent_tasks()
+
+    assert recovered == [task_id]
+    assert db.get_agent_task(task_id)["status"] == "scheduled"
+    assert db.get_agent_task_payload(task_id)["recovery_required"] is True
+    assert db.get_task_checkpoints(task_id)[0]["data"] == {"message_id": "draft-42"}
+
+    with pytest.raises(ValueError, match="явно подтвердите безопасное возобновление"):
+        engine.start_agent_task(task_id)
+
+    engine.acknowledge_recovered_agent_task(task_id)
+    acknowledged_payload = db.get_agent_task_payload(task_id)
+    assert "recovery_required" not in acknowledged_payload
+    assert acknowledged_payload["recovery_acknowledged_at"]
+    assert acknowledged_payload["recovery_acknowledgement"] == "operator_confirmed_external_effects_review"
+
+    engine.start_agent_task(task_id)
+    assert db.get_agent_task(task_id)["status"] == "running"
+
+
+def test_recovery_acknowledgement_is_required_only_for_interrupted_tasks(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Обычная задача", idempotency_key="normal-task-recovery-ack")
+
+    with pytest.raises(ValueError, match="нет ожидающего подтверждения"):
+        engine.acknowledge_recovered_agent_task(task_id)
+
+    engine.start_agent_task(task_id)
+    assert db.get_agent_task(task_id)["status"] == "running"
+
+def test_recovery_event_id_is_stable_per_cycle_but_unique_after_a_later_crash(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Повторное восстановление", idempotency_key="recovery-event-cycle")
+
+    engine.start_agent_task(task_id)
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+    first_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_event_id
+
+    engine.acknowledge_recovered_agent_task(task_id)
+    engine.start_agent_task(task_id)
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+    second_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+
+    assert second_event_id
+    assert second_event_id != first_event_id
+
+def test_pending_recovery_notification_survives_restart_before_first_delivery(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Восстановить уведомление после сбоя", idempotency_key="pending-recovery-event")
+    db.update_agent_task(task_id, "running")
+
+    first_engine = TaskEngine(db, EventBus())
+    first_event_id = db.get_agent_task_payload(task_id)["recovery_event_id"]
+    assert first_engine._recovered_task_ids == [task_id]
+
+    received = []
+    second_bus = EventBus()
+    second_bus.subscribe("agent_task.recovered", received.append)
+    second_engine = TaskEngine(db, second_bus)
+    assert second_engine._recovered_task_ids == [task_id]
+    assert db.get_agent_task_payload(task_id)["recovery_event_id"] == first_event_id
+
+    second_engine.start()
+    second_engine.stop()
+
+    assert len(received) == 1
+    assert received[0].event_id == first_event_id
+    assert db.list_pending_agent_task_recoveries() == []
+
+def test_legacy_recovery_notice_gets_persisted_event_id_and_acknowledges(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    task_id = db.create_agent_task("Legacy recovery notice", idempotency_key="legacy-recovery-event-id")
+    db.update_agent_task(task_id, "running")
+    assert db.recover_interrupted_agent_tasks() == [task_id]
+
+    payload = db.get_agent_task_payload(task_id)
+    payload.pop("recovery_event_id", None)
+    payload.pop("recovery_event_pending", None)
+    with db.connection() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET payload_json=? WHERE id=?",
+            (json.dumps(payload, ensure_ascii=False), task_id),
+        )
+
+    assert db.list_pending_agent_task_recoveries() == [task_id]
+    repaired = db.get_agent_task_payload(task_id)
+    event_id = repaired["recovery_event_id"]
+    assert event_id.startswith("agent-task-recovered:")
+    assert repaired["recovery_event_pending"] is True
+    assert db.mark_agent_task_recovery_event_delivered(task_id, event_id) is True
+    assert db.list_pending_agent_task_recoveries() == []
+
+def test_reminder_outbox_ack_retry_does_not_duplicate_ui_signal(tmp_path, qt_app, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Повторная доставка без дубля UI",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    bus = EventBus()
+    engine = TaskEngine(db, bus)
+    bus_events = []
+    ui_signals = []
+    bus.subscribe("task.reminder_due", bus_events.append)
+    engine.reminder_due.connect(lambda task_id, title: ui_signals.append((task_id, title)))
+
+    original_mark = db.mark_reminder_delivery_delivered
+    attempts = {"count": 0}
+
+    def flaky_mark(event_id):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("temporary outbox acknowledgement failure")
+        return original_mark(event_id)
+
+    monkeypatch.setattr(db, "mark_reminder_delivery_delivered", flaky_mark)
+    with pytest.raises(RuntimeError, match="temporary outbox acknowledgement failure"):
+        engine.check_due_tasks()
+
+    assert len(bus_events) == 1
+    assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
+    assert len(db.list_pending_reminder_deliveries()) == 1
+
+    engine.check_due_tasks()
+
+    assert len(bus_events) == 1
+    assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
+    assert db.list_pending_reminder_deliveries() == []

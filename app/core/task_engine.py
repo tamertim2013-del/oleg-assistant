@@ -34,22 +34,64 @@ class TaskEngine(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(15000)
         self._timer.timeout.connect(self.check_due_tasks)
-        self._timer.start()
-        recovered = self.db.recover_interrupted_agent_tasks()
-        for task_id in recovered:
-            self._emit("agent_task.recovered", {"task_id": task_id, "note": "Требуется безопасное возобновление."})
+        # MainWindow starts the scheduler only after notification handlers are connected.
+        self._started = False
+        recovered_now = self.db.recover_interrupted_agent_tasks()
+        pending_notifications = self.db.list_pending_agent_task_recoveries()
+        self._recovered_task_ids = list(dict.fromkeys(recovered_now + pending_notifications))
 
     def _emit(self, event_type: str, payload: dict, priority: str = "normal") -> None:
         self.event_bus.publish(AppEvent(event_type, "task_engine", payload, priority))
 
+    def start(self) -> None:
+        """Start reminder polling after the host has connected its delivery handlers."""
+        if self._started:
+            return
+        # Stable per-task event IDs prevent already-delivered recovery notices
+        # from being sent twice if a later task's subscriber fails mid-batch.
+        for task_id in self._recovered_task_ids:
+            recovery_payload = self.db.get_agent_task_payload(task_id)
+            recovery_event_id = recovery_payload.get("recovery_event_id") or f"agent-task-recovered:{task_id}"
+            self.event_bus.publish(AppEvent(
+                "agent_task.recovered",
+                "task_engine",
+                {"task_id": task_id, "note": "Требуется безопасное возобновление."},
+                event_id=recovery_event_id,
+            ))
+            self.db.mark_agent_task_recovery_event_delivered(task_id, recovery_event_id)
+        self._recovered_task_ids.clear()
+        self._timer.start()
+        self._started = True
+        # Deliver overdue reminders immediately instead of waiting for the first interval.
+        self.check_due_tasks()
+
+    def stop(self) -> None:
+        """Stop periodic reminder polling during an orderly shutdown."""
+        self._started = False
+        self._timer.stop()
+
     # Existing reminders
     def check_due_tasks(self) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        for task in self.db.get_due_tasks(now):
-            self.db.complete_task(task["id"])
-            event = AppEvent("task.reminder_due", "task_engine", {"task_id": task["id"], "title": task["title"]}, "high")
-            self.event_bus.publish(event)
-            self.reminder_due.emit(task["id"], task["title"])
+        self.db.claim_due_reminders(now)
+        # Deliver pending outbox entries as well, including entries left by a previous crash.
+        for delivery in self.db.list_pending_reminder_deliveries():
+            event = AppEvent(
+                "task.reminder_due",
+                "task_engine",
+                {"task_id": delivery["task_id"], "title": delivery["title"]},
+                "high",
+                event_id=delivery["id"],
+                occurred_at=delivery["created_at"],
+            )
+            published = self.event_bus.publish(event)
+            # If a prior attempt already reached all EventBus subscribers but failed
+            # while acknowledging the outbox row, do not emit the UI signal twice.
+            if published:
+                self.reminder_due.emit(delivery["task_id"], delivery["title"])
+            self.db.mark_reminder_delivery_delivered(delivery["id"])
+
+
 
     # Agent tasks / DAG
     def create_agent_task(
@@ -63,14 +105,17 @@ class TaskEngine(QObject):
         existing = self.db.get_agent_task_by_idempotency_key(task_key)
         if existing:
             return existing["id"]
-        for dependency_id in dependencies or []:
-            if not self.db.get_agent_task(dependency_id):
+        for dependency_id in dict.fromkeys(dependencies or []):
+            dependency = self.db.get_agent_task(dependency_id)
+            if not dependency:
                 raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
+            if dependency["status"] == "cancelled":
+                raise ValueError("Нельзя создать задачу с зависимостью от отменённой задачи.")
         task_id = self.db.create_agent_task(
             title.strip(), description.strip(), priority,
             idempotency_key=task_key, max_retries=max_retries,
         )
-        for dependency_id in dependencies or []:
+        for dependency_id in dict.fromkeys(dependencies or []):
             self.add_task_dependency(task_id, dependency_id)
         all_dependencies = self.db.get_task_dependencies(task_id)
         status = "waiting_dependency" if all_dependencies and not self.db.dependencies_completed(task_id) else "created"
@@ -82,15 +127,22 @@ class TaskEngine(QObject):
         return task_id
 
     def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
-        if not self.db.get_agent_task(task_id):
+        task = self.db.get_agent_task(task_id)
+        if not task:
             raise ValueError(f"Задача не найдена: {task_id}")
-        if not self.db.get_agent_task(depends_on_task_id):
+        dependency = self.db.get_agent_task(depends_on_task_id)
+        if not dependency:
             raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
+        if task["status"] not in {"created", "scheduled", "waiting_dependency"}:
+            raise ValueError(
+                "Изменять зависимости можно только до начала выполнения задачи."
+            )
+        if dependency["status"] == "cancelled":
+            raise ValueError("Нельзя добавить зависимость от отменённой задачи.")
         if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
             raise ValueError("Зависимости образуют цикл. Создать такую связь нельзя.")
         self.db.add_task_dependency(task_id, depends_on_task_id)
-        task = self._require_task(task_id)
-        if not self.db.dependencies_completed(task_id) and task["status"] == "created":
+        if not self.db.dependencies_completed(task_id) and task["status"] in {"created", "scheduled"}:
             self.db.update_agent_task(task_id, "waiting_dependency")
         self._emit("agent_task.dependency_added", {
             "task_id": task_id, "depends_on_task_id": depends_on_task_id,
@@ -113,9 +165,20 @@ class TaskEngine(QObject):
 
     def start_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
+        if self.db.get_agent_task_payload(task_id).get("recovery_required"):
+            raise ValueError(
+                "Задача прервана аварийно. Сначала проверьте внешние действия и явно подтвердите безопасное возобновление."
+            )
         retry_at = task.get("next_retry_at")
         if retry_at:
-            retry_datetime = datetime.fromisoformat(retry_at)
+            try:
+                retry_datetime = datetime.fromisoformat(retry_at)
+            except ValueError as exc:
+                raise ValueError("У задачи сохранена некорректная дата следующей попытки.") from exc
+            # Legacy naive timestamps are interpreted in the machine's local timezone.
+            if retry_datetime.tzinfo is None:
+                retry_datetime = retry_datetime.astimezone()
+            retry_datetime = retry_datetime.astimezone(timezone.utc)
             if datetime.now(timezone.utc) < retry_datetime:
                 raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
         if not self.db.dependencies_completed(task_id):
@@ -124,6 +187,16 @@ class TaskEngine(QObject):
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
         self._transition(task, "running")
 
+    def acknowledge_recovered_agent_task(self, task_id: str) -> None:
+        """Явное подтверждение оператора после проверки возможных внешних эффектов."""
+        task = self._require_task(task_id)
+        if not self.db.acknowledge_agent_task_recovery(task_id):
+            raise ValueError("Для этой задачи нет ожидающего подтверждения восстановления.")
+        self._emit("agent_task.recovery_acknowledged", {
+            "task_id": task_id, "title": task["title"],
+        }, "high")
+        self.agent_tasks_changed.emit()
+
     def complete_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
         self._transition(task, "completed")
@@ -131,6 +204,13 @@ class TaskEngine(QObject):
 
     def cancel_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
+        for dependent in self.db.list_agent_tasks():
+            if dependent["status"] in {"completed", "cancelled"}:
+                continue
+            if task_id in self.db.get_task_dependencies(dependent["id"]):
+                raise ValueError(
+                    "Нельзя отменить prerequisite: сначала завершите или отмените зависимые задачи."
+                )
         self._transition(task, "cancelled")
 
     def set_waiting_approval(self, task_id: str) -> None:

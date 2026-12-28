@@ -595,3 +595,70 @@ body {
 .finance-chart{display:grid;gap:12px;padding:17px 0}.finance-bar-row{display:grid;grid-template-columns:65px minmax(40px,1fr) auto;gap:10px;align-items:center;font-size:12px}
 .finance-bar-track{height:9px;background:rgba(148,163,184,.16);border-radius:8px;overflow:hidden}.finance-bar-fill{display:block;height:100%;border-radius:8px;background:#39a77e}
 @media(max-width:850px){.finance-layout{grid-template-columns:1fr}.finance-summary{gap:8px}.finance-summary article{padding:12px}.finance-summary article strong{font-size:17px}}
+
+/* OLEG Knowledge Graph: local, explicit and inspectable project memory. */
+.memory-page-actions,.knowledge-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.knowledge-page{max-width:1480px}
+.knowledge-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 13px}
+.knowledge-toolbar input,.knowledge-toolbar select{min-width:145px;height:36px;border:1px solid rgba(115,157,195,.24);border-radius:9px;background:rgba(12,26,43,.9);color:#d8e8f8;padding:0 11px;font-size:10px;outline:none}
+.knowledge-toolbar input{flex:1 1 220px}
+.knowledge-toolbar input:focus,.knowledge-toolbar select:focus{border-color:rgba(85,200,242,.6)}
+.knowledge-count{margin-left:auto;color:#8da5bf;font-size:10px;white-space:nowrap}
+.knowledge-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:stretch}
+.knowledge-canvas-wrap{position:relative;min-width:0;min-height:520px;overflow:auto;border:1px solid rgba(93,151,194,.2);border-radius:15px;background:radial-gradient(ellipse at 50% 45%,rgba(25,82,123,.2),rgba(7,17,30,.96) 74%),linear-gradient(rgba(81,142,184,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(81,142,184,.05) 1px,transparent 1px);background-size:auto,28px 28px,28px 28px}
+.knowledge-graph-svg{display:block;width:100%;min-width:700px;height:auto;min-height:520px}
+.kg-edge{stroke:#587b9e;stroke-width:1.6;opacity:.72}
+.kg-edge-label{fill:#8ba8c5;font-size:10px;paint-order:stroke;stroke:#0a1726;stroke-width:4px;stroke-linejoin:round}
+.kg-node{cursor:pointer;transition:opacity .15s ease}
+.kg-node rect{fill:#11263b;stroke:#456b8c;stroke-width:1.3;filter:drop-shadow(0 5px 12px rgba(0,0,0,.24))}
+.kg-node circle{fill:#63bde7}
+.kg-node text{fill:#e2f0ff;font-size:11px;font-weight:650;pointer-events:none}
+.kg-node .kg-node-subtitle{fill:#88a5c2;font-size:8px;font-weight:500}
+.kg-node.selected rect{stroke:#6ad7f5;stroke-width:2.5;fill:#173653}
+.kg-project rect{stroke:#4aa6d5}.kg-task rect{stroke:#c79b54}.kg-agent_task rect{stroke:#5abf9b}.kg-memory rect{stroke:#8d82cb}.kg-decision rect{stroke:#cf8b9b}.kg-idea rect{stroke:#74b9a5}
+.kg-task circle{fill:#d7a85f}.kg-agent_task circle{fill:#65d2a7}.kg-memory circle{fill:#a79ae5}.kg-decision circle{fill:#e4a0b0}.kg-idea circle{fill:#80d2b7}
+.knowledge-inspector{min-width:0;padding:16px;border:1px solid rgba(93,151,194,.2);border-radius:14px;background:rgba(10,23,39,.88)}
+.knowledge-inspector h2{margin:10px 0 8px;color:#e3efff;font-size:16px;overflow-wrap:anywhere}
+.knowledge-inspector>p{color:#a1b4c9;font-size:10px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.knowledge-node-meta{margin:12px 0;color:#7e9ab6;font-size:9px}
+.knowledge-relations{display:flex;flex-direction:column;gap:7px;margin:12px 0}
+.knowledge-relation-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid rgba(108,150,187,.16);border-radius:8px;color:#b8cbe0;font-size:9px}
+.knowledge-relation-row span{overflow-wrap:anywhere}
+.knowledge-empty{position:absolute;inset:0;display:grid;place-items:center;padding:30px;text-align:center;color:#8da5bf;font-size:11px;line-height:1.6;pointer-events:none}
+.knowledge-empty[hidden]{display:none}
+.knowledge-footnote{margin:10px 2px 0;color:#7f95ad;font-size:9px;line-height:1.5}
+@media(max-width:1100px){.knowledge-layout{grid-template-columns:1fr}.knowledge-inspector{min-height:150px}.knowledge-canvas-wrap{min-height:440px}.knowledge-graph-svg{min-height:440px}}
+@media(max-width:700px){.knowledge-toolbar{align-items:stretch}.knowledge-toolbar input,.knowledge-toolbar select{flex:1 1 100%;width:100%}.knowledge-count{margin-left:0}.knowledge-actions{width:100%}.knowledge-actions button{flex:1}.knowledge-page{padding-left:12px;padding-right:12px}}
+.knowledge-suggestions-panel{margin-top:16px;padding:15px;border:1px solid rgba(93,151,194,.2);border-radius:14px;background:rgba(9,22,37,.7)}
+.knowledge-suggestions-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.knowledge-suggestions-heading h2{margin:5px 0;color:#e3efff;font-size:15px}
+.knowledge-suggestions-heading p{margin:0;color:#91a9c2;font-size:10px;line-height:1.5}
+.knowledge-suggestions-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.knowledge-suggestion-card{min-width:0;padding:12px;border:1px solid rgba(108,150,187,.2);border-radius:10px;background:rgba(15,35,55,.78)}
+.knowledge-suggestion-title{color:#dcecff;font-size:11px;font-weight:650;overflow-wrap:anywhere}
+.knowledge-suggestion-meta{margin:6px 0;color:#87a4c0;font-size:9px;overflow-wrap:anywhere}
+.knowledge-suggestion-evidence{margin:8px 0;padding:9px;border-left:2px solid #65b8de;background:rgba(6,17,29,.55);color:#afc4d9;font-size:10px;line-height:1.55;overflow-wrap:anywhere}
+.knowledge-suggestion-actions{display:flex;gap:7px;justify-content:flex-end}
+.knowledge-suggestions-empty{padding:16px;border:1px dashed rgba(108,150,187,.2);border-radius:9px;color:#8da5bf;font-size:10px;line-height:1.5}
+
+/* Stale projected nodes remain visible for history, but are unmistakable. */
+.kg-node.stale{opacity:.82}
+.kg-node.stale rect{fill:#292532;stroke:#d39a68;stroke-width:1.8;stroke-dasharray:6 3}
+.kg-node.stale circle{fill:#d6a06b}
+.kg-node.stale .kg-node-subtitle{fill:#e2b78f}
+.kg-stale-marker{fill:#a95e42;stroke:#f0b27d;stroke-width:1}
+.kg-node .kg-stale-marker-text{fill:#fff4e8;font-size:10px;font-weight:800}
+.kg-node.stale.selected rect{stroke:#f0b27d;stroke-width:2.7;fill:#3a2d32}
+
+/* Reminder dialog: browser-local date/time input with accessible focus handling. */
+.reminder-dialog{width:min(460px,calc(100vw - 32px));max-width:460px;padding:0;border:1px solid var(--border,#344054);border-radius:16px;background:var(--surface,#182333);color:var(--text,#e8eef7);box-shadow:0 24px 80px rgba(0,0,0,.45)}
+.reminder-dialog::backdrop{background:rgba(4,10,18,.68);backdrop-filter:blur(3px)}
+.reminder-form{display:grid;gap:12px;padding:22px}
+.reminder-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.reminder-dialog-heading h2{margin:0;font-size:17px}
+.reminder-form label{display:block;margin-bottom:-7px;color:var(--muted,#94a3b8);font-size:12px}
+.reminder-form input:not([type=hidden]){width:100%;min-height:42px;padding:10px 11px;border:1px solid var(--border,#344054);border-radius:9px;background:var(--input,#171f2d);color:inherit;color-scheme:dark}
+.reminder-form input:focus-visible{outline:2px solid #65a8df;outline-offset:2px}
+.reminder-form-hint{margin:0;color:var(--muted,#94a3b8);font-size:11px;line-height:1.5}
+.reminder-dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:5px}
+@media(max-width:520px){.reminder-form{padding:17px}.reminder-dialog-actions>*{flex:1}}

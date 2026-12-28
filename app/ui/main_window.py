@@ -15,6 +15,7 @@ from app.core.event_bus import AppEvent, EventBus
 from app.core.engine_manager import EngineManager
 from app.core.shutdown_coordinator import ShutdownCoordinator
 from app.core.memory import MemoryManager
+from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.tool_registry import ToolRegistry
@@ -288,6 +289,27 @@ class FinanceSheetsSyncWorker(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class KnowledgeGraphAIWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, db, model: str) -> None:
+        super().__init__()
+        self.db = db
+        self.model = model
+
+    def run(self) -> None:
+        try:
+            from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
+            from app.core.knowledge_graph import KnowledgeGraphManager
+
+            graph = KnowledgeGraphManager(self.db)
+            graph.sync_sources()
+            result = SemanticKnowledgeExtractor(self.db).propose(self.model)
+            self.completed.emit(json.dumps(result, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -308,6 +330,7 @@ class MainWindow(QMainWindow):
 
         data_dir = get_data_dir()
         self.db = Database(data_dir / "oleg.sqlite3")
+        self.knowledge_graph = KnowledgeGraphManager(self.db)
         self.bus = EventBus()
         self.bus.subscribe("*", self.db.save_event)
         self.engine_manager = EngineManager(self.bus)
@@ -330,6 +353,7 @@ class MainWindow(QMainWindow):
         self.worker: OllamaWorker | None = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
+        self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
         self.memory_manager = MemoryManager(self.db)
         self.task_engine = TaskEngine(self.db, self.bus)
         self.security_manager = SecurityManager(self.db, self.bus)
@@ -442,6 +466,7 @@ class MainWindow(QMainWindow):
         )
         self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.toastRequested.connect(self._show_web_toast)
+        self.bus.subscribe("agent_task.recovered", self._on_agent_task_recovered)
 
         self.show_page(0)
         self._restore_history()
@@ -460,6 +485,8 @@ class MainWindow(QMainWindow):
         self._shortcut_search.activated.connect(self.toggle_search)
         self._shortcut_voice = QShortcut(QKeySequence("Ctrl+Shift+V"), self)
         self._shortcut_voice.activated.connect(self.open_voice_mode)
+        # Start only after the notification receiver, tray and window shortcuts are ready.
+        self.task_engine.start()
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
@@ -836,6 +863,9 @@ class MainWindow(QMainWindow):
 
     def navigate_page(self, page_id: str) -> None:
         page_id = (page_id or "chat").strip().lower()
+        if page_id == "knowledge_graph":
+            self.knowledge_graph.sync_sources()
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
         mapping = {
             "chat": 0, "reminders": 1, "notes": 2, "tasks": 3,
             "memory": 4, "activity": 5, "security": 6, "voice": 7,
@@ -1353,7 +1383,11 @@ class MainWindow(QMainWindow):
         self.web_bridge.busyChanged.emit(False)
 
     def export_ui_state(self) -> str:
+        graph_state = self.knowledge_graph.snapshot()
         state = {
+            "knowledge_nodes": graph_state["knowledge_nodes"],
+            "knowledge_edges": graph_state["knowledge_edges"],
+            "knowledge_suggestions": graph_state["knowledge_suggestions"],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -1417,6 +1451,18 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
         self._refresh_workspace_data()
+
+    def _on_agent_task_recovered(self, event) -> None:
+        """Surface durable crash recovery notices and refresh the review/acknowledgement UI."""
+        task_id = str(event.payload.get("task_id") or "")
+        task = self.db.get_agent_task(task_id) if task_id else None
+        title = task["title"] if task else "Задача"
+        self.web_bridge.toastRequested.emit(
+            "Требуется проверка восстановления",
+            f"«{title}» была прервана при закрытии Олега. Проверь контрольную точку и возможные внешние действия, затем подтверди безопасное возобновление.",
+        )
+        self.agent_tasks_page.refresh()
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
     def _agent_tasks_changed(self) -> None:
         self.agent_tasks_page.refresh()
@@ -1493,14 +1539,22 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_data()
 
     def create_reminder_from_ui(self, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.create_task(title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось создать напоминание", str(exc))
 
     def edit_reminder_from_ui(self, task_id: str, title: str, due_at: str) -> None:
-        if title.strip():
+        if not title.strip():
+            return
+        try:
             self.db.update_task(task_id, title.strip(), due_at or None)
             self._refresh_workspace_data()
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить напоминание", str(exc))
 
     def delete_reminder_from_ui(self, task_id: str) -> None:
         self.db.delete_task(task_id)
@@ -1591,6 +1645,88 @@ class MainWindow(QMainWindow):
         self.db.delete_memory(memory_id)
         self._refresh_workspace_data()
 
+    def create_knowledge_node_from_ui(self, node_type: str, title: str, description: str) -> None:
+        try:
+            allowed_types = {"project", "decision", "idea", "document", "milestone", "integration", "skill", "note"}
+            if str(node_type or "").strip().lower() not in allowed_types:
+                raise ValueError("Unsupported knowledge node type")
+            self.db.upsert_knowledge_node(
+                node_type=node_type, title=title, description=description,
+                source_type="manual",
+            )
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", str(exc))
+
+    def create_knowledge_edge_from_ui(
+        self, source_id: str, target_id: str, relation_type: str, description: str = "",
+    ) -> None:
+        try:
+            self.db.create_knowledge_edge(source_id, target_id, relation_type, description)
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", str(exc))
+
+    def delete_knowledge_node_from_ui(self, node_id: str) -> None:
+        self.db.delete_knowledge_node(node_id)
+        self._refresh_workspace_data()
+
+    def delete_knowledge_edge_from_ui(self, edge_id: str) -> None:
+        self.db.delete_knowledge_edge(edge_id)
+        self._refresh_workspace_data()
+
+    def refresh_knowledge_graph_from_ui(self) -> None:
+        self.knowledge_graph.sync_sources()
+        self._refresh_workspace_data()
+
+    def find_knowledge_links_from_ui(self) -> None:
+        self.knowledge_graph.sync_sources()
+        created = self.knowledge_graph.propose_document_mentions()
+        self.web_bridge.toastRequested.emit("Knowledge Graph", f"Evidence-based suggestions found: {created}")
+        self._refresh_workspace_data()
+
+    def find_semantic_knowledge_links_from_ui(self) -> None:
+        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "AI-анализ уже выполняется.")
+            return
+        model = str(self.model_name or "").strip()
+        if not model:
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "Сначала выбери локальную модель Ollama.")
+            return
+        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(self.db, model)
+        self.knowledge_graph_ai_worker.completed.connect(self._semantic_knowledge_links_completed)
+        self.knowledge_graph_ai_worker.failed.connect(self._semantic_knowledge_links_failed)
+        self.knowledge_graph_ai_worker.finished.connect(self._clear_semantic_knowledge_worker)
+        self.web_bridge.toastRequested.emit("Knowledge Graph", f"Локальная модель {model} анализирует индексированные документы…")
+        self.knowledge_graph_ai_worker.start()
+
+    def _semantic_knowledge_links_completed(self, raw_result: str) -> None:
+        try:
+            result = json.loads(raw_result)
+            message = (
+                f"Фрагментов: {result.get('chunks_considered', 0)}; "
+                f"кандидатов: {result.get('model_candidates', 0)}; "
+                f"новых предложений: {result.get('suggestions_created', 0)}; "
+                f"ошибок модели: {result.get('model_errors', 0)}."
+            )
+            self.web_bridge.toastRequested.emit("AI-анализ графа завершён", message)
+        except (TypeError, ValueError):
+            self.web_bridge.toastRequested.emit("Knowledge Graph", "Анализ завершён, но результат не удалось прочитать.")
+        self._refresh_workspace_data()
+
+    def _semantic_knowledge_links_failed(self, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Ошибка AI-анализа графа", message[:500])
+
+    def _clear_semantic_knowledge_worker(self) -> None:
+        worker = self.knowledge_graph_ai_worker
+        if worker is not None and not worker.isRunning():
+            self.knowledge_graph_ai_worker = None
+
+    def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
+        changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
+        if changed:
+            self._refresh_workspace_data()
+
     def _show_web_toast(self, title: str, message: str) -> None:
         if getattr(self, "tray", None) and self.tray.isVisible():
             self.tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Information, 5000)
@@ -1633,6 +1769,10 @@ class MainWindow(QMainWindow):
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
             return
+        if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)
+            return
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
@@ -1651,4 +1791,5 @@ class MainWindow(QMainWindow):
                 )
                 event.ignore()
                 return
+        self.task_engine.stop()
         event.accept()
