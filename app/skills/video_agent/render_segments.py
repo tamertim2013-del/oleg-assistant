@@ -273,6 +273,17 @@ def update_render_plan(
         raise SegmentArtifactError("Render plan is unreadable; refusing to overwrite it.") from exc
     if not isinstance(plan, dict) or plan.get("schema_version") != 1 or not isinstance(plan.get("segments"), list):
         raise SegmentArtifactError("Render plan schema is invalid.")
+    planned_segments = details.pop("planned_segments", None)
+    if planned_segments is not None:
+        if not isinstance(planned_segments, list):
+            raise SegmentArtifactError("Render plan segments must be a list.")
+        indices = [
+            item.get("index") if isinstance(item, dict) else None
+            for item in planned_segments
+        ]
+        if indices != list(range(1, len(planned_segments) + 1)):
+            raise SegmentArtifactError("Render plan segment indices must be unique and contiguous from one.")
+        plan["segments"] = planned_segments
     executions = plan.setdefault("executions", {})
     if not isinstance(executions, dict):
         raise SegmentArtifactError("Render plan execution state is invalid.")
