@@ -354,13 +354,18 @@ private fun OlegCompanionApp() {
                                     api("/v1/messages", "POST", payload)
                                 }
                                 val answer = messageResult.optString("response")
-                                if (speakReplies && ttsReady && answer.isNotBlank()) {
-                                    val language = tts.setLanguage(Locale("ru", "RU"))
-                                    if (language != TextToSpeech.LANG_MISSING_DATA &&
-                                        language != TextToSpeech.LANG_NOT_SUPPORTED) {
-                                        speakReply(answer)
+                                var speechWarning: String? = null
+                                if (speakReplies && answer.isNotBlank()) {
+                                    if (!ttsReady) {
+                                        speechWarning = "Озвучка включена, но Android TTS ещё не готов."
                                     } else {
-                                        status = "На устройстве нет русского голоса TTS."
+                                        val language = tts.setLanguage(Locale("ru", "RU"))
+                                        if (language != TextToSpeech.LANG_MISSING_DATA &&
+                                            language != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                            speakReply(answer)
+                                        } else {
+                                            speechWarning = "На устройстве нет русского голоса TTS."
+                                        }
                                     }
                                 }
                                 if (selectedConversation == requestConversationId) {
@@ -369,7 +374,7 @@ private fun OlegCompanionApp() {
                                 pendingRequestId = null
                                 pendingRequestText = null
                                 pendingConversationId = null
-                                status = "Ответ получен."
+                                status = speechWarning ?: "Ответ получен."
                             } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
                             finally { busy = false }
                         }
