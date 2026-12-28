@@ -121,7 +121,11 @@ def build_style_preview_board(
         chosen = list(enumerate(scenes, start=1))
     else:
         # Evenly sample opening, middle and ending beats while preserving story identity.
-        indices = sorted({round(i * (len(scenes) - 1) / (max_frames - 1)) for i in range(max_frames)})
+        indices = (
+            [len(scenes) // 2]
+            if max_frames == 1
+            else sorted({round(i * (len(scenes) - 1) / (max_frames - 1)) for i in range(max_frames)})
+        )
         chosen = [(index + 1, scenes[index]) for index in indices]
     frames: list[StylePreviewFrame] = []
     for index, scene in chosen:
