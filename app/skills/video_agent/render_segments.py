@@ -288,8 +288,11 @@ def update_render_plan(
     if not isinstance(executions, dict):
         raise SegmentArtifactError("Render plan execution state is invalid.")
     run = executions.setdefault(quality, {"status": "pending", "segments": {}})
-    if not isinstance(run, dict) or not isinstance(run.get("segments", {}), dict):
+    if not isinstance(run, dict):
         raise SegmentArtifactError("Render plan quality execution is invalid.")
+    segment_states = run.setdefault("segments", {})
+    if not isinstance(segment_states, dict):
+        raise SegmentArtifactError("Render plan segment execution state is invalid.")
     if status == "running" and segment_index is None:
         run["segments"] = {}
         for stale_key in ("assembled_path", "duration_seconds", "error"):
@@ -297,7 +300,7 @@ def update_render_plan(
     run.update({"status": status, **details})
     if status == "failed":
         failure = str(details.get("error", "render execution failed"))[:2000]
-        for segment_state in run["segments"].values():
+        for segment_state in segment_states.values()
             if isinstance(segment_state, dict) and segment_state.get("status") == "running":
                 segment_state["status"] = "failed"
                 segment_state["error"] = failure
@@ -308,7 +311,7 @@ def update_render_plan(
             raise SegmentArtifactError("Render plan does not contain the requested segment.")
         if segment_status not in {"running", "completed", "reused", "failed"}:
             raise SegmentArtifactError("Render plan segment status is invalid.")
-        run["segments"][str(segment_index)] = {"status": segment_status, **details}
+        segment_states[str(segment_index)] = {"status": segment_status, **details}
 
     temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
