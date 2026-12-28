@@ -86,7 +86,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     project = Path(created["project_path"])
     (project / "look").mkdir()
     (project / "look" / "picture.mp4").write_bytes(b"picture" * 1024)
-    monkeypatch.setattr(engine, "status", lambda: {"checks": {key: True for key in ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch")}})
+    monkeypatch.setattr(engine, "status", lambda: {"checks": {key: True for key in ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch")}})
     calls = []
     render_envs = []
 
