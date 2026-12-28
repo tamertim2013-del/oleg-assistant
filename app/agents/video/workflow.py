@@ -9,6 +9,7 @@ from app.agents.video.duration_policy import build_render_segments
 from app.agents.video.models import VideoProject
 from app.agents.video.planning import ScenarioPlanner, TopicScenarioPlan, create_topic_scenario_plan
 from app.agents.video.production import write_video_project
+from app.agents.video.visual_style import VideoOutputSettings
 
 
 def plan_video_from_topic(theme: str, planner: ScenarioPlanner) -> TopicScenarioPlan:
@@ -25,6 +26,8 @@ def prepare_selected_video(
     fps: int = 30,
     width: int = 1920,
     height: int = 1080,
+    output_settings: VideoOutputSettings | None = None,
+    visual_style_id: str = "cinematic_3d",
 ) -> tuple[VideoProject, dict[str, Path]]:
     """Compile only the user's selected storyboard into a reproducible project.
 
@@ -35,6 +38,12 @@ def prepare_selected_video(
     if not 0 <= option_index < len(plan.options):
         raise IndexError("selected scenario does not exist")
     option = plan.options[option_index]
+    if output_settings is not None:
+        fps = output_settings.fps
+        width = output_settings.width
+        height = output_settings.height
+    if not visual_style_id.strip():
+        raise ValueError("visual_style_id cannot be empty")
     project = VideoProject(
         theme=plan.analysis.theme,
         selected_variant=option.to_storyboard_variant(),
@@ -42,6 +51,7 @@ def prepare_selected_video(
         fps=fps,
         width=width,
         height=height,
+        visual_style_id=visual_style_id,
     )
     files = write_video_project(project, output_dir)
     manifest = build_artifact_manifest(project, files, output_dir)
@@ -49,6 +59,12 @@ def prepare_selected_video(
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     files["manifest"] = manifest_path
     return project, files
+
+
+def _aspect_ratio(width: int, height: int) -> str:
+    from math import gcd
+    divisor = gcd(width, height)
+    return f"{width // divisor}:{height // divisor}"
 
 
 def build_artifact_manifest(
@@ -79,6 +95,8 @@ def build_artifact_manifest(
         "fps": project.fps,
         "width": project.width,
         "height": project.height,
+        "visual_style_id": project.visual_style_id,
+        "aspect_ratio": _aspect_ratio(project.width, project.height),
         "render_segments": [
             {
                 "index": segment.index,
