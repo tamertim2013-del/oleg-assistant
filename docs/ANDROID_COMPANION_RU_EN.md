@@ -35,6 +35,9 @@ POST /v1/messages accepts a conversation ID, a unique request ID and text up to 
 
 ### Security boundaries
 
+All successfully paired devices are trusted clients of the same local Oleg owner. They share the owner's conversation list and can read any existing conversation history; per-device/per-conversation ACLs are not implemented. Revoke a device immediately if it is lost or no longer trusted.
+
+- All successfully paired devices are treated as trusted clients of the same local Oleg owner. They share the owner's conversation list and can read the history of any existing conversation; there is currently no per-device or per-conversation access-control list. Revoke a device immediately if it is lost or no longer trusted.
 - No arbitrary tool invocation endpoint.
 - No filesystem, shell, browser-control or desktop-control endpoint.
 - No mobile endpoint to approve dangerous actions.
