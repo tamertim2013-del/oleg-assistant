@@ -67,7 +67,7 @@ def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path,
         if executable == "node.exe":
             output = "canvas-ok" if "-e" in args else "v26.1.0"
         elif executable == "ffmpeg.exe" and "-encoders" in args:
-            output = " V..... h264_mf Media Foundation H.264 Encoder\\n V..... mpeg4 MPEG-4 part 2"
+            output = " V..... h264_mf Media Foundation H.264 Encoder\n V..... mpeg4 MPEG-4 part 2"
         else:
             output = "runtime version 1.0"
         return SimpleNamespace(returncode=0, stdout=output, stderr="")

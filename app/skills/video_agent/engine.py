@@ -554,8 +554,7 @@ export default k => {
             ):
                 self._video_encoder_cache = encoder
                 return encoder
-        self._video_encoder_cache = "unavailable"
-        return self._video_encoder_cache
+        return "unavailable"
 
     def _probe_runtime_command(
         self, args: list[str], *, cwd: Path, timeout: int = 8,
