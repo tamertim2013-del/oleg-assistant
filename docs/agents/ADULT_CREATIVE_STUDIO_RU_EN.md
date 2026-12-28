@@ -27,7 +27,7 @@ Adult Creative Studio — отдельная производственная з
 - build_blender_scene_script() — детерминированный генератор стартовой студийной сцены;
 - BlenderBackend — обнаружение уже установленного Blender и guarded background render.
 
-Backend не скачивает Blender, не устанавливает зависимости и не запускает неизвестные скрипты. Выходной файл обязан оставаться внутри каталога проекта. Текущий scaffold создаёт студийную сцену с абстрактной формой, постаментом, камерой и источниками света. Это технический smoke-test сцены, а не готовая модель человека и не фотореалистичный персонаж.
+Backend не скачивает Blender, не устанавливает зависимости и не запускает неизвестные скрипты. Выходной файл обязан оставаться внутри каталога проекта. Текущий scaffold создаёт студийную сцену с процедурным полностью одетым персонажем-блокингом, постаментом, камерой и источниками света. Геометрия собрана из базовых примитивов и предназначена для проверки пропорций и кадрирования; это не реалистичная человеческая модель.
 
 ### Следующие локальные движки
 
@@ -52,7 +52,7 @@ Backend не скачивает Blender, не устанавливает зав�
 - Typed models for projects, adult personas, reference source, scenes and output format: added.
 - Metadata validation for adult age, age verification, reference consent and non-explicit scene scope: added.
 - Local Blender executable discovery and guarded still-render runner: added.
-- Deterministic Blender studio-scene scaffold: added.
+- Deterministic Blender studio-scene scaffold: added.\n- Procedural, fully clothed character blockout with configurable height, shoulder/hip proportions and material palette: added and integrated into the scene scaffold.
 - Tests: authored, not executed.
 - Blender runtime, realistic human character creation, rigging, animation, video render, FFmpeg pipeline, UI and provider adapters: not implemented.
 
@@ -76,7 +76,7 @@ The studio is designed not to depend on cloud generators. Its local backend buil
 
 The first Blender/Python layer provides a render request model, deterministic scene-script generation, local executable discovery and a guarded background still-render runner. It does not download Blender, install dependencies or execute arbitrary downloaded scripts. Output paths must remain inside the project directory.
 
-The current scaffold creates a simple studio stage with an abstract form, plinth, camera and lights. It is an initial technical scene scaffold, not a human character model or photorealistic output.
+The current scaffold creates a studio stage with a procedural, fully clothed character blockout, plinth, camera and lights. The character is assembled from primitive geometry for proportion and framing tests; it is not a realistic human model or photorealistic output.
 
 ## Safety and consent
 
@@ -90,4 +90,4 @@ The current scaffold creates a simple studio stage with an abstract form, plinth
 
 ## Current implementation status
 
-Typed project/persona/scene models, age and consent validation, a deterministic Blender studio-scene scaffold, local Blender discovery and a guarded still-render runner are added. Tests are authored but not executed. Blender runtime validation, realistic character creation, rigging, animation, video render, FFmpeg pipeline, UI and provider adapters remain outstanding.
+Typed project/persona/scene models, age and consent validation, a deterministic Blender studio-scene scaffold, a configurable clothed character blockout, local Blender discovery and a guarded still-render runner are added. Tests are authored but not executed. Blender runtime validation, realistic character creation, rigging, animation, video render, FFmpeg pipeline, UI and provider adapters remain outstanding.
