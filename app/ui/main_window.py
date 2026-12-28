@@ -241,6 +241,48 @@ class DeveloperCommandWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class VideoAgentWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, engine, action: str, payload: dict | None = None) -> None:
+        super().__init__()
+        self.engine = engine
+        self.action = action
+        self.payload = payload or {}
+
+    def run(self) -> None:
+        try:
+            if self.action == "status":
+                result = self.engine.status()
+            elif self.action == "create":
+                result = self.engine.create_project(
+                    self.payload["title"],
+                    narration=self.payload.get("narration", ""),
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    target_duration=self.payload.get("duration", 30),
+                )
+                settings = self.engine.configure_output_settings(
+                    result["project_id"],
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    resolution=self.payload.get("resolution", "1080p"),
+                    fps=self.payload.get("fps", 30),
+                    quality_preset=self.payload.get("quality", "high"),
+                )
+                result["output_settings"] = settings.get("output_settings")
+            elif self.action == "render":
+                result = self.engine.render_project(
+                    self.payload["project_id"],
+                    quality=self.payload.get("quality", "draft"),
+                    generate_voice=True,
+                )
+            else:
+                raise ValueError("Неизвестная операция Video Agent.")
+            self.completed.emit(json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class FinanceSheetsSyncWorker(QThread):
     succeeded = Signal(str)
     failed = Signal(str)
@@ -396,6 +438,13 @@ class MainWindow(QMainWindow):
         self.developer_console_output = "Выбери безопасную команду из списка."
         self.developer_console_events: list[dict[str, str]] = []
         self.developer_status = "Выбери папку проекта для начала работы."
+        self.video_agent_worker: VideoAgentWorker | None = None
+        self.video_agent_busy = False
+        self.video_agent_project_id = ""
+        self.video_agent_state: dict = {"status": "idle", "message": "Проверь готовность локального видеоконтура."}
+        self.video_agent_poll_timer = QTimer(self)
+        self.video_agent_poll_timer.setInterval(1500)
+        self.video_agent_poll_timer.timeout.connect(self._poll_video_agent_progress)
 
         # Keep the existing Qt pages as hidden compatibility adapters for the mature
         # business logic. The visible application is now HTML/CSS/JS in Qt WebEngine.
@@ -858,6 +907,115 @@ class MainWindow(QMainWindow):
             self.web_bridge.pageChanged.emit(page_id)
             if page_id == "developer":
                 self._emit_developer_state()
+            elif page_id == "video":
+                self.refresh_video_agent_status()
+
+    def _emit_video_agent_state(self) -> None:
+        payload = {
+            **self.video_agent_state,
+            "busy": self.video_agent_busy,
+            "project_id": self.video_agent_project_id,
+        }
+        self.web_bridge.videoAgentStateChanged.emit(json.dumps(payload, ensure_ascii=False, default=str))
+
+    def _start_video_agent_worker(self, action: str, payload: dict | None = None) -> None:
+        if self.video_agent_busy:
+            self.web_bridge.toastRequested.emit("Video Agent занят", "Дождись завершения текущей операции.")
+            return
+        self.video_agent_busy = True
+        self.video_agent_state = {"status": action, "message": "Операция выполняется в фоновом потоке."}
+        self._emit_video_agent_state()
+        worker = VideoAgentWorker(self.video_agent_engine, action, payload)
+        self.video_agent_worker = worker
+        worker.completed.connect(self._video_agent_worker_completed)
+        worker.failed.connect(self._video_agent_worker_failed)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def refresh_video_agent_status(self) -> None:
+        self._start_video_agent_worker("status")
+
+    def create_video_project_from_ui(
+        self, title: str, narration: str, aspect_ratio: str, duration: str,
+        resolution: str, fps: str, quality: str,
+    ) -> None:
+        try:
+            payload = {
+                "title": str(title or "").strip(),
+                "narration": str(narration or ""),
+                "aspect_ratio": str(aspect_ratio or "9:16"),
+                "duration": int(duration),
+                "resolution": str(resolution or "1080p"),
+                "fps": int(fps),
+                "quality": str(quality or "high"),
+            }
+            if not payload["title"]:
+                raise ValueError("Укажи название видеопроекта.")
+            if payload["duration"] < 5 or payload["duration"] > 3600:
+                raise ValueError("Длительность должна быть от 5 секунд до 60 минут.")
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Проверь параметры проекта", str(exc))
+            return
+        self._start_video_agent_worker("create", payload)
+
+    def render_video_project_from_ui(self, quality: str) -> None:
+        if not self.video_agent_project_id:
+            self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
+            return
+        self.video_agent_poll_timer.start()
+        self._start_video_agent_worker("render", {
+            "project_id": self.video_agent_project_id,
+            "quality": quality if quality in {"draft", "final"} else "draft",
+        })
+
+    def _video_agent_worker_completed(self, raw: str) -> None:
+        self.video_agent_busy = False
+        try:
+            result = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            result = {"success": False, "message": "Video Agent вернул некорректный ответ."}
+        if result.get("project_id"):
+            self.video_agent_project_id = str(result["project_id"])
+        if result.get("checks") is not None:
+            self.video_agent_state = {
+                "status": "ready" if result.get("ready") else "blocked",
+                "message": "Проверка локального видеоконтура завершена.",
+                "runtime": result,
+            }
+        elif self.video_agent_state.get("status") == "create":
+            self.video_agent_state = {"status": "project_created", "message": "Проект создан.", "result": result}
+        else:
+            self.video_agent_state = {
+                "status": "completed", "message": result.get("message", "Операция завершена."),
+                "result": result,
+            }
+        if self.video_agent_state.get("status") != "rendering":
+            self.video_agent_poll_timer.stop()
+        self._emit_video_agent_state()
+
+    def _video_agent_worker_failed(self, error: str) -> None:
+        self.video_agent_busy = False
+        self.video_agent_poll_timer.stop()
+        self.video_agent_state = {"status": "failed", "message": error}
+        self._emit_video_agent_state()
+        self.web_bridge.toastRequested.emit("Ошибка Video Agent", error)
+
+    def _poll_video_agent_progress(self) -> None:
+        if not self.video_agent_project_id:
+            return
+        try:
+            result = self.video_agent_engine.inspect_project(self.video_agent_project_id)
+            self.video_agent_state = {
+                "status": "rendering" if self.video_agent_busy else "project",
+                "message": "Состояние проекта обновлено.",
+                "project": result,
+            }
+            self._emit_video_agent_state()
+        except Exception as exc:
+            self.video_agent_state = {"status": "failed", "message": str(exc)}
+            self._emit_video_agent_state()
+            if not self.video_agent_busy:
+                self.video_agent_poll_timer.stop()
 
     def start_finance_voice_entry(self) -> None:
         self.finance_voice_entry = True
