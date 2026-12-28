@@ -57,7 +57,7 @@ def test_segment_fingerprint_changes_with_timeline_or_render_settings():
     )
     original = build_segment_fingerprint(**common)
     assert build_segment_fingerprint(**common) == original
-    assert build_segment_fingerprint(**{**common, "start_seconds": 300}) != original
+    assert build_segment_fingerprint(**{**common, "start_seconds": 300, "end_seconds": 600}) != original
     assert build_segment_fingerprint(**{**common, "fps": 60}) != original
     assert build_segment_fingerprint(**{**common, "renderer_revision": "new-commit"}) != original
     with pytest.raises(SegmentArtifactError, match="finite"):

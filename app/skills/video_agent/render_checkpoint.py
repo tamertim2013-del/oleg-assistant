@@ -132,12 +132,24 @@ class RenderCheckpointStore:
             state["last_error"] = str(details.get("error", "render stage failed"))[:2000]
             state["finished_at"] = self._now()
         elif stage == RENDER_STAGES[-1] and status == "completed":
-            # A completed output probe must not erase an earlier failed stage
-            # (for example, a requested final render rejected by visual QA).
+            # The output probe is terminal only after every earlier stage has
+            # reached a terminal state. A synthetic or partial journal must not
+            # become "completed" merely because its final stage was marked.
             has_failed_stage = any(
                 item.get("status") == "failed"
                 for item in state["stages"].values()
             )
-            state["status"] = "failed" if has_failed_stage else "completed"
-            state["finished_at"] = self._now()
+            all_stages_completed = all(
+                item.get("status") == "completed"
+                for item in state["stages"].values()
+            )
+            if has_failed_stage:
+                state["status"] = "failed"
+                state["finished_at"] = self._now()
+            elif all_stages_completed:
+                state["status"] = "completed"
+                state["finished_at"] = self._now()
+            else:
+                state["status"] = "running"
+                state.pop("finished_at", None)
         return self._write(state)

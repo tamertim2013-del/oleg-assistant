@@ -190,7 +190,7 @@ def build_style_preview_board(
         indices = (
             [len(scenes) // 2]
             if max_frames == 1
-            else sorted({round(i * (len(scenes) - 1) / (max_frames - 1)) for i in range(max_frames)})
+            else sorted({int(i * (len(scenes) - 1) / (max_frames - 1) + 0.5) for i in range(max_frames)})
         )
         chosen = [(index + 1, scenes[index]) for index in indices]
     frames: list[StylePreviewFrame] = []
@@ -236,3 +236,86 @@ def build_all_style_preview_boards(
     if len({style.style_id for style in styles}) != len(styles):
         raise ValueError("visual style IDs must be unique")
     return tuple(build_style_preview_board(storyboard, style, max_frames=max_frames) for style in styles)
+
+
+@dataclass(frozen=True, slots=True)
+class StylePreviewAsset:
+    """A generated still used to compare a style against the same storyboard beat."""
+
+    style_id: str
+    scene_index: int
+    scene_title: str
+    image_path: Path
+    generation_prompt: str
+
+
+class StyleImageProvider(Protocol):
+    """Minimal image-provider contract; implementations must write to output_path."""
+
+    def generate_image(self, prompt: str, output_path: Path) -> Path | str:
+        ...
+
+
+def generate_style_preview_assets(
+    storyboard: StoryboardVariant,
+    styles: Sequence[VisualStylePreset],
+    provider: StyleImageProvider,
+    output_dir: Path,
+    *,
+    frames_per_style: int = 3,
+) -> tuple[StylePreviewAsset, ...]:
+    """Generate comparable storyboard stills and reject provider path escapes.
+
+    The provider receives a destination controlled by Oleg. Its returned path must
+    resolve to that exact destination and remain inside the managed output folder.
+    """
+    import re
+
+    if not styles:
+        raise ValueError("at least one visual style must be provided")
+    if len({style.style_id for style in styles}) != len(styles):
+        raise ValueError("visual style IDs must be unique")
+    if not 1 <= frames_per_style <= 6:
+        raise ValueError("frames_per_style must be between 1 and 6")
+    for style in styles:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", style.style_id):
+            raise ValueError("visual style ID is not a safe directory name")
+
+    root = Path(output_dir)
+    if root.is_symlink():
+        raise ValueError("style preview output directory must not be a symbolic link")
+    root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve(strict=True)
+
+    assets: list[StylePreviewAsset] = []
+    for board in build_all_style_preview_boards(
+        storyboard, styles, max_frames=frames_per_style
+    ):
+        style_dir = root / board.style.style_id
+        style_dir.mkdir(parents=True, exist_ok=True)
+        if style_dir.is_symlink() or not style_dir.resolve(strict=True).is_relative_to(root):
+            raise ValueError("style preview directory resolves outside output directory")
+
+        for frame in board.frames:
+            destination = style_dir / f"scene-{frame.scene_index:03d}.png"
+            if destination.is_symlink():
+                raise ValueError("style preview destination must not be a symbolic link")
+            returned = provider.generate_image(frame.generation_prompt, destination)
+            returned_path = Path(returned)
+            if returned_path.is_symlink():
+                raise ValueError("style preview provider returned a symbolic link")
+            resolved = returned_path.resolve(strict=False)
+            if not resolved.is_relative_to(root):
+                raise ValueError("style preview provider returned a path outside output directory")
+            if resolved != destination.resolve(strict=False):
+                raise ValueError("style preview provider must write to the requested output path")
+            if not destination.is_file():
+                raise ValueError("style preview provider did not create an image file")
+            assets.append(StylePreviewAsset(
+                style_id=frame.style_id,
+                scene_index=frame.scene_index,
+                scene_title=frame.scene_title,
+                image_path=destination,
+                generation_prompt=frame.generation_prompt,
+            ))
+    return tuple(assets)

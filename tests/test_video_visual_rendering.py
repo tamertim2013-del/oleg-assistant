@@ -38,8 +38,7 @@ def test_every_builtin_visual_style_has_a_distinct_render_treatment() -> None:
     assert len({config["background"] for config in configs}) == len(DEFAULT_VISUAL_STYLES)
     assert len({config["font_family"] for config in configs}) >= 4
     assert {config["style_id"] for config in configs} == {
-        "cinematic_3d", "stylized_3d", "hand_drawn_2d",
-        "photoreal", "isometric", "motion_design", "animated_explainer",
+        style.style_id for style in DEFAULT_VISUAL_STYLES
     }
 
 

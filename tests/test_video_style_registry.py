@@ -10,7 +10,7 @@ from app.agents.video.visual_style import DEFAULT_VISUAL_STYLES
 def manifest(**overrides):
     data = {
         "schema_version": 1,
-        "style_id": "paper_cutout",
+        "style_id": "community_paper_cutout",
         "version": "1.2.0",
         "category": "illustration",
         "tags": ["paper", "2d"],
@@ -109,13 +109,13 @@ def test_install_list_get_and_remove_user_pack(tmp_path):
 
     installed = registry.install_pack(source)
     assert installed.installed is True
-    assert registry.get_pack("paper_cutout", "1.2.0").style.name_en == "Paper cutout"
-    assert any(item.style_id == "paper_cutout" for item in registry.list_packs(category="illustration"))
-    assert (tmp_path / "installed" / "paper_cutout" / "previews" / "cover.png").is_file()
+    assert registry.get_pack("community_paper_cutout", "1.2.0").style.name_en == "Paper cutout"
+    assert any(item.style_id == "community_paper_cutout" for item in registry.list_packs(category="illustration"))
+    assert (tmp_path / "installed" / "community_paper_cutout" / "previews" / "cover.png").is_file()
 
-    registry.remove_pack("paper_cutout")
+    registry.remove_pack("community_paper_cutout")
     with pytest.raises(KeyError):
-        registry.get_pack("paper_cutout")
+        registry.get_pack("community_paper_cutout")
 
 
 def test_registry_rejects_duplicate_ids_and_protects_builtins(tmp_path):

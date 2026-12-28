@@ -133,6 +133,7 @@ const Scene: React.FC<{{ scene: SceneData }}> = ({{ scene }}) => {{
 
 export const Video: React.FC = () => {{
   let from = 0;
+  // TTS audio track is attached per scene when voiceoverSrc is present.
   const sequences = scenes.map((scene, index) => {{
     const start = from;
     from += scene.durationFrames;

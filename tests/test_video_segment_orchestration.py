@@ -120,13 +120,19 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
     output_dir = project / "render_segments"
     if symlink_kind == "artifact":
         output_dir.mkdir()
-        (output_dir / "draft-0001.mp4").symlink_to(outside)
+        try:
+            (output_dir / "draft-0001.mp4").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            pytest.skip("file symlinks are unavailable without Windows symlink privilege")
     else:
         outside_dir = tmp_path / "outside-cache"
         outside_dir.mkdir()
         protected_target = outside_dir / "draft-0001.mp4"
         protected_target.write_bytes(b"preserve this target")
-        output_dir.symlink_to(outside_dir, target_is_directory=True)
+        try:
+            output_dir.symlink_to(outside_dir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            pytest.skip("directory symlinks are unavailable without Windows symlink privilege")
 
     def fake_run(args, timeout=900, env_overrides=None):
         command = [str(value) for value in args]
