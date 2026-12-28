@@ -97,7 +97,7 @@ $codecDeclaration = @'
           ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
           : ["-c:v", "mpeg4", "-q:v", "3"];
 '@
-if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
+if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
     Write-Host "Explainer-video encoder compatibility patch already applied."
 }
 elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
