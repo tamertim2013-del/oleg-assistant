@@ -629,7 +629,12 @@
       card.appendChild(actions);
       ext.appendChild(card);
     });
-    if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный plugin, чтобы привязать существующие инструменты.'));
+    const discoveryErrors = state.extension_discovery_errors || [];
+    if (discoveryErrors.length) {
+      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\n'),
+        'Проверка manifest и каталогов', discoveryErrors.length + ' предупреждений', 'warning'));
+    }
+    if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный skill или plugin, чтобы привязать существующие инструменты.'));
   }
 
   function installExtensionFromPrompt(kind, existing = null) {
