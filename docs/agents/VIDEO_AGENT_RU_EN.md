@@ -99,3 +99,14 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Automated checks validate media metadata, duration, audio/subtitle presence and basic frame integrity.
 - Project and render recovery survive app restart.
 - Tests and real Windows acceptance are reported separately.
+
+
+## Implementation log — 2026-12-28
+
+**Implemented in source (not yet executed):**
+- Added typed SceneSpec, StoryboardVariant and VideoProject models with input bounds.
+- Added a ScenarioPlanner provider contract, topic-only entry point and validation that requires at least three options with distinct creative directions.
+- Added scene-timed SRT generation, narration script export and deterministic Remotion TSX generation.
+- Added Remotion Root.tsx, index.ts and package.json scaffold output for the generated project.
+
+**Not implemented/verified yet:** the live LLM topic analyzer/scenario provider, persistent UI selection flow, real TTS synthesis, audio/subtitle alignment against generated speech, asset generation, MP4 render execution and media quality gate. The TSX generator currently produces a first text-led motion-graphics scaffold; it is not a finished production renderer. Tests are authored but not executed; no Windows acceptance or CI success is claimed.
