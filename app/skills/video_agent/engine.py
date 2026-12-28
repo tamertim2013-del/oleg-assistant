@@ -456,6 +456,14 @@ export default k => {
         update_render_plan(
             project / "render_plan.json", quality, "running",
             segment_count=len(segments), rendered_segments=0, reused_segments=0,
+            planned_segments=[
+                {
+                    "index": item.index, "start_seconds": item.start_seconds,
+                    "end_seconds": item.end_seconds, "duration_seconds": item.duration_seconds,
+                    "status": "pending",
+                }
+                for item in segments
+            ],
         )
         output_dir = project / "render_segments"
         if output_dir.is_symlink():
