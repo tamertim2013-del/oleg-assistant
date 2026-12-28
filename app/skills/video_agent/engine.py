@@ -140,6 +140,32 @@ def _validate_subtitle_artifact(srt_path: Path, words_metadata: dict[str, Any], 
     if actual_words != expected_words:
         raise VideoEngineError("Текст SRT не совпадает с актуальным порядком слов из words.json.")
 
+
+def _validate_final_audio_stream(
+    audio_stream: dict[str, Any], expected_duration: float, *, minimum_duration: float = 0.0,
+) -> float:
+    """Validate ffprobe's final MP4 audio stream and its coverage of the timeline."""
+    if not isinstance(audio_stream, dict):
+        raise VideoEngineError("В итоговом MP4 отсутствует корректная аудиодорожка.")
+    codec = audio_stream.get("codec_name")
+    try:
+        duration = float(audio_stream.get("duration") or 0)
+        sample_rate = int(audio_stream.get("sample_rate") or 0)
+        channels = int(audio_stream.get("channels") or 0)
+    except (TypeError, ValueError, OverflowError):
+        duration, sample_rate, channels = 0.0, 0, 0
+    tolerance = max(0.1, 1.0 / 30.0 + 0.02)
+    if (not isinstance(codec, str) or not codec.strip()
+        or not math.isfinite(duration) or duration <= 0
+        or sample_rate <= 0 or channels <= 0
+        or not math.isfinite(expected_duration) or expected_duration <= 0
+        or duration > expected_duration + tolerance
+        or duration + tolerance < minimum_duration):
+        raise VideoEngineError(
+            "Аудиодорожка MP4 имеет некорректный кодек/параметры или не покрывает ожидаемую длительность."
+        )
+    return duration
+
 def _score_has_sound_cues(score: dict[str, Any]) -> bool:
     cues = score.get("cues")
     return isinstance(cues, list) and any(
@@ -643,7 +669,7 @@ export default k => {
                     raise SegmentArtifactError("Segment MP4 is missing or too small.")
                 probe = self._run([
                     str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels",
                     "-of", "json", str(video_path),
                 ], timeout=30)
                 if probe["returncode"] != 0:
@@ -1018,6 +1044,12 @@ export default k => {
         if audio_requested and not audio_stream:
             checkpoint.mark("output_probe", "failed", error="The project requested audio but ffprobe found no audio stream.")
             raise VideoEngineError("Проект запрашивал звук, но в итоговом MP4 отсутствует аудиодорожка.")
+        if audio_requested:
+            try:
+                _validate_final_audio_stream(audio_stream, expected_duration)
+            except VideoEngineError as exc:
+                checkpoint.mark("output_probe", "failed", error=str(exc))
+                raise
 
         if has_narration and generate_voice:
             voice_path = project / "audio" / "voice.wav"
@@ -1031,6 +1063,11 @@ export default k => {
                 raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или запрошенные SRT-субтитры.")
             try:
                 words_metadata = _validate_narration_artifacts(voice_path, words_path)
+            except VideoEngineError as exc:
+                checkpoint.mark("output_probe", "failed", error=str(exc))
+                raise
+            try:
+                _validate_final_audio_stream(audio_stream, expected_duration, minimum_duration=float(words_metadata["duration"]))
             except VideoEngineError as exc:
                 checkpoint.mark("output_probe", "failed", error=str(exc))
                 raise
