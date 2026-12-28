@@ -98,3 +98,13 @@ The user sends a **product photo** as the minimum input. Oleg analyzes only visi
 - No unsupported specs, discounts, ratings, certifications or claims are invented.
 - PNG/JPG export passes size, safe-zone, legibility and clipping checks.
 - Connected Figma receives an editable layered frame; local rendering is the fallback.
+
+
+## Implementation log — 2026-12-28
+
+**Implemented in source (not yet executed):**
+- Added ProductCardSpec and a layered SVG composition template that can be imported into Figma.
+- Added local PNG rasterization through the application's PySide6/QtSvg runtime.
+- Added input validation for title, palette, dimensions and benefit count; user-provided text is XML-escaped. The source photo must be present beside the generated SVG under its original basename.
+
+**Not implemented/verified yet:** automated vision analysis from a photo-only request, product-fact confidence/provenance, automatic copy/layout selection, Figma API document/frame/layer creation, PNG export verification and marketplace-specific quality gates. The current renderer needs a prepared ProductCardSpec; it does not yet infer product details from the photo. Tests are authored but not executed; no Windows acceptance or CI success is claimed.
