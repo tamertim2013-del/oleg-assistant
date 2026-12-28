@@ -350,3 +350,25 @@ def test_completion_wins_lock_before_late_cancel_request(tmp_path):
         dispatcher._futures.pop(task_id, None)
         dispatcher._cancel_events.pop(task_id, None)
     dispatcher.stop()
+
+
+
+def test_dispatcher_boundary_error_preserves_completed_checkpoint_for_safe_resume(tmp_path, monkeypatch):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Ошибка после сохранения результата")
+    original_emit = orchestrator._emit
+
+    def fail_after_checkpoint(event_type, current_task_id, payload, priority="normal"):
+        if event_type == "agent_plan.step_completed":
+            raise RuntimeError("event transport unavailable after checkpoint")
+        return original_emit(event_type, current_task_id, payload, priority)
+
+    monkeypatch.setattr(orchestrator, "_emit", fail_after_checkpoint)
+    result = orchestrator.dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "interrupted"
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "completed"
+    assert len(tools.calls) == 1
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
