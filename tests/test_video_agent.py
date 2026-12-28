@@ -76,7 +76,7 @@ def test_new_tool_security_policies_are_explicit():
 
 def test_video_render_without_narration_allows_video_only_output(tmp_path, monkeypatch):
     engine = make_engine(tmp_path)
-    created = engine.create_project("Silent render", narration="", target_duration=3)
+    created = engine.create_project("Silent render", narration="", target_duration=5)
     project = Path(created["project_path"])
     (project / "look").mkdir()
     (project / "look" / "picture.mp4").write_bytes(b"picture" * 1024)
@@ -94,7 +94,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
             Path(command[-1]).write_bytes(b"poster")
         if any(part.endswith("ffprobe.exe") for part in command):
             return {"returncode": 0, "output": json.dumps({
-                "format": {"duration": "3.0", "size": "5120"},
+                "format": {"duration": "5.0", "size": "5120"},
                 "streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
             })}
         return {"returncode": 0, "output": ""}
@@ -229,3 +229,27 @@ def test_primary_project_scaffold_encodes_extended_aspect_ratios_as_pixel_dimens
     created = engine.create_project("Wide social", narration="", aspect_ratio="3:2", target_duration=5)
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
     assert score["size"] == [1620, 1080]
+
+
+
+def test_video_project_supports_five_seconds_through_sixty_minutes(tmp_path):
+    engine = make_engine(tmp_path)
+    short = engine.create_project("Five seconds", narration="", target_duration=5)
+    short_plan = json.loads((Path(short["project_path"]) / "render_plan.json").read_text(encoding="utf-8"))
+    assert short_plan["duration_seconds"] == 5
+    assert len(short_plan["segments"]) == 1
+    assert short_plan["execution_status"] == "planned_not_rendered"
+
+    long = engine.create_project("One hour", narration="", target_duration=3600)
+    long_plan = json.loads((Path(long["project_path"]) / "render_plan.json").read_text(encoding="utf-8"))
+    assert long_plan["duration_seconds"] == 3600
+    assert len(long_plan["segments"]) == 12
+    assert long_plan["segments"][-1]["end_seconds"] == 3600
+    assert all(segment["status"] == "pending" for segment in long_plan["segments"])
+
+
+@pytest.mark.parametrize("duration", [4, 3601, 0, -1, True, 5.5])
+def test_video_project_rejects_duration_outside_supported_integer_range(tmp_path, duration):
+    engine = make_engine(tmp_path)
+    with pytest.raises(VideoEngineError):
+        engine.create_project("Invalid duration", narration="", target_duration=duration)
