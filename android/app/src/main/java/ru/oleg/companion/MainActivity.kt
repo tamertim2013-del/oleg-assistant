@@ -35,6 +35,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
@@ -93,6 +94,10 @@ private fun OlegCompanionApp() {
         ssl.init(null, arrayOf<TrustManager>(trustManager), java.security.SecureRandom())
         return OkHttpClient.Builder()
             .sslSocketFactory(ssl.socketFactory, trustManager)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(210, TimeUnit.SECONDS)
+            .callTimeout(220, TimeUnit.SECONDS)
             .build()
     }
 
