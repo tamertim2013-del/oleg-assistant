@@ -615,12 +615,14 @@
       const toggle = el('button', 'mini-action', item.enabled ? 'Отключить' : 'Включить');
       toggle.addEventListener('click', () => state.bridge?.setExtensionEnabled(item.name, !item.enabled));
       actions.appendChild(toggle);
-      if (item.kind === 'plugin' && item.origin !== 'builtin') {
+      if (item.origin !== 'builtin') {
         const update = el('button', 'mini-action', 'Обновить');
-        update.addEventListener('click', () => installPluginFromPrompt(item));
+        update.addEventListener('click', () => installExtensionFromPrompt(item.kind, item));
         const remove = el('button', 'mini-action danger', 'Удалить');
         remove.addEventListener('click', () => {
-          if (confirm('Удалить декларативный plugin «' + item.name + '»?')) state.bridge?.uninstallPlugin(item.name);
+          if (!confirm('Удалить пользовательское расширение «' + item.name + '»?')) return;
+          if (item.kind === 'plugin') state.bridge?.uninstallPlugin(item.name);
+          else state.bridge?.uninstallSkill(item.name);
         });
         actions.append(update, remove);
       }
@@ -631,12 +633,16 @@
     if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный plugin, чтобы привязать существующие инструменты.'));
   }
 
-  function installPluginFromPrompt(existing = null) {
-    const name = (prompt('Уникальный ID plugin (латиница):', existing?.name || '') || '').trim().toLowerCase();
+  function installExtensionFromPrompt(kind, existing = null) {
+    const label = kind === 'plugin' ? 'plugin' : 'skill';
+    const name = (prompt('Уникальный ID ' + label + ' (латиница):', existing?.name || '') || '').trim().toLowerCase();
     if (!name) return;
-    const provider = (prompt('Провайдер или система:', existing?.provider || '') || '').trim();
-    if (!provider) return;
-    const description = (prompt('Что делает plugin:', existing?.description || '') || '').trim();
+    let provider = '';
+    if (kind === 'plugin') {
+      provider = (prompt('Провайдер или система:', existing?.provider || '') || '').trim();
+      if (!provider) return;
+    }
+    const description = (prompt('Что делает ' + label + ':', existing?.description || '') || '').trim();
     if (!description) return;
     const version = (prompt('Версия:', existing?.version || '1.0.0') || '').trim();
     if (!version) return;
@@ -644,12 +650,17 @@
     const available = choices.join(', ');
     const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ') || available) || '').trim();
     const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
-    const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
+    const permissionsRaw = (prompt('Запрашиваемые capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
     const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
-    const manifest = { kind: 'plugin', name, version, description, provider,
-      entrypoint: 'declarative', tools, permissions, enabled: false };
-    if (existing) state.bridge?.updatePlugin(existing.name, JSON.stringify(manifest));
-    else state.bridge?.installPlugin(JSON.stringify(manifest));
+    const manifest = { kind, name, version, description, entrypoint: 'declarative', tools, permissions, enabled: false };
+    if (kind === 'plugin') manifest.provider = provider;
+    if (existing) {
+      if (kind === 'plugin') state.bridge?.updatePlugin(existing.name, JSON.stringify(manifest));
+      else state.bridge?.updateSkill(existing.name, JSON.stringify(manifest));
+    } else {
+      if (kind === 'plugin') state.bridge?.installPlugin(JSON.stringify(manifest));
+      else state.bridge?.installSkill(JSON.stringify(manifest));
+    }
   }
   function catalogCard(item, kind) {
     const card = makeDataCard(item.title, item.description, kind === 'tools' ? 'Пользовательский инструмент' : 'Запись каталога расширений', 'Настраиваемый');
@@ -1412,8 +1423,9 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
-    $('createExtensionBtn')?.addEventListener('click', installPluginFromPrompt);
-    $('installPluginBtn')?.addEventListener('click', installPluginFromPrompt);
+    $('createExtensionBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
+    $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
+    $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
     $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
     $('developerChooseBtn')?.addEventListener('click', () => state.bridge?.chooseDeveloperWorkspace());
     $('developerRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshDeveloperWorkspace());
