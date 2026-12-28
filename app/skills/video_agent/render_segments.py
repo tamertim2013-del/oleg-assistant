@@ -109,6 +109,10 @@ def validate_segment_probe(
     audio_expected: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless ffprobe confirms the segment's expected media properties."""
+    if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
+        raise SegmentArtifactError("Expected FPS must be a positive integer.")
+    if not (duration_seconds > 0) or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in (width, height)):
+        raise SegmentArtifactError("Expected duration and dimensions must be positive.")
     if not isinstance(probe, dict):
         raise SegmentArtifactError("ffprobe result must be an object.")
     fmt = probe.get("format")
