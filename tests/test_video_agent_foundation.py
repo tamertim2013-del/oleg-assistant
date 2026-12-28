@@ -39,9 +39,11 @@ def test_remotion_source_serializes_storyboard_as_data_not_executable_input():
 
 def test_video_project_writes_source_subtitles_and_voiceover_script(tmp_path: Path):
     files = write_video_project(sample_project(), tmp_path / "project")
-    assert set(files) == {"project", "source", "subtitles", "voiceover_script"}
+    assert set(files) == {"project", "source", "root", "entry", "package", "subtitles", "voiceover_script"}
     assert all(path.exists() for path in files.values())
     assert "Строительство меняется." in files["voiceover_script"].read_text(encoding="utf-8")
+    assert "registerRoot(Root)" in files["entry"].read_text(encoding="utf-8")
+    assert "remotion render" in files["package"].read_text(encoding="utf-8")
 
 
 def test_scene_rejects_empty_narration_and_invalid_transition():
