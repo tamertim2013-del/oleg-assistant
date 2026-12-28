@@ -30,7 +30,7 @@ def storyboard():
         (AspectRatio.PORTRAIT, Resolution.FULL_HD, (1080, 1920)),
         (AspectRatio.SQUARE, Resolution.FULL_HD, (1080, 1080)),
         (AspectRatio.LANDSCAPE, Resolution.UHD_4K, (3840, 2160)),
-        (AspectRatio.PORTRAIT, Resolution.HD, (405, 720)),
+        (AspectRatio.PORTRAIT, Resolution.HD, (720, 1280)),
     ],
 )
 def test_output_settings_resolve_dimensions(ratio, resolution, expected):
