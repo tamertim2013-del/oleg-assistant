@@ -585,6 +585,14 @@ export default k => {
                 checkpoint.mark("voice", "failed", error=voice["output"][-2000:])
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
         checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
+        expected_duration = float(score.get("duration") or 0)
+        if expected_duration <= 0:
+            words_path = project / "audio" / "words.json"
+            if words_path.is_file():
+                words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
+                expected_duration = float(words_metadata.get("duration") or 0)
+        if expected_duration <= 0:
+            raise VideoEngineError("Не удалось определить длительность проекта после подготовки озвучки.")
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
 
@@ -687,10 +695,14 @@ export default k => {
         video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
-        if not video_stream or not float(fmt.get("duration") or 0) > 0:
+        actual_duration = float(fmt.get("duration") or 0)
+        if not video_stream or not actual_duration > 0:
             checkpoint.mark("output_probe", "failed", error="ffprobe did not report a video stream and positive duration.")
             raise VideoEngineError("ffprobe не подтвердил видеопоток или длительность MP4.")
-        checkpoint.mark("output_probe", "completed", duration_seconds=float(fmt.get("duration") or 0),
+        if abs(actual_duration - expected_duration) > max(0.1, 1.0 / int(score.get("fps", 30)) + 0.02):
+            checkpoint.mark("output_probe", "failed", error=f"Output duration {actual_duration:.3f}s does not match project timeline {expected_duration:.3f}s.")
+            raise VideoEngineError("Длительность итогового MP4 не совпадает с таймлайном проекта.")
+        checkpoint.mark("output_probe", "completed", duration_seconds=actual_duration,
                         file_size_bytes=int(fmt.get("size") or video_path.stat().st_size),
                         video_codec=video_stream.get("codec_name"), audio=bool(audio_stream))
         return {
