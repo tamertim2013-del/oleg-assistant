@@ -527,7 +527,7 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - **EN:** Closed the race between the final cancellation check and committing a task as completed. The dispatcher now serializes finalization and cancellation through one lock: if cancellation wins the lock, completion is blocked; if completion commits first, a later request returns not_cancellable. The orchestrator preserves an already-finished step as completed while marking the plan cancelled when cancellation wins at the finalization boundary.
 - Added a deterministic regression test that injects cancellation exactly at the completion gate. Code and test are committed to PR #28; tests remain authored, not executed.
 
-- **RU/EN:** Добавлен детерминированный тест конкуренции: финализация получает dispatcher lock первой, после чего поздняя отмена обязана вернуть not_cancellable; дополнительно проверяется, что cancellation event не выставлен и завершённая задача остаётся completed. Статический inventory dispatcher tests: 14 функций; тесты не запускались.
+- **RU/EN:** Добавлен детерминированный тест конкуренции: финализация получает dispatcher lock первой, после чего поздняя отмена обязана вернуть not_cancellable; дополнительно проверяется, что cancellation event не выставлен и завершённая задача остаётся completed. Статический inventory dispatcher tests: 16 функций; тесты не запускались.
 
 
 ### Dispatcher boundary exception recovery / Восстановление после ошибки на границе Dispatcher
@@ -542,3 +542,9 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 Утверждён рабочий подход: короткие вертикальные срезы вокруг единого Core execution path; сначала надёжность C2a и единый C2 Gateway, затем минимальный Windows end-to-end сценарий, затем внешние интеграции по одной. Новые большие возможности, не критичные для Windows MVP (расширенный Android, полноценные Figma/Photoshop agents, продвинутый Video Agent и широкая матрица интеграций), не должны блокировать MVP и переносятся в post-MVP backlog. Подробный план, фазы, exit gates и правила параллельной работы: `docs/DEVELOPMENT_ACCELERATION_PLAN_RU_EN.md`.
 
 The delivery strategy is now organized around short vertical slices and one Core execution path: stabilize C2a, implement the unified C2 Gateway, deliver a minimal Windows end-to-end scenario, then add external integrations one at a time. Advanced Android, full Figma/Photoshop agents, advanced Video Agent, and broad integration coverage must not block Windows MVP and are deferred to the post-MVP backlog. Detailed phases, exit gates, and parallel-work rules: `docs/DEVELOPMENT_ACCELERATION_PLAN_RU_EN.md`.
+
+
+### Последнее уточнение аудита C2a / Latest C2a audit update
+
+- **RU:** Устранён порядок блокировок Dispatcher → Orchestrator: восстановление контрольных точек теперь выполняется вне `AgentTaskDispatcher._lock`, события восстановления публикуются после освобождения блокировки, а повторная постановка одной задачи при активном Future блокируется. Добавлен тест на порядок блокировок. Статический inventory PR #28: 52 ToolRegistry + 17 Orchestrator + 16 Dispatcher = 85 тестовых функций; тесты написаны, но не запускались.
+- **EN:** Removed the Dispatcher → Orchestrator lock-order inversion: checkpoint recovery now runs outside `AgentTaskDispatcher._lock`, recovery events publish after releasing the lock, and duplicate scheduling is guarded while a task Future is active. Added a lock-order regression test. PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 16 Dispatcher = 85 test functions; authored, not executed.
