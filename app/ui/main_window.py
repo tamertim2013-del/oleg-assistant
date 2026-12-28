@@ -1469,6 +1469,10 @@ class MainWindow(QMainWindow):
             "custom_tools": self._get_catalog("custom_tools"),
             "custom_extensions": self._get_catalog("custom_extensions"),
             "extensions": self.tool_registry.skill_registry.list_extensions()["extensions"],
+            "available_plugin_tools": [
+                item["function"]["name"] for item in self.tool_registry.definitions()
+                if self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
+            ],
         }
         return json.dumps(state, ensure_ascii=False, default=str)
 
