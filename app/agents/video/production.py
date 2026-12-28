@@ -102,6 +102,20 @@ const Scene: React.FC<{{ scene: SceneData }}> = ({{ scene }}) => {{
     <AbsoluteFill style={{{{ background: visualStyle.texture }}}} />
     {{visualStyle.style_id === "isometric" ? <AbsoluteFill style={{{{ opacity: 0.55, background: "repeating-linear-gradient(30deg,transparent 0px,transparent 42px,rgba(101,214,194,.10) 43px,transparent 45px)" }}}} /> : null}}
     {{visualStyle.style_id === "motion_design" ? <div style={{{{ position: "absolute", top: visualStyle.safeMargin * .6, right: visualStyle.safeMargin, width: visualStyle.shortEdge * .22, height: visualStyle.shortEdge * .22, border: "2px solid " + visualStyle.secondary, transform: "rotate(45deg)", opacity: .5 }}}} /> : null}}
+    {{visualStyle.style_id === "animated_explainer" ? <div style={{{{ position: "absolute", inset: visualStyle.safeMargin * .55, pointerEvents: "none", opacity: .96 }}}}>
+      <div style={{{{ position: "absolute", right: 0, top: "17%", width: visualStyle.shortEdge * .23, height: visualStyle.shortEdge * .13, border: "2px solid " + visualStyle.secondary, borderRadius: 12, background: "rgba(255,255,255,.82)", boxShadow: "5px 5px 0 rgba(13,52,66,.10)" }}}}>
+        <div style={{{{ position: "absolute", left: "18%", right: "18%", top: "32%", height: 3, background: visualStyle.accent, boxShadow: "0 12px 0 " + visualStyle.secondary }}}} />
+        <div style={{{{ position: "absolute", left: "50%", top: -visualStyle.shortEdge * .055, width: 3, height: visualStyle.shortEdge * .055, background: visualStyle.secondary }}}} />
+      </div>
+      <div style={{{{ position: "absolute", left: 0, bottom: "8%", width: visualStyle.shortEdge * .12, height: visualStyle.shortEdge * .105, background: visualStyle.accent, border: "3px solid " + visualStyle.secondary, borderRadius: "18% 18% 8% 8%", boxShadow: "4px 5px 0 rgba(13,52,66,.16)" }}}}>
+        <div style={{{{ position: "absolute", top: "32%", left: "23%", width: 5, height: 5, borderRadius: "50%", background: "#fff8ec", boxShadow: "14px 0 0 #fff8ec" }}}} />
+      </div>
+      <div style={{{{ position: "absolute", right: 0, bottom: "8%", display: "flex", flexDirection: "column", gap: 8, width: visualStyle.shortEdge * .2 }}}}>
+        <div style={{{{ padding: "7px 10px", borderRadius: 8, background: "#0d3442", color: "#fff8ec", fontSize: visualStyle.bodyFontSize * .65, fontWeight: 800, textAlign: "center" }}}}>АНАЛИЗ</div>
+        <div style={{{{ height: 2, width: "55%", background: visualStyle.accent, alignSelf: "center" }}}} />
+        <div style={{{{ padding: "7px 10px", borderRadius: 8, background: "#e7f2ed", border: "1px solid #0d3442", color: "#0d3442", fontSize: visualStyle.bodyFontSize * .65, fontWeight: 800, textAlign: "center" }}}}>РЕШЕНИЕ</div>
+      </div>
+    </div> : null}}
     <AbsoluteFill style={{{{ justifyContent: justify, padding: visualStyle.safeMargin, transform: "translateX(" + translateX + "px) scale(" + scale + ")", boxSizing: "border-box" }}}}>
       <div style={{{{ display: "flex", flexDirection: "column", alignItems: centered ? "center" : "flex-start", textAlign, maxWidth: "100%", gap: visualStyle.verticalLayout ? 18 : 22 }}}}>
         <div style={{{{ color: accent, fontSize: visualStyle.bodyFontSize * .82, fontWeight: 800, letterSpacing: visualStyle.style_id === "motion_design" ? 7 : 4, textTransform: visualStyle.eyebrow_transform as any, marginBottom: 4 }}}}>{{scene.shotType || scene.title}}</div>
