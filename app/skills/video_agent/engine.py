@@ -212,7 +212,7 @@ export default k => {
         (project / "film.mjs").write_text(starter, encoding="utf-8")
         (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
         (project / "PROJECT.md").write_text(
-            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `render_plan.json`: planned five-minute segments; execution is not yet connected.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
             encoding="utf-8",
         )
         return {
