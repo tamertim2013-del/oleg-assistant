@@ -43,3 +43,23 @@ def test_runtime_installs_reads_and_removes_style_pack(tmp_path):
     assert installed["style"]["style_id"] == "runtime_test_style"
     assert engine.get_style("runtime_test_style", "1.0.0")["prompt_suffix"] == "test prompt"
     assert engine.remove_style_pack("runtime_test_style")["removed"] is True
+
+
+def test_runtime_applies_selected_style_pack_to_new_project(tmp_path):
+    engine = VideoAgentEngine(
+        install_root=tmp_path / "install",
+        workspace_dir=tmp_path / "workspace",
+        data_dir=tmp_path / "data",
+    )
+    result = engine.create_project(
+        "Style selection smoke",
+        style_id="paper_cutout",
+        style_version="1.0.0",
+        target_duration=8,
+    )
+    assert result["selected_style"]["style_id"] == "paper_cutout"
+    project_doc = (tmp_path / "workspace" / "videos" / result["project_id"] / "PROJECT.md")
+    text = project_doc.read_text(encoding="utf-8")
+    assert "Selected style pack" in text
+    assert "paper_cutout" in text
+    assert "layered paper" in text
