@@ -1468,6 +1468,7 @@ class MainWindow(QMainWindow):
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
             "custom_extensions": self._get_catalog("custom_extensions"),
+            "extensions": self.tool_registry.skill_registry.list_extensions()["extensions"],
         }
         return json.dumps(state, ensure_ascii=False, default=str)
 
@@ -1570,6 +1571,45 @@ class MainWindow(QMainWindow):
             return
         entries = [item for item in self._get_catalog(key) if item.get("id") != item_id]
         self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
+        self._refresh_workspace_data()
+
+    def install_plugin_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = json.loads(manifest_json)
+            result = self.tool_registry.skill_registry.install_plugin(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
+        try:
+            result = self.tool_registry.skill_registry.set_enabled(name, enabled)
+            self.web_bridge.toastRequested.emit(
+                "Расширение включено" if enabled else "Расширение отключено",
+                result["name"],
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить состояние", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_plugin_from_ui(self, name: str) -> None:
+        try:
+            result = self.tool_registry.skill_registry.uninstall_plugin(name)
+            if not result.get("removed"):
+                raise ValueError("Plugin остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Plugin удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def refresh_extensions_from_ui(self) -> None:
+        self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
     def _refresh_workspace_data(self) -> None:
