@@ -1,10 +1,11 @@
 from pathlib import Path
 import json
+import wave
 import pytest
 
 from app.core.security import SecurityManager
 from app.skills.video_agent.engine import (
-    VideoEngine, VideoEngineError, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
+    VideoEngine, VideoEngineError, _clear_stale_subtitle_artifact, _validate_narration_artifacts, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
 )
 from app.skills.video_agent.voice_pipeline import _norm
 
@@ -372,3 +373,71 @@ def test_captions_are_enabled_by_default_and_explicitly_optional():
     assert _score_captions_enabled({}) is True
     assert _score_captions_enabled({"captions": {"chars": 24, "most": 5}}) is True
     assert _score_captions_enabled({"captions": False}) is False
+
+
+
+def _write_test_narration_artifacts(tmp_path: Path, *, words=None, duration: float = 1.0):
+    voice = tmp_path / "voice.wav"
+    with wave.open(str(voice), "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(22050)
+        writer.writeframes(b"\\x00\\x00" * 22050)
+    metadata = {
+        "duration": duration,
+        "words": words if words is not None else [{"w": "Привет", "line": 0, "start": 0.1, "end": 0.5}],
+    }
+    words_path = tmp_path / "words.json"
+    words_path.write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
+    return voice, words_path
+
+
+def test_narration_artifact_validation_checks_wav_and_word_timeline(tmp_path):
+    voice, words = _write_test_narration_artifacts(tmp_path)
+    metadata = _validate_narration_artifacts(voice, words)
+    assert metadata["words"][0]["end"] == 0.5
+
+
+def test_narration_artifact_validation_rejects_non_wav_file(tmp_path):
+    voice, words = _write_test_narration_artifacts(tmp_path)
+    voice.write_bytes(b"not a wav")
+    with pytest.raises(VideoEngineError, match="не является корректным WAV"):
+        _validate_narration_artifacts(voice, words)
+
+
+def test_narration_artifact_validation_rejects_word_timestamp_outside_wav(tmp_path):
+    voice, words = _write_test_narration_artifacts(
+        tmp_path, words=[{"w": "Поздно", "line": 0, "start": 0.8, "end": 1.2}],
+    )
+    with pytest.raises(VideoEngineError, match="выходят за границы WAV"):
+        _validate_narration_artifacts(voice, words)
+
+
+def test_narration_artifact_validation_rejects_duration_mismatch(tmp_path):
+    voice, words = _write_test_narration_artifacts(tmp_path, duration=2.0)
+    with pytest.raises(VideoEngineError, match="Длительность WAV не совпадает"):
+        _validate_narration_artifacts(voice, words)
+
+
+def test_stale_subtitle_is_removed_when_captions_are_disabled(tmp_path):
+    project = tmp_path / "silent-project"
+    project.mkdir()
+    subtitle = project / "silent-project.srt"
+    subtitle.write_text("1\\n00:00:00,000 --> 00:00:01,000\\nStale caption\\n", encoding="utf-8")
+    _clear_stale_subtitle_artifact(project)
+    assert not subtitle.exists()
+
+
+def test_stale_subtitle_symlink_fails_closed(tmp_path):
+    project = tmp_path / "silent-project"
+    project.mkdir()
+    outside = tmp_path / "outside.srt"
+    outside.write_text("keep", encoding="utf-8")
+    subtitle = project / "silent-project.srt"
+    try:
+        subtitle.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("file symlinks are unavailable on this platform")
+    with pytest.raises(VideoEngineError, match="не может быть символической ссылкой"):
+        _clear_stale_subtitle_artifact(project)
+    assert outside.read_text(encoding="utf-8") == "keep"
