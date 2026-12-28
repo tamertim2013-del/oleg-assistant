@@ -896,6 +896,7 @@ class Database:
         except (TypeError, ValueError) as exc:
             raise ValueError("Payload должен быть JSON-совместимым.") from exc
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
             if not row:
                 raise ValueError("Задача не найдена.")
@@ -919,6 +920,7 @@ class Database:
         except (TypeError, ValueError) as exc:
             raise ValueError("Payload должен быть JSON-совместимым.") from exc
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
@@ -1041,6 +1043,7 @@ class Database:
         note = "Приложение было закрыто во время выполнения; проверьте внешние эффекты перед возобновлением."
         recovered: list[str] = []
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT id,payload_json FROM agent_tasks WHERE status='running'"
             ).fetchall()
@@ -1068,6 +1071,7 @@ class Database:
         """Return pending recovery notices, repairing legacy rows without persisted event IDs."""
         pending: list[str] = []
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
             ).fetchall()
@@ -1095,6 +1099,7 @@ class Database:
     def mark_agent_task_recovery_event_delivered(self, task_id: str, event_id: str) -> bool:
         """Mark a recovery notification delivered only if its persisted event ID still matches."""
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
@@ -1117,6 +1122,7 @@ class Database:
     def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
         """Снимает блокировку только после явной сверки возможных внешних эффектов."""
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
