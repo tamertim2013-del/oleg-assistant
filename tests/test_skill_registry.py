@@ -88,6 +88,33 @@ def test_skill_registry_rejects_duplicate_tool_ownership(tmp_path):
     assert registry.list_skills()["count"] < 2
 
 
+def test_user_manifests_must_be_declarative_and_enabled_must_be_boolean(tmp_path):
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    user_skills = tmp_path / "user_skills"
+    user_skill = user_skills / "unsafe_skill"
+    user_skill.mkdir(parents=True)
+    (user_skill / "manifest.json").write_text(
+        json.dumps(manifest("unsafe_skill", entrypoint="app.skills.unsafe.Engine")),
+        encoding="utf-8",
+    )
+    registry = SkillRegistry(
+        builtin, Settings(), plugins_dir=tmp_path / "plugins",
+        user_skills_dir=user_skills,
+    )
+    assert registry.list_skills()["count"] == 0
+    assert any("declarative entrypoint" in error for error in registry.list_extensions()["discovery_errors"])
+
+    safe_skill = builtin / "bad_enabled"
+    safe_skill.mkdir()
+    (safe_skill / "manifest.json").write_text(
+        json.dumps(manifest("bad_enabled", enabled="true")), encoding="utf-8"
+    )
+    registry.refresh()
+    assert registry.list_skills()["count"] == 0
+    assert any("enabled должно быть boolean" in error for error in registry.list_extensions()["discovery_errors"])
+
+
 def test_user_skill_install_update_and_uninstall_lifecycle(tmp_path):
     builtin_skills = tmp_path / "builtin_skills"
     builtin_skills.mkdir()
