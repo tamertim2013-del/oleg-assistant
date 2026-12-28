@@ -320,14 +320,27 @@ class SkillRegistry:
             if installed is None or installed["kind"] != "skill" or installed["builtin"]:
                 raise SkillRegistryError("Установленный skill не прошёл повторную проверку каталога.")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
-        except Exception:
-            if target.exists() and target.resolve().parent == self.user_skills_dir.resolve():
-                for child in target.iterdir():
-                    if child.is_file() or child.is_symlink():
-                        child.unlink()
-                target.rmdir()
-            self.refresh()
-            raise
+        except Exception as install_error:
+            # The install gate is already closed. Move any partial tree outside
+            # discovery before recursive cleanup, so nested leftovers cannot be
+            # rediscovered after a failed install.
+            if target.exists() and not target.is_symlink() and target.resolve().parent == self.user_skills_dir.resolve():
+                quarantine = target.parent.parent / f".oleg-install-failed-{target.parent.name}-{name}-{uuid.uuid4().hex}"
+                try:
+                    target.rename(quarantine)
+                    self.refresh()
+                    shutil.rmtree(quarantine)
+                except OSError as cleanup_error:
+                    try:
+                        self.refresh()
+                    except Exception:
+                        pass
+                    raise SkillRegistryError(
+                        "Установка не завершилась; каталог расширения изолирован вне discovery root, но очистка не удалась. Расширение оставлено отключённым."
+                    ) from cleanup_error
+            else:
+                self.refresh()
+            raise install_error
 
     def update_skill(self, name: str, raw: Any) -> dict[str, Any]:
         current = self._get_extension(name, "skill")
@@ -467,15 +480,25 @@ class SkillRegistry:
             if installed is None or installed["kind"] != "plugin":
                 raise SkillRegistryError("Установленный plugin не прошёл повторную проверку каталога.")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
-        except Exception:
-            # Remove only the newly-created, verified direct child directory.
-            if target.exists() and target.resolve().parent == self.plugins_dir.resolve():
-                for child in target.iterdir():
-                    if child.is_file() or child.is_symlink():
-                        child.unlink()
-                target.rmdir()
-            self.refresh()
-            raise
+        except Exception as install_error:
+            # Keep partial installs out of discovery before recursive cleanup.
+            if target.exists() and not target.is_symlink() and target.resolve().parent == self.plugins_dir.resolve():
+                quarantine = target.parent.parent / f".oleg-install-failed-{target.parent.name}-{name}-{uuid.uuid4().hex}"
+                try:
+                    target.rename(quarantine)
+                    self.refresh()
+                    shutil.rmtree(quarantine)
+                except OSError as cleanup_error:
+                    try:
+                        self.refresh()
+                    except Exception:
+                        pass
+                    raise SkillRegistryError(
+                        "Установка не завершилась; каталог расширения изолирован вне discovery root, но очистка не удалась. Расширение оставлено отключённым."
+                    ) from cleanup_error
+            else:
+                self.refresh()
+            raise install_error
 
     def update_plugin(self, name: str, raw: Any) -> dict[str, Any]:
         current = self._get_extension(name, "plugin")
