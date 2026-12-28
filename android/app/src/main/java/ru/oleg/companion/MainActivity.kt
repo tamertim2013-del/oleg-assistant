@@ -83,7 +83,7 @@ private fun OlegCompanionApp() {
     var pendingRequestText by remember { mutableStateOf(prefs.getString("pending_request_text", null)) }
     var pendingConversationId by remember { mutableStateOf(prefs.getString("pending_conversation_id", null)) }
     var requiresNewRequestAfterInterruption by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf(pendingRequestText ?: "") }
+    var draft by remember { mutableStateOf(pendingRequestText ?: (prefs.getString("interrupted_draft", "") ?: "")) }
     var busy by remember { mutableStateOf(false) }
     var speakReplies by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -117,6 +117,7 @@ private fun OlegCompanionApp() {
             .putString("pending_request_id", id)
             .putString("pending_request_text", text)
             .putString("pending_conversation_id", conversationId)
+            .remove("interrupted_draft")
             .commit()
     }
 
@@ -313,9 +314,10 @@ private fun OlegCompanionApp() {
                             val remoteRevoke = runCatching {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
                             }
-                            prefs.edit().remove("access_token").apply()
+                            prefs.edit().remove("access_token").remove("interrupted_draft").apply()
                             clearPendingRequest()
                             draft = ""
+                            requiresNewRequestAfterInterruption = false
                             token = ""
                             conversations = emptyList()
                             messages = emptyList()
@@ -356,6 +358,10 @@ private fun OlegCompanionApp() {
                                 clearPendingRequest()
                             }
                             draft = next
+                            if (requiresNewRequestAfterInterruption) {
+                                if (next.isBlank()) prefs.edit().remove("interrupted_draft").apply()
+                                else prefs.edit().putString("interrupted_draft", next).apply()
+                            }
                         },
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение Олегу…") },
                     )
@@ -420,9 +426,10 @@ private fun OlegCompanionApp() {
                                     // The server quarantined an uncertain execution.
                                     // A deliberate retry must use a fresh request identity.
                                     clearPendingRequest()
+                                    prefs.edit().putString("interrupted_draft", outgoing).commit()
                                     requiresNewRequestAfterInterruption = true
                                     draft = outgoing
-                                    status = "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
+                                    status = "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Текст сохранён на телефоне. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
                                 } else {
                                     status = e.message ?: "Ошибка отправки"
                                     draft = outgoing
