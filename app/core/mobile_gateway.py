@@ -38,6 +38,10 @@ class MobileGateway:
         self._pairing_expires_at: datetime | None = None
         self._pairing_attempts: dict[str, int] = {}
         self._pairing_lock = threading.Lock()
+        # One in-flight message per paired device prevents cross-conversation
+        # races on the (device_id, request_id) idempotency key.
+        self._device_request_locks: dict[str, threading.Lock] = {}
+        self._device_request_locks_guard = threading.Lock()
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -160,6 +164,15 @@ class MobileGateway:
     def _conversation_lock(self, conversation_id: str) -> threading.Lock:
         return self.db.conversation_lock(conversation_id)
 
+    def _device_request_lock(self, device_id: str) -> threading.Lock:
+        """Return a stable per-device lock for mobile request-id deduplication."""
+        with self._device_request_locks_guard:
+            lock = self._device_request_locks.get(device_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._device_request_locks[device_id] = lock
+            return lock
+
     def _conversation_exists(self, conversation_id: str) -> bool:
         with self.db.connection() as conn:
             return conn.execute(
@@ -265,50 +278,56 @@ class MobileGateway:
             text = payload.text.strip()
             if not text:
                 raise HTTPException(status_code=422, detail="Сообщение пустое.")
-            lock = gateway._conversation_lock(payload.conversation_id)
-            if not lock.acquire(blocking=False):
-                raise HTTPException(status_code=409, detail="В этом диалоге уже обрабатывается запрос.")
+            request_lock = gateway._device_request_lock(device["id"])
+            if not request_lock.acquire(blocking=False):
+                raise HTTPException(status_code=409, detail="Устройство уже обрабатывает другой запрос.")
             try:
-                if not gateway._conversation_exists(payload.conversation_id):
-                    raise HTTPException(status_code=404, detail="Диалог не найден.")
-                with gateway.db.connection() as conn:
-                    prior = conn.execute(
-                        "SELECT conversation_id,request_hash,response FROM mobile_request_dedup "
-                        "WHERE device_id=? AND request_id=?",
-                        (device["id"], payload.request_id),
-                    ).fetchone()
-                request_hash = hashlib.sha256(
-                    (payload.conversation_id + "\\0" + text).encode("utf-8")
-                ).hexdigest()
-                if prior:
-                    if (str(prior["conversation_id"]) != payload.conversation_id
-                            or str(prior["request_hash"]) != request_hash):
-                        raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
-                    return {"conversation_id": payload.conversation_id,
-                            "response": str(prior["response"]), "replayed": True}
+                lock = gateway._conversation_lock(payload.conversation_id)
+                if not lock.acquire(blocking=False):
+                    raise HTTPException(status_code=409, detail="В этом диалоге уже обрабатывается запрос.")
+                try:
+                    if not gateway._conversation_exists(payload.conversation_id):
+                        raise HTTPException(status_code=404, detail="Диалог не найден.")
+                    with gateway.db.connection() as conn:
+                        prior = conn.execute(
+                            "SELECT conversation_id,request_hash,response FROM mobile_request_dedup "
+                            "WHERE device_id=? AND request_id=?",
+                            (device["id"], payload.request_id),
+                        ).fetchone()
+                    request_hash = hashlib.sha256(
+                        (payload.conversation_id + "\\0" + text).encode("utf-8")
+                    ).hexdigest()
+                    if prior:
+                        if (str(prior["conversation_id"]) != payload.conversation_id
+                                or str(prior["request_hash"]) != request_hash):
+                            raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
+                        return {"conversation_id": payload.conversation_id,
+                                "response": str(prior["response"]), "replayed": True}
 
-                gateway.db.add_message(payload.conversation_id, "user", text)
-                gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
-                history = gateway.db.get_messages(payload.conversation_id, limit=8)
-                system_prompt = gateway.agent_runtime.build_system_prompt(text)
-                answer = gateway.agent_runtime.run(
-                    gateway.model_name,
-                    [{"role": "system", "content": system_prompt}] + history,
-                    conversation_id=payload.conversation_id,
-                )
-                gateway.db.add_message(payload.conversation_id, "assistant", answer)
-                with gateway.db.connection() as conn:
-                    conn.execute(
-                        "INSERT INTO mobile_request_dedup"
-                        "(device_id,request_id,conversation_id,request_hash,response,created_at) "
-                        "VALUES(?,?,?,?,?,?)",
-                        (device["id"], payload.request_id, payload.conversation_id,
-                         request_hash, answer, gateway._now().isoformat()),
+                    gateway.db.add_message(payload.conversation_id, "user", text)
+                    gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
+                    history = gateway.db.get_messages(payload.conversation_id, limit=8)
+                    system_prompt = gateway.agent_runtime.build_system_prompt(text)
+                    answer = gateway.agent_runtime.run(
+                        gateway.model_name,
+                        [{"role": "system", "content": system_prompt}] + history,
+                        conversation_id=payload.conversation_id,
                     )
-                return {"conversation_id": payload.conversation_id,
-                        "response": answer, "replayed": False}
+                    gateway.db.add_message(payload.conversation_id, "assistant", answer)
+                    with gateway.db.connection() as conn:
+                        conn.execute(
+                            "INSERT INTO mobile_request_dedup"
+                            "(device_id,request_id,conversation_id,request_hash,response,created_at) "
+                            "VALUES(?,?,?,?,?,?)",
+                            (device["id"], payload.request_id, payload.conversation_id,
+                             request_hash, answer, gateway._now().isoformat()),
+                        )
+                    return {"conversation_id": payload.conversation_id,
+                            "response": answer, "replayed": False}
+                finally:
+                    lock.release()
             finally:
-                lock.release()
+                request_lock.release()
 
         return app
 
