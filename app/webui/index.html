@@ -253,10 +253,11 @@
                 <label>Длительность, секунд<input id="videoDuration" type="number" min="5" max="3600" step="1" value="30"></label>
                 <label>Разрешение<select id="videoResolution"><option value="720p">HD · 720p</option><option value="1080p" selected>Full HD · 1080p</option><option value="1440p">2K · 1440p</option><option value="2160p">4K · 2160p</option></select></label>
                 <label>Частота кадров<select id="videoFps"><option value="24">24 FPS</option><option value="30" selected>30 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option></select></label>
-                <label>Профиль качества<select id="videoQuality"><option value="standard">Стандартный</option><option value="high" selected>Высокий</option><option value="maximum">Максимальный</option></select></label>
-                <label>Визуальный стиль<input id="videoStyle" maxlength="120" value="modern editorial" placeholder="Например, cinematic documentary"></label>
+                <label>Профиль качества · сохраняется в проекте<select id="videoQuality"><option value="standard">Стандартный</option><option value="high" selected>Высокий</option><option value="maximum">Максимальный</option></select></label>
+                <label>Направление для брифа проекта<input id="videoStyle" maxlength="120" value="modern editorial" placeholder="Например, cinematic documentary"></label>
               </div>
               <label class="video-narration-label">Текст озвучки · необязательно<textarea id="videoNarration" rows="4" maxlength="8000" placeholder="Добавь готовый текст. Автоматическое создание сценариев будет подключено следующим этапом."></textarea></label>
+              <p class="video-capability-note">Важно: сейчас создаётся проект со стартовой сценой-шаблоном. Генерация сценария, раскадровки и содержательной анимации ещё не подключена. Направление стиля записывается в бриф, но пока не применяет готовый style pack. Профиль качества сохраняется, однако фактическое управление bitrate/encoder ещё требует проверки.</p>
               <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект</button></div>
             </div>
             <div class="developer-panel video-progress-panel">
