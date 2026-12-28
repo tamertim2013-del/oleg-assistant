@@ -237,7 +237,7 @@
         <section class="page-view" id="page-video">
           <div class="section-page video-page">
             <div class="section-intro section-intro-actions">
-              <div><span class="page-eyebrow">OLEG · VIDEO AGENT</span><h1>Видеостудия</h1><p>Создай локальный видеопроект, проверь готовность компонентов и запусти рендер MP4. Сценарный генератор подключим отдельным следующим этапом.</p></div>
+              <div><span class="page-eyebrow">OLEG · VIDEO AGENT</span><h1>Видеостудия</h1><p>Задай только тему. Локальный сценарный агент подготовит три разные концепции с покадровыми раскадровками — выбери одну перед созданием проекта.</p></div>
               <button class="secondary-action" id="videoRefreshBtn">Проверить систему</button>
             </div>
             <div class="video-status-card">
@@ -245,8 +245,15 @@
               <span class="video-state-pill" id="videoStatusPill">Не проверено</span>
             </div>
             <div class="video-runtime-grid" id="videoRuntimeChecks"><div class="empty-state-card">Нажми «Проверить систему», чтобы выполнить реальные проверки Node.js, FFmpeg, ffprobe и Canvas.</div></div>
+            <div class="developer-panel video-planning-panel">
+              <div class="developer-panel-heading"><div><strong>1. Тема и сценарии</strong><small>Ollama анализирует тему и предлагает три разные режиссёрские концепции.</small></div></div>
+              <label class="video-narration-label">Тема видеоролика<textarea id="videoTopic" rows="3" maxlength="2000" placeholder="Например: как искусственный интеллект изменит строительство в ближайшие 10 лет"></textarea></label>
+              <div class="developer-actions"><span>Сценарии и раскадровки создаются локальной моделью Олега.</span><button class="primary-action" id="videoPlanBtn">Создать 3 сценария</button></div>
+              <div id="videoTopicAnalysis" class="video-topic-analysis" hidden></div>
+              <div id="videoScenarioOptions" class="video-scenario-grid"><div class="empty-state-card">После анализа темы здесь появятся три сценария и их раскадровки.</div></div>
+            </div>
             <div class="developer-panel video-create-panel">
-              <div class="developer-panel-heading"><div><strong>Новый видеопроект</strong><small>Параметры передаются существующему VideoEngine.</small></div></div>
+              <div class="developer-panel-heading"><div><strong>2. Параметры проекта</strong><small>Выбери формат и качество для выбранного сценария.</small></div></div>
               <div class="video-form-grid">
                 <label>Название проекта<input id="videoTitle" maxlength="160" placeholder="Например, История древнего города"></label>
                 <label>Формат кадра<select id="videoAspect"><option value="9:16">9:16 · вертикальный</option><option value="4:5">4:5 · социальные сети</option><option value="1:1">1:1 · квадрат</option><option value="16:9">16:9 · широкий</option><option value="3:2">3:2</option><option value="2:3">2:3</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></label>
@@ -257,8 +264,8 @@
                 <label>Направление для брифа проекта<input id="videoStyle" maxlength="120" value="modern editorial" placeholder="Например, cinematic documentary"></label>
               </div>
               <label class="video-narration-label">Текст озвучки · необязательно<textarea id="videoNarration" rows="4" maxlength="8000" placeholder="Добавь готовый текст. Автоматическое создание сценариев будет подключено следующим этапом."></textarea></label>
-              <p class="video-capability-note">Важно: сейчас создаётся проект со стартовой сценой-шаблоном. Генерация сценария, раскадровки и содержательной анимации ещё не подключена. Направление стиля записывается в бриф, но пока не применяет готовый style pack. Профиль качества сохраняется, однако фактическое управление bitrate/encoder ещё требует проверки.</p>
-              <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект</button></div>
+              <p class="video-capability-note">Выбранная раскадровка сохраняется в проекте и преобразуется в процедурный аниматик: анимированные композиции, сцены, заголовки и тайминг. Это визуальный черновик раскадровки, а не генерация фотореалистичных видеокадров. Генерация изображений/видеоматериалов для каждой сцены — отдельный следующий производственный этап.</p>
+              <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект из сценария</button></div>
             </div>
             <div class="developer-panel video-progress-panel">
               <div class="developer-panel-heading"><div><strong>Проект и рендер</strong><small id="videoProjectMeta">Проект ещё не создан.</small></div><button class="primary-action" id="videoRenderBtn" disabled>Запустить рендер</button></div>
