@@ -306,10 +306,18 @@ def test_retry_after_interrupted_call_uses_a_fresh_idempotency_scope(tmp_path):
         {"tool": "calculate", "arguments": {"expression": "5+5"}},
     ])
 
-    with pytest.raises(RuntimeError, match="simulated process interruption"):
-        orchestrator.execute_plan(task_id)
+    first = orchestrator.execute_plan(task_id)
     first_scope = tools.calls[0][2]
 
+    # The tool may have performed an external side effect before raising.
+    # The orchestrator must persist an ambiguous checkpoint immediately.
+    assert first["status"] == "interrupted"
+    assert first["interrupted_step"] == 1
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "interrupted"
+    assert checkpoint["attempt_id"]
+    assert "автоматический повтор запрещён" in checkpoint["message"]
     assert orchestrator.execute_plan(task_id)["status"] == "interrupted"
     orchestrator.resolve_interrupted_step(task_id, 1, "retry")
     assert orchestrator.execute_plan(task_id)["status"] == "completed"
