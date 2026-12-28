@@ -108,6 +108,11 @@ class SecurityManager:
         "google_calendar_create_event": {"risk": "dangerous", "decision": "Создание внешнего события календаря требует одноразового подтверждения"},
         "gmail_search_messages": {"risk": "sensitive", "decision": "Чтение заголовков и сниппетов писем с записью в аудит"},
         "gmail_create_draft": {"risk": "dangerous", "decision": "Создание черновика письма требует одноразового подтверждения; отправка не выполняется"},
+
+        "photoshop_engine_status": {"risk": "safe", "decision": "Чтение состояния Photoshop и активного документа"},
+        "photoshop_create_document": {"risk": "dangerous", "decision": "Создание нового документа Photoshop требует одноразового подтверждения"},
+        "photoshop_add_text_layer": {"risk": "dangerous", "decision": "Изменение активного документа Photoshop требует одноразового подтверждения"},
+        "photoshop_save_document": {"risk": "dangerous", "decision": "Сохранение нового PSD внутри workspace требует одноразового подтверждения; перезапись запрещена"},
         "send_email": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
         "publish_post": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
     }
