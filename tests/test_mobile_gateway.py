@@ -190,3 +190,13 @@ def test_device_api_lists_and_revokes_current_device(tmp_path):
     assert revoked.status_code == 200
     assert revoked.json()["revoked"] is True
     assert client.get("/v1/conversations", headers=headers).status_code == 401
+
+
+def test_mobile_and_desktop_share_process_conversation_lock(tmp_path):
+    db, gateway = make_gateway(tmp_path)
+    mobile_lock = gateway._conversation_lock("conversation-1")
+    desktop_lock = db.conversation_lock("conversation-1")
+    assert mobile_lock is desktop_lock
+    assert desktop_lock.acquire(blocking=False) is True
+    assert gateway._conversation_lock("conversation-1").acquire(blocking=False) is False
+    desktop_lock.release()
