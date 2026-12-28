@@ -861,12 +861,21 @@ class Database:
         self, title: str, description: str = "", priority: str = "normal",
         idempotency_key: str | None = None, max_retries: int = 3,
         payload: dict[str, Any] | None = None,
+        dependencies: list[str] | None = None,
     ) -> str:
+        """Create an idempotent task and its initial dependency edges atomically.
+
+        Only the caller that inserts the task may attach the supplied dependency
+        set. A concurrent retry with the same idempotency key returns the winning
+        task without mutating its graph.
+        """
         key = idempotency_key or str(uuid4())
         now = self.now()
         task_id = str(uuid4())
+        dependency_ids = list(dict.fromkeys(dependencies or []))
         with self.connection() as conn:
-            conn.execute(
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
                 """INSERT OR IGNORE INTO agent_tasks
                    (id,title,description,status,priority,created_at,updated_at,correlation_id,
                     idempotency_key,max_retries,payload_json)
@@ -874,8 +883,28 @@ class Database:
                 (task_id, title, description, priority, now, now, str(uuid4()), key,
                  max(0, max_retries), json.dumps(payload or {}, ensure_ascii=False)),
             )
-            row = conn.execute("SELECT id FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()
-        return row["id"]
+            if cursor.rowcount == 1:
+                if task_id in dependency_ids:
+                    raise ValueError("Задача не может зависеть от самой себя.")
+                for dependency_id in dependency_ids:
+                    dependency = conn.execute(
+                        "SELECT status FROM agent_tasks WHERE id=?", (dependency_id,),
+                    ).fetchone()
+                    if not dependency:
+                        raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
+                    if dependency["status"] == "cancelled":
+                        raise ValueError("Нельзя создать задачу с зависимостью от отменённой задачи.")
+                    conn.execute(
+                        "INSERT INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)",
+                        (task_id, dependency_id),
+                    )
+                return task_id
+            row = conn.execute(
+                "SELECT id FROM agent_tasks WHERE idempotency_key=?", (key,),
+            ).fetchone()
+            if not row:
+                raise RuntimeError("Не удалось создать или найти задачу по idempotency key.")
+            return row["id"]
 
     def get_agent_task(self, task_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
