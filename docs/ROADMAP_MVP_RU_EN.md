@@ -661,6 +661,20 @@ The delivery strategy is now organized around short vertical slices and one Core
 - Added a regression test that simulates prerequisite cancellation after an earlier readiness observation. The test is authored, not executed.
 
 
+### Atomic prerequisite cancellation guard / Атомарная защита отмены prerequisite
+
+**RU**
+- Проверка активных потомков и перевод prerequisite в `cancelled` теперь выполняются в одной `BEGIN IMMEDIATE` транзакции. Это закрывает гонку, при которой DAG мог получить новую ссылку после проверки потомков, но до отмены prerequisite.
+- Обратная сторона уже защищена: добавление ребра проверяет статус prerequisite внутри своей write-транзакции и отклоняет отменённую задачу.
+- Добавлен тест на обе границы: отмена запрещена при активном потомке; после отмены независимой задачи добавить на неё зависимость нельзя.
+- Тест написан, но не запускался.
+
+**EN**
+- Active-dependent validation and the transition to `cancelled` now share one `BEGIN IMMEDIATE` transaction. This closes the race where a DAG reference could be inserted after the dependent check but before prerequisite cancellation.
+- The opposite edge is also guarded: dependency insertion checks prerequisite status inside its write transaction and rejects cancelled tasks.
+- Added coverage for both boundaries: cancellation is rejected while an active child exists, and a cancelled task cannot later be added as a prerequisite.
+- The test is authored, not executed.
+
 ### Atomic prerequisite completion and dependent release / Атомарное завершение prerequisite и разблокировка зависимых задач
 
 **RU**
