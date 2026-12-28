@@ -432,6 +432,88 @@ export default k => {
             "next": "Изучи PROJECT.md и score.json. Подготовь раскадровку, затем замени film.mjs оригинальным кодом анимации. Используй k.caption(t) для синхронных субтитров. После этого вызови render_explainer_video.",
         }
 
+    def create_project_from_scenario(
+        self,
+        title: str,
+        scenario_payload: dict[str, Any],
+        *,
+        aspect_ratio: str = "9:16",
+        resolution: str = "1080p",
+        fps: int = 30,
+        quality_preset: str = "high",
+    ) -> dict[str, Any]:
+        """Create a project from a validated scenario and persist a procedural storyboard animatic."""
+        from app.agents.video.storyboard_animatic import (
+            build_storyboard_animatic_module,
+            scenario_to_dict,
+            validate_scenario_payload,
+        )
+
+        try:
+            scenario = validate_scenario_payload(scenario_payload)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise VideoEngineError(f"Раскадровка не прошла проверку: {exc}") from exc
+        duration = int(round(scenario.duration_seconds))
+        narration = "\\n".join(scene.narration for scene in scenario.scenes)
+        result = self.create_project(
+            title or scenario.title,
+            narration=narration,
+            aspect_ratio=aspect_ratio,
+            target_duration=duration,
+            style=scenario.creative_direction,
+        )
+        project = self._project_path(result["project_id"])
+        try:
+            storyboard = {
+                "schema_version": 1,
+                "theme": str(scenario_payload.get("theme") or title or scenario.title)[:2000],
+                "scenario": scenario_to_dict(scenario),
+                "target_duration_seconds": scenario.duration_seconds,
+                "animation_mode": "procedural_storyboard_animatic",
+            }
+            storyboard_path = project / "storyboard.json"
+            film_path = project / "film.mjs"
+            storyboard_tmp = storyboard_path.with_suffix(".json.tmp")
+            film_tmp = film_path.with_suffix(".mjs.tmp")
+            storyboard_tmp.write_text(
+                json.dumps(storyboard, ensure_ascii=True, indent=2) + "\\n",
+                encoding="utf-8",
+            )
+            film_tmp.write_text(build_storyboard_animatic_module(scenario), encoding="utf-8")
+            storyboard_tmp.replace(storyboard_path)
+            film_tmp.replace(film_path)
+            project_file = project / "PROJECT.md"
+            with project_file.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "\\n## Selected scenario / Выбранный сценарий\\n"
+                    f"- Scenario: {scenario.title}\\n"
+                    f"- Creative direction: {scenario.creative_direction}\\n"
+                    f"- Storyboard scenes: {len(scenario.scenes)}\\n"
+                    f"- Planned duration: {scenario.duration_seconds:.1f} s\\n"
+                    "- Scene rendering: deterministic procedural storyboard animatic; no external footage is generated.\\n"
+                )
+            settings = self.configure_output_settings(
+                result["project_id"],
+                aspect_ratio=aspect_ratio,
+                resolution=resolution,
+                fps=fps,
+                quality_preset=quality_preset,
+            )
+            result.update({
+                "storyboard_path": str(storyboard_path),
+                "scene_count": len(scenario.scenes),
+                "target_duration_seconds": scenario.duration_seconds,
+                "animation_mode": storyboard["animation_mode"],
+                "output_settings": settings.get("output_settings"),
+            })
+            result["files"] = sorted(set(result.get("files", [])) | {"storyboard.json"})
+            return result
+        except Exception:
+            # The project directory was created by this call; do not leave a half-created project.
+            import shutil
+            shutil.rmtree(project, ignore_errors=True)
+            raise
+
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
 
     def configure_output_settings(
