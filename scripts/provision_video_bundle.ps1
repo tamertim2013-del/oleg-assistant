@@ -183,7 +183,7 @@ if ($Target -eq "Repo") {
         Write-Host "Applied absolute-timestamp segment rendering patch."
     }
     # Preserve an explicit captions=false choice in the pinned score parser.
-    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\\skills\\make\\scripts\\film\\score.mjs"
+    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\score.mjs"
     if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
     $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
     $oldCaptionExpression = "phrases: phrases(words, score.captions || {}),"
@@ -205,7 +205,7 @@ else {
     # AppData provisioning must never mutate the installed application bundle.
     # The encoder patch is applied before packaging with -Target Repo.
     $filmSource = [System.IO.File]::ReadAllText($filmScript)
-    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\\skills\\make\\scripts\\film\\score.mjs"
+    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\score.mjs"
     if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
     $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
     if (!$scoreSource.Contains("phrases: score.captions === false ? [] : phrases(words, score.captions || {}),")) {
