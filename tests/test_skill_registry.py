@@ -489,7 +489,7 @@ def test_discovered_user_extensions_ignore_manifest_enabled_true(tmp_path):
     user_skill_dir = user_skills / "manual_skill"
     user_skill_dir.mkdir(parents=True)
     (user_skill_dir / "manifest.json").write_text(
-        json.dumps(manifest("manual_skill", enabled=True)), encoding="utf-8"
+        json.dumps(manifest("manual_skill", enabled=True, entrypoint="declarative")), encoding="utf-8"
     )
     plugins = tmp_path / "plugins"
     plugin_dir = plugins / "manual_plugin"
