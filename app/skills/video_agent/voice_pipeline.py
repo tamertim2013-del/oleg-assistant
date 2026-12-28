@@ -48,8 +48,9 @@ def _atomic_write_wav(path: Path, pcm: bytes, sample_rate: int) -> None:
             os.fsync(raw.fileno())
         os.replace(temporary, path)
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
         raise VoicePipelineError(f"Не удалось атомарно сохранить WAV: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
@@ -63,8 +64,9 @@ def _atomic_write_text(path: Path, content: str) -> None:
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
         raise VoicePipelineError(f"Не удалось атомарно сохранить метаданные озвучки: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 def _snapshot(models_dir: Path) -> Path:
     root = models_dir / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
     snapshots = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True) if root.is_dir() else []
