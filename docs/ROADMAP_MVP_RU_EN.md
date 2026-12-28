@@ -560,3 +560,10 @@ The delivery strategy is now organized around short vertical slices and one Core
 
 - **RU:** Обработчик исключений Dispatcher теперь выдерживает вторичный сбой чтения статуса задачи при сверке результата: возвращает `interrupted`, сохраняет диагностическую причину, если payload-хранилище доступно, и не выпускает необработанное исключение из Future. Добавлен регрессионный тест. Статический inventory PR #28: 52 ToolRegistry + 17 Orchestrator + 20 Dispatcher = 89 тестовых функций; тесты написаны, но не запускались.
 - **EN:** Dispatcher exception reconciliation now tolerates a secondary task-state read failure: it returns `interrupted`, preserves the diagnostic cause when the payload store remains writable, and prevents an uncaught secondary exception from escaping the Future. Added a regression test. PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 20 Dispatcher = 89 test functions; authored, not executed.
+
+
+### Cancellation/scheduling race closure / Закрытие гонки отмены и планирования
+
+- **RU:** Устранена гонка: `cancel()` мог не увидеть Future, отпустить блокировку, после чего `dispatch_once()` успевал запустить задачу до фактической отмены. Проверка состояния и fallback-отмена теперь выполняются под той же блокировкой, что и планирование. Добавлен детерминированный многопоточный регрессионный тест; проверяет, что инструмент не вызывается.
+- **EN:** Closed a race where `cancel()` could see no Future, release the lock, and allow `dispatch_once()` to schedule the task before durable cancellation. The fallback state check and cancellation transition now share the scheduling lock. Added a deterministic threaded regression test proving the tool is not invoked.
+- **RU/EN:** Static PR #28 inventory: 52 ToolRegistry + 17 Orchestrator + 21 Dispatcher = 90 test functions. Authored, not executed.
