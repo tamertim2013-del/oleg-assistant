@@ -831,8 +831,8 @@ def test_nonterminal_or_failed_results_are_not_cached(
     first = tools.execute("desktop_agent_status", {}, **kwargs)
     second = tools.execute("desktop_agent_status", {}, **kwargs)
 
-    assert first == first_result
-    assert second == second_result
+    assert first == {"engines": first_result}
+    assert second == {"engines": second_result}
     assert manager.calls == 2
 
 
