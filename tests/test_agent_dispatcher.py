@@ -594,3 +594,38 @@ def test_dispatcher_releases_scheduled_retry_only_after_backoff_deadline(tmp_pat
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "completed"
     assert len(tools.calls) == 2
     dispatcher.stop(timeout=1)
+
+
+
+def test_dispatcher_preserves_scheduled_retry_when_retry_event_delivery_fails(tmp_path, monkeypatch):
+    class AlwaysFailOnceTools(FakeToolRegistry):
+        def execute(self, name, arguments, correlation_id="", call_index=0):
+            self.calls.append((name, dict(arguments)))
+            return {"success": False, "message": "temporary tool failure"}
+
+    db = Database(tmp_path / "retry-event.sqlite3")
+    bus = EventBus()
+    task_engine = TaskEngine(db, bus)
+    tools = AlwaysFailOnceTools()
+    orchestrator = AgentOrchestrator(task_engine, tools, bus)
+    task_id = make_plan(orchestrator, "Сбой доставки события повтора")
+    original_publish = bus.publish
+
+    def fail_retry_event(event):
+        if event.event_type == "agent_task.retry_scheduled":
+            raise RuntimeError("event transport unavailable")
+        return original_publish(event)
+
+    monkeypatch.setattr(bus, "publish", fail_retry_event)
+    result = orchestrator.dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "failed"
+    task = db.get_agent_task(task_id)
+    assert task["status"] == "scheduled"
+    assert task["next_retry_at"]
+    payload = db.get_agent_task_payload(task_id)
+    assert payload["dispatcher_state"] == "retry_wait"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "failed"
+    assert len(tools.calls) == 1
+    orchestrator.dispatcher.stop(timeout=1)
