@@ -1,5 +1,13 @@
 """Video planning and code-generation foundation."""
 from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
+from app.agents.video.duration_policy import (
+    DEFAULT_RENDER_SEGMENT_SECONDS,
+    MAX_VIDEO_DURATION_SECONDS,
+    MIN_VIDEO_DURATION_SECONDS,
+    RenderSegment,
+    build_render_segments,
+    validate_video_duration,
+)
 from app.agents.video.production import build_srt, render_remotion_source, write_video_project
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
@@ -7,4 +15,16 @@ from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_ass
 from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationProbe, measure_voiceover_synchronization
 from app.agents.video.ollama_planner import OllamaScenarioPlanner
 
-__all__ = ["SceneSpec", "StoryboardVariant", "VideoProject", "build_srt", "render_remotion_source", "write_video_project", "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan", "create_topic_scenario_plan", "validate_scenario_options", "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest", "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe", "PyAVAudioDurationProbe", "measure_voiceover_synchronization", "OllamaScenarioPlanner", "plan_video_with_local_ollama"]
+__all__ = [
+    "SceneSpec", "StoryboardVariant", "VideoProject",
+    "MIN_VIDEO_DURATION_SECONDS", "MAX_VIDEO_DURATION_SECONDS",
+    "DEFAULT_RENDER_SEGMENT_SECONDS", "RenderSegment",
+    "build_render_segments", "validate_video_duration",
+    "build_srt", "render_remotion_source", "write_video_project",
+    "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
+    "create_topic_scenario_plan", "validate_scenario_options",
+    "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest",
+    "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe",
+    "PyAVAudioDurationProbe", "measure_voiceover_synchronization",
+    "OllamaScenarioPlanner", "plan_video_with_local_ollama",
+]
