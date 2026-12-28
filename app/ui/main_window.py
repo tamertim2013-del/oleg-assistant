@@ -1585,7 +1585,7 @@ class MainWindow(QMainWindow):
         try:
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
-            manifest = json.loads(manifest_json)
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             result = self.tool_registry.skill_registry.install_skill(manifest)
             self.web_bridge.toastRequested.emit(
                 "Skill установлен",
@@ -1599,7 +1599,7 @@ class MainWindow(QMainWindow):
         try:
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
-            manifest = json.loads(manifest_json)
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             if not isinstance(manifest, dict):
                 raise ValueError("Manifest skill должен быть JSON-объектом.")
             self._cancel_extension_plans(name)
@@ -1627,7 +1627,7 @@ class MainWindow(QMainWindow):
         try:
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
-            manifest = json.loads(manifest_json)
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             result = self.tool_registry.skill_registry.install_plugin(manifest)
             self.web_bridge.toastRequested.emit(
                 "Plugin установлен",
@@ -1641,7 +1641,7 @@ class MainWindow(QMainWindow):
         try:
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
-            manifest = json.loads(manifest_json)
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             if not isinstance(manifest, dict):
                 raise ValueError("Manifest plugin должен быть JSON-объектом.")
             self._cancel_extension_plans(name)
