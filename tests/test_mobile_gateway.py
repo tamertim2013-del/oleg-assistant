@@ -192,6 +192,65 @@ def test_device_api_lists_and_revokes_current_device(tmp_path):
     assert client.get("/v1/conversations", headers=headers).status_code == 401
 
 
+
+def test_mobile_request_id_is_serialized_across_conversations(tmp_path):
+    pytest.importorskip("fastapi")
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+    from fastapi.testclient import TestClient
+
+    started = Event()
+    release = Event()
+
+    class BlockingRuntime(FakeRuntime):
+        def __init__(self):
+            self.calls = 0
+            self.calls_lock = Lock()
+
+        def run(self, model, messages, conversation_id=None):
+            with self.calls_lock:
+                self.calls += 1
+            started.set()
+            assert release.wait(timeout=5)
+            return "Ответ Олега"
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    runtime = BlockingRuntime()
+    gateway = MobileGateway(db, runtime, "test-model")
+    client = TestClient(gateway.create_app())
+    issued = gateway.issue_pairing_code()
+    token = client.post("/v1/pair", json={
+        "code": issued["code"], "device_name": "Android phone"
+    }).json()["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    first = client.post("/v1/conversations", headers=headers, json={"title": "First"}).json()
+    second = client.post("/v1/conversations", headers=headers, json={"title": "Second"})
+    assert second.status_code == 200
+    request_id = "same-request-id-0001"
+
+    def send(conversation_id, text):
+        return client.post("/v1/messages", headers=headers, json={
+            "conversation_id": conversation_id,
+            "request_id": request_id,
+            "text": text,
+        })
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first_future = pool.submit(send, first["id"], "Первое сообщение")
+        assert started.wait(timeout=5)
+        competing = send(second.json()["id"], "Другое сообщение")
+        assert competing.status_code == 409
+        release.set()
+        first_response = first_future.result(timeout=5)
+
+    assert first_response.status_code == 200
+    assert runtime.calls == 1
+    # Once the first request is complete, reusing its ID with another
+    # conversation/payload must remain a deterministic conflict.
+    conflict = send(second.json()["id"], "Другое сообщение")
+    assert conflict.status_code == 409
+    assert runtime.calls == 1
+
 def test_mobile_and_desktop_share_process_conversation_lock(tmp_path):
     db, gateway = make_gateway(tmp_path)
     mobile_lock = gateway._conversation_lock("conversation-1")
