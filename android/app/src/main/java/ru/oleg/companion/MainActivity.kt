@@ -1,8 +1,14 @@
 package ru.oleg.companion
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,12 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -34,6 +41,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -77,6 +85,29 @@ private fun OlegCompanionApp() {
     var pendingRequestText by remember { mutableStateOf<String?>(null) }
     var pendingConversationId by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var speakReplies by remember { mutableStateOf(false) }
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember(context) {
+        TextToSpeech(context) { result -> ttsReady = result == TextToSpeech.SUCCESS }
+    }
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+    val speechInput = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val recognized = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!recognized.isNullOrBlank()) {
+                draft = (draft + " " + recognized).trim().take(12_000)
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
 
     fun client(): OkHttpClient {
@@ -170,6 +201,14 @@ private fun OlegCompanionApp() {
         Column(Modifier.fillMaxSize().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Олег", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(status, style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Озвучивать ответы", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = speakReplies, onCheckedChange = { speakReplies = it })
+                if (speakReplies && !ttsReady) {
+                    Text("TTS недоступен", style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
+                }
+            }
             if (token.isBlank()) {
                 OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("HTTPS-адрес компьютера") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(fingerprint, { fingerprint = it }, label = { Text("SHA-256 сертификата") }, modifier = Modifier.fillMaxWidth())
@@ -270,6 +309,15 @@ private fun OlegCompanionApp() {
                         },
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение Олегу…") },
                     )
+                    TextButton(enabled = !busy, onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажите сообщение для Олега")
+                        }
+                        runCatching { speechInput.launch(intent) }
+                            .onFailure { status = "Распознавание речи недоступно: ${it.message}" }
+                    }) { Text("🎙") }
                     Button(enabled = !busy && draft.isNotBlank() && selectedConversation.isNotBlank(), onClick = {
                         val outgoing = pendingRequestText ?: draft.trim()
                         val requestId = pendingRequestId ?: UUID.randomUUID().toString()
@@ -285,7 +333,19 @@ private fun OlegCompanionApp() {
                                     .put("conversation_id", requestConversationId)
                                     .put("request_id", requestId)
                                     .put("text", outgoing)
-                                withContext(Dispatchers.IO) { api("/v1/messages", "POST", payload) }
+                                val messageResult = withContext(Dispatchers.IO) {
+                                    api("/v1/messages", "POST", payload)
+                                }
+                                val answer = messageResult.optString("response")
+                                if (speakReplies && ttsReady && answer.isNotBlank()) {
+                                    val language = tts.setLanguage(Locale("ru", "RU"))
+                                    if (language != TextToSpeech.LANG_MISSING_DATA &&
+                                        language != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                        tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "oleg-response")
+                                    } else {
+                                        status = "На устройстве нет русского голоса TTS."
+                                    }
+                                }
                                 if (selectedConversation == requestConversationId) {
                                     refreshMessages(requestConversationId)
                                 }
