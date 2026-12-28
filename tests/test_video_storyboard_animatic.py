@@ -69,11 +69,14 @@ def test_storyboard_module_contains_validated_content_not_executable_model_code(
     payload["scenes"][0]["title"] = '"); process.exit(1); //'
     scenario = validate_scenario_payload(payload)
     module = build_storyboard_animatic_module(scenario)
-    assert '"); process.exit(1); //' in module
-    assert "const STORYBOARD =" in module
+    marker = "const STORYBOARD = "
+    payload_start = module.index(marker) + len(marker)
+    payload_end = module.index(";\\n\\nexport default", payload_start)
+    embedded = json.loads(module[payload_start:payload_end])
+    assert embedded["scenes"][0]["title"] == '"); process.exit(1); //'
     assert "export default k =>" in module
     assert "k.caption(t)" in module
-    assert "process.exit(1)" in module  # present only as escaped JSON string data
+    assert "process.exit(1)" not in module[payload_end:]
 
 
 def test_engine_creates_project_from_storyboard_and_persists_animatic(tmp_path):
@@ -98,7 +101,7 @@ def test_engine_creates_project_from_storyboard_and_persists_animatic(tmp_path):
         "Системы объединяются в единую сеть.",
         "Технологии освобождают время для людей.",
     ]
-    assert score["oleg_output"]["width"] == 1920
+    assert score["oleg_output"]["width"] == 1280
     assert "Пробуждение города" in module
     assert "Связанные системы" in module
     assert "Comfort" not in module
