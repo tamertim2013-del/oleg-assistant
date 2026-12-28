@@ -284,6 +284,10 @@ class SkillRegistry:
         ]
         if duplicates:
             raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
+        if self.user_skills_dir.is_symlink():
+            raise SkillRegistryError("Каталог пользовательских skills не может быть символической ссылкой.")
+        if self.user_skills_dir.is_symlink():
+            raise SkillRegistryError("Каталог пользовательских skills не может быть символической ссылкой.")
         target = self.user_skills_dir / name
         if target.is_symlink() or target.resolve().parent != self.user_skills_dir.resolve():
             raise SkillRegistryError("Отказ: каталог skill находится вне пользовательского skills root.")
@@ -401,6 +405,8 @@ class SkillRegistry:
         if duplicates:
             raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
 
+        if self.plugins_dir.is_symlink():
+            raise SkillRegistryError("Каталог plugins не может быть символической ссылкой.")
         target = self.plugins_dir / name
         if target.is_symlink() or target.resolve().parent != self.plugins_dir.resolve():
             raise SkillRegistryError("Отказ: каталог plugin находится вне пользовательского plugins root.")
