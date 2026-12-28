@@ -36,7 +36,7 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 
 ## 3. Duration and timeline / Длительность и таймлайн
 
-- Support short clips through long-form projects, with duration limited by available storage, compute, model and provider constraints rather than a misleading hard-coded promise.
+- The primary project scaffold now accepts integer durations from 5 seconds through 60 minutes and writes a versioned `render_plan.json` with deterministic five-minute chunks. This is planning metadata only: chunk execution, checkpoints, resume and final assembly are not yet connected. Actual render duration remains constrained by storage, compute, renderer and provider limits.
 - Timeline is scene-based: scene duration, transitions, narration, subtitles, sound cues and animation timing are explicit.
 - For long projects, render in recoverable segments, checkpoint completed scenes, resume after interruption and assemble only after segment validation.
 - Estimate render time before final rendering and allow cancellation without corrupting the project.
