@@ -76,12 +76,12 @@ private fun OlegCompanionApp() {
     var conversations by remember { mutableStateOf(listOf<Conversation>()) }
     var selectedConversation by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
-    var draft by remember { mutableStateOf("") }
-    // Keep the same request ID when the server completed a message but the
-    // response was lost. Editing the retry payload starts a new request.
-    var pendingRequestId by remember { mutableStateOf<String?>(null) }
-    var pendingRequestText by remember { mutableStateOf<String?>(null) }
-    var pendingConversationId by remember { mutableStateOf<String?>(null) }
+    // Persist an uncertain send identity so a process restart cannot turn a
+    // retry into a duplicate chat message.
+    var pendingRequestId by remember { mutableStateOf(prefs.getString("pending_request_id", null)) }
+    var pendingRequestText by remember { mutableStateOf(prefs.getString("pending_request_text", null)) }
+    var pendingConversationId by remember { mutableStateOf(prefs.getString("pending_conversation_id", null)) }
+    var draft by remember { mutableStateOf(pendingRequestText ?: "") }
     var busy by remember { mutableStateOf(false) }
     var speakReplies by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -107,6 +107,25 @@ private fun OlegCompanionApp() {
         }
     }
     val scope = rememberCoroutineScope()
+
+    fun persistPendingRequest(id: String, text: String, conversationId: String) {
+        prefs.edit()
+            .putString("pending_request_id", id)
+            .putString("pending_request_text", text)
+            .putString("pending_conversation_id", conversationId)
+            .apply()
+    }
+
+    fun clearPendingRequest() {
+        pendingRequestId = null
+        pendingRequestText = null
+        pendingConversationId = null
+        prefs.edit()
+            .remove("pending_request_id")
+            .remove("pending_request_text")
+            .remove("pending_conversation_id")
+            .apply()
+    }
 
     fun client(): OkHttpClient {
         val expected = fingerprint.replace(":", "").trim().lowercase()
@@ -203,8 +222,19 @@ private fun OlegCompanionApp() {
 
     LaunchedEffect(token) {
         if (token.isNotBlank()) {
-            runCatching { refreshConversations() }
-                .onFailure { status = "Нет соединения: ${it.message}" }
+            runCatching {
+                refreshConversations()
+                val retryConversation = pendingConversationId
+                if (retryConversation != null) {
+                    if (conversations.any { it.id == retryConversation }) {
+                        selectedConversation = retryConversation
+                    } else {
+                        clearPendingRequest()
+                        draft = ""
+                        status = "Не удалось восстановить отправку: исходный диалог больше не найден."
+                    }
+                }
+            }.onFailure { status = "Нет соединения: ${it.message}" }
         }
     }
     LaunchedEffect(selectedConversation) {
@@ -284,6 +314,8 @@ private fun OlegCompanionApp() {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
                             }
                             prefs.edit().remove("access_token").apply()
+                            clearPendingRequest()
+                            draft = ""
                             token = ""
                             conversations = emptyList()
                             messages = emptyList()
@@ -321,9 +353,7 @@ private fun OlegCompanionApp() {
                         value = draft, onValueChange = { value ->
                             val next = value.take(12_000)
                             if (pendingRequestId != null && next.trim() != pendingRequestText) {
-                                pendingRequestId = null
-                                pendingRequestText = null
-                                pendingConversationId = null
+                                clearPendingRequest()
                             }
                             draft = next
                         },
@@ -338,13 +368,16 @@ private fun OlegCompanionApp() {
                         runCatching { speechInput.launch(intent) }
                             .onFailure { status = "Распознавание речи недоступно: ${it.message}" }
                     }) { Text("🎙") }
-                    Button(enabled = !busy && draft.isNotBlank() && selectedConversation.isNotBlank(), onClick = {
+                    Button(enabled = !busy && (draft.isNotBlank() || pendingRequestId != null) &&
+                        (selectedConversation.isNotBlank() || pendingConversationId != null), onClick = {
                         val outgoing = pendingRequestText ?: draft.trim()
                         val requestId = pendingRequestId ?: UUID.randomUUID().toString()
                         val requestConversationId = pendingConversationId ?: selectedConversation
                         pendingRequestText = outgoing
                         pendingRequestId = requestId
                         pendingConversationId = requestConversationId
+                        selectedConversation = requestConversationId
+                        persistPendingRequest(requestId, outgoing, requestConversationId)
                         draft = ""
                         scope.launch {
                             busy = true
@@ -374,14 +407,12 @@ private fun OlegCompanionApp() {
                                 if (selectedConversation == requestConversationId) {
                                     refreshMessages(requestConversationId)
                                 }
-                                pendingRequestId = null
-                                pendingRequestText = null
-                                pendingConversationId = null
+                                clearPendingRequest()
                                 status = speechWarning ?: "Ответ получен."
                             } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
                             finally { busy = false }
                         }
-                    }) { Text("➤") }
+                    }) { Text(if (pendingRequestId != null) "Повторить" else "➤") }
                 }
             }
         }
