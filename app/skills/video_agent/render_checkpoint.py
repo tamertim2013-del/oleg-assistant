@@ -80,13 +80,21 @@ class RenderCheckpointStore:
         state = self._read()
         message = str(error).strip() or "render attempt failed"
         message = message[-2000:]
+        already_failed = state.get("status") == "failed"
+        first_error = str(state.get("last_error") or message)[-2000:]
         for stage_state in state["stages"].values():
             if stage_state.get("status") == "running":
                 stage_state.update({
                     "status": "failed",
                     "updated_at": self._now(),
-                    "error": message,
+                    "error": first_error if already_failed else message,
                 })
+        if already_failed:
+            # Preserve the first failure and its timestamp when a wrapper or
+            # cleanup path calls fail() again for the same attempt.
+            state.setdefault("last_error", first_error)
+            state.setdefault("finished_at", self._now())
+            return self._write(state)
         state["status"] = "failed"
         state["last_error"] = message
         state["finished_at"] = self._now()
