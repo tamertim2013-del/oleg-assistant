@@ -110,3 +110,24 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Added Remotion Root.tsx, index.ts and package.json scaffold output for the generated project.
 
 **Not implemented/verified yet:** the live LLM topic analyzer/scenario provider, persistent UI selection flow, real TTS synthesis, audio/subtitle alignment against generated speech, asset generation, MP4 render execution and media quality gate. The TSX generator currently produces a first text-led motion-graphics scaffold; it is not a finished production renderer. Tests are authored but not executed; no Windows acceptance or CI success is claimed.
+
+
+## Implementation log — 2026-12-28 (workflow increment)
+
+**Added in source (not executed yet):**
+- Added a workflow entry point that accepts a topic and delegates analysis/three-option generation to the planner contract.
+- Added explicit scenario selection by option index. Only the selected storyboard is compiled into a Remotion project.
+- Added an artifact manifest with SHA-256 hashes, project metadata and honest lifecycle states: source prepared, voice-over not generated, render not rendered.
+- Added tests for selection bounds, artifact creation, manifest hashes and project-directory containment.
+
+**Still pending:** a real planner provider, persisted selection UI, TTS, generated assets, audio integration, actual MP4 render, automated media quality checks and Windows execution. The workflow currently prepares source files; it does not render a finished video.
+
+## Implementation log — 2026-12-28 (workflow increment)
+
+**Added in source (not executed yet):**
+- Added a workflow entry point that accepts a topic and delegates analysis/three-option generation to the planner contract.
+- Added explicit scenario selection by option index. Only the selected storyboard is compiled into a Remotion project.
+- Added an artifact manifest with SHA-256 hashes, project metadata and honest lifecycle states: source prepared, voice-over not generated, render not rendered.
+- Added tests for selection bounds, artifact creation, manifest hashes and project-directory containment.
+
+**Still pending:** a real planner provider, persisted selection UI, TTS, generated assets, audio integration, actual MP4 render, automated media quality checks and Windows execution. The workflow currently prepares source files; it does not render a finished video.
