@@ -35,6 +35,19 @@ class AgentTaskDispatcher:
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
+    @staticmethod
+    def _retry_is_due(task: dict[str, Any]) -> bool:
+        retry_at = task.get("next_retry_at")
+        if not retry_at:
+            return False
+        try:
+            retry_time = datetime.fromisoformat(retry_at)
+        except (TypeError, ValueError):
+            return False
+        if retry_time.tzinfo is None:
+            retry_time = retry_time.astimezone()
+        return datetime.now(timezone.utc) >= retry_time.astimezone(timezone.utc)
+
     def start(self) -> None:
         # Serialize start/stop so a concurrent restart cannot race executor shutdown.
         with self._lifecycle_lock:
@@ -123,6 +136,11 @@ class AgentTaskDispatcher:
                 raise ValueError("Задача ещё числится выполняющейся; дождись восстановления состояния после перезапуска.")
             # A stale queued/running marker with no local worker is recoverable only
             # when no step has an ambiguous side effect; the checks below enforce it.
+        if state == "retry_wait" and not self._retry_is_due(task):
+            return {
+                "task_id": task_id, "status": "retry_wait",
+                "retry_at": task.get("next_retry_at"),
+            }
         if state in {"completed", "cancelled", "failed"}:
             raise ValueError(f"Задача уже имеет конечное состояние диспетчера: {state}.")
         if task["status"] == "waiting_resource":
@@ -209,6 +227,25 @@ class AgentTaskDispatcher:
                 )
             except Exception:
                 pass
+
+        # Release scheduled retries only after their durable backoff deadline.
+        for retry_task in self.db.list_agent_tasks():
+            if retry_task["status"] != "scheduled":
+                continue
+            retry_id = retry_task["id"]
+            retry_payload = self.db.get_agent_task_payload(retry_id)
+            if retry_payload.get("dispatcher_state") != "retry_wait" or not self._retry_is_due(retry_task):
+                continue
+            with self._lock:
+                current = self.db.get_agent_task(retry_id)
+                if not current or current["status"] != "scheduled" or not self._retry_is_due(current):
+                    continue
+                payload = self.db.get_agent_task_payload(retry_id)
+                if payload.get("dispatcher_state") != "retry_wait":
+                    continue
+                payload["dispatcher_state"] = "queued"
+                payload["dispatcher_retry_released_at"] = self._now()
+                self._save_payload(retry_id, payload)
 
         with self._lock:
             if not self._accepting:
@@ -333,6 +370,18 @@ class AgentTaskDispatcher:
             "cancelled": "cancelled",
             "failed": "failed",
         }.get(str(result.get("status")), "interrupted")
+        if result.get("status") == "failed":
+            try:
+                persisted_task = self.db.get_agent_task(task_id)
+                if (
+                    persisted_task
+                    and persisted_task["status"] == "scheduled"
+                    and persisted_task.get("next_retry_at")
+                ):
+                    state = "retry_wait"
+            except Exception:
+                # A DB read failure must not make a retry immediately runnable.
+                state = "interrupted"
         try:
             payload = self.db.get_agent_task_payload(task_id)
             payload["dispatcher_state"] = state
