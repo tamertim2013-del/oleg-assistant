@@ -4,7 +4,7 @@ import pytest
 
 from app.core.security import SecurityManager
 from app.skills.video_agent.engine import (
-    VideoEngine, VideoEngineError, _score_dimensions, _score_has_sound_cues,
+    VideoEngine, VideoEngineError, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
 )
 from app.skills.video_agent.voice_pipeline import _norm
 
@@ -366,3 +366,9 @@ def test_sound_request_detection_ignores_non_sound_cues():
     assert _score_has_sound_cues({"cues": [{"id": "title", "at": 1}]}) is False
     assert _score_has_sound_cues({"cues": [{"id": "impact", "at": 1, "sound": "impact"}]}) is True
     assert _score_has_sound_cues({"cues": "malformed"}) is False
+
+
+def test_captions_are_enabled_by_default_and_explicitly_optional():
+    assert _score_captions_enabled({}) is True
+    assert _score_captions_enabled({"captions": {"chars": 24, "most": 5}}) is True
+    assert _score_captions_enabled({"captions": False}) is False
