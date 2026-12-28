@@ -117,7 +117,7 @@ No new public error envelope is introduced in this phase.
 
 ## 6. Idempotency and side effects / Идемпотентность и побочные эффекты
 
-- Preserve the corrected fingerprint inputs (`correlation_id`, `call_index`, tool name, canonical arguments) during extraction. `call_index` must be a non-negative integer (booleans are invalid). Same call identity is idempotent; distinct indexes in one correlation scope are distinct invocations.
+- Preserve the corrected fingerprint inputs (`correlation_id`, `call_index`, tool name, canonical arguments) during extraction. `correlation_id` must be a non-empty string of at most 256 characters; `call_index` must be a non-negative integer (booleans are invalid). Same call identity is idempotent; distinct indexes in one correlation scope are distinct invocations.
 - Keep the current cache ownership and bounded-cache behavior in the gateway initially. Do not move cache state into individual handlers.
 - Cache only terminal successful outcomes for replay-safe operations. Live observations such as `get_current_datetime`, `desktop_agent_status` and `video_engine_status` must be refreshed on each invocation even when the call identity repeats.
 - A failed/transient or non-cacheable invocation must not evict an existing completed entry; apply the 256-entry eviction only when inserting a new cacheable success.
