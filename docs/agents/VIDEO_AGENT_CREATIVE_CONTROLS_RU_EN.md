@@ -251,3 +251,15 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - Final ffprobe validation now compares the finite positive frame rate with the FPS requested in `score.json` (0.01 fps tolerance), preventing a wrong-frame-rate export from being accepted.
 - The silent-render test fixture now reports codec, dimensions and FPS, and its poster fixture meets the minimum artifact size. Tests remain unexecuted.
+
+
+### Строгая сверка разрешения и звуковых событий / Strict resolution and sound-event conformance
+- Финальная проверка MP4 теперь сравнивает ширину и высоту ffprobe с точным профилем score.json, включая пользовательские размеры. Нечётные, нулевые, отрицательные, булевы и неоднозначные размеры отклоняются до сегментного рендера.
+- Сегментный рендер использует тот же валидатор размеров, чтобы некорректный профиль не дошёл до FFmpeg.
+- Определение запрошенного звука централизовано: учитываются только cue-объекты с непустым полем sound. Журнал audio_mix и fallback беззвучного MP4 используют одинаковое условие; декоративные/таймлайновые cues больше не помечают звук как обязательный.
+- Добавлены unit/regression tests для стандартных и custom dimensions, некорректных профилей и sound cues. Тесты написаны, но не исполнялись.
+
+- Final MP4 validation now compares ffprobe width/height against the exact score.json output profile, including custom dimensions. Odd, zero, negative, boolean and ambiguous dimensions are rejected before segment rendering.
+- Segment rendering uses the same dimension validator so invalid profiles do not reach FFmpeg.
+- Audio-request detection is centralized: only cue objects with a non-empty sound field request audio. The audio_mix journal and silent-MP4 fallback now share that rule; decorative/timeline-only cues no longer incorrectly require an audio stream.
+- Added unit/regression tests for standard and custom dimensions, invalid profiles and sound-cue detection. Tests are authored but not executed.
