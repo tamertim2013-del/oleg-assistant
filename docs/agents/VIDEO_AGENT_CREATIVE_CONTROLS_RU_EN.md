@@ -111,6 +111,34 @@ Persist settings as a versioned manifest rather than relying on UI state:
 
 The manifest must be validated, migrated between schema versions, and remain readable without the style pack or reference asset being installed.
 
+## Integrated roadmap with dependencies and notes / Сводная дорожная карта, зависимости и примечания
+
+**Status legend / Легенда:** 🟢 implemented and verified / реализовано и подтверждено; 🟡 code or tests are present, but acceptance is incomplete / код или тесты есть, приёмка не завершена; 🔴 not implemented / не реализовано. A 🟡 status is not a claim that tests passed.
+
+| Workstream / Направление | Status | Dependencies / Зависимости | Notes / Примечания |
+|---|---:|---|---|
+| Core Windows MP4 render / Базовый MP4-рендер Windows | 🟡 | pinned renderer → Node 26 → Canvas → LGPL FFmpeg encoder patch | Main delivery gate. Keep the existing integrated renderer; require real MP4 + poster + ffprobe + visual QA. No successful Windows run is confirmed yet. / Главный блокирующий этап: нужен реальный MP4, постер, ffprobe и visual QA на Windows. |
+| Voice generation and word alignment / Озвучка и синхронизация слов | 🟡 | local Piper → faster-whisper → voice.wav + words.json | Mock tests do not prove acoustic quality or timing. Validate with installed local models and a narrated MP4. / Моки не подтверждают качество речи и синхронизацию; нужна сквозная проверка с локальными моделями. |
+| Audio mix and subtitle contract / Микширование и субтитры | 🟡 | voice artifacts + renderer mix script → final MP4 audio stream + SRT | Confirm the upstream sound-cue schema and the exact behavior when captions are disabled. Current final validation requires SRT for narrated projects. / Уточнить формат sound cues и сценарий отключённых субтитров; сейчас для озвученного проекта SRT обязателен. |
+| Segment rendering and cache / Сегменты и кэш | 🟡 | stable project digest + renderer/runtime fingerprints → per-segment MP4 + SHA-256 → concat | Cache reuse is implemented in code; interrupted-run recovery and full assembly still need end-to-end execution. / Повторное использование кэша реализовано в коде; восстановление после прерывания и сборку нужно проверить сквозным запуском. |
+| Checkpoint and failure recovery / Журнал этапов и восстановление | 🟡 | render pipeline stages + atomic render_state.json | Failure states and idempotent finalization are covered by authored tests; test execution and crash/restart acceptance remain open. / Есть тесты на отказ и идемпотентность, но их запуск и проверка восстановления ещё не подтверждены. |
+| Output profiles and quality / Профили экспорта и качество | 🟡 | settings model → score.json → encoder mapping → ffprobe | Dimensions/FPS are wired; primary renderer currently accepts MP4 only. Quality trade-offs and codec negotiation need measured Windows results. / Размеры и FPS подключены; основной renderer пока поддерживает только MP4. Нужны измерения качества и согласование кодеков. |
+| Style registry / Реестр визуальных стилей | 🟡 | versioned declarative packs → compatibility checks → renderer adapter | Backend registry exists. UI selection, previews and provider/runtime capability checks remain. / Backend-реестр есть; не хватает UI выбора, предпросмотра и проверки возможностей runtime/provider. |
+| Video Agent UI / Интерфейс Video Agent | 🔴 | storyboard alternatives → user selection → output/style controls → progress + recovery | UI must expose the pipeline without implying unsupported formats or completed work. / Интерфейс должен показывать этапы и восстановление, не обещая неподдерживаемые форматы и неподтверждённые результаты. |
+| Reference-video analysis / Анализ видео-референса | 🔴 | media inspection → timestamped pose/camera data + confidence | Separate motion analysis from appearance/identity; preserve source timestamps and confidence. / Отделить анализ движения от внешности и идентичности; сохранять временные метки и confidence. |
+| Motion transfer / Перенос движений | 🔴 | reference analysis → rig mapping → preview/adjustments → render | Depends on reference analysis; add intensity, speed, smoothing, mirroring and camera influence controls. / Зависит от анализа референса; добавить интенсивность, скорость, сглаживание, зеркалирование и влияние камеры. |
+| Automated and Windows acceptance / Автоматические тесты и Windows-приёмка | 🟡 | contract tests → hosted runner → silent + narrated Windows smoke | Workflow is configured, but latest inspected runs did not reach their first step. No pytest result or Windows acceptance is confirmed. / Workflow настроен, но проверенные запуски не дошли до первого шага. Результат pytest и Windows-приёмка не подтверждены. |
+
+### Parallel execution order / Порядок параллельной работы
+
+1. **Render contract + CI diagnostics / Контракт рендера и диагностика CI:** keep hardening final artifact checks while diagnosing runner startup separately. Do not treat a runner-start failure as a test failure.
+2. **Voice/audio + subtitle contract / Голос, звук и субтитры:** audit cue schema, SRT generation and audio-stream requirements together; validate silent and narrated paths independently.
+3. **Segment cache + checkpoint recovery / Кэш сегментов и восстановление:** test stale fingerprints, corrupted artifacts, atomic metadata and interruption recovery; preserve valid completed segments.
+4. **UI + styles + output controls / UI, стили и параметры:** wire only capabilities already represented by backend contracts; expose unsupported formats as unavailable.
+5. **Reference analysis → motion transfer / Анализ референса → перенос движений:** keep these as a separate later stream so they do not block the first usable local MP4 milestone.
+
+**Release rule / Правило выпуска:** do not mark a workstream 🟢 until its automated checks have actually run successfully and the required Windows acceptance evidence exists. Keep PR #43 Draft and unmerged until explicit approval. / Не переводить блок в 🟢 без фактического успешного запуска проверок и необходимой Windows-приёмки. PR #43 остаётся Draft и не объединяется без отдельного разрешения.
+
 ## Acceptance criteria / Критерии приёмки
 
 - The same project can export multiple supported formats/resolutions without changing its authored scene timeline.
