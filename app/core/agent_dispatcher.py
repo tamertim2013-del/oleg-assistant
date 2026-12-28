@@ -126,11 +126,12 @@ class AgentTaskDispatcher:
         if state in {"completed", "cancelled", "failed"}:
             raise ValueError(f"Задача уже имеет конечное состояние диспетчера: {state}.")
         if task["status"] == "waiting_resource":
+            self.orchestrator.mark_ambiguous_steps_interrupted(task_id)
             step_states = [
                 self.orchestrator._get_step_checkpoint(task_id, index)
                 for index in range(1, len(plan["steps"]) + 1)
             ]
-            if any(item and item.get("status") in {"running", "interrupted"} for item in step_states):
+            if any(item and item.get("status") == "interrupted" for item in step_states):
                 raise ValueError("Сначала проверь неоднозначный шаг и явно разреши его через inspect/resolve.")
         if max_steps is not None:
             max_steps = max(1, min(int(max_steps), self.orchestrator.MAX_STEPS))
@@ -163,17 +164,21 @@ class AgentTaskDispatcher:
                 if payload.get("dispatcher_state") != "queued":
                     continue
                 if task["status"] == "waiting_resource":
+                    interrupted = self.orchestrator.mark_ambiguous_steps_interrupted(task_id)
                     plan = self.orchestrator._get_plan_checkpoint(task_id)
                     states = [
                         self.orchestrator._get_step_checkpoint(task_id, index)
                         for index in range(1, len(plan["steps"]) + 1)
                     ]
-                    if any(item and item.get("status") in {"running", "interrupted"} for item in states):
+                    if interrupted or any(item and item.get("status") == "interrupted" for item in states):
                         payload["dispatcher_state"] = "interrupted"
                         self._save_payload(task_id, payload)
-                        self.orchestrator._emit(
-                            "agent_dispatcher.blocked_ambiguous_step", task_id, {}, "high",
-                        )
+                        self.orchestrator._emit("agent_dispatcher.blocked_ambiguous_step", task_id, {
+                            "steps": interrupted or [
+                                index for index, item in enumerate(states, start=1)
+                                if item and item.get("status") == "interrupted"
+                            ],
+                        }, "high")
                         continue
                 if not self.db.dependencies_completed(task_id):
                     continue
