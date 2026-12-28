@@ -16,7 +16,7 @@
 - для NVENC и MPEG-4 предусмотрены отдельные аргументы;
 - неизвестная версия исходника останавливает provisioning вместо небезопасной подмены.
 
-Олег проверяет наличие patch до объявления Video Agent готовым. Без него runtime остаётся degraded и рендер не стартует.
+Перед упаковкой приложения необходимо выполнить `scripts/provision_video_bundle.ps1 -Target Repo`: этот режим применяет patch к исходникам до сборки. Режим `-Target AppData` только проверяет наличие patch и никогда не изменяет установленный каталог приложения. Олег проверяет наличие patch до объявления Video Agent готовым. Без него runtime остаётся degraded и рендер не стартует.
 
 ### Контрольный рендер
 
@@ -61,7 +61,7 @@ The pinned upstream renderer hard-coded FFmpeg `libx264`, while Oleg's Windows r
 - NVENC and MPEG-4 receive separate argument sets;
 - an unexpected upstream source revision fails closed.
 
-Oleg checks for the patch before reporting the Video Agent ready. An unpatched runtime remains degraded and cannot start a render.
+Before packaging, run `scripts/provision_video_bundle.ps1 -Target Repo`; this mode patches source files before the build. The `-Target AppData` mode only verifies the patch and never mutates the installed application directory. Oleg checks for the patch before reporting the Video Agent ready. An unpatched runtime remains degraded and cannot start a render.
 
 ### Real render smoke test
 
