@@ -160,6 +160,25 @@ private fun OlegCompanionApp() {
         }
     }
 
+    fun speakReply(text: String) {
+        var remaining = text.trim()
+        val chunks = mutableListOf<String>()
+        while (remaining.length > 3_500) {
+            val splitAt = remaining.lastIndexOf(' ', 3_500).takeIf { it > 0 } ?: 3_500
+            chunks += remaining.substring(0, splitAt)
+            remaining = remaining.substring(splitAt).trimStart()
+        }
+        if (remaining.isNotEmpty()) chunks += remaining
+        chunks.forEachIndexed { index, chunk ->
+            tts.speak(
+                chunk,
+                if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                null,
+                "oleg-response-$index",
+            )
+        }
+    }
+
     suspend fun refreshConversations() {
         val result = withContext(Dispatchers.IO) { api("/v1/conversations") }
         val list = result.optJSONArray("conversations") ?: JSONArray()
@@ -339,7 +358,7 @@ private fun OlegCompanionApp() {
                                     val language = tts.setLanguage(Locale("ru", "RU"))
                                     if (language != TextToSpeech.LANG_MISSING_DATA &&
                                         language != TextToSpeech.LANG_NOT_SUPPORTED) {
-                                        tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "oleg-response")
+                                        speakReply(answer)
                                     } else {
                                         status = "На устройстве нет русского голоса TTS."
                                     }
