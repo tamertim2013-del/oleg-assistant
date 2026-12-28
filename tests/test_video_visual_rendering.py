@@ -39,7 +39,7 @@ def test_every_builtin_visual_style_has_a_distinct_render_treatment() -> None:
     assert len({config["font_family"] for config in configs}) >= 4
     assert {config["style_id"] for config in configs} == {
         "cinematic_3d", "stylized_3d", "hand_drawn_2d",
-        "photoreal", "isometric", "motion_design",
+        "photoreal", "isometric", "motion_design", "animated_explainer",
     }
 
 
@@ -75,3 +75,13 @@ def test_unknown_style_fails_before_source_generation() -> None:
         assert "unsupported visual style" in str(exc)
     else:
         raise AssertionError("unknown visual style must be rejected")
+
+
+def test_animated_explainer_has_its_own_palette_and_infographic_layer() -> None:
+    config = build_visual_render_config(_project("animated_explainer", 1080, 1920))
+    assert config["accent"] == "#f15b3a"
+    assert config["background"] == "#fff8ec"
+    assert config["orientation"] == "portrait"
+    source = render_remotion_source(_project("animated_explainer", 1080, 1920))
+    assert 'visualStyle.style_id === "animated_explainer"' in source
+    assert "АНАЛИЗ" in source and "РЕШЕНИЕ" in source
