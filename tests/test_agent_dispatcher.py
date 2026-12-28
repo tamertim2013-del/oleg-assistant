@@ -152,6 +152,25 @@ def test_dispatcher_cancels_at_safe_step_boundary(tmp_path):
     assert steps[1]["status"] == "pending"
 
 
+def test_dispatcher_cancels_after_inflight_final_step_completes(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path, blocking=True)
+    task_id = make_plan(orchestrator, "Отмена во время последнего действия")
+    dispatcher = orchestrator.dispatcher
+    dispatcher.enqueue(task_id)
+
+    assert tools.started.wait(3)
+    assert dispatcher.cancel(task_id)["status"] == "cancellation_requested"
+    tools.release.set()
+
+    result = dispatcher.wait_for_task(task_id, timeout=5)
+
+    assert result["status"] == "cancelled"
+    assert result["completed_step"] == 1
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    assert orchestrator.inspect_plan(task_id)["steps"][0]["status"] == "completed"
+    assert len(tools.calls) == 1
+
+
 def test_dispatcher_can_cancel_queued_task_before_start(tmp_path):
     db, tasks, _tools, orchestrator = make_stack(tmp_path)
     task_id = make_plan(orchestrator)
