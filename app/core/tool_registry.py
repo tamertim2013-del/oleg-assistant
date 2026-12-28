@@ -55,6 +55,7 @@ class ToolRegistry:
         self.automation = automation or DesktopAutomation(get_data_dir() / "browser-profile")
         self.engine_manager = engine_manager
         self.deskdive_engine = deskdive_engine
+        self.uiax_engine = uiax_engine or UIAXEngine()
         self.video_engine = video_engine
         if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
             self.video_engine.set_workspace_dir(self.security.workspace_dir)
