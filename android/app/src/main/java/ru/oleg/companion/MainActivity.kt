@@ -104,7 +104,21 @@ private fun OlegCompanionApp() {
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
             if (!recognized.isNullOrBlank()) {
-                draft = (draft + " " + recognized).trim().take(12_000)
+                val nextDraft = (draft + " " + recognized).trim().take(12_000)
+                draft = nextDraft
+                // Keep speech-recognized edits durable under the same interrupted-
+                // request recovery rule as keyboard edits. A process death must
+                // not discard dictated text while a fresh request ID is required.
+                if (requiresNewRequestAfterInterruption) {
+                    val saved = if (nextDraft.isBlank()) {
+                        prefs.edit().remove("interrupted_draft").commit()
+                    } else {
+                        prefs.edit().putString("interrupted_draft", nextDraft).commit()
+                    }
+                    if (!saved) {
+                        status = "Не удалось надёжно сохранить распознанный текст. Скопируй его перед закрытием приложения."
+                    }
+                }
             }
         }
     }
