@@ -6,7 +6,8 @@ from typing import Any
 
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
-from app.agents.video.style_registry import StylePackRegistry\nfrom app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.agents.video.style_registry import StylePackRegistry
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 
 
 class VideoAgentEngine:
@@ -36,12 +37,14 @@ class VideoAgentEngine:
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.project.create", "video.project.write",
-                "video.project.inspect", "video.project.list", "video.render",\n                "video.styles.list", "video.styles.get", "video.styles.install", "video.styles.remove",
+                "video.project.inspect", "video.project.list", "video.render",
+                "video.styles.list", "video.styles.get", "video.styles.install", "video.styles.remove",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
-        self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")\n        self._started = False
+        self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")
+        self._started = False
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
