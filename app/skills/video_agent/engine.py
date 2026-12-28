@@ -677,6 +677,11 @@ export default k => {
             draft_segments = self._render_segment_set(project, score, quality="draft", render_env=render_env)
             draft = {"returncode": 0, "output": draft_segments["output"]}
         except VideoEngineError as exc:
+            from app.skills.video_agent.render_segments import update_render_plan
+            update_render_plan(
+                project / "render_plan.json", "draft", "failed",
+                error=str(exc)[-2000:],
+            )
             checkpoint.mark("draft", "failed", error=str(exc)[-2000:])
             raise
         checkpoint.mark(
@@ -695,6 +700,11 @@ export default k => {
                 final_segments = self._render_segment_set(project, score, quality="final", render_env=render_env)
                 final_picture = {"returncode": 0, "output": final_segments["output"]}
             except VideoEngineError as exc:
+                from app.skills.video_agent.render_segments import update_render_plan
+                update_render_plan(
+                    project / "render_plan.json", "final", "failed",
+                    error=str(exc)[-2000:],
+                )
                 checkpoint.mark("final_picture", "failed", error=str(exc)[-2000:])
                 raise
             checkpoint.mark(
