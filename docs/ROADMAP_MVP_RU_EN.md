@@ -567,3 +567,10 @@ The delivery strategy is now organized around short vertical slices and one Core
 - **RU:** Устранена гонка: `cancel()` мог не увидеть Future, отпустить блокировку, после чего `dispatch_once()` успевал запустить задачу до фактической отмены. Проверка состояния и fallback-отмена теперь выполняются под той же блокировкой, что и планирование. Добавлен детерминированный многопоточный регрессионный тест; проверяет, что инструмент не вызывается.
 - **EN:** Closed a race where `cancel()` could see no Future, release the lock, and allow `dispatch_once()` to schedule the task before durable cancellation. The fallback state check and cancellation transition now share the scheduling lock. Added a deterministic threaded regression test proving the tool is not invoked.
 - **RU/EN:** Static PR #28 inventory: 52 ToolRegistry + 17 Orchestrator + 21 Dispatcher = 90 test functions. Authored, not executed.
+
+
+### Durable retry backoff / Сохранение задержки повторной попытки
+
+- **RU:** Исправлено противоречие между Task Engine и Dispatcher: при временной ошибке Task Engine мог сохранять `scheduled` и `next_retry_at`, но Dispatcher помечал собственное состояние как `failed`, блокируя повтор. Добавлено состояние `retry_wait`; ручная постановка в очередь и polling учитывают срок `next_retry_at`. Некорректная дата не приводит к раннему повтору. Добавлен тест: ранний повтор запрещён, после наступления срока повтор успешно выполняется.
+- **EN:** Fixed a mismatch where Task Engine persisted a retryable task as `scheduled` with `next_retry_at`, while Dispatcher marked it `failed` and blocked retry. Added `retry_wait`; both manual enqueue and polling honor the backoff deadline. Invalid timestamps fail closed. Added a regression test proving no early retry and successful execution after the deadline.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 22 Dispatcher = 91 test functions. Authored, not executed.
