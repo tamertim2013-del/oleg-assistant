@@ -5,6 +5,7 @@ import pytest
 from app.agents.video.models import SceneSpec
 from app.agents.video.planning import ScenarioOption, TopicAnalysis, TopicScenarioPlan
 from app.agents.video.workflow import prepare_selected_video
+from app.agents.video.visual_style import AspectRatio, Resolution, VideoOutputSettings
 
 
 def sample_plan() -> TopicScenarioPlan:
@@ -62,3 +63,17 @@ def test_manifest_rejects_artifact_outside_project_directory(tmp_path: Path):
     outside.write_text("not inside", encoding="utf-8")
     with pytest.raises(ValueError, match="escapes"):
         build_artifact_manifest(project, {"outside": outside}, tmp_path / "project")
+
+
+def test_selected_video_uses_user_output_settings_and_visual_style(tmp_path: Path):
+    settings = VideoOutputSettings(AspectRatio.PORTRAIT, Resolution.FULL_HD, fps=30)
+    project, files = prepare_selected_video(
+        sample_plan(), 0, tmp_path / "vertical",
+        output_settings=settings, visual_style_id="hand_drawn_2d",
+    )
+    assert (project.width, project.height) == (1080, 1920)
+    assert project.visual_style_id == "hand_drawn_2d"
+    import json
+    manifest = json.loads(files["manifest"].read_text(encoding="utf-8"))
+    assert manifest["aspect_ratio"] == "9:16"
+    assert manifest["visual_style_id"] == "hand_drawn_2d"
