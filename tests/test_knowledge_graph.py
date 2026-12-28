@@ -262,6 +262,10 @@ def test_document_mentions_exclude_financial_archived_and_stale_nodes(tmp_path):
         node for node in db.list_knowledge_nodes()
         if node["source_type"] == "note" and node["source_id"] == stale_note_id
     )
+    archived_node = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "memory" and node["source_id"] == archived_id
+    )
     db.delete_note(stale_note_id)
     graph.sync_sources()
 
@@ -273,4 +277,5 @@ def test_document_mentions_exclude_financial_archived_and_stale_nodes(tmp_path):
     assert suggestions[0]["target_id"] == public_id
     assert suggestions[0]["target_id"] != finance_id
     assert suggestions[0]["target_id"] != stale_node["id"]
+    assert suggestions[0]["target_id"] != archived_node["id"]
     assert suggestions[0]["target_title"] == "Public Atlas project"
