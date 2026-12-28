@@ -397,3 +397,72 @@ def test_dispatcher_reconciles_checkpoints_without_holding_dispatch_lock(tmp_pat
     assert dispatcher.dispatch_once() == []
     assert observed == [True]
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
+
+
+
+def test_dispatcher_recovery_checkpoint_write_failure_fails_closed(tmp_path, monkeypatch):
+    db, _tasks, _tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой записи контрольной точки")
+    db.update_agent_task(task_id, "running")
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "running", "tool": "calculate", "attempt_id": "db-write-failure",
+    })
+    db.update_agent_task(task_id, "waiting_resource")
+    db.save_agent_task_payload(task_id, "dispatcher_state", "queued")
+
+    def fail_checkpoint_write(*_args, **_kwargs):
+        raise RuntimeError("sqlite checkpoint write failed")
+
+    monkeypatch.setattr(db, "save_task_checkpoint", fail_checkpoint_write)
+    dispatcher = AgentTaskDispatcher(orchestrator)
+
+    assert dispatcher.dispatch_once() == []
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
+    assert _tools.calls == []
+
+
+def test_dispatcher_recovery_event_failure_keeps_quarantine(tmp_path, monkeypatch):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой события восстановления")
+    db.update_agent_task(task_id, "running")
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "running", "tool": "calculate", "attempt_id": "event-failure",
+    })
+    db.update_agent_task(task_id, "waiting_resource")
+    db.save_agent_task_payload(task_id, "dispatcher_state", "queued")
+
+    original_emit = orchestrator._emit
+
+    def fail_recovery_event(event_type, current_task_id, payload, priority="normal"):
+        if event_type == "agent_plan.step_interrupted":
+            raise RuntimeError("event transport unavailable")
+        return original_emit(event_type, current_task_id, payload, priority)
+
+    monkeypatch.setattr(orchestrator, "_emit", fail_recovery_event)
+    dispatcher = AgentTaskDispatcher(orchestrator)
+
+    assert dispatcher.dispatch_once() == []
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
+    assert orchestrator._get_step_checkpoint(task_id, 1)["status"] == "interrupted"
+    assert tools.calls == []
+
+
+def test_dispatcher_result_metadata_failure_does_not_rewrite_completed_task(tmp_path, monkeypatch):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой сохранения метаданных результата")
+    dispatcher = orchestrator.dispatcher
+    original_save = dispatcher._save_payload
+
+    def fail_dispatcher_payload(current_task_id, payload):
+        if payload.get("dispatcher_state") == "completed":
+            raise RuntimeError("sqlite dispatcher payload write failed")
+        return original_save(current_task_id, payload)
+
+    monkeypatch.setattr(dispatcher, "_save_payload", fail_dispatcher_payload)
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert "dispatcher_persistence_error" in result
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert len(tools.calls) == 1
