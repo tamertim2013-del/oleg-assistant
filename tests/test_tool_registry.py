@@ -76,6 +76,34 @@ def test_create_agent_task_is_idempotent_per_call(tmp_path):
     assert first["task_id"] == second["task_id"]
     assert len(db.list_agent_tasks()) == 1
 
+def test_create_agent_task_distinguishes_call_indexes_with_same_arguments(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Проверить сборку"}
+    first = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=1,
+    )
+    repeated = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=1,
+    )
+    second_call = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=2,
+    )
+
+    assert first["task_id"] == repeated["task_id"]
+    assert second_call["task_id"] != first["task_id"]
+    assert len(db.list_agent_tasks()) == 2
+
+
+@pytest.mark.parametrize("invalid_index", [-1, True, 1.5, "1", None])
+def test_tool_execution_rejects_invalid_call_index(tmp_path, invalid_index):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Индекс вызова"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="invalid-call-index", call_index=invalid_index,
+        )
+
+
 
 def test_create_reminder_requires_future_offset_datetime(tmp_path):
     db, tools = make_tools(tmp_path)
@@ -873,7 +901,7 @@ def test_execution_uses_live_completed_call_cache_after_registry_construction(tm
     correlation_id = "gateway-live-cache"
     canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(
-        f"{correlation_id}:calculate:{canonical_args}".encode("utf-8")
+        f"{correlation_id}:1:calculate:{canonical_args}".encode("utf-8")
     ).hexdigest()
     dispatched = []
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
