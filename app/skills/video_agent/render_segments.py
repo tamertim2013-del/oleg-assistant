@@ -21,8 +21,11 @@ class SegmentArtifactError(ValueError):
 
 def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ...]) -> str:
     """Hash the exact pinned renderer sources that can affect rendered frames."""
-    root = Path(renderer_dir).expanduser().resolve()
-    if root.is_symlink() or not root.is_dir():
+    raw_root = Path(renderer_dir).expanduser()
+    if raw_root.is_symlink():
+        raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
+    root = raw_root.resolve()
+    if not root.is_dir():
         raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
     digest = hashlib.sha256()
     for name in source_files:
@@ -41,8 +44,11 @@ def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ..
 
 def project_source_digest(project_dir: str | Path) -> str:
     """Hash project inputs deterministically, excluding generated render outputs."""
-    root = Path(project_dir).expanduser().resolve()
-    if root.is_symlink() or not root.is_dir():
+    raw_root = Path(project_dir).expanduser()
+    if raw_root.is_symlink():
+        raise SegmentArtifactError("Project directory is unavailable or unsafe.")
+    root = raw_root.resolve()
+    if not root.is_dir():
         raise SegmentArtifactError("Project directory is unavailable or unsafe.")
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix()):
@@ -90,8 +96,8 @@ def build_segment_fingerprint(
         raise SegmentArtifactError("Project digest, renderer revision and encoder are required.")
     if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 1:
         raise SegmentArtifactError("Segment index must be a positive integer.")
-    if not (0 <= start_seconds < end_seconds):
-        raise SegmentArtifactError("Segment bounds must satisfy 0 <= start < end.")
+    if not math.isfinite(float(start_seconds)) or not math.isfinite(float(end_seconds)) or not (0 <= start_seconds < end_seconds):
+        raise SegmentArtifactError("Segment bounds must be finite and satisfy 0 <= start < end.")
     if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in (width, height, fps)):
         raise SegmentArtifactError("Segment dimensions and FPS must be positive integers.")
     if quality not in {"draft", "final"}:
@@ -197,6 +203,8 @@ def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> 
         escaped = normalized.replace("'", "\\'")
         lines.append(f"file '{escaped}'\\n")
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.parent.is_symlink():
+        raise SegmentArtifactError("Concat manifest directory cannot be a symbolic link.")
     temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
         with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
