@@ -307,6 +307,8 @@ class SkillRegistry:
             installed = self._extensions.get(name)
             if installed is None or installed["kind"] != "skill" or installed["builtin"]:
                 raise SkillRegistryError("Установленный skill не прошёл повторную проверку каталога.")
+            # A stale legacy skill_enabled setting must never auto-enable a reinstall.
+            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
         except Exception:
             if target.exists() and target.resolve().parent == self.user_skills_dir.resolve():
@@ -387,9 +389,11 @@ class SkillRegistry:
         entries = list(target.iterdir())
         if len(entries) != 1 or entries[0] != manifest:
             raise SkillRegistryError("Skill содержит дополнительные файлы; автоматическое удаление запрещено.")
+        # Disable before touching disk; retain an explicit false value so a legacy
+        # skill_enabled setting cannot reactivate a later reinstall with this slug.
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         manifest.unlink()
         target.rmdir()
-        self.settings_store.set_setting(f"extension_enabled:{name}", "")
         self.refresh()
         return {"success": True, "name": name, "removed": name not in self._extensions}
 
@@ -429,6 +433,7 @@ class SkillRegistry:
             installed = self._extensions.get(name)
             if installed is None or installed["kind"] != "plugin":
                 raise SkillRegistryError("Установленный plugin не прошёл повторную проверку каталога.")
+            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
         except Exception:
             # Remove only the newly-created, verified direct child directory.
@@ -509,8 +514,8 @@ class SkillRegistry:
         entries = list(target.iterdir())
         if len(entries) != 1 or entries[0] != manifest:
             raise SkillRegistryError("Plugin содержит дополнительные файлы; автоматическое удаление запрещено.")
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         manifest.unlink()
         target.rmdir()
-        self.settings_store.set_setting(f"extension_enabled:{name}", "")
         self.refresh()
         return {"success": True, "name": name, "removed": name not in self._extensions}
