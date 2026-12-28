@@ -18,7 +18,7 @@ Skills описывают встроенные возможности Олега
 - Обнаружение и валидация встроенных Skills, пользовательских Skills и Plugins.
 - Список, версия, описание, provider, список связанных инструментов, декларативные permissions, источник и состояние включения.
 - Включение/отключение встроенных и пользовательских Skills, а также Plugins с сохранением состояния в SQLite settings.
-- Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым.
+- Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым. При повторной установке stale/legacy settings не могут автоматически включить расширение.
 - Обновление manifest пользовательского Skill или Plugin; после обновления расширение снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
 - Удаление пользовательских Skills и Plugins. Встроенные Skills удалить нельзя.
 - Для пользовательских Skills — декларативные последовательные цепочки до 20 шагов. Каждый шаг вызывает только зарегистрированный Core tool; запуск создаёт Agent Plan и использует существующие checkpoints, cancellation, recovery и Security Manager. Отключение, обновление или удаление расширения запрашивает отмену его активных цепочек; уже выполняющийся внешний tool call может завершиться, но следующие шаги не должны стартовать.
@@ -68,7 +68,7 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - Discovery and validation of built-in Skills, user-installed Skills and Plugins.
 - Listing version, description, provider, mapped tools, declared permissions, origin and enabled state.
 - Enable/disable built-in Skills and installed Plugins with state persisted in SQLite settings.
-- Install user Skills and Plugins from JSON manifests through the UI; every new extension starts disabled.
+- Install user Skills and Plugins from JSON manifests through the UI; every new extension starts disabled. Reinstallation cannot be auto-enabled by stale/legacy settings.
 - Update user Skill or Plugin manifests; after update the extension is disabled again so the user can re-review tools and permissions.
 - Uninstall user-installed Skills and Plugins; built-in Skills cannot be removed.
 - User Skills support declarative sequential chains of up to 20 steps. Each step invokes a registered Core tool; execution creates an Agent Plan and reuses existing checkpoints, cancellation, recovery and Security Manager. Disabling, updating or uninstalling an extension requests cancellation of its active chains; an already-running external tool call may finish, but subsequent steps must not start.
