@@ -26,6 +26,7 @@ class OlegWebBridge(QObject):
     sidebarToggleRequested = Signal()
     searchRequested = Signal()
     developerStateChanged = Signal(str)
+    videoAgentStateChanged = Signal(str)
 
     def __init__(self, main_window: Any) -> None:
         super().__init__()
@@ -300,6 +301,23 @@ class OlegWebBridge(QObject):
     @Slot(str)
     def runDeveloperCommand(self, command_id: str) -> None:
         self.main_window.run_developer_command(str(command_id or ""))
+
+    @Slot()
+    def refreshVideoAgent(self) -> None:
+        self.main_window.refresh_video_agent_status()
+
+    @Slot(str, str, str, str, str, str, str)
+    def createVideoProject(
+        self, title: str, narration: str, aspect_ratio: str, duration: str,
+        resolution: str, fps: str, quality: str,
+    ) -> None:
+        self.main_window.create_video_project_from_ui(
+            title, narration, aspect_ratio, duration, resolution, fps, quality,
+        )
+
+    @Slot(str)
+    def renderVideoProject(self, quality: str) -> None:
+        self.main_window.render_video_project_from_ui(str(quality or "draft"))
 
     @Slot(str)
     def showToast(self, title: str, message: str) -> None:
