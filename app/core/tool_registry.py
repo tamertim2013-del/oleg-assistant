@@ -708,18 +708,27 @@ class ToolRegistry:
     @staticmethod
     def _validate_canvas_size(width: Any, height: Any) -> tuple[float, float]:
         values = (width, height)
-        if any(isinstance(value, bool) or not isinstance(value, (int, float))
-               or not math.isfinite(float(value)) or not 1 <= float(value) <= 10000
-               for value in values):
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+            raise ToolExecutionError("Размеры объектов Figma должны быть числами.")
+        try:
+            numbers = tuple(float(value) for value in values)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ToolExecutionError("Размеры объектов Figma выходят за допустимый диапазон.") from exc
+        if any(not math.isfinite(value) or not 1 <= value <= 10000 for value in numbers):
             raise ToolExecutionError("Размеры объектов Figma должны быть конечными числами от 1 до 10000 px.")
-        return float(width), float(height)
+        return numbers
 
     @staticmethod
     def _validate_font_size(value: Any) -> float:
-        if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not math.isfinite(float(value)) or not 1 <= float(value) <= 512):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ToolExecutionError("Размер шрифта Figma должен быть числом.")
+        try:
+            number = float(value)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ToolExecutionError("Размер шрифта Figma выходит за допустимый диапазон.") from exc
+        if not math.isfinite(number) or not 1 <= number <= 512:
             raise ToolExecutionError("Размер шрифта Figma должен быть конечным числом от 1 до 512 px.")
-        return float(value)
+        return number
 
     @staticmethod
     def _safe_calculate(expression: str) -> int | float:
