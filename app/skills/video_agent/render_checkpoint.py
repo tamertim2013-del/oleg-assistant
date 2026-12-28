@@ -25,8 +25,11 @@ class RenderCheckpointStore:
     SCHEMA_VERSION = 1
 
     def __init__(self, project_dir: str | Path) -> None:
-        self.project_dir = Path(project_dir).expanduser().resolve()
-        if self.project_dir.is_symlink() or not self.project_dir.is_dir():
+        raw_project_dir = Path(project_dir).expanduser()
+        if raw_project_dir.is_symlink():
+            raise RenderCheckpointError("Render project directory is unavailable or unsafe.")
+        self.project_dir = raw_project_dir.resolve()
+        if not self.project_dir.is_dir():
             raise RenderCheckpointError("Render project directory is unavailable or unsafe.")
         self.path = self.project_dir / self.FILE_NAME
         if self.path.is_symlink() or self.path.resolve().parent != self.project_dir:
