@@ -847,6 +847,12 @@ export default k => {
         except (AttributeError, TypeError, ValueError, ZeroDivisionError, OverflowError):
             rate_value = 0.0
         try:
+            expected_fps = int(score.get("fps", 30))
+        except (TypeError, ValueError, OverflowError):
+            expected_fps = 30
+        if expected_fps <= 0:
+            expected_fps = 30
+        try:
             reported_size = int(fmt.get("size"))
             actual_size = video_path.stat().st_size
         except (OSError, TypeError, ValueError, OverflowError):
@@ -855,6 +861,7 @@ export default k => {
             not isinstance(codec_name, str) or not codec_name.strip()
             or width <= 0 or height <= 0
             or not math.isfinite(rate_value) or rate_value <= 0
+            or abs(rate_value - expected_fps) > 0.01
             or reported_size <= 0 or actual_size <= 0 or reported_size != actual_size
         ):
             checkpoint.mark(
@@ -894,12 +901,7 @@ export default k => {
                 checkpoint.mark("output_probe", "failed", error="Narration word-alignment metadata is invalid or empty.")
                 raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны или пусты.")
 
-        try:
-            fps = int(score.get("fps", 30))
-        except (TypeError, ValueError, OverflowError):
-            fps = 30
-        if fps <= 0:
-            fps = 30
+        fps = expected_fps
         if abs(actual_duration - expected_duration) > max(0.1, 1.0 / fps + 0.02):
             checkpoint.mark("output_probe", "failed", error=f"Output duration {actual_duration:.3f}s does not match project timeline {expected_duration:.3f}s.")
             raise VideoEngineError("Длительность итогового MP4 не совпадает с таймлайном проекта.")
