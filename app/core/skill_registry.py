@@ -128,6 +128,11 @@ class SkillRegistry:
                         raise SkillRegistryError(
                             "Инструмент объявлен более чем одним расширением: " + ", ".join(duplicates)
                         )
+                    # User-installed manifests are never trusted to grant their own
+                    # enablement during discovery. Only the explicit local settings
+                    # toggle may enable them after installation.
+                    if not builtin:
+                        extension["default_enabled"] = False
                     extension["builtin"] = builtin
                     extension["installed"] = True
                     self._extensions[name] = extension
