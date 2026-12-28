@@ -141,3 +141,18 @@ def test_semantic_extractor_never_sends_financial_or_archived_nodes_to_model(tmp
     assert "Private finance balance 987654" not in candidate_titles
     assert not any("Archived decision" in title for title in candidate_titles)
     assert not any("Temporary private note" in title for title in candidate_titles)
+
+
+def test_semantic_extractor_skips_stale_rag_document_sources(tmp_path):
+    db, _ = _seed_graph(tmp_path)
+    db.mark_stale_knowledge_nodes("rag_document", set())
+    client = FakeOllama(json.dumps({"links": []}))
+
+    result = SemanticKnowledgeExtractor(db, client).propose("qwen2.5:7b")
+
+    assert result == {
+        "chunks_considered": 0, "model_candidates": 0,
+        "suggestions_created": 0, "model_errors": 0,
+    }
+    assert client.calls == []
+    assert db.list_knowledge_edge_suggestions() == []
