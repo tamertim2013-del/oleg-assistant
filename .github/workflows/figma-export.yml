@@ -8,6 +8,10 @@ on:
       - "app/ui/web_bridge.py"
       - "app/webui/**"
       - "tests/test_figma_*.py"
+      - "tests/test_uiax_engine.py"
+      - "app/skills/desktop_agent/uiax_engine.py"
+      - "app/core/tool_registry.py"
+      - "app/core/security.py"
       - ".github/workflows/figma-export.yml"
       - "pyproject.toml"
   workflow_dispatch:
@@ -34,3 +38,4 @@ jobs:
           tests/test_figma_ui_bridge.py
           tests/test_figma_document_model.py
           tests/test_figma_plugin_import.py
+          tests/test_uiax_engine.py
