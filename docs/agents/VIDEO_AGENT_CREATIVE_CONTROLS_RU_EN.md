@@ -169,3 +169,13 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Any uncaught exception after a new render attempt starts now moves the overall checkpoint to terminal `failed`; a stage left in `running` also receives the error and completion timestamp.
 - A checkpoint-write failure does not mask the original render exception. Preflight errors before a new attempt starts must not corrupt the previous attempt's status.
 - Added regression tests for the pipeline-wide fail-safe and an uncaught in-pipeline exception. Tests are authored but not executed.
+
+
+### Проверка финальных артефактов / Final artifact validation
+- Этап `output_probe` теперь явно переводится в `running` перед извлечением постера и проверкой ffprobe.
+- Рендер считается завершённым только если FFmpeg создал постер размером не менее 128 байт, а ffprobe вернул корректную структуру, видеопоток и конечную положительную длительность. Некорректные структуры и нечисловые/бесконечные длительности отклоняются.
+- Добавлена регрессия для fail-safe этапа проверки итогового артефакта. Тесты написаны, но не исполнялись.
+
+- The `output_probe` stage is now explicitly marked `running` before poster extraction and ffprobe validation.
+- A render is considered complete only when FFmpeg creates a poster of at least 128 bytes and ffprobe returns a valid structure, a video stream, and a finite positive duration. Malformed structures and non-numeric/infinite durations are rejected.
+- Added regression coverage for fail-safe handling of final-artifact validation. Tests are authored but not executed.
