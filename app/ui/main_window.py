@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 from shutil import copy2
 import json
@@ -311,6 +312,24 @@ class KnowledgeGraphAIWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+class FigmaAnalysisWorker(QThread):
+    completed = Signal(object, object)
+    failed = Signal(str)
+
+    def __init__(self, image_path: Path, model_name: str, parent=None) -> None:
+        super().__init__(parent)
+        self.image_path = image_path
+        self.model_name = model_name
+
+    def run(self) -> None:
+        try:
+            analyzer = OllamaProductPhotoAnalyzer(self.model_name)
+            analysis, spec = inspect_product_photo(self.image_path, analyzer)
+            self.completed.emit(analysis, spec)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -342,6 +361,7 @@ class MainWindow(QMainWindow):
         self.model_name = foundation.model_name
 
         self.worker: OllamaWorker | None = None
+        self.figma_analysis_worker: FigmaAnalysisWorker | None = None
         self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
@@ -622,7 +642,13 @@ class MainWindow(QMainWindow):
 
 
     def start_figma_export_from_ui(self) -> None:
-        """Run the local product-photo → preview approval → format export flow."""
+        """Start local product-photo analysis without blocking the desktop UI."""
+        if self.figma_analysis_worker and self.figma_analysis_worker.isRunning():
+            self.web_bridge.toastRequested.emit(
+                "Figma Agent уже работает",
+                "Дождись завершения анализа текущей фотографии.",
+            )
+            return
         image_name, _ = QFileDialog.getOpenFileName(
             self,
             "Выбрать фотографию товара",
@@ -641,23 +667,33 @@ class MainWindow(QMainWindow):
         if not accepted or not model_name.strip():
             return
 
-        try:
-            analyzer = OllamaProductPhotoAnalyzer(model_name.strip())
-            analysis, spec = inspect_product_photo(Path(image_name), analyzer)
-        except Exception as exc:
-            QMessageBox.warning(
-                self,
-                "Не удалось проанализировать фотографию",
-                f"Проверь Ollama, название vision-модели и файл изображения.\n\n{exc}",
-            )
-            return
+        self.figma_analysis_worker = FigmaAnalysisWorker(
+            Path(image_name), model_name.strip(), self
+        )
+        self.figma_analysis_worker.completed.connect(
+            self._continue_figma_export_after_analysis
+        )
+        self.figma_analysis_worker.failed.connect(self._figma_export_analysis_failed)
+        self.figma_analysis_worker.start()
+        self.web_bridge.toastRequested.emit(
+            "Анализ фотографии начат",
+            "Олег обрабатывает изображение локальной Ollama-моделью.",
+        )
 
+    def _figma_export_analysis_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self,
+            "Не удалось проанализировать фотографию",
+            f"Проверь Ollama, название vision-модели и файл изображения.\\n\\n{error}",
+        )
+
+    def _continue_figma_export_after_analysis(self, analysis, spec) -> None:
+        """Show the approved preview, then collect format and destination."""
         # Keep the SVG and its relative photo reference alive while the preview is open.
         with TemporaryDirectory(prefix="oleg-figma-preview-") as temp_dir:
             preview_photo = Path(temp_dir) / f"preview{spec.image_path.suffix.lower()}"
             copy2(spec.image_path, preview_photo)
             preview_svg = Path(temp_dir) / "preview.svg"
-            from dataclasses import replace
             render_product_card_svg(replace(spec, image_path=preview_photo), preview_svg)
 
             preview_dialog = QDialog(self)
@@ -673,8 +709,8 @@ class MainWindow(QMainWindow):
             preview_widget.setMinimumSize(440, 520)
             preview_layout.addWidget(preview_widget, 1)
             summary = QLabel(
-                f"Распознано: {analysis.product_label}\n"
-                f"Описание: {analysis.visual_summary}\n"
+                f"Распознано: {analysis.product_label}\\n"
+                f"Описание: {analysis.visual_summary}\\n"
                 f"Уверенность модели: {analysis.confidence:.0%}"
             )
             summary.setWordWrap(True)
@@ -700,7 +736,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Экспорт пока не подключён",
-                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\n"
+                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\\n"
                 "Файл не создан; макет не будет незаметно сведён в PNG/JPEG.",
             )
             return
@@ -2128,7 +2164,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(
                     self,
                     "Олег ещё завершает работу",
-                    f"Этап: {stage}.\n{message}\n\n"
+                    f"Этап: {stage}.\\n{message}\\n\\n"
                     "Зависимые ресурсы не будут закрыты, пока активные компоненты не остановятся. "
                     "Повтори закрытие после завершения операции.",
                 )
