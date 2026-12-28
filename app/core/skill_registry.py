@@ -216,6 +216,127 @@ class SkillRegistry:
         items = [item for item in self.list_extensions()["extensions"] if item["kind"] == "plugin"]
         return {"plugins": items, "count": len(items), "discovery_errors": list(self._errors)}
 
+    def install_skill(self, raw: Any) -> dict[str, Any]:
+        if not self.user_skills_dir.exists():
+            self.user_skills_dir.mkdir(parents=True, exist_ok=True)
+        if self.user_skills_dir.is_symlink():
+            raise SkillRegistryError("Каталог пользовательских skills не может быть символической ссылкой.")
+        if not isinstance(raw, dict):
+            raise SkillRegistryError("Skill manifest должен быть JSON-объектом.")
+        name = raw.get("name")
+        if not isinstance(name, str) or not _EXTENSION_NAME.fullmatch(name):
+            raise SkillRegistryError("Некорректный slug skill.")
+        if name in self._extensions:
+            raise SkillRegistryError(f"Расширение уже установлено: {name}")
+        manifest = dict(raw)
+        manifest["kind"] = "skill"
+        manifest["entrypoint"] = "declarative"
+        manifest["enabled"] = False
+        validated = self._validate_manifest(manifest, name, "skill")
+        if not validated["tools"]:
+            raise SkillRegistryError("Skill должен быть привязан хотя бы к одному зарегистрированному инструменту.")
+        if self._available_tools is not None:
+            unknown = [tool for tool in validated["tools"] if tool not in self._available_tools]
+            if unknown:
+                raise SkillRegistryError("Skill ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
+        duplicates = [tool for tool in validated["tools"] if tool in self._tool_map]
+        if duplicates:
+            raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
+        target = self.user_skills_dir / name
+        if target.exists():
+            raise SkillRegistryError("Целевой каталог skill уже существует.")
+        target.mkdir(parents=False, exist_ok=False)
+        try:
+            manifest_path = target / "manifest.json"
+            temporary = target / ".manifest.json.tmp"
+            temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(manifest_path)
+            self.refresh()
+            installed = self._extensions.get(name)
+            if installed is None or installed["kind"] != "skill" or installed["builtin"]:
+                raise SkillRegistryError("Установленный skill не прошёл повторную проверку каталога.")
+            return {"success": True, "name": name, "enabled": self.is_enabled(name)}
+        except Exception:
+            if target.exists() and target.resolve().parent == self.user_skills_dir.resolve():
+                for child in target.iterdir():
+                    if child.is_file() or child.is_symlink():
+                        child.unlink()
+                target.rmdir()
+            self.refresh()
+            raise
+
+    def update_skill(self, name: str, raw: Any) -> dict[str, Any]:
+        current = self._get_extension(name, "skill")
+        if current["builtin"]:
+            raise SkillRegistryError("Встроенный skill нельзя обновить через пользовательский каталог.")
+        if not isinstance(raw, dict):
+            raise SkillRegistryError("Skill manifest должен быть JSON-объектом.")
+        manifest = dict(raw)
+        manifest["name"] = name
+        manifest["kind"] = "skill"
+        manifest["entrypoint"] = "declarative"
+        manifest["enabled"] = False
+        validated = self._validate_manifest(manifest, name, "skill")
+        if not validated["tools"]:
+            raise SkillRegistryError("Skill должен быть привязан хотя бы к одному зарегистрированному инструменту.")
+        if self._available_tools is not None:
+            unknown = [tool for tool in validated["tools"] if tool not in self._available_tools]
+            if unknown:
+                raise SkillRegistryError("Skill ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
+        duplicates = [
+            tool for tool in validated["tools"]
+            if tool in self._tool_map and self._tool_map[tool] != name
+        ]
+        if duplicates:
+            raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
+        target = self.user_skills_dir / name
+        if target.is_symlink() or target.resolve().parent != self.user_skills_dir.resolve():
+            raise SkillRegistryError("Отказ: каталог skill находится вне пользовательского skills root.")
+        manifest_path = target / "manifest.json"
+        if not manifest_path.is_file() or manifest_path.is_symlink():
+            raise SkillRegistryError("Manifest skill отсутствует или небезопасен.")
+        entries = list(target.iterdir())
+        if len(entries) != 1 or entries[0] != manifest_path:
+            raise SkillRegistryError("Skill содержит дополнительные файлы; автоматическое обновление запрещено.")
+        previous = manifest_path.read_text(encoding="utf-8")
+        temporary = target / ".manifest.json.tmp"
+        try:
+            temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(manifest_path)
+            self.refresh()
+            updated = self._extensions.get(name)
+            if updated is None or updated["kind"] != "skill" or updated["builtin"]:
+                raise SkillRegistryError("Обновлённый skill не прошёл повторную проверку каталога.")
+            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
+            return {"success": True, "name": name, "version": updated["version"], "enabled": False}
+        except Exception:
+            if temporary.exists():
+                temporary.unlink()
+            restore = target / ".manifest.json.restore"
+            restore.write_text(previous, encoding="utf-8")
+            restore.replace(manifest_path)
+            self.refresh()
+            raise
+
+    def uninstall_skill(self, name: str) -> dict[str, Any]:
+        extension = self._get_extension(name, "skill")
+        if extension["builtin"]:
+            raise SkillRegistryError("Встроенный skill нельзя удалить.")
+        target = self.user_skills_dir / name
+        if target.is_symlink() or target.resolve().parent != self.user_skills_dir.resolve():
+            raise SkillRegistryError("Отказ: каталог skill находится вне пользовательского skills root.")
+        manifest = target / "manifest.json"
+        if not manifest.is_file() or manifest.is_symlink():
+            raise SkillRegistryError("Manifest skill отсутствует или небезопасен.")
+        entries = list(target.iterdir())
+        if len(entries) != 1 or entries[0] != manifest:
+            raise SkillRegistryError("Skill содержит дополнительные файлы; автоматическое удаление запрещено.")
+        manifest.unlink()
+        target.rmdir()
+        self.settings_store.set_setting(f"extension_enabled:{name}", "")
+        self.refresh()
+        return {"success": True, "name": name, "removed": name not in self._extensions}
+
     def install_plugin(self, raw: Any) -> dict[str, Any]:
         if not self.plugins_dir.exists():
             self.plugins_dir.mkdir(parents=True, exist_ok=True)
