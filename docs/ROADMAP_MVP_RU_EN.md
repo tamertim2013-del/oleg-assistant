@@ -28,7 +28,7 @@
 
 - **Must-have for Windows release:** reliable startup/shutdown, chat and local model routing, safe tool permissions, task/reminder lifecycle with correct timezone behavior, memory search, finance ledger and export, voice input/output with explicit toggle, recoverable local storage, diagnostics and installer/archive.
 - **Integration-dependent:** Google Sheets OAuth, mail/calendar providers, browser and Figma/Photoshop adapters. Code can be prepared in parallel, but live account authorization and provider acceptance require the user.
-- **Separate platform milestone:** Android companion requires its own app build, pairing/auth, sync and notification acceptance. It must not be declared complete from shared backend code alone.
+- **Separate platform milestone:** Android Companion source implementation is now tracked in Draft PR #22 and documented in [ANDROID_COMPANION_RU_EN.md](ANDROID_COMPANION_RU_EN.md). Kotlin client, HTTPS LAN gateway, pairing and device revocation are in code; Android build, backend tests, Windows LAN/TLS and physical-device acceptance remain open. QR, voice, push, offline sync and file sync are not implemented. It must not be declared complete from shared backend code alone.
 
 ### Release rule / Правило выпуска
 
