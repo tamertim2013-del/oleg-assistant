@@ -227,6 +227,32 @@ def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_pa
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_render_plan_reconciles_segments_to_actual_narration_duration(tmp_path):
+    from app.skills.video_agent.render_segments import update_render_plan
+
+    plan_path = tmp_path / "render_plan.json"
+    plan_path.write_text(json.dumps({
+        "schema_version": 1,
+        "segments": [{"index": 1, "start_seconds": 0, "end_seconds": 30}],
+    }), encoding="utf-8")
+
+    update_render_plan(
+        plan_path, "draft", "running", segment_count=2,
+        planned_segments=[
+            {"index": 1, "start_seconds": 0, "end_seconds": 300, "duration_seconds": 300, "status": "pending"},
+            {"index": 2, "start_seconds": 300, "end_seconds": 305, "duration_seconds": 5, "status": "pending"},
+        ],
+    )
+    update_render_plan(
+        plan_path, "draft", "running", segment_index=2,
+        segment_status="running", start_seconds=300, end_seconds=305,
+    )
+    saved = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert len(saved["segments"]) == 2
+    assert saved["segments"][1]["end_seconds"] == 305
+    assert saved["executions"]["draft"]["segments"]["2"]["status"] == "running"
+
+
 def test_render_plan_rejects_unknown_segment_and_preserves_invalid_file(tmp_path):
     from app.skills.video_agent.render_segments import SegmentArtifactError, update_render_plan
 
