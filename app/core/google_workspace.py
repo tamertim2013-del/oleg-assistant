@@ -213,7 +213,8 @@ class GoogleWorkspaceAuth:
                         "reconnect_required": True}
             from google.oauth2.credentials import Credentials
             credentials = Credentials.from_authorized_user_file(str(self.token_file), list(GOOGLE_WORKSPACE_SCOPES))
-            return {"connected": bool(credentials.valid), "expired": bool(credentials.expired),
+            refreshable = bool(credentials.expired and credentials.refresh_token)
+            return {"connected": bool(credentials.valid or refreshable), "expired": bool(credentials.expired),
                     "reconnect_required": False}
         except Exception:
             return {"connected": False, "reason": "Не удалось прочитать OAuth-токен.",
@@ -228,8 +229,8 @@ class GoogleWorkspaceAuth:
         credentials = flow.run_local_server(port=0, open_browser=True)
         required = set(GOOGLE_WORKSPACE_SCOPES)
         granted = set(getattr(credentials, "granted_scopes", None) or getattr(credentials, "scopes", None) or [])
-        if granted and not required.issubset(granted):
-            raise GoogleWorkspaceError("Google выдал неполный набор разрешений. Повторите подключение и подтвердите все запрошенные scopes.")
+        if not required.issubset(granted):
+            raise GoogleWorkspaceError("Google не подтвердил полный набор разрешений. Повторите подключение и подтвердите все запрошенные scopes.")
         temporary = self.token_file.with_suffix(".tmp")
         temporary.write_text(credentials.to_json(), encoding="utf-8")
         if os.name != "nt":
@@ -262,6 +263,11 @@ class GoogleWorkspaceAuth:
                 credentials.refresh(Request())
                 temporary = self.token_file.with_suffix(".tmp")
                 temporary.write_text(credentials.to_json(), encoding="utf-8")
+                if os.name != "nt":
+                    try:
+                        temporary.chmod(0o600)
+                    except OSError:
+                        pass
                 temporary.replace(self.token_file)
             if not credentials.valid:
                 raise GoogleWorkspaceError("OAuth-токен Google Workspace недействителен; переподключите аккаунт.")
