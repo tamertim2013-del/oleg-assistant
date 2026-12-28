@@ -778,6 +778,8 @@ class ToolRegistry:
     ) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             raise ToolExecutionError("Аргументы инструмента должны быть объектом.")
+        if isinstance(call_index, bool) or not isinstance(call_index, int) or call_index < 0:
+            raise ToolExecutionError("Индекс вызова инструмента должен быть неотрицательным целым числом.")
         allowed_names = {item["function"]["name"] for item in self._schemas}
         if name not in allowed_names:
             self.security.record_audit(
@@ -813,7 +815,7 @@ class ToolRegistry:
 
         canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         call_fingerprint = hashlib.sha256(
-            f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
+            f"{correlation_id}:{call_index}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
         # Avoid duplicate side effects if a model repeats the same call within one agent run.
         if call_fingerprint in self._completed_calls:
