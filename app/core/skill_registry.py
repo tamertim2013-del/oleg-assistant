@@ -526,12 +526,23 @@ class SkillRegistry:
                 raise SkillRegistryError("Обновлённый plugin не прошёл повторную проверку каталога.")
             return {"success": True, "name": name, "version": updated["version"], "enabled": False}
         except Exception:
-            if temporary.exists():
-                temporary.unlink()
-            restore = target / ".manifest.json.restore"
-            restore.write_text(previous, encoding="utf-8")
-            restore.replace(manifest_path)
-            self.refresh()
+            try:
+                if temporary.exists():
+                    temporary.unlink()
+                restore = target / ".manifest.json.restore"
+                restore.write_text(previous, encoding="utf-8")
+                restore.replace(manifest_path)
+                self.refresh()
+            except Exception as rollback_error:
+                # The execution gate was already closed. Keep it closed and
+                # surface rollback failure explicitly instead of masking it.
+                try:
+                    self.refresh()
+                except Exception:
+                    pass
+                raise SkillRegistryError(
+                    "Обновление не завершилось, автоматическое восстановление manifest также не удалось; расширение оставлено отключённым. Требуется ручная проверка каталога."
+                ) from rollback_error
             raise
 
     def uninstall_plugin(self, name: str) -> dict[str, Any]:
