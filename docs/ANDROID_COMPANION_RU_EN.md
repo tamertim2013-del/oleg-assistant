@@ -31,7 +31,7 @@ All routes except status and pair require Authorization: Bearer <device-token>. 
 | GET | /v1/conversations/{id}/messages | Read conversation history |
 | POST | /v1/messages | Send a message through AgentRuntime |
 
-POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. Concurrent requests for one conversation are rejected with HTTP 409. A process-wide per-conversation lock is shared by the desktop UI and mobile gateway, preventing simultaneous chat runs against the same history.
+POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. The Android client preserves the request ID and original conversation ID after an uncertain network result, reusing them when the same message is retried; editing the message creates a new request identity. Concurrent requests for one conversation are rejected with HTTP 409. A process-wide per-conversation lock is shared by the desktop UI and mobile gateway, preventing simultaneous chat runs against the same history.
 
 ### Security boundaries
 
@@ -55,6 +55,6 @@ The native Kotlin/Jetpack Compose client communicates only with an opt-in HTTPS 
 
 Pairing uses a single-use 8-digit code (5-minute TTL, five failed attempts per source IP), a P-256 self-signed TLS certificate pinned by SHA-256 DER fingerprint, and a random per-device bearer token whose SHA-256 hash alone is stored in SQLite. Android stores credentials with Android Keystore-backed encrypted preferences. Desktop UI supports device inventory and revocation.
 
-The API supports pairing, device listing/revocation, conversations, history and chat. Message request IDs are bound to payload hashes for safe retries. Sensitive actions remain subject to desktop approval.
+The API supports pairing, device listing/revocation, conversations, history and chat. Message request IDs are bound to payload hashes for safe retries. The Android client retains the same request and conversation IDs after an uncertain network result, and only creates a new identity when the message text is edited or the prior send succeeds. Sensitive actions remain subject to desktop approval.
 
 QR, voice, push, offline queue, file sync, backend tests, Android build and real-device acceptance remain outstanding.
