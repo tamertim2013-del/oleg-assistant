@@ -642,6 +642,7 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
 
 def test_every_registered_tool_has_an_explicit_dispatch_branch():
     import ast
+    import json
     from pathlib import Path
 
     source_path = Path(__file__).parents[1] / "app" / "core" / "tool_registry.py"
