@@ -16,6 +16,7 @@ from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
+from app.core.google_workspace import (GoogleWorkspaceAuth, GoogleWorkspaceError, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
 from app.skills.video_agent.engine import VideoEngineError
@@ -51,6 +52,7 @@ class ToolRegistry:
         if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
             self.video_engine.set_workspace_dir(self.security.workspace_dir)
         self.figma = FigmaEngine()
+        self.google_workspace_auth = GoogleWorkspaceAuth(get_data_dir())
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
@@ -587,6 +589,50 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}}, "additionalProperties": False},
             }},
         ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "google_workspace_status",
+                "description": "Check whether separate Gmail and Google Calendar OAuth scopes are connected.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "google_workspace_connect",
+                "description": "Open Google's OAuth consent flow for Gmail and Calendar. Use only after the user explicitly asks to connect Google Workspace.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "google_calendar_list_events",
+                "description": "List Google Calendar events between two ISO 8601 datetimes that include timezone offsets.",
+                "parameters": {"type": "object", "properties": {
+                    "time_min": {"type": "string"}, "time_max": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}},
+                    "required": ["time_min", "time_max"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "google_calendar_create_event",
+                "description": "Create a Google Calendar event. This is an external side effect and requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "summary": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
+                    "description": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}},
+                    "calendar_id": {"type": "string"}},
+                    "required": ["summary", "start", "end"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "gmail_search_messages",
+                "description": "Search Gmail and return message headers and snippets only; message bodies and attachments are not downloaded.",
+                "parameters": {"type": "object", "properties": {
+                    "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}},
+                    "required": [], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "gmail_create_draft",
+                "description": "Create a Gmail draft. It does not send the message and requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
+                    "required": ["to", "subject", "body"], "additionalProperties": False},
+            }},
+        ])
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
@@ -971,6 +1017,38 @@ class ToolRegistry:
             if any(not 0 <= float(color[k]) <= 1 for k in ("r", "g", "b")):
                 raise ToolExecutionError("Каналы цвета должны находиться в диапазоне 0–1.")
             result = self.figma.plugin_command("create_rectangle", {"name": name_value, "width": width, "height": height, "color": color})
+
+        elif name == "google_workspace_status":
+            result = self.google_workspace_auth.status()
+        elif name == "google_workspace_connect":
+            result = self.google_workspace_auth.connect()
+        elif name == "google_calendar_list_events":
+            credentials = self.google_workspace_auth.credentials()
+            result = {"events": list_calendar_events(
+                credentials, self._require_text(arguments.get("time_min"), "time_min", 64),
+                self._require_text(arguments.get("time_max"), "time_max", 64),
+                limit=arguments.get("limit", 30))}
+        elif name == "google_calendar_create_event":
+            credentials = self.google_workspace_auth.credentials()
+            attendees = arguments.get("attendees", [])
+            if not isinstance(attendees, list):
+                raise ToolExecutionError("attendees должен быть списком адресов.")
+            result = create_calendar_event(
+                credentials, self._require_text(arguments.get("summary"), "summary", 200),
+                self._require_text(arguments.get("start"), "start", 64),
+                self._require_text(arguments.get("end"), "end", 64),
+                description=arguments.get("description", ""), attendees=attendees,
+                calendar_id=arguments.get("calendar_id", "primary"))
+        elif name == "gmail_search_messages":
+            credentials = self.google_workspace_auth.credentials()
+            result = {"messages": search_gmail_messages(
+                credentials, arguments.get("query", ""), limit=arguments.get("limit", 20))}
+        elif name == "gmail_create_draft":
+            credentials = self.google_workspace_auth.credentials()
+            result = create_gmail_draft(
+                credentials, self._require_text(arguments.get("to"), "to", 320),
+                self._require_text(arguments.get("subject"), "subject", 200),
+                self._require_text(arguments.get("body"), "body", 100000))
         elif name == "create_agent_plan":
             title = self._require_text(arguments.get("title"), "title", 200)
             goal = self._require_text(arguments.get("goal"), "goal", 4000)
