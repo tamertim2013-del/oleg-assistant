@@ -356,3 +356,103 @@ def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_
     assert replayed.json()["replayed"] is True
     assert runtime.calls == 2
 
+def test_revocation_during_inflight_request_blocks_new_requests_but_does_not_cancel_runtime(tmp_path):
+    pytest.importorskip("fastapi")
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from fastapi.testclient import TestClient
+
+    started = Event()
+    release = Event()
+
+    class BlockingRuntime(FakeRuntime):
+        def run(self, model, messages, conversation_id=None):
+            started.set()
+            assert release.wait(timeout=5)
+            return "Ответ уже выполнявшегося запроса"
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    gateway = MobileGateway(db, BlockingRuntime(), "test-model")
+    client = TestClient(gateway.create_app())
+    issued = gateway.issue_pairing_code()
+    token = client.post("/v1/pair", json={
+        "code": issued["code"], "device_name": "Phone"
+    }).json()["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    conversation = client.post(
+        "/v1/conversations", headers=headers, json={"title": "Revocation race"}
+    ).json()
+    payload = {
+        "conversation_id": conversation["id"],
+        "request_id": "revocation-race-request-01",
+        "text": "Запрос уже выполняется",
+    }
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        in_flight = pool.submit(
+            client.post, "/v1/messages", headers=headers, json=payload
+        )
+        assert started.wait(timeout=5)
+
+        revoked = client.delete("/v1/devices/me", headers=headers)
+        assert revoked.status_code == 200
+        assert revoked.json()["revoked"] is True
+
+        blocked = client.get("/v1/conversations", headers=headers)
+        assert blocked.status_code == 401
+        release.set()
+        completed = in_flight.result(timeout=5)
+
+    # Revocation blocks new authenticated requests, but cannot interrupt a
+    # model/tool call that had already started before the revocation.
+    assert completed.status_code == 200
+    assert completed.json()["response"] == "Ответ уже выполнявшегося запроса"
+    assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user", "assistant"]
+
+
+def test_mobile_request_dedup_migrates_legacy_sqlite_schema(tmp_path):
+    import sqlite3
+
+    db_path = tmp_path / "legacy.sqlite3"
+    db = Database(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE mobile_devices (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT
+            )
+        """)
+        conn.execute(
+            "INSERT INTO mobile_devices VALUES(?,?,?,?,?,NULL)",
+            ("legacy-device", "Legacy phone", "legacy-token-hash", "created", "seen"),
+        )
+        conn.execute("""
+            CREATE TABLE mobile_request_dedup (
+                device_id TEXT NOT NULL, request_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL, response TEXT NOT NULL,
+                created_at TEXT NOT NULL, PRIMARY KEY(device_id, request_id),
+                FOREIGN KEY(device_id) REFERENCES mobile_devices(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute(
+            "INSERT INTO mobile_request_dedup VALUES(?,?,?,?,?)",
+            ("legacy-device", "legacy-request-0001", "legacy-conversation",
+             "Legacy response", "created"),
+        )
+
+    gateway = MobileGateway(db, FakeRuntime(), "test-model")
+    with db.connection() as conn:
+        columns = {row["name"] for row in conn.execute(
+            "PRAGMA table_info(mobile_request_dedup)"
+        )}
+        row = conn.execute(
+            "SELECT request_hash,status,response FROM mobile_request_dedup "
+            "WHERE device_id=? AND request_id=?",
+            ("legacy-device", "legacy-request-0001"),
+        ).fetchone()
+
+    assert {"request_hash", "status"} <= columns
+    assert row["request_hash"] == ""
+    assert row["status"] == "completed"
+    assert row["response"] == "Legacy response"
+
