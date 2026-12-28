@@ -25,7 +25,11 @@ def make_runtime(tmp_path: Path, *, patched: bool) -> VideoEngine:
         'const asks = Array.from({ length: n }, (_, i) => ({ t: (firstFrame + i) / film.fps }));\n'
     ) if patched else 'const args = ["-c:v", "libx264"];\n'
     (film / "film.mjs").write_text(source, encoding="utf-8")
-    (film / "score.mjs").write_text(\n        "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),\\n" if patched else "phrases: phrases(words, score.captions || {}),\\n",\n        encoding="utf-8",\n    )\n    for name in ("mix.mjs", "check.mjs"):
+    (film / "score.mjs").write_text(
+        "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),\\n" if patched else "phrases: phrases(words, score.captions || {}),\\n",
+        encoding="utf-8",
+    )
+    for name in ("mix.mjs", "check.mjs"):
         (film / name).write_text("// fixture\n", encoding="utf-8")
 
     tools = root / "tools"
@@ -50,6 +54,7 @@ def test_video_runtime_rejects_unpatched_upstream_encoder(tmp_path: Path):
     engine = make_runtime(tmp_path, patched=False)
     status = engine.status()
     assert status["checks"]["ffmpeg_encoder_patch"] is False
+    assert status["checks"]["caption_disable_patch"] is False
     assert status["ready_for_silent_video"] is False
 
 
@@ -57,6 +62,7 @@ def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path)
     engine = make_runtime(tmp_path, patched=True)
     status = engine.status()
     assert status["checks"]["ffmpeg_encoder_patch"] is True
+    assert status["checks"]["caption_disable_patch"] is True
     assert status["ready_for_silent_video"] is True
 
 
@@ -86,7 +92,8 @@ def test_appdata_provisioning_verifies_without_mutating_packaged_source():
     script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
     appdata_guard = script.index("else {\n    # AppData provisioning must never mutate")
     appdata_section = script[appdata_guard:script.index("# Node.js:", appdata_guard)]
-    assert "requiredPatchMarkers" in appdata_section\n    assert "caption-disable patch" in appdata_section
+    assert "requiredPatchMarkers" in appdata_section
+    assert "caption-disable patch" in appdata_section\n    assert "caption-disable patch" in appdata_section
     assert 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in appdata_section
     assert "WriteAllText" not in appdata_section
     assert "Packaged LGPL encoder compatibility patch verified; installed source was not modified." in appdata_section
