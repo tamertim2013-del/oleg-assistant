@@ -471,6 +471,21 @@ class AgentOrchestrator:
             })
             completed_now += 1
             self._emit("agent_plan.step_completed", task_id, {"step": index, "tool": step["tool"]})
+            # Cancellation requested while the tool was in flight cannot undo
+            # its side effect. Persist the completed step, then stop the plan
+            # before dispatching another step (including when this was final).
+            if cancel_event is not None and cancel_event.is_set():
+                self.task_engine.cancel_agent_task(task_id)
+                self._emit("agent_plan.cancelled", task_id, {
+                    "next_step": index + 1, "completed_step": index,
+                    "reason": "cancellation_requested_during_tool_execution",
+                }, "high")
+                return {
+                    "status": "cancelled", "task_id": task_id,
+                    "completed_steps": completed_now, "next_step": index + 1,
+                    "completed_step": index,
+                    "message": "Текущий инструмент завершился и сохранён; дальнейшие шаги отменены.",
+                }
 
         self.task_engine.complete_agent_task(task_id)
         self._emit("agent_plan.completed", task_id, {"plan_id": plan["plan_id"]})
