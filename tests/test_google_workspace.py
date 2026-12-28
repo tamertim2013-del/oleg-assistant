@@ -101,3 +101,16 @@ def test_create_gmail_draft_never_sends_message():
 def test_google_workspace_requires_credentials():
     with pytest.raises(GoogleWorkspaceError, match="не подключён"):
         list_calendar_events(None, "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z")
+
+
+def test_calendar_rejects_string_attendees_and_invalid_calendar_id():
+    with pytest.raises(GoogleWorkspaceError, match="списком"):
+        create_calendar_event(
+            object(), "Test", "2026-12-29T10:00:00Z", "2026-12-29T11:00:00Z",
+            attendees="person@example.com",
+        )
+    with pytest.raises(GoogleWorkspaceError, match="calendar_id"):
+        list_calendar_events(
+            object(), "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z",
+            calendar_id="bad\ncalendar",
+        )
