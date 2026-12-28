@@ -361,6 +361,10 @@ class SkillRegistry:
         entries = list(target.iterdir())
         if len(entries) != 1 or entries[0] != manifest_path:
             raise SkillRegistryError("Skill содержит дополнительные файлы; автоматическое обновление запрещено.")
+        # Close the execution gate before changing the manifest. If the update
+        # later fails and the old manifest is restored, keep the extension disabled
+        # until the user explicitly re-enables it.
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         previous = manifest_path.read_text(encoding="utf-8")
         temporary = target / ".manifest.json.tmp"
         try:
@@ -370,7 +374,6 @@ class SkillRegistry:
             updated = self._extensions.get(name)
             if updated is None or updated["kind"] != "skill" or updated["builtin"]:
                 raise SkillRegistryError("Обновлённый skill не прошёл повторную проверку каталога.")
-            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "version": updated["version"], "enabled": False}
         except Exception:
             if temporary.exists():
@@ -486,6 +489,10 @@ class SkillRegistry:
         if len(entries) != 1 or entries[0] != manifest_path:
             raise SkillRegistryError("Plugin содержит дополнительные файлы; автоматическое обновление запрещено.")
 
+        # Close the execution gate before changing the manifest. If the update
+        # later fails and the old manifest is restored, keep the extension disabled
+        # until the user explicitly re-enables it.
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         previous = manifest_path.read_text(encoding="utf-8")
         temporary = target / ".manifest.json.tmp"
         try:
@@ -495,7 +502,6 @@ class SkillRegistry:
             updated = self._extensions.get(name)
             if updated is None or updated["kind"] != "plugin":
                 raise SkillRegistryError("Обновлённый plugin не прошёл повторную проверку каталога.")
-            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "version": updated["version"], "enabled": False}
         except Exception:
             if temporary.exists():
