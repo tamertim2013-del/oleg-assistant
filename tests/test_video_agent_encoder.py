@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.skills.video_agent.engine import VideoEngine
+
+
+def make_runtime(tmp_path: Path, *, patched: bool) -> VideoEngine:
+    root = tmp_path / "install"
+    film = root / "third_party" / "explainer-video" / "skills" / "make" / "scripts" / "film"
+    film.mkdir(parents=True)
+    source = (
+        'const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";\n'
+        'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";\n'
+        'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];\n'
+        'const codecArgs = encoder === "h264_mf" ? ["-c:v", "h264_mf"] : [];\n'
+        'const args = [...filterArgs, ...codecArgs];\n'
+    ) if patched else 'const args = ["-c:v", "libx264"];\n'
+    (film / "film.mjs").write_text(source, encoding="utf-8")
+    for name in ("mix.mjs", "check.mjs"):
+        (film / name).write_text("// fixture\n", encoding="utf-8")
+
+    tools = root / "tools"
+    (tools / "node26").mkdir(parents=True)
+    (tools / "node26" / "node.exe").write_bytes(b"fixture")
+    ffmpeg_bin = tools / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    (ffmpeg_bin / "ffmpeg.exe").write_bytes(b"fixture")
+    (ffmpeg_bin / "ffprobe.exe").write_bytes(b"fixture")
+    canvas = tools / "video-node-cache" / "canvas" / "node_modules" / "@napi-rs" / "canvas"
+    canvas.mkdir(parents=True)
+
+    return VideoEngine(
+        workspace_dir=tmp_path / "workspace",
+        data_dir=tmp_path / "data",
+        project_root=root,
+        runtime_root=root,
+    )
+
+
+def test_video_runtime_rejects_unpatched_upstream_encoder(tmp_path: Path):
+    engine = make_runtime(tmp_path, patched=False)
+    status = engine.status()
+    assert status["checks"]["ffmpeg_encoder_patch"] is False
+    assert status["ready_for_silent_video"] is False
+
+
+def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path):
+    engine = make_runtime(tmp_path, patched=True)
+    status = engine.status()
+    assert status["checks"]["ffmpeg_encoder_patch"] is True
+    assert status["ready_for_silent_video"] is True
+
+
+
+def test_repo_provisioning_contains_the_verified_encoder_patch():
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
+    assert 'if ($Target -eq "Repo") {' in script
+    assert 'const codecArgs = encoder === "h264_mf"' in script
+    assert 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in script
+    assert 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in script
+    assert "$newEncoderArgs = '...codecArgs'" in script
+    assert "$newFilterArgs = '...filterArgs'" in script
+
+
+def test_appdata_provisioning_verifies_without_mutating_packaged_source():
+    repo_root = Path(__file__).resolve().parents[1]
+    script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
+    appdata_guard = script.index("else {\n    # AppData provisioning must never mutate")
+    appdata_section = script[appdata_guard:script.index("# Node.js:", appdata_guard)]
+    assert "requiredPatchMarkers" in appdata_section
+    assert "WriteAllText" not in appdata_section
+    assert "Packaged LGPL encoder compatibility patch verified; installed source was not modified." in appdata_section
+
+
+def test_render_smoke_runs_the_integrated_final_quality_gate():
+    repo_root = Path(__file__).resolve().parents[1]
+    smoke = (repo_root / "scripts" / "video_agent_render_smoke.py").read_text(encoding="utf-8")
+    assert 'engine.render_project(project_id, quality="final", generate_voice=False)' in smoke
+    assert 'result.get("quality_check_passed")' in smoke
+    assert 'result.get("video_codec")' in smoke
+    assert 'report_path.write_text' in smoke

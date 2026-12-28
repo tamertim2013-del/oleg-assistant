@@ -1,0 +1,91 @@
+# Integrated Video Agent render MVP / MVP рендеринга встроенного Video Agent
+
+## RU
+
+### Выбранный путь
+
+Основным рендерером Олега остаётся уже подключённый `VideoEngine` на базе закреплённого git submodule `blen-labs/explainer-video`. Новый Remotion-контур не становится обязательным для MVP: он остаётся отдельным экспериментом.
+
+### Найденная блокировка и исправление
+
+Закреплённый upstream renderer вызывал FFmpeg с жёстко заданным `libx264`, но Windows runtime Олега специально собирается из LGPL-only FFmpeg и предоставляет `h264_mf`. Это несовместимость кодировщика: наличие FFmpeg само по себе не гарантировало успешный рендер.
+
+`scripts/provision_video_bundle.ps1` теперь применяет идемпотентный проверяемый patch к закреплённому `film.mjs`:
+- `h264_mf` получает Media Foundation quality mode и NV12 input;
+- `libx264` сохраняет прежний CRF/preset режим, если он доступен;
+- для NVENC и MPEG-4 предусмотрены отдельные аргументы;
+- неизвестная версия исходника останавливает provisioning вместо небезопасной подмены.
+
+Перед упаковкой приложения необходимо выполнить `scripts/provision_video_bundle.ps1 -Target Repo`: этот режим применяет patch к исходникам до сборки. Режим `-Target AppData` только проверяет наличие patch и никогда не изменяет установленный каталог приложения. Олег проверяет наличие patch до объявления Video Agent готовым. Без него runtime остаётся degraded и рендер не стартует.
+
+### Контрольный рендер
+
+Добавлен Windows smoke сценарий:
+1. Проверяет submodule, Node.js 26, LGPL FFmpeg, ffprobe, Canvas и encoder patch.
+2. Создаёт 5-секундный проект 1280×720 / 24 FPS без платных API и без загрузки голосовых моделей.
+3. Генерирует оригинальную сцену на Canvas, с движением, текстом и сильным hook.
+4. Запускает штатный безопасный pipeline: timeline → draft render → visual QA → final render → sound mix/fallback → poster → ffprobe.
+5. Проверяет MP4, длительность, размер, разрешение и результат visual QA.
+6. Сохраняет MP4, постер, проект и JSON-отчёт как CI artifact.
+
+Это настоящий рендер через действующий Video Agent, не mock-файл и не Remotion demo.
+
+### Бесплатность
+
+- `explainer-video` — MIT.
+- Node.js — бесплатный runtime.
+- FFmpeg поставляется в проверенной LGPL-сборке; patch не требует GPL-кодека.
+- Canvas — локальная MIT-библиотека.
+- Озвучка на пользовательском ПК остаётся локальной через Piper Dmitri + Whisper Small.
+- Видеорендер не использует облачные API, кредиты или подписочные квоты.
+
+Ограничения — ресурсы ПК, время рендера, доступность локальных моделей для озвучки и аппаратного Media Foundation encoder. «Безлимитно» здесь означает отсутствие тарификации/квот сервиса, а не бесконечные вычислительные ресурсы.
+
+### Граница приёмки
+
+Smoke test подтверждает silent MP4 и визуальный QA на Windows runner. Он отдельно не подтверждает наличие Piper/Whisper моделей на конкретном ПК, word-level alignment, аудиомикс с голосом и пользовательскую Windows acceptance. Эти проверки идут следующим пакетом, не блокируя базовый MP4 render.
+
+## EN
+
+### Selected path
+
+Oleg keeps the already-integrated `VideoEngine` based on the pinned `blen-labs/explainer-video` git submodule as its primary renderer. The separate Remotion implementation remains experimental and is not required for the MVP.
+
+### Root cause and fix
+
+The pinned upstream renderer hard-coded FFmpeg `libx264`, while Oleg's Windows runtime intentionally ships an LGPL-only FFmpeg build exposing `h264_mf`. Having FFmpeg installed therefore did not guarantee a successful render.
+
+`scripts/provision_video_bundle.ps1` now applies an idempotent, source-checked patch to the pinned `film.mjs`:
+- `h264_mf` uses Media Foundation quality mode and NV12 input;
+- `libx264` keeps its existing CRF/preset options when available;
+- NVENC and MPEG-4 receive separate argument sets;
+- an unexpected upstream source revision fails closed.
+
+Before packaging, run `scripts/provision_video_bundle.ps1 -Target Repo`; this mode patches source files before the build. The `-Target AppData` mode only verifies the patch and never mutates the installed application directory. Oleg checks for the patch before reporting the Video Agent ready. An unpatched runtime remains degraded and cannot start a render.
+
+### Real render smoke test
+
+A Windows smoke scenario:
+1. Verifies the submodule, Node.js 26, LGPL FFmpeg, ffprobe, Canvas and encoder patch.
+2. Creates a five-second 1280×720 / 24 FPS project without paid APIs or voice-model downloads.
+3. Generates an original animated Canvas scene with motion, typography and an opening hook.
+4. Runs the integrated safe pipeline: timeline → draft render → visual QA → final render → sound mix/fallback → poster → ffprobe.
+5. Validates the MP4, duration, size, dimensions and visual QA result.
+6. Uploads the MP4, poster, source project and JSON report as a CI artifact.
+
+This is a real render through Oleg's integrated Video Agent, not a mock file or a Remotion demo.
+
+### Free use
+
+- `explainer-video` is MIT licensed.
+- Node.js is a free runtime.
+- FFmpeg is the verified LGPL build; the patch does not require a GPL codec.
+- Canvas is a local MIT library.
+- Narration on the user's PC remains local through Piper Dmitri + Whisper Small.
+- Video rendering uses no hosted APIs, credits or subscription quotas.
+
+The remaining limits are PC resources, render time, local voice-model availability and Media Foundation encoder support. “Unlimited” means no service metering or subscription quota, not infinite compute resources.
+
+### Acceptance boundary
+
+The smoke test proves silent MP4 rendering and visual QA on a Windows runner. It does not yet prove Piper/Whisper availability on the user's PC, word-level alignment, narrated audio mixing or user-PC Windows acceptance. Those are the next validation package and do not block the base MP4 render.
