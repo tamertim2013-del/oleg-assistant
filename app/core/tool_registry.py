@@ -790,12 +790,12 @@ class ToolRegistry:
             )
             raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
 
-        skill_name = self.skill_registry.skill_for_tool(name)
-        if skill_name and not self.skill_registry.is_enabled(skill_name):
-            reason = f"Skill «{skill_name}» отключён в каталоге навыков."
+        extension_name = self.skill_registry.skill_for_tool(name)
+        if extension_name and not self.skill_registry.is_enabled(extension_name):
+            reason = f"Расширение «{extension_name}» отключено в каталоге Skills & Plugins."
             self.security.record_audit(
                 "tool_invocation", name, "sensitive", "denied", reason,
-                correlation_id, {"skill": skill_name},
+                correlation_id, {"extension": extension_name},
             )
             raise ToolExecutionError(reason)
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
