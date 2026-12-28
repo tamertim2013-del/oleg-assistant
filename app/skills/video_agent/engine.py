@@ -68,6 +68,9 @@ class VideoEngine:
             and 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in source
             and 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in source
             and "const qualityLevels = {" in source
+            and 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in source
+            and "t: (firstFrame + i) / film.fps" in source
+            and 'outFile(dir, "render_segments", segmentId + ".mp4")' in source
         )
 
     def status(self) -> dict[str, Any]:
