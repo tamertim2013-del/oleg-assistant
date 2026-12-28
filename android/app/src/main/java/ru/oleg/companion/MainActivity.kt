@@ -5,12 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -152,7 +154,7 @@ private fun OlegCompanionApp() {
     }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFFF6F7F9)) {
-        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Олег", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(status, style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
             if (token.isBlank()) {
@@ -200,6 +202,12 @@ private fun OlegCompanionApp() {
                     }) { Text("Новый +") }
                     TextButton(onClick = {
                         scope.launch {
+                            runCatching { refreshConversations() }
+                                .onFailure { status = it.message ?: "Ошибка обновления" }
+                        }
+                    }) { Text("Обновить") }
+                    TextButton(onClick = {
+                        scope.launch {
                             val remoteRevoke = runCatching {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
                             }
@@ -215,9 +223,13 @@ private fun OlegCompanionApp() {
                         }
                     }) { Text("Отключить") }
                 }
-                conversations.forEach { conversation ->
-                    TextButton(onClick = { selectedConversation = conversation.id }) {
-                        Text(if (selectedConversation == conversation.id) "• ${conversation.title}" else conversation.title)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(conversations) { conversation ->
+                        FilterChip(
+                            selected = selectedConversation == conversation.id,
+                            onClick = { selectedConversation = conversation.id },
+                            label = { Text(conversation.title) },
+                        )
                     }
                 }
                 HorizontalDivider()
