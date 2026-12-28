@@ -71,6 +71,8 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     repo_root = Path(__file__).resolve().parents[1]
     script = (repo_root / "scripts" / "provision_video_bundle.ps1").read_text(encoding="utf-8")
     assert 'if ($Target -eq "Repo") {' in script
+    expected_score_path = r'third_party\explainer-video\skills\make\scripts\film\score.mjs'
+    assert script.count(f'$scoreScript = Join-Path $repoRoot "{expected_score_path}"') == 2
     assert 'const codecArgs = encoder === "h264_mf"' in script
     assert 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in script
     assert 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in script
@@ -93,7 +95,7 @@ def test_appdata_provisioning_verifies_without_mutating_packaged_source():
     appdata_guard = script.index("else {\n    # AppData provisioning must never mutate")
     appdata_section = script[appdata_guard:script.index("# Node.js:", appdata_guard)]
     assert "requiredPatchMarkers" in appdata_section
-    assert "caption-disable patch" in appdata_section\n    assert "caption-disable patch" in appdata_section
+    assert "caption-disable patch" in appdata_section
     assert 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in appdata_section
     assert "WriteAllText" not in appdata_section
     assert "Packaged LGPL encoder compatibility patch verified; installed source was not modified." in appdata_section
