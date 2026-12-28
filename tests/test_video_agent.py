@@ -302,3 +302,34 @@ def test_video_project_rejects_duration_outside_supported_integer_range(tmp_path
     engine = make_engine(tmp_path)
     with pytest.raises(VideoEngineError):
         engine.create_project("Invalid duration", narration="", target_duration=duration)
+
+
+def test_video_project_path_rejects_direct_symlink(tmp_path):
+    engine = make_engine(tmp_path)
+    root = engine.projects_dir
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / "real-project"
+    target.mkdir()
+    link = root / "linked-project"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlinks are unavailable on this platform")
+    with pytest.raises(VideoEngineError, match="символическими ссылками"):
+        engine.inspect_project("linked-project")
+
+
+def test_video_project_path_rejects_symlink_parent_component(tmp_path):
+    engine = make_engine(tmp_path)
+    root = engine.projects_dir
+    root.mkdir(parents=True, exist_ok=True)
+    outside = tmp_path / "outside"
+    (outside / "nested-project").mkdir(parents=True)
+    link = root / "linked-parent"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlinks are unavailable on this platform")
+    with pytest.raises(VideoEngineError, match="символическими ссылками"):
+        engine.inspect_project("linked-parent/nested-project")
+
