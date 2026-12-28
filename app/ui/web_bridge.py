@@ -74,6 +74,10 @@ class OlegWebBridge(QObject):
     def navigateTo(self, page_id: str) -> None:
         self.main_window.navigate_page(str(page_id or "chat"))
 
+    @Slot()
+    def startFigmaExport(self) -> None:
+        self.main_window.start_figma_export_from_ui()
+
     @Slot(str)
     def setModel(self, model_name: str) -> None:
         self.main_window.set_model(str(model_name or ""))
