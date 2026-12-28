@@ -51,7 +51,11 @@ class SemanticKnowledgeExtractor:
             raise ValueError("A local Ollama model must be selected")
 
         nodes = self.db.list_knowledge_nodes()
-        documents = {str(n["source_id"]): n for n in nodes if n["source_type"] == "rag_document"}
+        documents = {
+            str(n["source_id"]): n for n in nodes
+            if n["source_type"] == "rag_document"
+            and (n.get("metadata") or {}).get("projection_status") != "stale"
+        }
         excluded_types = {"finance", "finance_transaction", "transaction", "financial_record"}
         targets = [
             n for n in nodes
