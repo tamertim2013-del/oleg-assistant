@@ -5,7 +5,6 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QByteArray
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
@@ -37,7 +36,7 @@ def render_product_card_raster(
         copy2(spec.image_path, photo_copy)
         svg_path = temp_root / "render-source.svg"
         render_product_card_svg(replace(spec, image_path=photo_copy), svg_path)
-        renderer = QSvgRenderer(QByteArray(svg_path.read_bytes()))
+        renderer = QSvgRenderer(str(svg_path))
         if not renderer.isValid():
             raise ValueError("Generated product-card SVG is invalid")
         image = QImage(spec.width, spec.height, QImage.Format.Format_ARGB32)
