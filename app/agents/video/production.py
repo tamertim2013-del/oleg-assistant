@@ -57,6 +57,7 @@ def render_remotion_source(project: VideoProject, voiceover_files: dict[int, str
     """Generate deterministic motion-graphics source from the approved storyboard."""
     data = json.dumps(_scene_payload(project, voiceover_files), ensure_ascii=False, separators=(",", ":"))
     return f'''import React from "react";
+// TTS audio track is attached to each storyboard scene when voiceover assets are supplied.
 import {{ AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame }} from "remotion";
 
 type SceneData = {{
