@@ -229,8 +229,9 @@ def test_browser_url_validator_allows_public_hosts_and_localhost_but_blocks_priv
     assert BrowserSession._validate_http_url("https://example.com/path") == "https://example.com/path"
     assert BrowserSession._validate_http_url("http://localhost:8000") == "http://localhost:8000"
     assert BrowserSession._validate_http_url("http://127.0.0.1:8000") == "http://127.0.0.1:8000"
+    assert BrowserSession._validate_http_url("http://[::1]:8000") == "http://[::1]:8000"
     assert BrowserSession._validate_http_url("http://dev.localhost:8000") == "http://dev.localhost:8000"
-    for url in ("http://192.168.1.1", "http://10.0.0.8", "http://[::1]:8000",
+    for url in ("http://192.168.1.1", "http://10.0.0.8",
                 "https://mixed.example", "https://unresolved.example",
                 "javascript:alert(1)", "file:///C:/secret.txt", "data:text/html,x",
                 "https://user:pass@example.com", "ftp://example.com"):
@@ -238,7 +239,7 @@ def test_browser_url_validator_allows_public_hosts_and_localhost_but_blocks_priv
             BrowserSession._validate_http_url(url)
 
 
-def test_browser_route_guard_blocks_private_redirects_and_allows_public_requests():
+def test_browser_route_guard_blocks_private_redirects_and_requires_explicit_local_origin(tmp_path):
     class Request:
         def __init__(self, url):
             self.url = url
@@ -255,13 +256,23 @@ def test_browser_route_guard_blocks_private_redirects_and_allows_public_requests
         def continue_(self):
             self.continued = True
 
+    session = BrowserSession(tmp_path)
     blocked = Route("http://169.254.169.254/latest/meta-data/")
-    BrowserSession._guard_route(blocked)
+    session._guard_route(blocked)
     assert blocked.aborted == "blockedbyclient"
 
-    allowed = Route("http://localhost:8000/health")
-    BrowserSession._guard_route(allowed)
-    assert allowed.continued is True
+    unsolicited_local = Route("http://localhost:8000/health")
+    session._guard_route(unsolicited_local)
+    assert unsolicited_local.aborted == "blockedbyclient"
+
+    session._allowed_local_origin = ("http", "localhost", 8000)
+    explicitly_opened_local = Route("http://localhost:8000/health")
+    session._guard_route(explicitly_opened_local)
+    assert explicitly_opened_local.continued is True
+
+    redirected_to_other_local_port = Route("http://localhost:9000/admin")
+    session._guard_route(redirected_to_other_local_port)
+    assert redirected_to_other_local_port.aborted == "blockedbyclient"
 
 
 def test_browser_page_text_is_bounded_and_reports_title_url():
