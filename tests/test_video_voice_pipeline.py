@@ -8,6 +8,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+import app.skills.video_agent.voice_pipeline as voice_pipeline
 from app.skills.video_agent.voice_pipeline import VoicePipelineError, build_voice
 
 
@@ -172,3 +173,31 @@ def test_build_voice_rejects_invalid_lead_and_malformed_say(tmp_path: Path, fake
     (project / "score.json").write_text(json.dumps(score), encoding="utf-8")
     with pytest.raises(VoicePipelineError, match="lead должен находиться"):
         build_voice(project, fake_voice_runtime)
+
+
+def test_atomic_wav_writer_cleans_temp_after_wave_error(tmp_path: Path, monkeypatch):
+    target = tmp_path / "audio" / "voice.wav"
+    target.parent.mkdir()
+
+    def fail_wave_open(*args, **kwargs):
+        raise wave.Error("simulated WAV writer failure")
+
+    monkeypatch.setattr(voice_pipeline.wave, "open", fail_wave_open)
+    with pytest.raises(wave.Error, match="simulated WAV writer failure"):
+        voice_pipeline._atomic_write_wav(target, b"\x00\x00", 22050)
+    assert not target.exists()
+    assert not list(target.parent.glob("*.tmp"))
+
+
+def test_atomic_text_writer_cleans_temp_after_unexpected_error(tmp_path: Path, monkeypatch):
+    target = tmp_path / "audio" / "words.json"
+    target.parent.mkdir()
+
+    def fail_replace(*args, **kwargs):
+        raise RuntimeError("simulated replace failure")
+
+    monkeypatch.setattr(voice_pipeline.os, "replace", fail_replace)
+    with pytest.raises(RuntimeError, match="simulated replace failure"):
+        voice_pipeline._atomic_write_text(target, "{}")
+    assert not target.exists()
+    assert not list(target.parent.glob("*.tmp"))
