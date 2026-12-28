@@ -25,3 +25,21 @@ After design approval, the Figma Agent opens the **“Output format”** modal. 
 Editability requirements for Figma and PSD are export-contract requirements, not merely UI copy. An exporter must report unsupported or converted effects. It must never silently pass a flattened PNG/JPEG off as a Figma or PSD project. If an effect cannot be transferred natively, preserve its visual result in a separate layer/overlay and disclose that in the report. If even visually faithful transfer is impossible, stop and report the issue; never silently drop an effect.
 
 This commit implements the format-selection model and Qt modal only. It does not claim that all four final exporters are connected. A native Figma file requires the Figma API or an authorized plugin; a correct layered PSD requires a dedicated PSD exporter with capability checks and round-trip QA.
+
+## Реализация JPEG/PNG / JPEG and PNG implementation
+
+### RU
+- JPEG и PNG теперь имеют отдельный Qt raster exporter: SVG макет рендерится в память, затем сохраняется в выбранный растровый формат.
+- JPEG записывается с непрозрачным фоном и настраиваемым качеством (по умолчанию 95).
+- PNG сохраняется без JPEG-сжатия. Текущий шаблон карточки имеет сплошной фон; прозрачный холст для этого шаблона пока не включён.
+- Маршрутизатор `export_selected_product_card()` подключает оба растровых формата к выбору пользователя.
+- Для Figma/PSD маршрутизатор пока возвращает явную ошибку NotImplementedError. Он не создаёт ложный сведённый файл вместо редактируемого проекта.
+- Добавлены тесты проверки сигнатур файлов, расширений и запрета растровой подмены Figma/PSD. Тесты написаны, запуск не подтверждён.
+
+### EN
+- JPEG and PNG now have a dedicated Qt raster exporter: the SVG layout is rendered in memory and saved in the selected raster format.
+- JPEG is written with an opaque background and configurable quality (95 by default).
+- PNG is saved without JPEG compression. The current card template has a solid background; transparent-canvas output is not enabled for this template yet.
+- The `export_selected_product_card()` router connects both raster formats to the user's selection.
+- Figma/PSD currently raise an explicit NotImplementedError. The router never creates a misleading flattened substitute for an editable project.
+- Added tests for file signatures, extensions and prevention of raster fallback for Figma/PSD. Tests are authored; execution is not confirmed.
