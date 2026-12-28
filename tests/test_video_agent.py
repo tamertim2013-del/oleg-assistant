@@ -249,7 +249,8 @@ def test_video_project_supports_five_seconds_through_sixty_minutes(tmp_path):
     short_plan = json.loads((Path(short["project_path"]) / "render_plan.json").read_text(encoding="utf-8"))
     assert short_plan["duration_seconds"] == 5
     assert len(short_plan["segments"]) == 1
-    assert short_plan["execution_status"] == "planned_not_rendered"
+    assert short_plan["execution_status"] == "tracked_per_quality"
+    assert short_plan["executions"] == {}
 
     long = engine.create_project("One hour", narration="", target_duration=3600)
     long_plan = json.loads((Path(long["project_path"]) / "render_plan.json").read_text(encoding="utf-8"))
