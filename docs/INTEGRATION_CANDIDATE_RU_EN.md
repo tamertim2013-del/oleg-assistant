@@ -76,3 +76,23 @@ This branch combines three independent Draft workstreams into one validation can
 
 - RU: Устранён ещё один сценарий дублей напоминаний: если EventBus уже доставил событие, но подтверждение outbox временно не записалось в SQLite, повторный проход больше не испускает UI-сигнал второй раз. Добавлен regression test на сбой acknowledgement.
 - EN: Eliminated another reminder-duplication case: if EventBus delivered the event but the SQLite outbox acknowledgement temporarily failed, the retry no longer emits the UI signal a second time. Added an acknowledgement-failure regression test.
+
+## 2026-12-28 — Static integration audit / Статический аудит интеграции
+
+**RU**
+- Проверен порядок инициализации MainWindow: страницы, WebBridge, обработчик agent_task.recovered, Qt-сигналы и tray создаются до TaskEngine.start().
+- Подтверждены совместимые сигнатуры уведомления: toastRequested(str, str) → _show_web_toast(str, str); stateUpdated(str); TaskEngine.reminder_due(str, str) → show_reminder(str, str).
+- Подтверждено наличие AgentTasksPage.refresh() и Database.get_agent_task() с полем title, используемых обработчиком восстановления.
+- Проверен контракт EventBus.publish(): успешная доставка возвращает True; повтор уже доставленного event ID возвращает False; исключение обработчика снимает ID из набора дедупликации, позволяя retry.
+- Проверены определения ROOT/WEBUI в tests/test_web_ui.py и тестовый Qt fallback в tests/test_task_engine.py.
+- На рассмотренных участках статического аудита блокирующей несовместимости не обнаружено. Это не заменяет выполнение тестов: интеграционный pytest, compileall, JS syntax check, Windows build и ручная приёмка по-прежнему не подтверждены.
+- Последний известный CI run #231: Linux и Windows jobs завершились без runner, шагов и логов; build пропущен. Инфраструктурный blocker остаётся в issue #20.
+
+**EN**
+- Reviewed MainWindow initialization order: pages, WebBridge, agent_task.recovered handler, Qt signals, and tray are created before TaskEngine.start().
+- Confirmed compatible notification signatures: toastRequested(str, str) → _show_web_toast(str, str); stateUpdated(str); TaskEngine.reminder_due(str, str) → show_reminder(str, str).
+- Confirmed AgentTasksPage.refresh() and Database.get_agent_task() with its title field exist for the recovery handler.
+- Verified the EventBus.publish() contract: successful delivery returns True; an already-delivered event ID returns False; a handler exception removes the ID from the deduplication set so the producer can retry.
+- Verified ROOT/WEBUI definitions in tests/test_web_ui.py and the Qt fallback in tests/test_task_engine.py.
+- No blocking incompatibility was found in the reviewed static paths. This does not replace execution: integrated pytest, compileall, JS syntax checks, Windows build, and manual acceptance remain unverified.
+- Latest known CI run #231: both Linux and Windows jobs ended without a runner, steps, or logs; build was skipped. The infrastructure blocker remains tracked in issue #20.
