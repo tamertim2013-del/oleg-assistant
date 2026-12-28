@@ -120,3 +120,10 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Удаление сначала сохраняет `extension_enabled:<name>=0`, затем атомарно переносит каталог расширения за пределы discovery root и обновляет реестр. Только после этого удаляется изолированный каталог. Если очистка файловой системы не удалась, расширение остаётся отключённым и невидимым для discovery; операция сообщает об оставшемся временном каталоге вместо возврата частично удалённого расширения в реестр.
 
 **EN:** Uninstall first persists `extension_enabled:<name>=0`, then atomically moves the extension directory outside the discovery root and refreshes the registry. Only then is the isolated directory deleted. If filesystem cleanup fails, the extension remains disabled and undiscoverable; the operation reports the leftover quarantine directory rather than exposing a partially deleted extension.
+
+
+## Install gate ordering / Порядок блокировки при установке
+
+**RU:** При установке Skill или Plugin значение `extension_enabled:<name>=0` сохраняется до создания каталога и появления manifest в discovery root. Это исключает окно, в котором повторная установка могла унаследовать старое разрешение из локальных настроек или legacy `skill_enabled`.
+
+**EN:** Installing a Skill or Plugin now persists `extension_enabled:<name>=0` before creating the directory or making its manifest discoverable. This closes the window in which a reinstall could inherit a stale enablement value from local settings or the legacy `skill_enabled` key. A parameterized regression test covers both extension types.
