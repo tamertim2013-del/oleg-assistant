@@ -173,7 +173,8 @@ class VideoEngine:
             "schema_version": 1,
             "duration_seconds": target_duration,
             "segment_seconds": 300,
-            "execution_status": "planned_not_rendered",
+            "execution_status": "tracked_per_quality",
+            "executions": {},
             "segments": [
                 {
                     "index": segment.index,
@@ -217,7 +218,7 @@ export default k => {
         (project / "film.mjs").write_text(starter, encoding="utf-8")
         (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
         (project / "PROJECT.md").write_text(
-            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `render_plan.json`: planned five-minute segments; execution is not yet connected.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `render_plan.json`: planned five-minute segments plus per-quality execution and reuse status.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
             encoding="utf-8",
         )
         return {
@@ -393,7 +394,7 @@ export default k => {
         from app.agents.video.duration_policy import build_render_segments
         from app.skills.video_agent.render_segments import (
             SegmentArtifactError, build_segment_fingerprint, file_sha256, project_source_digest,
-            read_segment_metadata, renderer_source_digest, validate_segment_probe, write_concat_manifest, write_segment_metadata,
+            read_segment_metadata, renderer_source_digest, update_render_plan, validate_segment_probe, write_concat_manifest, write_segment_metadata,
         )
 
         size = score.get("size")
@@ -452,6 +453,10 @@ export default k => {
         except (OSError, ValueError, TypeError) as exc:
             raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
 
+        update_render_plan(
+            project / "render_plan.json", quality, "running",
+            segment_count=len(segments), rendered_segments=0, reused_segments=0,
+        )
         output_dir = project / "render_segments"
         if output_dir.is_symlink():
             raise VideoEngineError("Каталог сегментов не может быть символической ссылкой.")
@@ -472,6 +477,11 @@ export default k => {
             expected_duration = segment.duration_seconds
             media: dict[str, Any] | None = None
             was_reused = False
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index, segment_status="running",
+                start_seconds=segment.start_seconds, end_seconds=segment.end_seconds,
+            )
             try:
                 saved = read_segment_metadata(metadata_path, expected_fingerprint=fingerprint)
                 if saved.get("status") != "completed" or saved.get("file_name") != video_path.name:
@@ -542,6 +552,13 @@ export default k => {
                 "end_seconds": segment.end_seconds, "path": str(video_path),
                 "reused": was_reused,
             })
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index,
+                segment_status="reused" if was_reused else "completed",
+                file_name=video_path.name, file_size_bytes=video_path.stat().st_size,
+                sha256=file_sha256(video_path),
+            )
 
         concat_list = output_dir / f"{quality}-concat.txt"
         try:
@@ -579,6 +596,12 @@ export default k => {
             )
         except (SegmentArtifactError, json.JSONDecodeError) as exc:
             raise VideoEngineError(f"Собранная видеодорожка не прошла проверку: {exc}") from exc
+        update_render_plan(
+            project / "render_plan.json", quality, "completed",
+            segment_count=len(segments), rendered_segments=rendered,
+            reused_segments=reused, assembled_path=str(picture_path),
+            duration_seconds=frame_aligned_duration,
+        )
         return {
             "path": str(picture_path), "segments": results,
             "rendered_segments": rendered, "reused_segments": reused,
