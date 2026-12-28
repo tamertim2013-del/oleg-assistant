@@ -239,7 +239,64 @@ class AgentTaskDispatcher:
                 pause_event=pause_event,
             )
         except Exception as exc:
-            result = {"status": "failed", "task_id": task_id, "error": str(exc)}
+            # An exception at the dispatcher boundary is not automatically a
+            # failed action: the tool may have completed and its checkpoint may
+            # already be durable. Reconcile from persisted task/step state.
+            task = self.db.get_agent_task(task_id)
+            if task and task["status"] in {"completed", "cancelled", "failed"}:
+                result = {"status": task["status"], "task_id": task_id, "error": str(exc)}
+            else:
+                ambiguous: list[int] = []
+                try:
+                    plan = self.orchestrator._get_plan_checkpoint(task_id)
+                    for index, _step in enumerate(plan["steps"], start=1):
+                        checkpoint = self.orchestrator._get_step_checkpoint(task_id, index)
+                        if checkpoint and checkpoint.get("status") in {"running", "interrupted"}:
+                            ambiguous.append(index)
+                except Exception:
+                    # If the checkpoint store itself is unavailable, fail closed.
+                    ambiguous = [-1]
+
+                if task and task["status"] == "running":
+                    try:
+                        self.task_engine.set_waiting_resource(task_id)
+                    except Exception:
+                        # Keep the durable running marker; startup recovery will
+                        # require reconciliation rather than silently retrying.
+                        pass
+
+                if ambiguous and ambiguous != [-1]:
+                    for index in ambiguous:
+                        if index < 1:
+                            continue
+                        try:
+                            checkpoint = self.orchestrator._get_step_checkpoint(task_id, index) or {}
+                            checkpoint.update({
+                                "status": "interrupted",
+                                "interrupted_at": self._now(),
+                                "message": (
+                                    "Ошибка на границе диспетчера. Внешнее действие могло "
+                                    "произойти; автоматический повтор запрещён до проверки."
+                                ),
+                                "dispatcher_error": str(exc),
+                            })
+                            self.db.save_task_checkpoint(
+                                task_id, f"{self.orchestrator.STEP_CHECKPOINT_PREFIX}{index}", checkpoint,
+                            )
+                        except Exception:
+                            # A still-running checkpoint is intentionally left
+                            # durable for startup recovery if this write fails.
+                            pass
+                result = {
+                    "status": "interrupted", "task_id": task_id,
+                    "ambiguous_steps": ambiguous,
+                    "error": str(exc),
+                    "message": (
+                        "Ошибка при обработке результата диспетчером. Сверь сохранённые "
+                        "контрольные точки; автоматический повтор неоднозначного действия запрещён."
+                    ),
+                }
+
         state = {
             "completed": "completed",
             "waiting_approval": "waiting_approval",
@@ -247,15 +304,31 @@ class AgentTaskDispatcher:
             "interrupted": "interrupted",
             "cancelled": "cancelled",
             "failed": "failed",
-        }.get(str(result.get("status")), "failed")
-        payload = self.db.get_agent_task_payload(task_id)
-        payload["dispatcher_state"] = state
-        payload["dispatcher_finished_at"] = self._now()
-        payload["dispatcher_result"] = result
-        self._save_payload(task_id, payload)
-        self.orchestrator._emit("agent_dispatcher.finished", task_id, {
-            "status": state, "result": result,
-        }, "high" if state in {"failed", "interrupted", "waiting_approval"} else "normal")
+        }.get(str(result.get("status")), "interrupted")
+        try:
+            payload = self.db.get_agent_task_payload(task_id)
+            payload["dispatcher_state"] = state
+            payload["dispatcher_finished_at"] = self._now()
+            payload["dispatcher_result"] = result
+            self._save_payload(task_id, payload)
+        except Exception as persistence_error:
+            # Do not replace the original outcome with a false "failed" status.
+            # A running DB task is recovered conservatively on next startup.
+            result = {
+                **result,
+                "dispatcher_persistence_error": str(persistence_error),
+                "message": (
+                    str(result.get("message") or "") +
+                    " Сохранить итог диспетчера не удалось; требуется восстановление состояния."
+                ).strip(),
+            }
+        try:
+            self.orchestrator._emit("agent_dispatcher.finished", task_id, {
+                "status": state, "result": result,
+            }, "high" if state in {"failed", "interrupted", "waiting_approval"} else "normal")
+        except Exception:
+            # Event delivery must not rewrite a durable task outcome.
+            pass
         return result
 
     def complete_if_not_cancelled(
