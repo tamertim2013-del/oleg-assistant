@@ -306,6 +306,9 @@ class SkillRegistry:
         target = self.user_skills_dir / name
         if target.exists():
             raise SkillRegistryError("Целевой каталог skill уже существует.")
+        # Persist the disabled gate before the manifest can become discoverable.
+        # This overrides stale legacy or extension settings during reinstall.
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         target.mkdir(parents=False, exist_ok=False)
         try:
             manifest_path = target / "manifest.json"
@@ -316,8 +319,6 @@ class SkillRegistry:
             installed = self._extensions.get(name)
             if installed is None or installed["kind"] != "skill" or installed["builtin"]:
                 raise SkillRegistryError("Установленный skill не прошёл повторную проверку каталога.")
-            # A stale legacy skill_enabled setting must never auto-enable a reinstall.
-            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
         except Exception:
             if target.exists() and target.resolve().parent == self.user_skills_dir.resolve():
@@ -442,6 +443,8 @@ class SkillRegistry:
         target = self.plugins_dir / name
         if target.exists():
             raise SkillRegistryError("Целевой каталог plugin уже существует.")
+        # Persist the disabled gate before the manifest can become discoverable.
+        self.settings_store.set_setting(f"extension_enabled:{name}", "0")
         target.mkdir(parents=False, exist_ok=False)
         try:
             manifest_path = target / "manifest.json"
@@ -452,7 +455,6 @@ class SkillRegistry:
             installed = self._extensions.get(name)
             if installed is None or installed["kind"] != "plugin":
                 raise SkillRegistryError("Установленный plugin не прошёл повторную проверку каталога.")
-            self.settings_store.set_setting(f"extension_enabled:{name}", "0")
             return {"success": True, "name": name, "enabled": self.is_enabled(name)}
         except Exception:
             # Remove only the newly-created, verified direct child directory.
