@@ -120,6 +120,7 @@ async function importDocumentGraph(document, strict = true) {
       node = figma.createFrame();
       node.name = String(layer.name || "Frame").slice(0, 120);
       parent.appendChild(node);
+      created.push(node);
       const color = parseHexColor(layer.metadata && layer.metadata.fill_color);
       node.fills = layer.metadata && layer.metadata.transparent === true ? [] : [{ type: "SOLID", color }];
       for (const child of (childrenByParent.get(layer.id) || [])) await buildLayer(child, node);
@@ -151,7 +152,7 @@ async function importDocumentGraph(document, strict = true) {
     }
     if (layer.kind !== "group") applyLayerGeometry(node, layer);
     makeDropShadows(layer, node);
-    created.push(node);
+    if (layer.kind !== "frame") created.push(node);
     importedIds.push(layer.id);
     return node;
   }
