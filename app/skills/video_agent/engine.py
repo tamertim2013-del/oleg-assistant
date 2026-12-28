@@ -432,7 +432,7 @@ export default k => {
                 self.third_party, ("scripts/film", "fonts")
             )
             canvas_digest = renderer_source_digest(
-                self.canvas_cache / "node_modules", ("@napi-rs/canvas",)
+                self.canvas_cache / "node_modules", ("@napi-rs",)
             )
         except SegmentArtifactError as exc:
             raise VideoEngineError(f"Не удалось подтвердить исходники видеорендерера: {exc}") from exc
