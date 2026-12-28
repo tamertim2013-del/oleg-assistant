@@ -54,8 +54,18 @@ def validate_scenario_payload(payload: Mapping[str, Any]) -> ScenarioOption:
             if not isinstance(value, str) or len(value) > limit:
                 raise ValueError(f"scene {field} must be a string of at most {limit} characters")
         values = dict(raw)
-        values["color_palette"] = tuple(values.get("color_palette") or ())
-        values["sound_effects"] = tuple(values.get("sound_effects") or ())
+        palette = values.get("color_palette") or ()
+        effects = values.get("sound_effects") or ()
+        if not isinstance(palette, (list, tuple)) or len(palette) > 8 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 32 for item in palette
+        ):
+            raise ValueError("scene color_palette must contain at most eight short text colors")
+        if not isinstance(effects, (list, tuple)) or len(effects) > 12 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 240 for item in effects
+        ):
+            raise ValueError("scene sound_effects must contain at most twelve short descriptions")
+        values["color_palette"] = tuple(palette)
+        values["sound_effects"] = tuple(effects)
         scenes.append(SceneSpec(**values))
     return ScenarioOption(
         title=str(payload.get("title", "")),
