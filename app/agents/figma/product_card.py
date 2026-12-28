@@ -39,6 +39,9 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
         raise FileNotFoundError(f"Product photo does not exist: {spec.image_path}")
     image_name = escape(spec.image_path.name, quote=True)
     title, headline, brand = escape(spec.product_name), escape(spec.headline), escape(spec.brand_name)
+    scale = min(spec.width / 1080, spec.height / 1350)
+    offset_x = (spec.width - 1080 * scale) / 2
+    offset_y = (spec.height - 1350 * scale) / 2
     benefit_nodes = []
     for index, benefit in enumerate(spec.benefits):
         y = 1100 + index * 58
@@ -50,13 +53,15 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{spec.width}" height="{spec.height}" viewBox="0 0 {spec.width} {spec.height}">
   <defs><clipPath id="photo"><rect x="70" y="155" width="940" height="760" rx="42"/></clipPath></defs>
   <rect width="100%" height="100%" fill="{spec.background_color}"/>
-  <rect x="0" y="0" width="{spec.width}" height="18" fill="{spec.accent_color}"/>
+  <g transform="translate({offset_x:.3f} {offset_y:.3f}) scale({scale:.6f})">
+  <rect x="0" y="0" width="1080" height="18" fill="{spec.accent_color}"/>
   {brand_node}
   <text x="88" y="145" class="headline" textLength="900" lengthAdjust="spacingAndGlyphs">{headline}</text>
   <g clip-path="url(#photo)"><image x="70" y="155" width="940" height="760" preserveAspectRatio="xMidYMid meet" xlink:href="{image_name}"/></g>
   <rect x="70" y="940" width="940" height="3" fill="{spec.accent_color}"/>
   <text x="88" y="1005" class="product" textLength="900" lengthAdjust="spacingAndGlyphs">{title}</text>
   {"".join(benefit_nodes)}
+  </g>
   <style>
     .brand {{ font: 700 28px Arial, sans-serif; fill: #252525; letter-spacing: 2px; }}
     .headline {{ font: 700 42px Arial, sans-serif; fill: #252525; }}
