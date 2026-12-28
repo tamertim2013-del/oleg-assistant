@@ -37,6 +37,10 @@ def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
     return width, height
 
 
+def _score_captions_enabled(score: dict[str, Any]) -> bool:
+    return score.get("captions") is not False
+
+
 def _score_has_sound_cues(score: dict[str, Any]) -> bool:
     cues = score.get("cues")
     return isinstance(cues, list) and any(
@@ -100,13 +104,21 @@ class VideoEngine:
             and 'outFile(dir, "render_segments", segmentId + ".mp4")' in source
         )
 
+    def _caption_disable_patch_is_applied(self) -> bool:
+        """The pinned score parser must preserve an explicit captions=false choice."""
+        try:
+            source = (self.film_dir / "score.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return 'phrases: score.captions === false ? [] : phrases(words, score.captions || {}),' in source
+
     def status(self) -> dict[str, Any]:
         models = self.data_dir / "models"
         piper = models / "piper" / "ru_RU-dmitri-medium.onnx"
         whisper = models / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
         snapshots = list(whisper.glob("*")) if whisper.is_dir() else []
         checks = {
-            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs")),
+            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs", "score.mjs")),
             "voice_pipeline": self.voice_script.is_file(),
             "voice_python": self.video_python.is_file(),
             "node26": self.node.is_file(),
@@ -114,10 +126,11 @@ class VideoEngine:
             "ffprobe": (self.ffmpeg_bin / "ffprobe.exe").is_file(),
             "canvas": (self.canvas_cache / "node_modules" / "@napi-rs" / "canvas").is_dir(),
             "ffmpeg_encoder_patch": self._encoder_patch_is_applied(),
+            "caption_disable_patch": self._caption_disable_patch_is_applied(),
             "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
             "whisper_small": any(p.is_dir() for p in snapshots),
         }
-        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch")
+        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch")
         core_ready = all(checks[key] for key in core_keys)
         voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
         return {
@@ -695,7 +708,7 @@ export default k => {
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
-        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch"]
+        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch"]
         if has_narration and generate_voice:
             required_checks.extend(["voice_pipeline", "voice_python", "piper_voice", "whisper_small"])
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
@@ -896,9 +909,12 @@ export default k => {
             voice_path = project / "audio" / "voice.wav"
             words_path = project / "audio" / "words.json"
             srt_path = project / f"{project.name}.srt"
-            if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path, srt_path)):
-                checkpoint.mark("output_probe", "failed", error="Narrated render is missing voice WAV, word metadata, or SRT.")
-                raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или SRT-субтитры.")
+            narration_artifacts = [voice_path, words_path]
+            if _score_captions_enabled(score):
+                narration_artifacts.append(srt_path)
+            if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in narration_artifacts):
+                checkpoint.mark("output_probe", "failed", error="Narrated render is missing required voice, word metadata, or requested subtitles.")
+                raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или запрошенные SRT-субтитры.")
             words_metadata: Any = {}
             try:
                 words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
