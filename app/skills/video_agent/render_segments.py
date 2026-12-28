@@ -194,7 +194,7 @@ def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> 
         normalized = segment.resolve().as_posix()
         if any(char in normalized for char in ("\\n", "\\r", "\\0")):
             raise SegmentArtifactError("Concat segment paths cannot contain control characters.")
-        escaped = normalized.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+        escaped = normalized.replace("'", "\\'")
         lines.append(f"file '{escaped}'\\n")
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
