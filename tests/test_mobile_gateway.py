@@ -103,3 +103,36 @@ def test_chat_endpoint_requires_device_auth_and_rejects_unknown_conversation(tmp
     response = client.get("/v1/conversations/00000000-0000-0000-0000-000000000000/messages",
                           headers={"Authorization": "Bearer " + token})
     assert response.status_code == 404
+
+
+def test_pairing_code_expires_after_five_minutes(tmp_path, monkeypatch):
+    _, gateway = make_gateway(tmp_path)
+    issued = gateway.issue_pairing_code()
+    future = gateway._now() + __import__("datetime").timedelta(minutes=6)
+    monkeypatch.setattr(gateway, "_now", lambda: future)
+    with pytest.raises(PermissionError, match="неверен или истёк"):
+        gateway._pair(issued["code"], "Phone", "192.168.1.5")
+
+
+def test_generate_tls_identity_contains_lan_ip_and_fingerprint_changes_on_rotation(tmp_path):
+    pytest.importorskip("cryptography")
+    from cryptography import x509
+
+    cert_path, key_path = MobileGateway.generate_tls_identity(tmp_path, ["192.168.1.20"])
+    first_fingerprint = MobileGateway.certificate_fingerprint(cert_path)
+    certificate = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    sans = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert "192.168.1.20" in {str(value) for value in sans.get_values_for_type(x509.IPAddress)}
+    assert key_path.is_file()
+    assert len(first_fingerprint) == 64
+
+    same_cert, _ = MobileGateway.generate_tls_identity(tmp_path, ["192.168.1.20"])
+    assert MobileGateway.certificate_fingerprint(same_cert) == first_fingerprint
+    rotated_cert, _ = MobileGateway.generate_tls_identity(tmp_path, ["192.168.1.21"])
+    assert MobileGateway.certificate_fingerprint(rotated_cert) != first_fingerprint
+
+
+def test_pairing_payload_refuses_plain_http(tmp_path):
+    _, gateway = make_gateway(tmp_path)
+    with pytest.raises(Exception, match="HTTPS"):
+        gateway.pairing_payload("http://192.168.1.20:8765", tmp_path / "missing.pem")
