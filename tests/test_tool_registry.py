@@ -873,6 +873,56 @@ def test_live_engine_status_is_refreshed_for_repeated_call_identity(tmp_path):
     assert second == {"engines": {"snapshot_number": 2}}
     assert manager.calls == 2
 
+def test_live_read_only_results_are_refreshed_for_repeated_call_identity(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    task_snapshots = iter([
+        [{"id": "task-1", "title": "Проверка", "description": "", "status": "created",
+          "priority": "normal", "error_message": None}],
+        [{"id": "task-1", "title": "Проверка", "description": "", "status": "completed",
+          "priority": "normal", "error_message": None}],
+    ])
+    tools.db.list_agent_tasks = lambda: next(task_snapshots)
+    kwargs = {"correlation_id": "gateway-live-task-list", "call_index": 1}
+
+    first = tools.execute("list_agent_tasks", {}, **kwargs)
+    second = tools.execute("list_agent_tasks", {}, **kwargs)
+
+    assert first["tasks"][0]["status"] == "created"
+    assert second["tasks"][0]["status"] == "completed"
+
+    class FakeDeveloper:
+        def __init__(self):
+            self.calls = 0
+
+        def list_files(self, path, max_entries):
+            self.calls += 1
+            return {"success": True, "snapshot_number": self.calls}
+
+    developer = FakeDeveloper()
+    tools.developer = developer
+    file_kwargs = {"correlation_id": "gateway-live-files", "call_index": 1}
+    first_files = tools.execute("list_workspace_files", {"path": "."}, **file_kwargs)
+    second_files = tools.execute("list_workspace_files", {"path": "."}, **file_kwargs)
+
+    assert first_files["snapshot_number"] == 1
+    assert second_files["snapshot_number"] == 2
+    assert developer.calls == 2
+
+
+def test_live_observation_tools_are_excluded_from_completed_call_cache():
+    expected = {
+        "search_notes", "list_agent_tasks", "list_windows",
+        "inspect_window_controls", "inspect_controlled_browser_page",
+        "list_controlled_browser_elements", "figma_rest_get_file",
+        "figma_get_document_summary", "list_skills", "google_calendar_list_events",
+        "gmail_search_messages", "inspect_agent_plan", "list_workspace_files",
+        "read_workspace_file", "search_workspace_text", "check_python_syntax",
+        "workspace_git_status", "workspace_git_diff", "inspect_explainer_video_project",
+        "list_explainer_video_projects",
+    }
+    assert expected <= ToolRegistry._NON_CACHEABLE_TOOLS
+
+
 
 def test_failed_result_does_not_evict_completed_cache_entries(tmp_path):
     _db, tools = make_tools(tmp_path)
