@@ -1692,6 +1692,11 @@ class MainWindow(QMainWindow):
                 continue
             result = self.agent_orchestrator.dispatcher.cancel(task["id"])
             if result.get("status") not in {"cancelled", "cancellation_requested"}:
+                # The plan may finish between the task snapshot and cancel().
+                # Re-read its durable state before treating this as a real failure.
+                latest = self.db.get_agent_task(task["id"])
+                if latest is None or latest.get("status") in {"completed", "cancelled", "failed"}:
+                    continue
                 raise RuntimeError(
                     f"Не удалось безопасно остановить цепочку {name}: {result.get('status', 'unknown')}"
                 )
