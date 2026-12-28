@@ -106,9 +106,9 @@ def test_runtime_enforces_installed_style_output_capabilities(tmp_path):
         "Supported profile", style_id="limited_style", aspect_ratio="16:9",
         narration="", target_duration=5,
     )
-    with pytest.raises(Exception, match="не поддерживает разрешение"):
+    with pytest.raises(VideoEngineError, match="не поддерживает разрешение"):
         engine.configure_output_settings(project["project_id"], aspect_ratio="16:9", resolution="1080p", fps=30)
-    with pytest.raises(Exception, match="не поддерживает 50 FPS"):
+    with pytest.raises(VideoEngineError, match="не поддерживает 50 FPS"):
         engine.configure_output_settings(project["project_id"], aspect_ratio="16:9", resolution="720p", fps=50)
 
     applied = engine.configure_output_settings(
