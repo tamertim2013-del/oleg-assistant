@@ -101,7 +101,10 @@ private fun OlegCompanionApp() {
             .build()
     }
 
+    val pinnedHttpClient = remember(fingerprint) { runCatching { client() }.getOrNull() }
+
     fun api(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true): JSONObject {
+        val secureClient = pinnedHttpClient ?: error("Укажи корректный SHA-256 отпечаток сертификата.")
         val normalized = baseUrl.trim().trimEnd('/')
         require(normalized.startsWith("https://")) { "Шлюз Олега должен использовать HTTPS." }
         val requestBuilder = Request.Builder().url(normalized + path)
@@ -113,7 +116,7 @@ private fun OlegCompanionApp() {
             "DELETE" -> requestBuilder.delete()
             else -> requestBuilder.get()
         }
-        client().newCall(requestBuilder.build()).execute().use { response ->
+        secureClient.newCall(requestBuilder.build()).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(raw).optString("detail") }.getOrDefault(raw)
