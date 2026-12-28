@@ -24,6 +24,8 @@ def render_product_card_raster(
         raise ValueError("image_format must be PNG or JPEG")
     if not 1 <= jpeg_quality <= 100:
         raise ValueError("jpeg_quality must be between 1 and 100")
+    if normalized == "JPEG" and spec.transparent_background:
+        raise ValueError("JPEG does not support a transparent background")
     allowed = {".png"} if normalized == "PNG" else {".jpg", ".jpeg"}
     if output_path.suffix.lower() not in allowed:
         raise ValueError("output extension does not match requested raster format")
@@ -40,9 +42,9 @@ def render_product_card_raster(
         if not renderer.isValid():
             raise ValueError("Generated product-card SVG is invalid")
 
-        # Render before the temporary source image and SVG are removed.
+        # Transparent PNG starts with an alpha-zero canvas; SVG background is omitted.
         image = QImage(spec.width, spec.height, QImage.Format.Format_ARGB32)
-        image.fill(0xFFFFFFFF)
+        image.fill(0x00000000 if spec.transparent_background else 0xFFFFFFFF)
         painter = QPainter(image)
         try:
             renderer.render(painter)
