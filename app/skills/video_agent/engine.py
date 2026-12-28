@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -419,8 +420,8 @@ export default k => {
             if words_path.is_file():
                 words = json.loads(words_path.read_text(encoding="utf-8-sig"))
                 duration = float(words.get("duration") or 0)
-        if duration <= 0:
-            raise VideoEngineError("Не удалось определить длительность таймлайна для сегментного рендера.")
+        if not math.isfinite(duration) or duration <= 0:
+            raise VideoEngineError("Длительность таймлайна для сегментного рендера должна быть конечной и положительной.")
 
         encoder = os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER") or os.environ.get("FFMPEG_VIDEO_ENCODER") or render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
         codec = "mpeg4" if encoder == "mpeg4" else "h264"
@@ -450,7 +451,7 @@ export default k => {
             if frame_aligned_duration <= 0:
                 raise SegmentArtifactError("Timeline is shorter than one output frame.")
             segments = build_render_segments(frame_aligned_duration)
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
             raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
 
         update_render_plan(
