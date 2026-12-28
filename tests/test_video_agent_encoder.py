@@ -87,6 +87,7 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     assert "Upgraded the existing encoder patch with quality-preset controls." in script
     assert "$newEncoderArgs = '...codecArgs'" in script
     assert "$newFilterArgs = '...filterArgs'" in script
+    assert "Unexpected explainer-video segment renderer source. Refusing to provision a bundle without verified segment support." in script
 
 
 def test_appdata_provisioning_verifies_without_mutating_packaged_source():

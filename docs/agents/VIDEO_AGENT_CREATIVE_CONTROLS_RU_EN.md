@@ -290,3 +290,11 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - The final `ffprobe` query explicitly requests audio-stream `duration`, `sample_rate` and `channels`; the fail-closed MP4 validator now receives the metadata it requires rather than relying on test-only fixtures.
 - A regression assertion verifies that the final output probe requests these fields. The test is authored but has not been executed.
+
+
+### Fail-closed provisioning / Установщик с fail-closed проверкой
+- Repo provisioning теперь останавливается, если upstream `film.mjs` не совпадает ни с известным исходным шаблоном, ни с уже применённым сегментным patch. Ранее эта ветка могла молча продолжить установку с неподдерживаемым renderer.
+- Добавлена статическая регрессия на обязательный отказ. PowerShell provisioning на Windows ещё не запускался.
+
+- Repo provisioning now aborts if upstream `film.mjs` matches neither the known patch source nor the already-patched segment-renderer markers. Previously, this branch could silently continue with an unsupported renderer.
+- Added a static regression assertion for the mandatory failure. The PowerShell provisioning script has not yet been executed on Windows.

@@ -182,6 +182,9 @@ if ($Target -eq "Repo") {
         [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
         Write-Host "Applied absolute-timestamp segment rendering patch."
     }
+    else {
+        throw "Unexpected explainer-video segment renderer source. Refusing to provision a bundle without verified segment support."
+    }
     # Preserve an explicit captions=false choice in the pinned score parser.
     $scoreScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\score.mjs"
     if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
