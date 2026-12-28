@@ -10,23 +10,14 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog,
 )
 
-from app.core.database import Database
-from app.core.event_bus import AppEvent, EventBus
-from app.core.engine_manager import EngineManager
-from app.core.shutdown_coordinator import ShutdownCoordinator
-from app.core.memory import MemoryManager
+from app.core.event_bus import AppEvent
 from app.core.knowledge_graph import KnowledgeGraphManager
-from app.core.agent_runtime import AgentRuntime
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
-from app.core.tool_registry import ToolRegistry
-from app.core.paths import get_data_dir, get_install_dir
-from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
-from app.skills.video_agent.runtime import VideoAgentEngine
+from app.core.paths import get_data_dir
+from app.bootstrap.runtime import create_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
-from app.core.task_engine import TaskEngine
-from app.core.security import SecurityManager
 from app.ui.agent_pages import ActivityLogPage, AgentTasksPage, MemoryPage
 from app.ui.chat_page import ChatPage, OllamaWorker
 from app.ui.utility_pages import NotesPage, TasksPage
@@ -329,36 +320,26 @@ class MainWindow(QMainWindow):
             self.setMinimumSize(900, 560)
             self.resize(1280, 760)
 
-        data_dir = get_data_dir()
-        self.db = Database(data_dir / "oleg.sqlite3")
-        self.knowledge_graph = KnowledgeGraphManager(self.db)
-        self.bus = EventBus()
-        self.bus.subscribe("*", self.db.save_event)
-        self.engine_manager = EngineManager(self.bus)
-        install_dir = get_install_dir()
-        self.deskdive_engine = DeskDiveEngine(
-            install_dir / "tools" / "deskdive" / "deskdive.exe",
-            working_directory=install_dir,
-            request_timeout=45.0,
-        )
-        self.video_agent_engine = VideoAgentEngine(install_dir)
-        self.engine_manager.register(self.deskdive_engine)
-        self.engine_manager.register(self.video_agent_engine)
-        self.conversation_id = self.db.ensure_conversation()
-        self.model_name = self.db.get_setting("ollama_model", "qwen2.5:7b")
-        if (self.model_name == "qwen2.5:3b"
-                and self.db.get_setting("chat_quality_profile_migration", "") != "v1"):
-            self.model_name = "qwen2.5:7b"
-            self.db.set_setting("ollama_model", self.model_name)
-            self.db.set_setting("chat_quality_profile_migration", "v1")
+        runtime = create_runtime_services()
+        self.runtime_services = runtime
+        data_dir = runtime.data_dir
+        self.db = runtime.db
+        self.knowledge_graph = runtime.knowledge_graph
+        self.bus = runtime.bus
+        self.engine_manager = runtime.engine_manager
+        self.deskdive_engine = runtime.deskdive_engine
+        self.video_agent_engine = runtime.video_agent_engine
+        self.conversation_id = runtime.conversation_id
+        self.model_name = runtime.model_name
+
         self.worker: OllamaWorker | None = None
         self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
         self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
-        self.memory_manager = MemoryManager(self.db)
-        self.task_engine = TaskEngine(self.db, self.bus)
-        self.security_manager = SecurityManager(self.db, self.bus)
+        self.memory_manager = runtime.memory_manager
+        self.task_engine = runtime.task_engine
+        self.security_manager = runtime.security_manager
         self.voice_service = VoiceService(data_dir)
         self.speech_output = SpeechOutput(data_dir / "models" / "piper")
         self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
@@ -386,28 +367,15 @@ class MainWindow(QMainWindow):
             self.db.set_setting("voice_stt_model", saved_voice_backend)
         self.voice_model_name = saved_voice_backend
 
-        self.tool_registry = ToolRegistry(
-            self.db,
-            self.task_engine,
-            self.bus,
-            self.security_manager,
-            engine_manager=self.engine_manager,
-            deskdive_engine=self.deskdive_engine,
-            video_engine=self.video_agent_engine,
-        )
-        self.agent_orchestrator = self.tool_registry.orchestrator
-        self.agent_orchestrator.dispatcher.start()
-        self.shutdown_coordinator = ShutdownCoordinator(
-            self.agent_orchestrator.dispatcher,
-            self.engine_manager,
-            self.tool_registry,
-        )
+        self.tool_registry = runtime.tool_registry
+        self.agent_orchestrator = runtime.agent_orchestrator
+        self.shutdown_coordinator = runtime.shutdown_coordinator
         self.dispatcher_ui_timer = QTimer(self)
         self.dispatcher_ui_timer.setInterval(1000)
         self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
         self.dispatcher_ui_timer.start()
-        self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
-        self.mobile_gateway: MobileGateway | None = MobileGateway(self.db, self.agent_runtime, self.model_name)
+        self.agent_runtime = runtime.agent_runtime
+        self.mobile_gateway: MobileGateway | None = runtime.mobile_gateway
         self.mobile_gateway_pairing_info: dict[str, str] = {}
         self.developer_workspace = ""
         self.developer_runtime = None
