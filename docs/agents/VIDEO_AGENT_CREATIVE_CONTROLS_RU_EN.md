@@ -263,3 +263,12 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Segment rendering uses the same dimension validator so invalid profiles do not reach FFmpeg.
 - Audio-request detection is centralized: only cue objects with a non-empty sound field request audio. The audio_mix journal and silent-MP4 fallback now share that rule; decorative/timeline-only cues no longer incorrectly require an audio stream.
 - Added unit/regression tests for standard and custom dimensions, invalid profiles and sound-cue detection. Tests are authored but not executed.
+
+### Явное отключение субтитров / Explicit subtitle opt-out
+- Аудит закреплённого upstream `score.mjs` выявил нюанс: выражение `score.captions || {}` превращало `captions: false` в настройки по умолчанию и всё равно создавало фразы/SRT. Provisioning теперь применяет source-checked idempotent patch: `captions: false` даёт пустой список фраз; AppData-режим только проверяет маркер и не изменяет установленный bundle.
+- Runtime readiness требует этот patch. Финальная проверка всегда требует voice.wav и words.json для озвученного проекта, но требует SRT только если субтитры не отключены. По умолчанию субтитры остаются включёнными.
+- Добавлены тесты статуса caption patch и политики optional SRT. Тесты написаны, но не исполнялись.
+
+- Inspection of the pinned upstream `score.mjs` found that `score.captions || {}` converted `captions: false` into default settings and still generated phrases/SRT. Provisioning now applies a source-checked idempotent patch: `captions: false` yields no phrases; AppData mode verifies the marker and never mutates the installed bundle.
+- Runtime readiness requires this patch. Final validation always requires voice.wav and words.json for narrated projects, but requires SRT only when captions are enabled. Captions remain enabled by default.
+- Added tests for caption-patch readiness and the optional-SRT policy. Tests are authored but not executed.
