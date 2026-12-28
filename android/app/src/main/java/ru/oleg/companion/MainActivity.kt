@@ -71,6 +71,10 @@ private fun OlegCompanionApp() {
     var selectedConversation by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
     var draft by remember { mutableStateOf("") }
+    // Keep the same request ID when the server completed a message but the
+    // response was lost. Editing the retry payload starts a new request.
+    var pendingRequestId by remember { mutableStateOf<String?>(null) }
+    var pendingRequestText by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -254,21 +258,33 @@ private fun OlegCompanionApp() {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = draft, onValueChange = { draft = it.take(12_000) },
+                        value = draft, onValueChange = { value ->
+                            val next = value.take(12_000)
+                            if (pendingRequestId != null && next.trim() != pendingRequestText) {
+                                pendingRequestId = null
+                                pendingRequestText = null
+                            }
+                            draft = next
+                        },
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение Олегу…") },
                     )
                     Button(enabled = !busy && draft.isNotBlank() && selectedConversation.isNotBlank(), onClick = {
-                        val outgoing = draft.trim()
+                        val outgoing = pendingRequestText ?: draft.trim()
+                        val requestId = pendingRequestId ?: UUID.randomUUID().toString()
+                        pendingRequestText = outgoing
+                        pendingRequestId = requestId
                         draft = ""
                         scope.launch {
                             busy = true
                             try {
                                 val payload = JSONObject()
                                     .put("conversation_id", selectedConversation)
-                                    .put("request_id", UUID.randomUUID().toString())
+                                    .put("request_id", requestId)
                                     .put("text", outgoing)
                                 withContext(Dispatchers.IO) { api("/v1/messages", "POST", payload) }
                                 refreshMessages(selectedConversation)
+                                pendingRequestId = null
+                                pendingRequestText = null
                                 status = "Ответ получен."
                             } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
                             finally { busy = false }
