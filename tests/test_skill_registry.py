@@ -584,3 +584,37 @@ def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_pat
     quarantined = list(tmp_path.glob(f".oleg-uninstall-{root.name}-{name}-*"))
     assert len(quarantined) == 1
     assert (quarantined[0] / "manifest.json").is_file()
+
+
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_install_closes_stale_enablement_gate_before_manifest_discovery(tmp_path, monkeypatch, extension_kind):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    name = "sample" if extension_kind == "skill" else "sample_plugin"
+    settings.set_setting(f"extension_enabled:{name}", "1")
+    if extension_kind == "skill":
+        settings.set_setting(f"skill_enabled:{name}", "1")
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    root = skills if extension_kind == "skill" else plugins
+    target_manifest = root / name / "manifest.json"
+    path_type = type(target_manifest)
+    original_replace = path_type.replace
+    observed = []
+
+    def guarded_replace(path, destination):
+        if destination == target_manifest:
+            observed.append(settings.get_setting(f"extension_enabled:{name}"))
+        return original_replace(path, destination)
+
+    monkeypatch.setattr(path_type, "replace", guarded_replace)
+    if extension_kind == "skill":
+        registry.install_skill(manifest(name))
+    else:
+        registry.set_available_tools({"sample_plugin_run"})
+        registry.install_plugin(plugin(name))
+
+    assert observed == ["0"]
+    assert settings.get_setting(f"extension_enabled:{name}") == "0"
+    assert registry.is_enabled(name) is False
