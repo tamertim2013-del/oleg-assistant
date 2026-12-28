@@ -1426,10 +1426,10 @@
       $('mobileGatewayStatus').textContent = 'Шлюз запущен · ' + (payload.lan_addresses || payload.base_url);
       $('mobileGatewayPairing').hidden = false;
       $('mobileGatewayPairing').textContent =
-        'Адрес: ' + payload.base_url + '\\n' +
-        'SHA-256 сертификата: ' + payload.certificate_sha256 + '\\n' +
-        'Одноразовый код: ' + payload.pairing_code + '\\n' +
-        'Истекает: ' + payload.expires_at + '\\n\\n' +
+        'Адрес: ' + payload.base_url + '\n' +
+        'SHA-256 сертификата: ' + payload.certificate_sha256 + '\n' +
+        'Одноразовый код: ' + payload.pairing_code + '\n' +
+        'Истекает: ' + payload.expires_at + '\n\n' +
         (payload.security_note || '');
       $('mobileGatewayStart').disabled = false;
       $('mobileGatewayStart').textContent = 'Выдать новый код';
