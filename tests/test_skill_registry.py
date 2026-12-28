@@ -217,17 +217,17 @@ def test_plugin_uninstall_refuses_to_delete_unmanaged_files(tmp_path):
     assert (plugins / "sample_plugin" / "unexpected.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_builtin_plugin_cannot_be_uninstalled(tmp_path):
+def test_builtin_skill_cannot_be_removed_as_user_plugin(tmp_path):
     skills = tmp_path / "skills"
-    skills.mkdir()
-    plugins = tmp_path / "plugins"
-    builtin = plugins / "builtin_plugin"
+    builtin = skills / "builtin_skill"
     builtin.mkdir(parents=True)
-    (builtin / "manifest.json").write_text(json.dumps(plugin("builtin_plugin")), encoding="utf-8")
-    registry = SkillRegistry(skills, Settings(), plugins_dir=plugins)
+    (builtin / "manifest.json").write_text(
+        json.dumps(manifest("builtin_skill")), encoding="utf-8"
+    )
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
 
-    with pytest.raises(SkillRegistryError, match="Встроенный"):
-        registry.uninstall_plugin("builtin_plugin")
+    with pytest.raises(SkillRegistryError, match="не найдено"):
+        registry.uninstall_plugin("builtin_skill")
 
 
 def test_plugin_root_symlink_is_rejected(tmp_path):
