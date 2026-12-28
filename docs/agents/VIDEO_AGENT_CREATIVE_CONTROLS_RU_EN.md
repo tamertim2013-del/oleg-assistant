@@ -298,3 +298,13 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - Repo provisioning now aborts if upstream `film.mjs` matches neither the known patch source nor the already-patched segment-renderer markers. Previously, this branch could silently continue with an unsupported renderer.
 - Added a static regression assertion for the mandatory failure. The PowerShell provisioning script has not yet been executed on Windows.
+
+
+### Транзакционная установка runtime / Transactional runtime installation
+- Node, FFmpeg и Canvas теперь устанавливаются как единая транзакция: предыдущие каталоги сохраняются до проверки всех трёх компонентов и записи manifest; при ошибке новые каталоги удаляются, предыдущие восстанавливаются в обратном порядке.
+- Установщик больше не удаляет автоматически найденный `.previous` recovery backup: он останавливается и требует проверить его, чтобы не уничтожить следы незавершённого восстановления.
+- Добавлены статические проверки транзакционного rollback. Реальное выполнение PowerShell на Windows ещё не подтверждено.
+
+- Node, FFmpeg and Canvas are now installed as one transaction: previous directories remain available until all three components and the manifest are verified; on failure, new directories are removed and previous directories are restored in reverse order.
+- The installer no longer automatically deletes an existing `.previous` recovery backup; it stops and asks for inspection rather than destroying recovery data.
+- Added static assertions for transaction rollback. Actual PowerShell execution on Windows remains unverified.

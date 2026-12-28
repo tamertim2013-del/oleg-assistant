@@ -46,7 +46,7 @@ function Replace-DirectorySafely {
 
     $backup = "$Destination.previous"
     if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
+        throw "A runtime recovery backup already exists at $backup. Inspect or recover it before provisioning; it will not be deleted automatically."
     }
     if (Test-Path -LiteralPath $Destination) {
         Move-Item -LiteralPath $Destination -Destination $backup
@@ -59,9 +59,6 @@ function Replace-DirectorySafely {
             Move-Item -LiteralPath $backup -Destination $Destination
         }
         throw
-    }
-    if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
     }
 }
 
@@ -304,24 +301,31 @@ finally {
     Pop-Location
 }
 
-Replace-DirectorySafely -Stage $nodeStage -Destination (Join-Path $toolsRoot "node26")
-Replace-DirectorySafely -Stage $ffmpegStage -Destination (Join-Path $toolsRoot "ffmpeg")
 $canvasDestination = Join-Path $toolsRoot "video-node-cache\canvas"
-Replace-DirectorySafely -Stage $canvasStage -Destination $canvasDestination
-
 $nodeFinal = Join-Path $toolsRoot "node26\node.exe"
 $ffmpegFinal = Join-Path $toolsRoot "ffmpeg\bin\ffmpeg.exe"
 $canvasFinal = Join-Path $toolsRoot "video-node-cache\canvas"
-Push-Location $canvasDestination
+$installedDestinations = [System.Collections.Generic.List[string]]::new()
 try {
-    $finalCanvas = & $nodeFinal -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
-    if ($LASTEXITCODE -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed." }
-}
-finally {
-    Pop-Location
-}
+    $nodeDestination = Join-Path $toolsRoot "node26"
+    $ffmpegDestination = Join-Path $toolsRoot "ffmpeg"
+    Replace-DirectorySafely -Stage $nodeStage -Destination $nodeDestination
+    $installedDestinations.Add($nodeDestination)
+    Replace-DirectorySafely -Stage $ffmpegStage -Destination $ffmpegDestination
+    $installedDestinations.Add($ffmpegDestination)
+    Replace-DirectorySafely -Stage $canvasStage -Destination $canvasDestination
+    $installedDestinations.Add($canvasDestination)
 
-@"
+    Push-Location $canvasDestination
+    try {
+        $finalCanvas = & $nodeFinal -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
+        if ($LASTEXITCODE -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed." }
+    }
+    finally {
+        Pop-Location
+    }
+
+    @"
 Target: $Target
 Node.js: $(& $nodeFinal --version)
 Node archive SHA-256: $nodeSha256
@@ -331,6 +335,28 @@ FFmpeg archive SHA-256: $ffmpegSha256
 Canvas: @napi-rs/canvas 1.2.1 (MIT)
 Canvas smoke: $("$finalCanvas".Trim())
 "@ | Set-Content -LiteralPath (Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt") -Encoding UTF8
+}
+catch {
+    for ($i = $installedDestinations.Count - 1; $i -ge 0; $i--) {
+        $destination = $installedDestinations[$i]
+        $backupPath = "$destination.previous"
+        if (Test-Path -LiteralPath $destination) {
+            Remove-Item -LiteralPath $destination -Recurse -Force
+        }
+        if (Test-Path -LiteralPath $backupPath) {
+            Move-Item -LiteralPath $backupPath -Destination $destination
+        }
+    }
+    throw
+}
+
+# Keep the previous runtime until every component and the final manifest are verified.
+foreach ($destination in $installedDestinations) {
+    $backupPath = "$destination.previous"
+    if (Test-Path -LiteralPath $backupPath) {
+        Remove-Item -LiteralPath $backupPath -Recurse -Force
+    }
+}
 
 Write-Output "VIDEO_RUNTIME_READY"
 Write-Output "TARGET_ROOT=$targetRoot"
