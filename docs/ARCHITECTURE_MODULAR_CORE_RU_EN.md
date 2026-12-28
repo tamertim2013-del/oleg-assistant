@@ -129,7 +129,7 @@ Windows UI / Web UI / Android Companion / Voice UI
 | Phase | Scope | Acceptance gate |
 |---|---|---|
 | 0. Baseline | This ADR, dependency map, current contracts and duplicate-foundation inventory. | Architecture decision reviewed; no runtime behavior changed. |
-| 1. Composition root | Initial extraction implemented in Draft PR #24: `app/bootstrap/runtime.py` builds the service graph and MainWindow delegates construction. | Focused tests authored but not run; startup/shutdown behavior and Windows smoke test still require verification. |
+| 1. Composition root | Initial extraction implemented in Draft PR #24: `app/bootstrap/runtime.py` exposes a two-stage foundation/completion factory; MainWindow builds the foundation, initializes local voice services, then completes the agent graph. | Focused tests authored but not run; startup/shutdown behavior and Windows smoke test still require verification. |
 | 2. Capability modules | Split ToolRegistry registration into finance, memory, desktop, browser, Google, creative and system modules. | One executor and SecurityManager remain authoritative; registry parity tests. |
 | 3. Canonical contracts | Select one event model; define typed command/result, worker manifest, health and error contracts. | Contract tests; compatibility/version policy documented. |
 | 4. Repository ports | Introduce repositories for conversations, tasks, finance, memory and audit while retaining SQLite. | Migration and transaction tests; no data loss; legacy DB compatibility. |
@@ -173,7 +173,7 @@ A worker must never receive the full SQLite connection or unrestricted Core obje
 ## 11. Sources inspected / Проверенные файлы
 
 - `app/ui/main_window.py`
-- `app/bootstrap/runtime.py`, `tests/test_runtime_bootstrap.py` (PR #24 implementation slice)
+- `app/bootstrap/runtime.py`, `tests/test_runtime_bootstrap.py` (PR #24 implementation slice; staged to preserve voice startup ordering)
 - `app/core/agent_runtime.py`, `agent_orchestrator.py`, `agent_dispatcher.py`
 - `app/core/tool_registry.py`, `security.py`, `skill_registry.py`
 - `app/core/engine_manager.py`, `engine_contracts.py`, `managed_process.py`, `mcp_stdio.py`, `shutdown_coordinator.py`
