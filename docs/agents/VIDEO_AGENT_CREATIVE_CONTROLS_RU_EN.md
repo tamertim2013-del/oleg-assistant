@@ -159,3 +159,13 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - The segment engine now rejects NaN and infinite timeline durations before invoking Node.js/FFmpeg; overflow during frame-aligned timeline calculation is converted into a controlled VideoEngineError.
 - Added parameterized regression cases for NaN and positive infinity. Tests are authored but not executed.
+
+
+### Общий fail-safe журнала / Pipeline-wide checkpoint fail-safe
+- Любое необработанное исключение после старта новой попытки рендера теперь переводит общий checkpoint в терминальное состояние `failed`; этап, оставшийся в `running`, также получает ошибку и время завершения.
+- Ошибка журнала не маскирует исходное исключение рендера. Ошибки предварительной проверки до старта новой попытки не должны портить статус предыдущего запуска.
+- Добавлены регрессионные тесты на общий fail-safe и на исключение внутри pipeline. Они написаны, но не исполнялись.
+
+- Any uncaught exception after a new render attempt starts now moves the overall checkpoint to terminal `failed`; a stage left in `running` also receives the error and completion timestamp.
+- A checkpoint-write failure does not mask the original render exception. Preflight errors before a new attempt starts must not corrupt the previous attempt's status.
+- Added regression tests for the pipeline-wide fail-safe and an uncaught in-pipeline exception. Tests are authored but not executed.
