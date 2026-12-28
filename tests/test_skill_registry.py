@@ -466,3 +466,16 @@ def test_plugin_root_symlink_is_rejected(tmp_path):
     registry = SkillRegistry(skills, Settings(), plugins_dir=link)
     assert registry.list_plugins()["count"] == 0
     assert any("символической ссылкой" in error for error in registry.list_extensions()["discovery_errors"])
+
+
+def test_skill_registry_rejects_oversized_manifest_before_loading(tmp_path):
+    root = tmp_path / "skills"
+    folder = root / "oversized_skill"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(" " * 32_001, encoding="utf-8")
+
+    registry = SkillRegistry(root, Settings())
+
+    result = registry.list_skills()
+    assert result["count"] == 0
+    assert any("не должен превышать 32 КБ" in error for error in result["discovery_errors"])
