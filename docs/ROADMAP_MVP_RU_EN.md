@@ -507,3 +507,5 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 **RU:** PR #28 не меняет runtime-код и не считается завершённым извлечением шлюза. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
 
 **EN:** PR #28 changes no runtime code and is not the gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
+- **RU:** UI-проверка размера Skill/Plugin manifest теперь считает фактические UTF-8 bytes, а не Unicode characters. Oversized multibyte update отклоняется до отмены активных Agent Plans. Добавлены два параметризованных UI regression сценария (Skill/Plugin); тесты не запускались.
+- **EN:** Skill/Plugin UI manifest size validation now measures actual UTF-8 bytes rather than Unicode characters. Oversized multibyte updates are rejected before active Agent Plans are cancelled. Added two parameterized UI regression scenarios (Skill/Plugin); tests have not been executed.
