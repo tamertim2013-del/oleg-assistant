@@ -629,7 +629,6 @@
       card.appendChild(actions);
       ext.appendChild(card);
     });
-    (state.customExtensions || []).forEach(item => ext.appendChild(catalogCard(item,'extensions')));
     if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный plugin, чтобы привязать существующие инструменты.'));
   }
 
@@ -1423,7 +1422,6 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
-    $('createExtensionBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
     $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
     $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
     $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
