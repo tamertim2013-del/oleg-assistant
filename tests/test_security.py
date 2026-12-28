@@ -196,3 +196,26 @@ def test_expired_approval_cannot_be_approved_at_database_boundary(tmp_path):
 
     assert db.resolve_approval_request(request_id, "approved") is False
     assert db.get_approval_request(request_id)["status"] == "expired"
+
+
+def test_expired_pending_approval_is_replaced_with_fresh_request(tmp_path):
+    db, security = make_security(tmp_path)
+    arguments = {"command": "format disk"}
+    expired_id = "expired-pending-approval"
+    now = datetime.now(timezone.utc)
+    db.create_approval_request(
+        request_id=expired_id,
+        created_at=(now - timedelta(minutes=10)).isoformat(),
+        expires_at=(now - timedelta(seconds=1)).isoformat(),
+        tool_name="run_shell",
+        arguments_hash=security._arguments_hash(arguments),
+        arguments_preview={"command": "format disk"},
+        risk_level="dangerous",
+        correlation_id="corr-refresh",
+    )
+
+    fresh = security.authorize_tool("run_shell", arguments, "corr-refresh")
+    assert fresh.status == "approval_required"
+    assert fresh.approval_id != expired_id
+    assert db.get_approval_request(expired_id)["status"] == "expired"
+    assert db.get_approval_request(fresh.approval_id)["status"] == "pending"
