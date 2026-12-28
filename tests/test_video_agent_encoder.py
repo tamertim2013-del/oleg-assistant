@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from app.skills.video_agent.engine import VideoEngine
 
@@ -58,12 +59,61 @@ def test_video_runtime_rejects_unpatched_upstream_encoder(tmp_path: Path):
     assert status["ready_for_silent_video"] is False
 
 
-def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path):
+def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path, monkeypatch):
     engine = make_runtime(tmp_path, patched=True)
+
+    def fake_run(args, **kwargs):
+        executable = Path(args[0]).name.lower()
+        if executable == "node.exe":
+            output = "canvas-ok" if "-e" in args else "v26.1.0"
+        elif executable == "ffmpeg.exe" and "-encoders" in args:
+            output = " V..... h264_mf Media Foundation H.264 Encoder\\n V..... mpeg4 MPEG-4 part 2"
+        else:
+            output = "runtime version 1.0"
+        return SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+    monkeypatch.setattr("app.skills.video_agent.engine.subprocess.run", fake_run)
     status = engine.status()
     assert status["checks"]["ffmpeg_encoder_patch"] is True
     assert status["checks"]["caption_disable_patch"] is True
     assert status["ready_for_silent_video"] is True
+    assert status["checks"]["node_runtime"] is True
+    assert status["checks"]["ffmpeg_runtime"] is True
+    assert status["checks"]["ffprobe_runtime"] is True
+    assert status["checks"]["canvas_runtime"] is True
+    assert status["video_encoder"] == "h264_mf"
+
+
+def test_video_runtime_does_not_claim_encoder_when_ffmpeg_probe_fails(tmp_path: Path, monkeypatch):
+    engine = make_runtime(tmp_path, patched=True)
+
+    def failed_run(args, **kwargs):
+        return SimpleNamespace(returncode=1, stdout="", stderr="ffmpeg failed")
+
+    monkeypatch.setattr("app.skills.video_agent.engine.subprocess.run", failed_run)
+    status = engine.status()
+    assert status["video_encoder"] == "unavailable"
+    assert status["checks"]["ffmpeg_runtime"] is False
+    assert status["checks"]["video_encoder_available"] is False
+    assert status["ready_for_silent_video"] is False
+
+
+def test_video_runtime_reports_canvas_module_load_failure(tmp_path: Path, monkeypatch):
+    engine = make_runtime(tmp_path, patched=True)
+
+    def no_canvas(args, **kwargs):
+        executable = Path(args[0]).name.lower()
+        if executable == "node.exe" and "-e" in args:
+            return SimpleNamespace(returncode=1, stdout="", stderr="Cannot find module @napi-rs/canvas")
+        if executable == "ffmpeg.exe" and "-encoders" in args:
+            return SimpleNamespace(returncode=0, stdout=" V..... h264_mf Media Foundation H.264 Encoder", stderr="")
+        return SimpleNamespace(returncode=0, stdout="runtime version 1.0", stderr="")
+
+    monkeypatch.setattr("app.skills.video_agent.engine.subprocess.run", no_canvas)
+    status = engine.status()
+    assert status["checks"]["canvas_runtime"] is False
+    assert status["runtime_diagnostics"]["canvas"] == "Cannot find module @napi-rs/canvas"
+    assert status["ready_for_silent_video"] is False
 
 
 

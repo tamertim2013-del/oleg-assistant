@@ -308,3 +308,13 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Node, FFmpeg and Canvas are now installed as one transaction: previous directories remain available until all three components and the manifest are verified; on failure, new directories are removed and previous directories are restored in reverse order.
 - The installer no longer automatically deletes an existing `.previous` recovery backup; it stops and asks for inspection rather than destroying recovery data.
 - Added static assertions for transaction rollback. Actual PowerShell execution on Windows remains unverified.
+
+
+### Исполняемые readiness probes / Executable runtime readiness probes
+- `status()` теперь запускает короткие ограниченные по времени проверки Node.js, FFmpeg и ffprobe, а также реальную загрузку `@napi-rs/canvas` через Node. Простое наличие EXE/DLL больше не считается достаточным для готовности.
+- Выбор кодировщика теперь разбирает строки encoder table, а при ошибке запуска FFmpeg или отсутствии известного encoder возвращает `unavailable`, а не ложный `mpeg4` fallback. Readiness блокирует silent render, если исполняемый runtime или Canvas не прошли probe.
+- Диагностика возвращает версии/ошибки по каждому компоненту. Добавлены тестовые сценарии успешных probe, отказа FFmpeg и ошибки загрузки Canvas; они написаны, но не исполнялись.
+
+- `status()` now runs short, bounded probes for Node.js, FFmpeg and ffprobe, plus an actual `@napi-rs/canvas` load through Node. The presence of EXE/DLL files alone is no longer treated as proof of readiness.
+- Encoder selection now parses encoder-table rows; if FFmpeg cannot run or no known encoder is present, it returns `unavailable` instead of a misleading `mpeg4` fallback. Readiness blocks silent rendering when the executable runtime or Canvas probe fails.
+- Diagnostics expose per-component versions/errors. Tests cover successful probes, FFmpeg failure and Canvas load failure; they are authored but not executed.

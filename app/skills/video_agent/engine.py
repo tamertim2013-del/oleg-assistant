@@ -255,16 +255,44 @@ class VideoEngine:
             "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
             "whisper_small": any(p.is_dir() for p in snapshots),
         }
-        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch")
+        runtime_env = {
+            "PATH": str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + os.environ.get("PATH", ""),
+        }
+        node_probe = self._probe_runtime_command([str(self.node), "--version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffmpeg_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffprobe_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffprobe.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        canvas_probe = self._probe_runtime_command(
+            [str(self.node), "-e", "const c=require('@napi-rs/canvas'); const x=c.createCanvas(16,16); if(x.width!==16) process.exit(2); console.log('canvas-ok')"],
+            cwd=self.canvas_cache,
+            extra_env={**runtime_env, "CANVAS_PATH": str(self.canvas_cache)},
+        ) if checks["canvas"] and node_probe["ok"] else {"ok": False, "output": "Canvas directory or Node.js runtime unavailable", "returncode": None}
+        encoder = self._video_encoder() if ffmpeg_probe["ok"] else "unavailable"
+        checks.update({
+            "node_runtime": node_probe["ok"],
+            "ffmpeg_runtime": ffmpeg_probe["ok"],
+            "ffprobe_runtime": ffprobe_probe["ok"],
+            "canvas_runtime": canvas_probe["ok"],
+            "video_encoder_available": encoder != "unavailable",
+        })
+        core_keys = (
+            "source_repo", "node26", "ffmpeg", "ffprobe", "canvas",
+            "node_runtime", "ffmpeg_runtime", "ffprobe_runtime", "canvas_runtime",
+            "video_encoder_available", "ffmpeg_encoder_patch", "caption_disable_patch",
+        )
         core_ready = all(checks[key] for key in core_keys)
         voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
+        diagnostics = {
+            "node": node_probe["output"], "ffmpeg": ffmpeg_probe["output"],
+            "ffprobe": ffprobe_probe["output"], "canvas": canvas_probe["output"],
+        }
         return {
             "success": core_ready and voice_ready, "ready_for_silent_video": core_ready,
             "ready_for_narrated_video": core_ready and voice_ready, "checks": checks,
+            "runtime_diagnostics": diagnostics,
             "runtime_root": str(self.runtime_root), "projects_dir": str(self.projects_dir),
             "runtime": "Node.js 26 permission sandbox + LGPL FFmpeg + Canvas + optional local Piper/Whisper",
-            "video_encoder": self._video_encoder() if checks["ffmpeg"] else "unavailable",
-            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны."),
+            "video_encoder": encoder,
+            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны. Подробности находятся в runtime_diagnostics."),
         }
 
     @staticmethod
@@ -513,18 +541,42 @@ export default k => {
             result = subprocess.run(
                 [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
                 cwd=str(self.film_dir), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=15,
+                encoding="utf-8", errors="replace", timeout=10,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             available = (result.stdout + result.stderr) if result.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):
             available = ""
         for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
-            if encoder in available:
+            if any(
+                re.search(r"^\\s*[A-Z.]{6}\\s+" + re.escape(encoder) + r"(?:\\s|$)", line)
+                for line in available.splitlines()
+            ):
                 self._video_encoder_cache = encoder
                 return encoder
-        self._video_encoder_cache = "mpeg4"
+        self._video_encoder_cache = "unavailable"
         return self._video_encoder_cache
+
+    def _probe_runtime_command(
+        self, args: list[str], *, cwd: Path, timeout: int = 8,
+        extra_env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        env = os.environ.copy()
+        env["PATH"] = str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+        if extra_env:
+            env.update(extra_env)
+        try:
+            result = subprocess.run(
+                args, cwd=str(cwd), env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            output = ((result.stdout or "") + (result.stderr or "")).strip()
+            return {"ok": result.returncode == 0, "output": output[-500:], "returncode": result.returncode}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": f"Timed out after {timeout}s", "returncode": None}
+        except OSError as exc:
+            return {"ok": False, "output": str(exc)[:500], "returncode": None}
 
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
