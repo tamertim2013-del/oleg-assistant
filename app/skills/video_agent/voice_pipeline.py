@@ -49,7 +49,9 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
         raise VoicePipelineError(f"Не удалось прочитать score.json: {exc}") from exc
     if not isinstance(score, dict):
         raise VoicePipelineError("score.json должен содержать JSON-объект.")
-    lines = score.get("lines") or []
+    lines = score.get("lines", [])
+    if lines is None:
+        lines = []
     if not isinstance(lines, list) or len(lines) > 1000:
         raise VoicePipelineError("lines должен быть списком не более чем из 1000 строк.")
     if not lines:
@@ -57,6 +59,20 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
 
     lead = _seconds(score.get("lead"), "lead", default=0.12)
     tail = _seconds(score.get("tail"), "tail", default=0.6)
+    rules = score.get("say", [])
+    if rules is None:
+        rules = []
+    if not isinstance(rules, list) or len(rules) > 100:
+        raise VoicePipelineError("say должен быть списком не более чем из 100 правил.")
+    for pair in rules:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(item, str) for item in pair):
+            raise VoicePipelineError("Каждое правило say должно быть парой строк [регулярное выражение, замена].")
+        if not pair[0] or len(pair[0]) > 256 or len(pair[1]) > 256:
+            raise VoicePipelineError("Правило say содержит пустой или слишком длинный шаблон/замену.")
+        try:
+            re.compile(pair[0])
+        except re.error as exc:
+            raise VoicePipelineError(f"Некорректное регулярное выражение say: {exc}") from exc
     normalized_lines: list[tuple[str, float]] = []
     for line_index, line in enumerate(lines):
         if not isinstance(line, dict):
@@ -98,18 +114,8 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
         if not expected:
             raise VoicePipelineError(f"Строка {line_index + 1} не содержит слов.")
         spoken_text = text
-        rules = score.get("say") or []
-        if not isinstance(rules, list) or len(rules) > 100:
-            raise VoicePipelineError("say должен быть списком не более чем из 100 правил.")
         for pair in rules:
-            if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(item, str) for item in pair):
-                raise VoicePipelineError("Каждое правило say должно быть парой строк [регулярное выражение, замена].")
-            if not pair[0] or len(pair[0]) > 256 or len(pair[1]) > 256:
-                raise VoicePipelineError("Правило say содержит пустой или слишком длинный шаблон/замену.")
-            try:
-                spoken_text = re.sub(pair[0], pair[1], spoken_text)
-            except re.error as exc:
-                raise VoicePipelineError(f"Некорректное регулярное выражение say: {exc}") from exc
+            spoken_text = re.sub(pair[0], pair[1], spoken_text)
         spoken_expected = [part for part in spoken_text.split() if _norm(part)]
         if len(spoken_expected) != len(expected):
             raise VoicePipelineError(f"Правило say в строке {line_index + 1} изменило число слов. Для Piper/Whisper допускаются только замены один-к-одному.")
