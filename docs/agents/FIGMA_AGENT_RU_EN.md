@@ -137,4 +137,8 @@ The user sends a **product photo** as the minimum input. Oleg analyzes only visi
 - The prompt prohibits inventing brands, prices, certifications or product specifications that are not supported by the image.
 - Added tests for image transmission, response parsing, empty output and remote-endpoint rejection.
 
+
+- Добавлена точка входа `create_product_card_with_local_ollama(photo, model, output_dir)`: фотография становится единственным обязательным входом для локального анализа и создания SVG-карточки.
+- Added `create_product_card_with_local_ollama(photo, model, output_dir)`: the photo is the only required user input for local analysis and SVG card creation.
+
 **Ограничения / Limitations:** a vision-capable Ollama model must be installed and selected; no model is downloaded or assumed to exist. The adapter does not yet verify whether the selected model supports images before inference. Direct Figma cloud document/layer creation and automated design quality checks remain pending. Tests are authored, not run.
