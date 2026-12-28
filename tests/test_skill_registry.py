@@ -183,6 +183,24 @@ def test_user_skill_accepts_bounded_declarative_tool_chain(tmp_path):
     assert installed["enabled"] is False
 
 
+def test_skill_chain_manifest_rejects_embedded_credentials(tmp_path):
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    registry = SkillRegistry(
+        builtin, Settings(), plugins_dir=tmp_path / "plugins",
+        user_skills_dir=tmp_path / "user_skills",
+    )
+    registry.set_available_tools({"sample_run"})
+    with pytest.raises(SkillRegistryError, match="credentials нельзя хранить"):
+        registry.install_skill(manifest(
+            "secret_chain",
+            steps=[{
+                "tool": "sample_run",
+                "arguments": {"options": {"api_key": "do-not-store"}},
+            }],
+        ))
+
+
 def test_user_skill_rejects_steps_outside_owned_tools_and_more_than_twenty_steps(tmp_path):
     builtin = tmp_path / "builtin"
     builtin.mkdir()
