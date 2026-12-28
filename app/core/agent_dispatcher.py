@@ -258,6 +258,16 @@ class AgentTaskDispatcher:
         }, "high" if state in {"failed", "interrupted", "waiting_approval"} else "normal")
         return result
 
+    def complete_if_not_cancelled(
+        self, task_id: str, cancel_event: threading.Event | None,
+    ) -> bool:
+        """Commit task completion atomically with respect to dispatcher cancellation."""
+        with self._lock:
+            if cancel_event is not None and cancel_event.is_set():
+                return False
+            self.task_engine.complete_agent_task(task_id)
+            return True
+
     def run_and_wait(
         self, task_id: str, *, max_steps: int | None = None, timeout: float | None = None,
     ) -> dict[str, Any]:
@@ -286,6 +296,9 @@ class AgentTaskDispatcher:
                 self._set_dispatch_state(task_id, "cancelled")
                 return {"task_id": task_id, "status": "cancelled"}
             if cancel_event and future and not future.done():
+                task = self.db.get_agent_task(task_id)
+                if task and task["status"] in {"completed", "cancelled", "failed"}:
+                    return {"task_id": task_id, "status": "not_cancellable"}
                 cancel_event.set()
                 return {"task_id": task_id, "status": "cancellation_requested"}
         task = self.db.get_agent_task(task_id)
