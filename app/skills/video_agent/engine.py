@@ -704,6 +704,11 @@ export default k => {
                 segment_count=len(final_segments["segments"]),
             )
         elif quality == "final" and not quality_ok:
+            from app.skills.video_agent.render_segments import update_render_plan
+            update_render_plan(
+                project / "render_plan.json", "final", "failed",
+                error="Visual QA did not pass; final render was not started.",
+            )
             checkpoint.mark("final_picture", "failed", error="Visual QA did not pass; final render was not started.")
             quality = "draft"
         else:
