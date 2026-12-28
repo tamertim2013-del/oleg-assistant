@@ -72,6 +72,23 @@ class RenderCheckpointStore:
             temporary.unlink(missing_ok=True)
         return state
 
+    def fail(self, error: str) -> dict[str, Any]:
+        """Mark the overall attempt failed, including any stage left running by an exception."""
+        state = self._read()
+        message = str(error).strip() or "render attempt failed"
+        message = message[-2000:]
+        for stage_state in state["stages"].values():
+            if stage_state.get("status") == "running":
+                stage_state.update({
+                    "status": "failed",
+                    "updated_at": self._now(),
+                    "error": message,
+                })
+        state["status"] = "failed"
+        state["last_error"] = message
+        state["finished_at"] = self._now()
+        return self._write(state)
+
     def snapshot(self) -> dict[str, Any]:
         return self._read()
 
