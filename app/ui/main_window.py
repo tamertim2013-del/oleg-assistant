@@ -352,6 +352,7 @@ class MainWindow(QMainWindow):
             self.db.set_setting("ollama_model", self.model_name)
             self.db.set_setting("chat_quality_profile_migration", "v1")
         self.worker: OllamaWorker | None = None
+        self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
         self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
@@ -1038,6 +1039,8 @@ class MainWindow(QMainWindow):
             if self.agent_plan_worker and self.agent_plan_worker.isRunning():
                 self.web_bridge.toastRequested.emit("Планировщик занят", "Дождись завершения текущего планирования.")
                 return
+            if not self._acquire_chat_conversation_lock():
+                return
             self.chat_page.add_message("user", text)
             self.web_bridge.messageAdded.emit("user", text)
             self.db.add_message(self.conversation_id, "user", text)
@@ -1056,6 +1059,8 @@ class MainWindow(QMainWindow):
             if self.agent_execution_worker and self.agent_execution_worker.isRunning():
                 self.web_bridge.toastRequested.emit("Олег уже выполняет план", "Дождись завершения текущего этапа.")
                 return
+            if not self._acquire_chat_conversation_lock():
+                return
             self.chat_page.add_message("user", text)
             self.web_bridge.messageAdded.emit("user", text)
             self.db.add_message(self.conversation_id, "user", text)
@@ -1071,6 +1076,8 @@ class MainWindow(QMainWindow):
             notice = "Олег ещё формирует ответ. Дождись завершения текущего запроса."
             self.chat_page.add_message("system", notice)
             self.web_bridge.messageAdded.emit("system", notice)
+            return
+        if not self._acquire_chat_conversation_lock():
             return
         if self.speech_worker and self.speech_worker.isRunning():
             self.stop_speech()
@@ -1111,6 +1118,7 @@ class MainWindow(QMainWindow):
             elif self.voice_mode_active and self.speech_output_enabled:
                 self.voice_page.set_state("speaking", "Олег озвучивает ответ")
                 self.web_bridge.voiceStateChanged.emit("speaking", "Олег озвучивает ответ")
+            self._release_chat_conversation_lock()
             return
 
         history = self.db.get_messages(self.conversation_id, limit=8)
@@ -1382,7 +1390,26 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(1200, self._start_voice_listener)
         self.bus.publish(AppEvent("assistant.response_failed", "ollama", {"error": message}, "high"))
 
+    def _acquire_chat_conversation_lock(self) -> bool:
+        if self._active_chat_lock is not None:
+            return False
+        lock = self.db.conversation_lock(self.conversation_id)
+        if not lock.acquire(blocking=False):
+            self.web_bridge.toastRequested.emit(
+                "Диалог занят", "В этом диалоге уже обрабатывается запрос с другого устройства."
+            )
+            return False
+        self._active_chat_lock = lock
+        return True
+
+    def _release_chat_conversation_lock(self) -> None:
+        lock = self._active_chat_lock
+        self._active_chat_lock = None
+        if lock is not None:
+            lock.release()
+
     def _restore_send_button(self) -> None:
+        self._release_chat_conversation_lock()
         self.chat_page.send_button.setEnabled(True)
         self.chat_page.send_button.setIcon(icon("send", "#191919", 19))
         self.web_bridge.busyChanged.emit(False)
