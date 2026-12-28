@@ -60,6 +60,9 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     assert 'const codecArgs = encoder === "h264_mf"' in script
     assert 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in script
     assert 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in script
+    assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
+    assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
+    assert 'const qualityLevels = {' in script
     assert "$newEncoderArgs = '...codecArgs'" in script
     assert "$newFilterArgs = '...filterArgs'" in script
 
