@@ -24,6 +24,7 @@ Skills описывают встроенные возможности Олега
 - Для пользовательских Skills — декларативные последовательные цепочки до 20 шагов. Каждый шаг вызывает только зарегистрированный Core tool; запуск создаёт Agent Plan и использует существующие checkpoints, cancellation, recovery и Security Manager. Отключение, обновление или удаление расширения запрашивает отмену его активных цепочек; уже выполняющийся внешний tool call может завершиться, но следующие шаги не должны стартовать.
 - Обновление каталога и обработка ошибок обнаружения.
 - Пользовательские Skills и Plugins могут ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
+- В chain arguments запрещены поля с именами, похожими на password/secret/token/API key/cookie; секреты должны оставаться в локальном защищённом хранилище.
 - Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
 - Manifest — только данные. `entrypoint` не импортируется и не исполняется; установка не загружает Python/JS-код и не выполняет post-install scripts.
 - Удаление и обновление отказываются затрагивать каталоги с дополнительными файлами, которые менеджер не создавал.
@@ -82,6 +83,7 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - SecurityManager remains authoritative for every tool call, including approval gates, audit and risk rules.
 - A user Skill or Plugin cannot register a new tool, modify the Core allow-list or bypass SecurityManager.
 - User extensions can bind only existing tools not already owned by another extension.
+- Chain arguments reject password/secret/token/API-key/cookie-like keys; credentials must remain in local protected storage.
 - User manifests are stored outside the application package (`%LOCALAPPDATA%/OlegAssistant/skills/` and `%LOCALAPPDATA%/OlegAssistant/plugins/`); install/update does not modify application source files.
 
 ### Explicitly out of scope for this safe version
