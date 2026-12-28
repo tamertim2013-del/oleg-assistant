@@ -171,3 +171,17 @@ def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp
     assert services.model_name == "qwen2.5:14b"
     assert services.conversation_id == "conversation-existing"
     assert services.db.settings["chat_quality_profile_migration"] == "v1"
+
+
+def test_main_window_delegates_core_construction_to_bootstrap():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "app" / "ui" / "main_window.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "runtime = create_runtime_services()" in source
+    assert "self.runtime_services = runtime" in source
+    assert "self.db = Database(" not in source
+    assert "self.tool_registry = ToolRegistry(" not in source
+    assert "self.agent_orchestrator.dispatcher.start()" not in source
