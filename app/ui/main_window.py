@@ -256,6 +256,10 @@ class VideoAgentWorker(QThread):
         try:
             if self.action == "status":
                 result = self.engine.status()
+            elif self.action == "list_projects":
+                result = self.engine.list_projects()
+            elif self.action == "open_project":
+                result = self.engine.inspect_project(self.payload["project_id"])
             elif self.action == "plan":
                 from app.agents.video.ollama_planner import OllamaScenarioPlanner
                 from app.agents.video.planning import create_topic_scenario_plan
@@ -1004,6 +1008,16 @@ class MainWindow(QMainWindow):
             return
         self._start_video_agent_worker("create", payload)
 
+    def refresh_video_projects_from_ui(self) -> None:
+        self._start_video_agent_worker("list_projects")
+
+    def open_video_project_from_ui(self, project_id: str) -> None:
+        value = str(project_id or "").strip()
+        if not value or len(value) > 160:
+            self.web_bridge.toastRequested.emit("Некорректный проект", "Не удалось определить ID проекта.")
+            return
+        self._start_video_agent_worker("open_project", {"project_id": value})
+
     def generate_video_scenarios_from_ui(self, topic: str) -> None:
         value = str(topic or "").strip()
         if not value or len(value) > 2000:
@@ -1073,7 +1087,19 @@ class MainWindow(QMainWindow):
             self.video_agent_project_id = str(result["project_id"])
         if result.get("narration_lines") is not None:
             self.video_agent_project_narration_lines = int(result["narration_lines"])
-        if self.video_agent_state.get("status") == "plan":
+        if self.video_agent_state.get("status") == "list_projects":
+            self.video_agent_state = {
+                "status": "projects_loaded",
+                "message": f"Найдено проектов: {result.get('count', 0)}.",
+                "projects": result.get("projects", []),
+            }
+        elif self.video_agent_state.get("status") == "open_project":
+            self.video_agent_state = {
+                "status": "project",
+                "message": "Проект открыт. Можно продолжить работу или запустить новый рендер.",
+                "project": result,
+            }
+        elif self.video_agent_state.get("status") == "plan":
             self.video_agent_state = {
                 "status": "scenarios_ready",
                 "message": "Готовы три сценария. Выбери один, чтобы создать проект.",
