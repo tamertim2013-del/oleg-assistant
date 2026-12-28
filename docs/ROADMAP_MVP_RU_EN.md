@@ -46,12 +46,57 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 
 Функция считается готовой к релизу только после интеграции кода, успешных тестов на реальном CI runner, успешной сборки (если применимо) и фиксации необходимой ручной приёмки. Всё, что требует присутствия пользователя или авторизации аккаунта, остаётся жёлтым до завершения.
 
-## Status legend / Обозначения
+## Status legend / Обозначения статусов
 
-- 🟢 **Done / Готово** — implemented and supported by a recorded test or repository/CI evidence. This does not automatically mean full product-level acceptance.
-- 🟡 **Remaining / Осталось** — not implemented, not integrated, or not yet verified at the required level.
-- A build artifact is a **candidate**, not a release, until the Windows runtime and acceptance gates pass.
-- Статусы меняются на 🟢 только при наличии подтверждения. Успешный unit-тест не заменяет ручную проверку приложения на целевом ПК.
+- ⚪ **Not started / Не начато** — work has not started; no implementation is claimed.
+- 🔵 **In progress / В работе** — active implementation, review or integration is underway.
+- ⏸️ **Paused / На паузе** — deliberately deferred; the reason is recorded in Notes.
+- 🟢 **Completed / Выполнено** — the defined scope is implemented and supported by the stated evidence. Product-level acceptance may still be a separate gate.
+- 🟡 **Awaiting verification / Ожидает проверки** — code or tests exist, but the required execution, integration or manual acceptance has not been confirmed.
+- 🔴 **Blocked / Заблокировано** — progress depends on an external blocker or prerequisite; the blocker is named in Notes.
+- 🟠 **Partially completed / Частично выполнено** — a useful subset is done, while the rest remains open; Notes define the boundary.
+
+A build artifact is a **candidate**, not a release, until the Windows runtime and acceptance gates pass. Statuses reflect evidence, not optimism: authored tests are not passed tests, and CI is successful only when a real runner completes the workflow.
+
+## Current master roadmap / Актуальная сводная дорожная карта
+
+**As of / По состоянию на:** 2026-12-28  
+**Scope / Объём:** Oleg 4.3.0 MVP — Windows Core, Android Companion and external integrations.  
+**How to read / Как читать:** this is the current executive view; detailed evidence, historical CI records and implementation notes remain in the sections below.
+
+| Направление / Workstream | Статус | Примечания / Notes |
+|---|---|---|
+| Репозиторий, базовая Windows-сборка и исторический CI / Repository, baseline Windows build and historical CI | 🟡 Ожидает проверки | DEV28 имеет подтверждённые успешные CI-запуски и feature-candidate artifact. Это не доказывает готовность текущего DEV29 интеграционного кандидата. |
+| GitHub Actions runner infrastructure | 🔴 Заблокировано | Issue [#20](https://github.com/tamertim2013-del/oleg-assistant/issues/20): известные hosted-runner запуски останавливались до первого шага (runner_id=0). Не выдавать отсутствие запусков за провал тестов. |
+| Modular Core architecture decision | 🟢 Выполнено | Принят подход Modular Core + Managed Workers: модульный Core, отдельные процессы только для изолированных/тяжёлых workers, единые SecurityManager и SQLite. |
+| Composition Root extraction | 🔵 В работе | Draft PR [#24](https://github.com/tamertim2013-del/oleg-assistant/pull/24). Двухэтапная сборка RuntimeFoundation/RuntimeServices подготовлена; тесты написаны, запуск и Windows-приёмка не подтверждены. |
+| ToolRegistry schema baseline — 72 tools / 12 domains | 🔵 В работе | Draft PR [#25](https://github.com/tamertim2013-del/oleg-assistant/pull/25). Canonical schema snapshot и проверка dispatch inventory подготовлены; тесты не запускались. |
+| Tool execution contracts | 🟢 Выполнено | Draft PR [#26](https://github.com/tamertim2013-del/oleg-assistant/pull/26) документирует текущий порядок security gates, idempotency, audit и целевые границы Core/handlers. Это документация контракта, не runtime extraction. |
+| Typed Tool Domain Contracts — C1 | 🟡 Ожидает проверки | Draft PR [#27](https://github.com/tamertim2013-del/oleg-assistant/pull/27): типы ToolCall/ToolContext и Protocol-контракты добавлены; focused tests подготовлены, но не запускались. |
+| Core security-gate baseline — C2a | 🟡 Ожидает проверки | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28), head f720a442. Пять регрессионных тестов охватывают disabled Skill, default-deny, pending/one-time approval, authorization-before-cache и отсутствие cache entry после dispatch exception. Тесты не запускались; workflow runs для текущего head не обнаружены. |
+| Core Execution Gateway extraction — C2 | ⚪ Не начато | Следующий runtime-этап. Заблокирован контрольным условием: сначала нужно реально выполнить и проверить C2a baseline; до этого ToolRegistry runtime не переписывать. |
+| Центральная безопасность и E2E | 🟡 Ожидает проверки | Базовые политики, approvals и audit существуют. Нужны интеграционные сценарии, конкурентная нагрузка, shutdown, path containment, redaction и recovery. |
+| Windows Desktop Agent | 🟡 Ожидает проверки | MCP transport, DeskDive adapter и authorization foundation реализованы. Остаются реальный GUI E2E, semantic UI-tree, физическое прерывание автоматизации и Engine UI. |
+| Tasks, Reminders and recovery | 🟡 Ожидает проверки | CRUD и lifecycle foundation есть. Напоминания, timezone, durable outbox, restart recovery и acknowledgement требуют запуска интеграционных тестов и приёмки. |
+| Task DAG and dependency guardrails | 🟡 Ожидает проверки | Защитные проверки состояний зависимостей и отмены prerequisite добавлены; выполнение регрессионных тестов не подтверждено. |
+| Knowledge Graph | 🟡 Ожидает проверки | Базовая схема, визуализация, source projection и evidence-backed suggestions реализованы; отдельные этапы проходили CI. Новые privacy/stale-source изменения и полная UI-приёмка ещё требуют проверки. |
+| Oleg Memory and RAG | 🟡 Ожидает проверки | Поиск заметок и RAG foundation есть. Усилены границы доверия и приватности; новые регрессионные проверки и интеграция ожидают запуска. |
+| Local finance ledger and voice entry | 🟢 Выполнено | Локальный финансовый учёт и голосовой ввод реализованы ранее; дальнейшая приёмка относится к полному пользовательскому сценарию и внешней синхронизации. |
+| Google Sheets OAuth and sync | 🟡 Ожидает проверки | Адаптер и OAuth worker подготовлены. Нужны локальная авторизация пользователя, live API validation, проверка разрешений и ошибок. OAuth JSON остаётся локально. |
+| Voice input/output and packaging | 🟡 Ожидает проверки | GigaAM v4 primary / Whisper fallback и Piper pipeline подготовлены. RHVoice installation/runtime и реальная запись/воспроизведение на Windows требуют проверки; озвучка должна оставаться отключаемой. |
+| Video Agent | 🟡 Ожидает проверки | Renderer, voice pipeline, project tools и packaged runtime имеют исторические проверки. Нужна актуальная интеграционная и пользовательская приёмка текущего кандидата. |
+| Gmail and Google Calendar | 🟡 Ожидает проверки | REST operations, отдельный OAuth manager и approval-gated writes подготовлены. Нужны OAuth consent, live provider tests и настройки пользователя; отправка писем не открыта. |
+| Browser automation and network boundary | 🟡 Ожидает проверки | Controlled browser и route guard реализованы; остаются DNS rebinding/TOCTOU review и Windows/Playwright runtime acceptance. |
+| Figma | 🟡 Ожидает проверки | REST metadata/read path и allow-listed local bridge подготовлены. Полный сценарий создания/изменения дизайна и Windows acceptance открыты. |
+| Photoshop | 🟡 Ожидает проверки | Ограниченный Windows COM adapter и базовые операции подготовлены; требуется реальная проверка на целевой установке Photoshop. |
+| Skills and Plugins | 🔵 В работе | Declarative manifests и enable/disable gating есть. Marketplace lifecycle, dependency resolution, chained skills UX и полная приёмка остаются. |
+| Autonomy and self-improvement | 🔵 В работе | Agent Runtime, plans, checkpoints, dispatcher, approval and recovery foundation есть. Нужны cross-feature E2E, cancellation/idempotency и контролируемый workflow предложений улучшений. |
+| Android Companion core | 🟡 Ожидает проверки | Draft PR [#22](https://github.com/tamertim2013-del/oleg-assistant/pull/22): Kotlin client, HTTPS LAN gateway, pairing, token revocation and chat API в исходниках. Gradle build, backend tests, TLS/LAN и физическое сопряжение не подтверждены. |
+| Android advanced capabilities | ⚪ Не начато | QR pairing, streamed audio, push notifications, offline queue/sync и file sync не реализованы в текущем scope. |
+| Windows packaging, installer and recovery | 🟡 Ожидает проверки | DEV28 candidate существует. Для текущего релиза нужны актуальная сборка, clean-profile startup, graceful shutdown, logs, archive integrity и SHA256. |
+| Final MVP acceptance and release | ⚪ Не начато | Требуются закрытие критического пути, evidence-based known-issues list, инструкции установки/отката и приёмка Windows; Android остаётся отдельным платформенным gate. |
+
+**Status discipline / Правило статусов:** “Выполнено” относится только к явно указанному объёму строки. Если код существует, но тесты не запускались или ручная проверка не сделана, ставится “Ожидает проверки”, а не “Выполнено”. “На паузе” используется только для сознательно отложенной работы, а “Не начато” — для ещё не начатого объёма.
 
 ## 1. Repository and CI foundation / Основа репозитория и CI
 
