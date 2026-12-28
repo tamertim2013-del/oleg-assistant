@@ -25,8 +25,8 @@ def test_project_digest_is_stable_and_ignores_generated_render_outputs(tmp_path)
     (tmp_path / "audio").mkdir()
     (tmp_path / "audio" / "fx.wav").write_bytes(b"generated effects")
     (tmp_path / "audio" / "mix.m4a").write_bytes(b"generated mix")
-    (tmp_path / "${tmp_path.name}.mp4").write_bytes(b"final output")
-    (tmp_path / "${tmp_path.name}.srt").write_text("captions", encoding="utf-8")
+    (tmp_path / f"{tmp_path.name}.mp4").write_bytes(b"final output")
+    (tmp_path / f"{tmp_path.name}.srt").write_text("captions", encoding="utf-8")
     assert project_source_digest(tmp_path) == first
     (tmp_path / "film.mjs").write_text("export default () => {};", encoding="utf-8")
     assert project_source_digest(tmp_path) != first
