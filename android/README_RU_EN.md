@@ -32,6 +32,6 @@ Architecture and API details: [ANDROID_COMPANION_RU_EN.md](../docs/ANDROID_COMPA
 
 Kotlin/Jetpack Compose Android source project. It includes one-time pairing, pinned TLS certificate trust, encrypted token storage, conversation listing/history and message sending. Open `android/` in Android Studio with JDK 17 and Android SDK 35, sync Gradle, then build an APK.
 
-Pair only on a trusted LAN. Enter the desktop HTTPS URL, certificate SHA-256 fingerprint and one-time eight-digit code. Never disable certificate pinning or expose the gateway to the public internet.
+Pair only on a trusted LAN. Enter the desktop HTTPS URL, certificate SHA-256 fingerprint and one-time eight-digit code. The Android client reuses the same request ID when retrying an uncertain send; changing the message creates a new request. Never disable certificate pinning or expose the gateway to the public internet.
 
-Not yet implemented: QR scanning, voice, push notifications, offline queue, file sync and the MainWindow launch/pairing dialog. Gradle/device acceptance is pending.
+The desktop MainWindow exposes the Security → Android Companion controls for starting/stopping the HTTPS gateway, renewing the pairing code and revoking paired devices. The Android client currently uses manual entry of the HTTPS URL, certificate fingerprint and one-time code. QR scanning, voice, push notifications, offline queue and file sync are not implemented. Gradle/device acceptance is pending.
