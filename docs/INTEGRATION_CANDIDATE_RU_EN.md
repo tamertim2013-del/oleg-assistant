@@ -110,3 +110,17 @@ This branch combines three independent Draft workstreams into one validation can
 - Fixed: dependencies can only be changed for tasks in created, scheduled, or waiting_dependency states; cancelled tasks cannot be prerequisites; all prerequisites are validated before inserting a new task; duplicate dependency IDs are deduplicated before insertion.
 - Fixed: a prerequisite cannot be cancelled while an unfinished downstream task directly depends on it. Dependents must be completed or cancelled first.
 - Existing regression tests in tests/test_task_dependency_guardrails.py cover these cases. Tests were not run because the GitHub Actions runner blocker remains and local PC execution is unavailable.
+
+## 2026-12-28 — Document mention privacy parity / Единая приватность предложений по документам
+
+**RU**
+- Детерминированный поиск упоминаний в RAG-документах теперь использует ту же границу приватности, что и семантический экстрактор: исключает финансовые узлы по source_type и node_type, архивированную память и stale-проекции.
+- Устаревшие RAG-документы также исключаются из источников предложений. Сам механизм по-прежнему создаёт только pending suggestions с дословным evidence и не создаёт рёбра автоматически.
+- Добавлен regression test, где один документ упоминает обычный проект, финансовый узел, архивную память и удалённую заметку; предложение должно создаваться только для обычного проекта.
+- Тест добавлен, но не запускался. CI run #248 ожидает Linux runner; Windows job снова завершился до первого шага без логов.
+
+**EN**
+- Deterministic RAG document mention matching now applies the same privacy boundary as the semantic extractor: it excludes financial nodes by source_type and node_type, archived memory, and stale projections.
+- Stale RAG documents are also excluded as suggestion sources. The mechanism still creates pending suggestions only, requires verbatim evidence, and never creates graph edges automatically.
+- Added a regression test where one document mentions a normal project, a financial node, archived memory, and a deleted note; only the normal project may receive a suggestion.
+- The test is added but has not run. CI run #248 is waiting for a Linux runner; the Windows job again ended before its first step with no logs.
