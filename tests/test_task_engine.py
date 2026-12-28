@@ -548,3 +548,26 @@ def test_task_creation_rolls_back_when_initial_dependency_is_invalid(tmp_path):
         )
 
     assert db.get_agent_task_by_idempotency_key("atomic-create-invalid-dependency") is None
+
+
+def test_start_agent_task_rechecks_cancelled_dependency_atomically(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    prerequisite = engine.create_agent_task("Подготовить данные", idempotency_key="prerequisite")
+    dependent = engine.create_agent_task(
+        "Опубликовать результат",
+        dependencies=[prerequisite],
+        idempotency_key="dependent",
+    )
+    assert db.get_agent_task(dependent)["status"] == "waiting_dependency"
+
+    # Simulate a prerequisite state change after an earlier readiness observation.
+    # The start boundary must re-read it inside the same write transaction as the claim.
+    db.update_agent_task(prerequisite, "cancelled")
+
+    with pytest.raises(ValueError, match="зависимые задачи"):
+        engine.start_agent_task(dependent)
+
+    assert db.get_agent_task(dependent)["status"] == "waiting_dependency"
+    assert db.get_agent_task(prerequisite)["status"] == "cancelled"
