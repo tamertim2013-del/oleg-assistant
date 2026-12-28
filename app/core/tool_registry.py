@@ -16,7 +16,7 @@ from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
-from app.core.google_workspace import (GoogleWorkspaceAuth, GoogleWorkspaceError, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
+from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
 from app.skills.video_agent.engine import VideoEngineError
