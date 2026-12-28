@@ -11,7 +11,7 @@
 Закреплённый upstream renderer вызывал FFmpeg с жёстко заданным `libx264`, но Windows runtime Олега специально собирается из LGPL-only FFmpeg и предоставляет `h264_mf`. Это несовместимость кодировщика: наличие FFmpeg само по себе не гарантировало успешный рендер.
 
 `scripts/provision_video_bundle.ps1` теперь применяет идемпотентный проверяемый patch к закреплённому `film.mjs`:
-- `h264_mf` получает совместимые параметры bitrate;
+- `h264_mf` получает Media Foundation quality mode и NV12 input;
 - `libx264` сохраняет прежний CRF/preset режим, если он доступен;
 - для NVENC и MPEG-4 предусмотрены отдельные аргументы;
 - неизвестная версия исходника останавливает provisioning вместо небезопасной подмены.
@@ -56,7 +56,7 @@ Oleg keeps the already-integrated `VideoEngine` based on the pinned `blen-labs/e
 The pinned upstream renderer hard-coded FFmpeg `libx264`, while Oleg's Windows runtime intentionally ships an LGPL-only FFmpeg build exposing `h264_mf`. Having FFmpeg installed therefore did not guarantee a successful render.
 
 `scripts/provision_video_bundle.ps1` now applies an idempotent, source-checked patch to the pinned `film.mjs`:
-- `h264_mf` receives compatible bitrate arguments;
+- `h264_mf` uses Media Foundation quality mode and NV12 input;
 - `libx264` keeps its existing CRF/preset options when available;
 - NVENC and MPEG-4 receive separate argument sets;
 - an unexpected upstream source revision fails closed.
