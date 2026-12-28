@@ -180,8 +180,15 @@ def test_main_window_delegates_core_construction_to_bootstrap():
         encoding="utf-8"
     )
 
-    assert "runtime = create_runtime_services()" in source
+    assert "foundation = create_runtime_foundation()" in source
+    assert "runtime = complete_runtime_services(foundation)" in source
+    assert "self.runtime_foundation = foundation" in source
     assert "self.runtime_services = runtime" in source
     assert "self.db = Database(" not in source
     assert "self.tool_registry = ToolRegistry(" not in source
     assert "self.agent_orchestrator.dispatcher.start()" not in source
+
+    foundation_position = source.index("foundation = create_runtime_foundation()")
+    voice_position = source.index("self.voice_service = VoiceService(data_dir)")
+    completion_position = source.index("runtime = complete_runtime_services(foundation)")
+    assert foundation_position < voice_position < completion_position
