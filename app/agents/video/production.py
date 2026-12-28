@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 from app.agents.video.models import VideoProject
@@ -26,7 +27,7 @@ def build_srt(project: VideoProject) -> str:
     return "\n\n".join(cues) + "\n"
 
 
-def _scene_payload(project: VideoProject) -> list[dict[str, object]]:
+def _scene_payload(project: VideoProject, voiceover_files: dict[int, str] | None = None) -> list[dict[str, object]]:
     payload: list[dict[str, object]] = []
     for scene in project.selected_variant.scenes:
         payload.append({
@@ -47,13 +48,14 @@ def _scene_payload(project: VideoProject) -> list[dict[str, object]]:
             "soundEffects": list(scene.sound_effects),
             "musicCue": scene.music_cue,
             "assetPrompt": scene.asset_prompt,
+            "voiceoverSrc": (voiceover_files or {}).get(len(payload) + 1, ""),
         })
     return payload
 
 
-def render_remotion_source(project: VideoProject) -> str:
+def render_remotion_source(project: VideoProject, voiceover_files: dict[int, str] | None = None) -> str:
     """Generate deterministic motion-graphics source from the approved storyboard."""
-    data = json.dumps(_scene_payload(project), ensure_ascii=False, separators=(",", ":"))
+    data = json.dumps(_scene_payload(project, voiceover_files), ensure_ascii=False, separators=(",", ":"))
     return f'''import React from "react";
 import {{ AbsoluteFill, Sequence, interpolate, useCurrentFrame }} from "remotion";
 
@@ -61,7 +63,7 @@ type SceneData = {{
   title: string; visual: string; narration: string; caption: string;
   durationFrames: number; motion: string; transition: string; assetName: string;
   composition: string; action: string; camera: string; shotType: string; lighting: string;
-  palette: string[]; soundEffects: string[]; musicCue: string; assetPrompt: string;
+  palette: string[]; soundEffects: string[]; musicCue: string; assetPrompt: string; voiceoverSrc: string;
 }};
 const scenes: SceneData[] = {data};
 const totalFrames = scenes.reduce((sum, scene) => sum + scene.durationFrames, 0);
@@ -106,7 +108,7 @@ export const videoConfig = {{ id: "oleg-video", component: Video, durationInFram
 '''
 
 
-def write_video_project(project: VideoProject, output_dir: Path) -> dict[str, Path]:
+def write_video_project(\n    project: VideoProject,\n    output_dir: Path,\n    voiceover_files: dict[int, Path] | None = None,\n) -> dict[str, Path]:
     """Write editable render source, approved script and subtitle sidecar."""
     output_dir.mkdir(parents=True, exist_ok=True)
     files = {
@@ -118,8 +120,7 @@ def write_video_project(project: VideoProject, output_dir: Path) -> dict[str, Pa
         "subtitles": output_dir / "subtitles.srt",
         "voiceover_script": output_dir / "voiceover.txt",
     }
-    files["project"].write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-    files["source"].write_text(render_remotion_source(project), encoding="utf-8")
+    remotion_audio: dict[int, str] = {}\n    if voiceover_files:\n        public_audio = output_dir / "public" / "audio"\n        public_audio.mkdir(parents=True, exist_ok=True)\n        for scene_index, source_path in voiceover_files.items():\n            if not 1 <= scene_index <= len(project.selected_variant.scenes):\n                raise IndexError(f"voiceover scene index out of range: {scene_index}")\n            source = Path(source_path)\n            if not source.is_file() or source.stat().st_size <= 0:\n                raise FileNotFoundError(f"voiceover asset is missing or empty: {source}")\n            suffix = source.suffix.lower()\n            if suffix not in {".wav", ".mp3", ".m4a", ".aac", ".ogg"}:\n                raise ValueError(f"unsupported voiceover format: {suffix}")\n            destination = public_audio / f"scene_{scene_index:03d}{suffix}"\n            if source.resolve() != destination.resolve():\n                shutil.copy2(source, destination)\n            remotion_audio[scene_index] = f"audio/scene_{scene_index:03d}{suffix}"\n            files[f"audio_{scene_index:03d}"] = destination\n    files["project"].write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")\n    files["source"].write_text(render_remotion_source(project, remotion_audio), encoding="utf-8")
     files["root"].write_text(render_root_source(), encoding="utf-8")
     files["entry"].write_text(render_entry_source(), encoding="utf-8")
     files["package"].write_text(render_package_manifest(), encoding="utf-8")
