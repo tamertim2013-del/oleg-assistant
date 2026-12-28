@@ -6,7 +6,7 @@ from typing import Any
 
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
-from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.agents.video.style_registry import StylePackRegistry\nfrom app.skills.video_agent.engine import VideoEngine, VideoEngineError
 
 
 class VideoAgentEngine:
@@ -36,12 +36,12 @@ class VideoAgentEngine:
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.project.create", "video.project.write",
-                "video.project.inspect", "video.project.list", "video.render",
+                "video.project.inspect", "video.project.list", "video.render",\n                "video.styles.list", "video.styles.get", "video.styles.install", "video.styles.remove",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
-        self._started = False
+        self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")\n        self._started = False
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -93,6 +93,22 @@ class VideoAgentEngine:
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         return self.renderer.list_projects(limit)
+
+    def list_styles(self, *, category: str | None = None, tags: tuple[str, ...] = ()) -> dict[str, Any]:
+        packs = self.style_registry.list_packs(category=category, tags=tags)
+        return {"success": True, "styles": [pack.to_dict() for pack in packs]}
+
+    def get_style(self, style_id: str, version: str | None = None) -> dict[str, Any]:
+        pack = self.style_registry.get_pack(style_id, version)
+        return {"success": True, "style": pack.to_dict(), "prompt_suffix": pack.style.prompt_suffix}
+
+    def install_style_pack(self, source_dir: str | Path) -> dict[str, Any]:
+        pack = self.style_registry.install_pack(Path(source_dir))
+        return {"success": True, "style": pack.to_dict()}
+
+    def remove_style_pack(self, style_id: str) -> dict[str, Any]:
+        self.style_registry.remove_pack(style_id)
+        return {"success": True, "style_id": style_id, "removed": True}
 
     def get_guide(self) -> dict[str, Any]:
         path = Path(__file__).resolve().parent / "SKILL.md"
