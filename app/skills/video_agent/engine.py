@@ -68,11 +68,14 @@ def _validate_narration_artifacts(voice_path: Path, words_path: Path) -> dict[st
             sample_width = reader.getsampwidth()
             sample_rate = reader.getframerate()
             frame_count = reader.getnframes()
+            compression = reader.getcomptype()
+            payload_bytes = len(reader.readframes(frame_count))
             wav_duration = frame_count / sample_rate if sample_rate > 0 else 0.0
     except (OSError, EOFError, wave.Error) as exc:
         raise VideoEngineError(f"Файл дикторской речи не является корректным WAV: {exc}") from exc
-    if channels != 1 or sample_width != 2 or sample_rate != 22050 or frame_count <= 0 or not math.isfinite(wav_duration):
-        raise VideoEngineError("WAV дикторской речи должен быть непустым mono PCM 16-bit / 22050 Hz.")
+    if (channels != 1 or sample_width != 2 or sample_rate != 22050 or compression != "NONE"
+        or frame_count <= 0 or payload_bytes != frame_count * channels * sample_width or not math.isfinite(wav_duration)):
+        raise VideoEngineError("WAV дикторской речи должен быть полным mono PCM 16-bit / 22050 Hz.")
     try:
         metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
         duration = float(metadata.get("duration") or 0)
@@ -799,8 +802,6 @@ export default k => {
             if expected_duration <= 0:
                 expected_duration = voice_duration
         elif expected_duration <= 0:
-            raise VideoEngineError("Не удалось определить длительность проекта после подготовки озвучки.")
-        if expected_duration <= 0:
             raise VideoEngineError("Не удалось определить длительность проекта после подготовки озвучки.")
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
