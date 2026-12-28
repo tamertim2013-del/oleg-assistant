@@ -272,3 +272,10 @@ Stale projections are retained rather than deleted. When the source record retur
 **RU:** При подготовке запроса к локальной языковой модели из каталога кандидатов исключаются финансовые узлы по `node_type` и `source_type`, архивированные записи памяти и устаревшие проекции. Фильтрация выполняется до формирования prompt: эти записи не отправляются модели даже для предложения связи. Это дополняет фильтр контекста обычного диалога.
 
 **EN:** Before constructing a local-model prompt, candidate nodes are filtered to exclude financial nodes by both `node_type` and `source_type`, archived memory records, and stale projections. These records are not sent to the model even for link-suggestion purposes. This complements the normal chat-context privacy filter.
+
+
+## Document mention privacy parity / Единая граница приватности упоминаний
+
+**RU:** Детерминированный поиск упоминаний применяет те же фильтры, что и локальный семантический экстрактор: финансовые типы исключаются по source_type и node_type, архивная память и stale-проекции не становятся целями предложений; устаревшие RAG-документы не используются как источники. Предложения остаются review-only и требуют точного фрагмента текста. Добавлен тест на одновременное упоминание обычного проекта, финансового узла, архивной памяти и удалённой заметки.
+
+**EN:** Deterministic mention matching now applies the same filters as the local semantic extractor: financial types are excluded by source_type and node_type, archived memory and stale projections cannot become suggestion targets, and stale RAG documents are not used as sources. Suggestions remain review-only and require exact text evidence. A test covers a document mentioning a normal project, a finance node, archived memory, and a deleted note.
