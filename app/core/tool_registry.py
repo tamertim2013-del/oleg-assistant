@@ -1222,7 +1222,11 @@ class ToolRegistry:
         )
         if len(self._completed_calls) >= 256:
             self._completed_calls.pop(next(iter(self._completed_calls)))
-        self._completed_calls[call_fingerprint] = dict(result)
+        # Only terminal successful results are replay-safe. Transient or failed
+        # outcomes (paused, waiting_resource, approval_required, success=False)
+        # must be allowed to execute again with the same call identity.
+        if audit_decision == "completed":
+            self._completed_calls[call_fingerprint] = dict(result)
         return result
 
     def shutdown(self) -> None:
