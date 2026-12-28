@@ -296,6 +296,8 @@ def update_render_plan(
         raise SegmentArtifactError("Render plan segment execution state is invalid.")
     if status == "running" and segment_index is None:
         run["segments"] = {}
+        # Rebind after reset: the previous dict reference is now detached.
+        segment_states = run["segments"]
         for stale_key in ("assembled_path", "duration_seconds", "error"):
             run.pop(stale_key, None)
     run.update({"status": status, **details})
