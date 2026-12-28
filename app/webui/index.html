@@ -267,6 +267,10 @@
               <p class="video-capability-note">Выбранная раскадровка сохраняется в проекте и преобразуется в процедурный аниматик: анимированные композиции, сцены, заголовки и тайминг. Это визуальный черновик раскадровки, а не генерация фотореалистичных видеокадров. Генерация изображений/видеоматериалов для каждой сцены — отдельный следующий производственный этап.</p>
               <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект из сценария</button></div>
             </div>
+            <div class="developer-panel video-library-panel">
+              <div class="developer-panel-heading"><div><strong>Сохранённые видеопроекты</strong><small>Открой ранее созданный проект и продолжи работу.</small></div><button class="secondary-action" id="videoProjectRefreshBtn">Обновить список</button></div>
+              <div id="videoProjectsList" class="video-project-list"><div class="empty-state-card">Список проектов ещё не загружен.</div></div>
+            </div>
             <div class="developer-panel video-progress-panel">
               <div class="developer-panel-heading"><div><strong>Проект и рендер</strong><small id="videoProjectMeta">Проект ещё не создан.</small></div><button class="primary-action" id="videoRenderBtn" disabled>Запустить рендер</button></div>
               <div class="video-progress-track"><span id="videoProgressBar"></span></div>
