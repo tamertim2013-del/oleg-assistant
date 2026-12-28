@@ -205,6 +205,26 @@ class StylePackRegistry:
         self.reload_installed()
 
     def reload_installed(self) -> tuple[StylePack, ...]:
+        self._packs = {
+            preset.style_id: StylePack(
+                style=preset,
+                version="1.0.0",
+                category="built-in",
+                tags=("built-in",),
+                preview=None,
+                supported_aspect_ratios=tuple(x.value for x in AspectRatio),
+                supported_resolutions=tuple(x.value for x in Resolution),
+                supported_fps=(24, 25, 30, 50, 60),
+                required_assets=(),
+                required_models=(),
+                resource_estimate="standard",
+                license="Oleg built-in prompt preset",
+                provenance="Oleg Video Agent",
+                safety_notes=("Provider and model availability must be checked at render time.",),
+                installed=False,
+            )
+            for preset in DEFAULT_VISUAL_STYLES
+        }
         self.install_root.mkdir(parents=True, exist_ok=True)
         for folder in sorted(self.install_root.iterdir()):
             if not folder.is_dir() or folder.is_symlink():
