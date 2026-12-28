@@ -36,7 +36,7 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 
 ## 3. Duration and timeline / Длительность и таймлайн
 
-- The primary project scaffold accepts integer durations from 5 seconds through 60 minutes and writes a versioned `render_plan.json` with deterministic five-minute chunks. Segment execution, per-segment validation, cache reuse after interruption and full-picture assembly are now wired in code; actual Windows execution and acceptance remain unverified. Actual render duration remains constrained by storage, compute, renderer and provider limits.
+- The primary project scaffold accepts integer durations from 5 seconds through 60 minutes and writes a versioned `render_plan.json` with deterministic five-minute chunks. Per-quality execution state is persisted atomically in that plan, including each segment's running/completed/reused state, artifact size and SHA-256, plus final assembly status. The separate `render_state.json` remains the stage-level execution journal. Segment execution, per-segment validation, cache reuse after interruption and full-picture assembly are wired in code; actual Windows execution and acceptance remain unverified. Actual render duration remains constrained by storage, compute, renderer and provider limits.
 - Timeline is scene-based: scene duration, transitions, narration, subtitles, sound cues and animation timing are explicit.
 - For long projects, render in recoverable segments, checkpoint completed scenes, resume after interruption and assemble only after segment validation.
 - Estimate render time before final rendering and allow cancellation without corrupting the project.
