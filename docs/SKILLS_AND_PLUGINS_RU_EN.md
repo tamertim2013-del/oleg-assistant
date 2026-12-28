@@ -147,3 +147,9 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Все четыре UI-пути установки и обновления Skill/Plugin используют общий `SkillRegistry.parse_manifest_json`. Он отклоняет повторяющиеся JSON-ключи на любой глубине и требует корневой JSON-объект. Это важно, потому что обычный `json.loads` в UI до передачи данных в реестр схлопывал повторяющиеся ключи и обходил защиту, применяемую при повторном discovery manifest с диска. Для update разбор выполняется до отмены активных Agent Plans. Добавлены проверки parser и UI lifecycle; они подготовлены, но не запускались.
 
 **EN:** All four UI install/update paths for Skills and Plugins now use the shared `SkillRegistry.parse_manifest_json`. It rejects duplicate JSON keys at every nesting level and requires a top-level JSON object. This closes a gap where ordinary UI `json.loads` collapsed duplicate keys before the registry could enforce its on-disk discovery protection. Update parsing happens before active Agent Plan cancellation. Parser and UI lifecycle regression tests have been authored but not executed.
+
+## UTF-8 manifest size guard / Ограничение размера manifest в UTF-8
+
+**RU:** UI проверяет лимит manifest в 32 КБ по фактическому размеру UTF-8 (`encode("utf-8")`), а не по числу символов. Это исключает обход лимита много-byte символами и гарантирует, что oversized update отклоняется до отмены активных Agent Plans. Добавлены регрессионные UI-тесты для Skill и Plugin; выполнение пока не подтверждено.
+
+**EN:** The UI enforces the 32 KB manifest limit using the actual UTF-8 byte length (`encode("utf-8")`), not the character count. This prevents multibyte characters from bypassing the limit and ensures an oversized update is rejected before active Agent Plans are cancelled. Added UI regression tests for both Skills and Plugins; execution remains unverified.
