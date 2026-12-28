@@ -64,7 +64,7 @@ export const Video: React.FC = () => {{
     from += scene.durationFrames;
     return <Sequence key={{index}} from={{start}} durationInFrames={{scene.durationFrames}}><Scene scene={{scene}} /></Sequence>;
   }});
-  return <AbsoluteFill>{{sequences}}{/* TTS audio track is attached after voiceover synthesis. */}</AbsoluteFill>;
+  return <AbsoluteFill>{{sequences}}{{/* TTS audio track is attached after voiceover synthesis. */}}</AbsoluteFill>;
 }};
 
 export const videoConfig = {{ id: "oleg-video", component: Video, durationInFrames: totalFrames, fps: {project.fps}, width: {project.width}, height: {project.height} }};
