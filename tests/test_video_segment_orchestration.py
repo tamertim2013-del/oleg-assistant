@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.skills.video_agent.engine import VideoEngine
+import pytest
+
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 
 
 def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_path, monkeypatch):
@@ -81,3 +83,43 @@ def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_p
     assert fourth["rendered_segments"] == 2
     assert fourth["reused_segments"] == 0
     assert rendered_ids[-2:] == ["draft-0001", "draft-0002"]
+
+
+def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monkeypatch):
+    engine = VideoEngine.__new__(VideoEngine)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "score.json").write_text(json.dumps({"size": [640, 360], "fps": 30, "duration": 5}), encoding="utf-8")
+    engine.node = tmp_path / "node.exe"
+    engine.ffmpeg_bin = tmp_path / "ffmpeg"
+    engine.third_party = tmp_path / "third_party" / "explainer-video" / "skills" / "make"
+    engine.film_dir = engine.third_party / "scripts" / "film"
+    engine.film_dir.mkdir(parents=True)
+    (engine.film_dir / "film.mjs").write_text("renderer source", encoding="utf-8")
+    fonts = engine.third_party / "fonts"
+    fonts.mkdir(parents=True)
+    (fonts / "font.woff2").write_bytes(b"font")
+    engine.canvas_cache = tmp_path / "canvas"
+    native = engine.canvas_cache / "node_modules" / "@napi-rs" / "canvas"
+    native.mkdir(parents=True)
+    (native / "index.js").write_text("native package fixture", encoding="utf-8")
+    monkeypatch.setenv("OLEG_FFMPEG_VIDEO_ENCODER", "h264_mf")
+
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"preserve this target")
+    output_dir = project / "render_segments"
+    output_dir.mkdir()
+    (output_dir / "draft-0001.mp4").symlink_to(outside)
+
+    def fake_run(args, timeout=900, env_overrides=None):
+        command = [str(value) for value in args]
+        if command[0] == str(engine.node) and command[1:] == ["--version"]:
+            return {"returncode": 0, "output": "v26.0.0"}
+        if command[0].endswith("ffmpeg.exe") and "-version" in command:
+            return {"returncode": 0, "output": "ffmpeg version fixture"}
+        raise AssertionError(f"Renderer must not run for a symlinked cache path: {command}")
+
+    engine._run = fake_run
+    with pytest.raises(VideoEngineError, match="символической ссылкой"):
+        engine._render_segment_set(project, {"size": [640, 360], "fps": 30, "duration": 5}, quality="draft", render_env={})
+    assert outside.read_bytes() == b"preserve this target"
