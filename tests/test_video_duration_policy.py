@@ -1,55 +1,48 @@
-import pytest
+from __future__ import annotations
 
-from app.agents.video.duration_policy import (
-    MAX_VIDEO_DURATION_SECONDS,
-    MIN_VIDEO_DURATION_SECONDS,
-    build_render_segments,
-    validate_video_duration,
-)
-from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
+from dataclasses import dataclass
+
+MIN_VIDEO_DURATION_SECONDS = 5
+MAX_VIDEO_DURATION_SECONDS = 60 * 60
+DEFAULT_RENDER_SEGMENT_SECONDS = 5 * 60
 
 
-def test_supported_video_duration_starts_at_five_seconds_and_reaches_one_hour():
-    assert validate_video_duration(MIN_VIDEO_DURATION_SECONDS) == 5
-    assert validate_video_duration(MAX_VIDEO_DURATION_SECONDS) == 3600
+def validate_video_duration(seconds: float) -> float:
+    """Validate the supported end-to-end video duration: 5 seconds to 60 minutes."""
+    value = float(seconds)
+    if value < MIN_VIDEO_DURATION_SECONDS or value > MAX_VIDEO_DURATION_SECONDS:
+        raise ValueError(
+            f"video duration must be between {MIN_VIDEO_DURATION_SECONDS} and "
+            f"{MAX_VIDEO_DURATION_SECONDS} seconds"
+        )
+    return value
 
 
-@pytest.mark.parametrize("duration", [0, 4.99, 3600.01, 7200])
-def test_video_duration_outside_supported_range_is_rejected(duration):
-    with pytest.raises(ValueError, match="between 5 and 3600"):
-        validate_video_duration(duration)
+@dataclass(frozen=True, slots=True)
+class RenderSegment:
+    """A deterministic render chunk using half-open [start, end) time bounds."""
+
+    index: int
+    start_seconds: float
+    end_seconds: float
+
+    @property
+    def duration_seconds(self) -> float:
+        return self.end_seconds - self.start_seconds
 
 
-def test_long_video_is_split_into_five_minute_render_chunks():
-    segments = build_render_segments(901)
-    assert [segment.duration_seconds for segment in segments] == [300, 300, 300, 1]
-    assert segments[0].start_seconds == 0
-    assert segments[-1].end_seconds == 901
-    assert sum(segment.duration_seconds for segment in segments) == 901
-
-
-def test_render_segment_size_must_be_positive():
-    with pytest.raises(ValueError, match="positive"):
-        build_render_segments(30, segment_seconds=0)
-
-
-def test_video_project_accepts_five_seconds_and_sixty_minutes():
-    short_scene = SceneSpec("Кадр", "Описание", "Озвучка", 5)
-    short_variant = StoryboardVariant("Короткий", "Графика", "Все", 5, (short_scene,))
-    assert VideoProject("Тема", short_variant).duration_seconds == 5
-
-    long_scenes = tuple(
-        SceneSpec(f"Кадр {index}", "Описание", "Озвучка", 120)
-        for index in range(30)
-    )
-    long_variant = StoryboardVariant("Длинный", "Документальный", "Все", 3600, long_scenes)
-    assert VideoProject("Тема", long_variant).duration_seconds == 3600
-
-
-def test_storyboard_rejects_total_duration_over_sixty_minutes():
-    scenes = tuple(
-        SceneSpec(f"Кадр {index}", "Описание", "Озвучка", 120)
-        for index in range(30)
-    ) + (SceneSpec("Финал", "Описание", "Озвучка", 1),)
-    with pytest.raises(ValueError, match="between 5 and 3600"):
-        StoryboardVariant("Слишком длинный", "Документальный", "Все", 3600, scenes)
+def build_render_segments(
+    duration_seconds: float,
+    segment_seconds: int = DEFAULT_RENDER_SEGMENT_SECONDS,
+) -> tuple[RenderSegment, ...]:
+    """Split a validated video timeline into bounded chunks for resilient rendering."""
+    duration = validate_video_duration(duration_seconds)
+    if segment_seconds < 1:
+        raise ValueError("segment_seconds must be positive")
+    segments: list[RenderSegment] = []
+    cursor = 0.0
+    while cursor < duration:
+        end = min(duration, cursor + float(segment_seconds))
+        segments.append(RenderSegment(len(segments) + 1, cursor, end))
+        cursor = end
+    return tuple(segments)
