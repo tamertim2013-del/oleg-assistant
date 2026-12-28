@@ -247,8 +247,9 @@ def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> 
             os.fsync(stream.fileno())
         os.replace(temporary, target)
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
         raise SegmentArtifactError(f"Could not persist concat manifest: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 
 def update_render_plan(
     path: str | Path,
@@ -344,8 +345,9 @@ def write_segment_metadata(path: str | Path, metadata: dict[str, Any]) -> None:
             os.fsync(stream.fileno())
         os.replace(temporary, target)
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
         raise SegmentArtifactError(f"Could not persist segment metadata: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def read_segment_metadata(path: str | Path, *, expected_fingerprint: str) -> dict[str, Any]:
