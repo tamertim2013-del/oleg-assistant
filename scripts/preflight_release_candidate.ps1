@@ -87,8 +87,10 @@ if ($adb) {
     Write-Check "Android SDK / ADB" $false "adb.exe not found in PATH"
 }
 
+$photoshopCom = Test-Path "Registry::HKEY_CLASSES_ROOT\Photoshop.Application\CLSID"
 $photoshop = Get-Command Photoshop.exe -ErrorAction SilentlyContinue
-Write-Check "Photoshop executable" ([bool]$photoshop) ($(if ($photoshop) { $photoshop.Source } else { "Not found in PATH; Photoshop automation is not yet integrated" }))
+$photoshopDetail = if ($photoshop) { $photoshop.Source } elseif ($photoshopCom) { "Photoshop COM ProgID registered" } else { "Photoshop COM ProgID not registered" }
+Write-Check "Photoshop COM automation" $photoshopCom $photoshopDetail
 
 if ($OlegExePath) {
     Write-Check "Oleg executable" (Test-Path $OlegExePath) $OlegExePath $true
