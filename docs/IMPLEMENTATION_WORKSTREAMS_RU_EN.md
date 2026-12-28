@@ -89,3 +89,14 @@ Parallel development is useful, but these current PRs are not all independently 
 **RU:** Функциональные потоки развиваются параллельно, но интеграция должна быть последовательной там, где пересекаются общие файлы. Приоритет интеграции: базовые контракты → Knowledge Graph/DB → reminder/timezone/outbox UI → TaskEngine DAG/retry hardening → полный combined test suite. До разрешения конфликтов PR остаются Draft.
 
 **EN:** Feature streams proceed in parallel, but integration must be serialized where shared files overlap. Integration order: shared contracts → Knowledge Graph/database → reminder/timezone/outbox UI → TaskEngine DAG/retry hardening → combined test suite. PRs remain Draft until conflicts and combined tests are resolved.
+
+
+## Architecture workstream / Архитектурный поток
+
+**A0 — Modular Core + Managed Workers / Модульное ядро и управляемые Workers**
+
+- **Current / Сейчас:** static audit and architecture proposal documented in [ARCHITECTURE_MODULAR_CORE_RU_EN.md](ARCHITECTURE_MODULAR_CORE_RU_EN.md). No runtime code was changed by the audit.
+- **Observed priorities / Приоритеты по аудиту:** (1) extract composition wiring from `main_window.py`; (2) split domain tool registration out of the oversized `tool_registry.py` while retaining one SecurityManager execution gate; (3) reconcile duplicate abstractions in `app/core/oleg_core` with active `app/core`; (4) define one canonical event/worker contract; (5) introduce repository ports while retaining SQLite.
+- **Sequencing / Порядок:** architecture review → composition root → modular tool registration → canonical contracts → repository ports → worker gateway → measured worker extraction.
+- **Safety / Безопасность:** no broad refactor, no parallel policy authorities, no direct worker access to Core database, and no PR merge without user approval.
+- **Verification / Проверка:** each phase requires focused tests and a Windows acceptance gate; static inspection is not runtime verification.
