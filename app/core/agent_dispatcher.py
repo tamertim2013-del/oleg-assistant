@@ -228,6 +228,44 @@ class AgentTaskDispatcher:
             except Exception:
                 pass
 
+        # Recover a retry marker if the task engine durably scheduled the retry
+        # but a transient DB read prevented _execute from recording retry_wait.
+        # Only a definitive failed checkpoint with no ambiguous step is eligible.
+        for retry_task in self.db.list_agent_tasks():
+            if retry_task["status"] != "scheduled" or not retry_task.get("next_retry_at"):
+                continue
+            retry_id = retry_task["id"]
+            retry_payload = self.db.get_agent_task_payload(retry_id)
+            if retry_payload.get("dispatcher_state") != "interrupted":
+                continue
+            try:
+                plan = self.orchestrator._get_plan_checkpoint(retry_id)
+                checkpoint_states = [
+                    self.orchestrator._get_step_checkpoint(retry_id, index)
+                    for index, _step in enumerate(plan["steps"], start=1)
+                ]
+                statuses = [
+                    item.get("status") for item in checkpoint_states if item
+                ]
+                safe_retry = (
+                    "failed" in statuses
+                    and all(status in {"completed", "failed"} for status in statuses)
+                )
+            except Exception:
+                safe_retry = False
+            if safe_retry:
+                with self._lock:
+                    current = self.db.get_agent_task(retry_id)
+                    payload = self.db.get_agent_task_payload(retry_id)
+                    if (
+                        current and current["status"] == "scheduled"
+                        and current.get("next_retry_at")
+                        and payload.get("dispatcher_state") == "interrupted"
+                    ):
+                        payload["dispatcher_state"] = "retry_wait"
+                        payload["dispatcher_retry_recovered_at"] = self._now()
+                        self._save_payload(retry_id, payload)
+
         # Release scheduled retries only after their durable backoff deadline.
         for retry_task in self.db.list_agent_tasks():
             if retry_task["status"] != "scheduled":
