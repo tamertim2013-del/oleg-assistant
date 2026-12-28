@@ -191,20 +191,36 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
             raise VoicePipelineError(f"Piper вернул неподдерживаемый или пустой WAV: {channels} канал(а), {width * 8} бит, {rate} Гц.")
 
         line_path = audio_dir / f".align-{line_index:03d}-{uuid.uuid4().hex}.wav"
+        expected_norm = [_norm(word) for word in spoken_expected]
         try:
             with wave.open(str(line_path), "wb") as writer:
                 writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(sample_rate); writer.writeframes(frames)
-            segments, _ = aligner.transcribe(
-                str(line_path), language="ru", word_timestamps=True, vad_filter=False,
-                condition_on_previous_text=False, beam_size=5, temperature=0.0,
-            )
-            segments = list(segments)
-            aligned = [word for segment in segments for word in (segment.words or []) if _norm(word.word)]
+
+            def transcribe_words(initial_prompt: str | None = None):
+                options = {
+                    "language": "ru", "word_timestamps": True, "vad_filter": False,
+                    "condition_on_previous_text": False, "beam_size": 5, "temperature": 0.0,
+                }
+                if initial_prompt is not None:
+                    options["initial_prompt"] = initial_prompt
+                segments, _ = aligner.transcribe(str(line_path), **options)
+                segments = list(segments)
+                aligned_words = [
+                    word for segment in segments for word in (segment.words or []) if _norm(word.word)
+                ]
+                return segments, aligned_words
+
+            segments, aligned = transcribe_words()
+            actual = [_norm(word.word) for word in aligned]
+            # Whisper can omit short Russian function words on the first pass.
+            # Retry with the known synthesized line as recognition context, but
+            # still require an exact token match and valid timestamps below.
+            if len(actual) != len(expected_norm) or actual != expected_norm:
+                segments, aligned = transcribe_words(initial_prompt=spoken_text)
+                actual = [_norm(word.word) for word in aligned]
         finally:
             line_path.unlink(missing_ok=True)
 
-        actual = [_norm(word.word) for word in aligned]
-        expected_norm = [_norm(word) for word in spoken_expected]
         if len(actual) != len(expected_norm) or actual != expected_norm:
             transcript = " ".join(segment.text.strip() for segment in segments)
             raise VoicePipelineError(
