@@ -690,6 +690,9 @@ class ToolRegistry:
                     "required": ["name", "enabled"], "additionalProperties": False},
             }},
         ])
+        self.skill_registry.set_available_tools({
+            item["function"]["name"] for item in self._schemas
+        })
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
