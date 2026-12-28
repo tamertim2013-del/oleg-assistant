@@ -414,6 +414,17 @@ class AgentOrchestrator:
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                     "status": "failed", "tool": step["tool"], "error": str(exc), "attempt_id": attempt_id,
                 })
+                if cancel_event is not None and cancel_event.is_set():
+                    self.task_engine.cancel_agent_task(task_id)
+                    self._emit("agent_plan.cancelled", task_id, {
+                        "next_step": index, "failed_step": index,
+                        "reason": "cancellation_requested_during_tool_failure",
+                    }, "high")
+                    return {
+                        "status": "cancelled", "task_id": task_id,
+                        "failed_step": index, "error": str(exc),
+                        "message": "Инструмент завершился с явной ошибкой; дальнейшие шаги и повторы отменены.",
+                    }
                 self.task_engine.fail_agent_task(task_id, str(exc))
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": str(exc)}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": str(exc)}
@@ -462,6 +473,17 @@ class AgentOrchestrator:
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                     "status": "failed", "tool": step["tool"], "error": error, "result": result, "attempt_id": attempt_id,
                 })
+                if cancel_event is not None and cancel_event.is_set():
+                    self.task_engine.cancel_agent_task(task_id)
+                    self._emit("agent_plan.cancelled", task_id, {
+                        "next_step": index, "failed_step": index,
+                        "reason": "cancellation_requested_during_tool_failure",
+                    }, "high")
+                    return {
+                        "status": "cancelled", "task_id": task_id,
+                        "failed_step": index, "error": error,
+                        "message": "Инструмент сообщил об ошибке; дальнейшие шаги и повторы отменены.",
+                    }
                 self.task_engine.fail_agent_task(task_id, error)
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": error}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": error}
