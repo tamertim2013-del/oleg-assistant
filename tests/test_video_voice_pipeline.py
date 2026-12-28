@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+import sys
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.skills.video_agent.voice_pipeline import VoicePipelineError, build_voice
+
+
+class FakePiperVoice:
+    @classmethod
+    def load(cls, path: str):
+        return cls()
+
+    def synthesize_wav(self, text: str, writer) -> None:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(22050)
+        writer.writeframes(b"\x01\x00" * 11025)
+
+
+class FakeWhisperModel:
+    token_sets: list[list[str]] = []
+
+    def __init__(self, model_path: str, *, device: str, compute_type: str):
+        assert Path(model_path).is_dir()
+        assert device == "cpu"
+        assert compute_type == "int8"
+        self.call_index = 0
+
+    def transcribe(self, audio_path: str, **kwargs):
+        assert Path(audio_path).is_file()
+        assert kwargs["language"] == "ru"
+        assert kwargs["word_timestamps"] is True
+        tokens = self.token_sets[self.call_index]
+        self.call_index += 1
+        words = [
+            SimpleNamespace(word=token, start=index * 0.25, end=(index + 1) * 0.25)
+            for index, token in enumerate(tokens)
+        ]
+        return [SimpleNamespace(text=" ".join(tokens), words=words)], None
+
+
+@pytest.fixture
+def fake_voice_runtime(tmp_path: Path, monkeypatch):
+    piper_dir = tmp_path / "models" / "piper"
+    piper_dir.mkdir(parents=True)
+    (piper_dir / "ru_RU-dmitri-medium.onnx").write_bytes(b"fixture")
+    (piper_dir / "ru_RU-dmitri-medium.onnx.json").write_text("{}", encoding="utf-8")
+    whisper_dir = tmp_path / "models" / "whisper" / "models--Systran--faster-whisper-small" / "snapshots" / "fixture"
+    whisper_dir.mkdir(parents=True)
+    monkeypatch.setitem(sys.modules, "piper_tts", SimpleNamespace(PiperVoice=FakePiperVoice))
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel))
+    return tmp_path / "models"
+
+
+def make_project(root: Path, *, lines=None, say=None) -> Path:
+    project = root / "project"
+    project.mkdir()
+    score = {
+        "lines": lines if lines is not None else [
+            {"text": "Привет, мир!", "gap": 0.2},
+            {"text": "Олег готов.", "gap": 0},
+        ],
+        "say": say if say is not None else [[r"Олег", "Агент"]],
+        "lead": 0.1,
+        "tail": 0.1,
+        "voice": {"name": "ru_RU-dmitri-medium", "speed": 1.0},
+    }
+    (project / "score.json").write_text(json.dumps(score, ensure_ascii=False), encoding="utf-8")
+    return project
+
+
+def test_build_voice_creates_word_aligned_audio_and_metadata(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = [["Привет,", "мир!"], ["Агент", "готов."]]
+    project = make_project(tmp_path)
+    result = build_voice(project, fake_voice_runtime)
+
+    assert result["success"] is True
+    assert result["words"] == 4
+    assert result["duration"] == 1.4
+    assert Path(result["audio_path"]).is_file()
+
+    metadata = json.loads((project / "audio" / "words.json").read_text(encoding="utf-8"))
+    assert [word["w"] for word in metadata["words"]] == ["Привет,", "мир!", "Олег", "готов."]
+    assert metadata["words"][0]["start"] == 0.1
+    assert metadata["words"][2]["start"] == 0.8
+    assert metadata["voice"] == "piper/ru_RU-dmitri-medium"
+    with wave.open(result["audio_path"], "rb") as reader:
+        assert reader.getframerate() == 22050
+        assert reader.getnchannels() == 1
+
+
+def test_build_voice_rejects_whisper_word_mismatch(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = [["Привет,", "друг!"], ["Агент", "готов."]]
+    project = make_project(tmp_path)
+    with pytest.raises(VoicePipelineError, match="Не удалось точно совместить"):
+        build_voice(project, fake_voice_runtime)
+    assert not (project / "audio" / "voice.wav").exists()
+
+
+def test_build_voice_rejects_say_rules_that_change_word_count(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = []
+    project = make_project(tmp_path, lines=[{"text": "Олег готов."}], say=[[r"Олег готов", "Агент уже готов"]])
+    with pytest.raises(VoicePipelineError, match="изменило число слов"):
+        build_voice(project, fake_voice_runtime)
+
+
+def test_build_voice_without_narration_does_not_require_models(tmp_path: Path):
+    project = make_project(tmp_path, lines=[])
+    result = build_voice(project, tmp_path / "missing-models")
+    assert result["success"] is True
+    assert result["voice"] is None
+    assert result["words"] == 0
+
+
+def test_build_voice_rejects_invalid_say_rule_shape(tmp_path: Path, fake_voice_runtime: Path):
+    FakeWhisperModel.token_sets = []
+    project = make_project(tmp_path, lines=[{"text": "Олег готов."}], say=["not-a-pair"])
+    with pytest.raises(VoicePipelineError, match="должно быть парой"):
+        build_voice(project, fake_voice_runtime)
