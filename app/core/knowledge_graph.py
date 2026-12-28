@@ -146,8 +146,24 @@ class KnowledgeGraphManager:
         """Create reviewable suggestions only when a document chunk names a graph node verbatim."""
         import re
         nodes = self.db.list_knowledge_nodes()
-        documents = {n["source_id"]: n for n in nodes if n["source_type"] == "rag_document"}
-        candidates = [n for n in nodes if n["source_type"] != "rag_document" and len(n["title"].strip()) >= 4]
+        excluded_types = {"finance", "finance_transaction", "transaction", "financial_record"}
+        documents = {
+            str(node["source_id"]): node for node in nodes
+            if node["source_type"] == "rag_document"
+            and (node.get("metadata") or {}).get("projection_status") != "stale"
+        }
+        candidates = [
+            node for node in nodes
+            if node["source_type"] != "rag_document"
+            and str(node.get("source_type") or "").lower() not in excluded_types
+            and str(node.get("node_type") or "").lower() not in excluded_types
+            and (node.get("metadata") or {}).get("projection_status") != "stale"
+            and not (
+                str(node.get("source_type") or "").lower() == "memory"
+                and bool((node.get("metadata") or {}).get("archived"))
+            )
+            and len(str(node.get("title") or "").strip()) >= 4
+        ]
         created = 0
         for doc_id, document in documents.items():
             for chunk in self.db.list_rag_chunks(doc_id):
