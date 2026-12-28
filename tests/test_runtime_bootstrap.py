@@ -16,6 +16,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
             self.settings = {"ollama_model": "qwen2.5:3b"}
 
         def save_event(self, event):
+            pass
 
         def ensure_conversation(self):
             return "conversation-123"
