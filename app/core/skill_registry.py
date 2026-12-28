@@ -33,11 +33,17 @@ class SkillRegistry:
     def __init__(
         self, skills_dir: str | Path, settings_store: Any,
         plugins_dir: str | Path | None = None,
+        user_skills_dir: str | Path | None = None,
     ) -> None:
         self.skills_dir = Path(skills_dir).expanduser().resolve()
+        data_root = self.skills_dir.parent
         self.plugins_dir = (
             Path(plugins_dir).expanduser().absolute()
-            if plugins_dir is not None else (self.skills_dir.parent / "plugins").absolute()
+            if plugins_dir is not None else (data_root / "plugins").absolute()
+        )
+        self.user_skills_dir = (
+            Path(user_skills_dir).expanduser().absolute()
+            if user_skills_dir is not None else (data_root / "user_skills").absolute()
         )
         self.settings_store = settings_store
         self._extensions: dict[str, dict[str, Any]] = {}
@@ -54,6 +60,7 @@ class SkillRegistry:
     def _roots(self) -> tuple[tuple[Path, str, bool], ...]:
         return (
             (self.skills_dir, "skill", True),
+            (self.user_skills_dir, "skill", False),
             (self.plugins_dir, "plugin", False),
         )
 
@@ -63,12 +70,12 @@ class SkillRegistry:
         self._tool_map.clear()
         self._errors.clear()
         for root, default_kind, builtin in self._roots():
-            if default_kind == "plugin" and root.is_symlink():
-                self._errors.append("Каталог plugins не может быть символической ссылкой.")
+            if not builtin and root.is_symlink():
+                self._errors.append(f"Пользовательский каталог {default_kind}s не может быть символической ссылкой.")
                 continue
             if not root.is_dir():
-                if default_kind == "skill":
-                    self._errors.append("Каталог skills не найден.")
+                if default_kind == "skill" and builtin:
+                    self._errors.append("Каталог встроенных skills не найден.")
                 continue
             for directory in sorted(root.iterdir()):
                 manifest_path = directory / "manifest.json"
