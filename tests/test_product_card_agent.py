@@ -42,4 +42,4 @@ def test_product_card_can_export_png_when_qt_svg_is_available(tmp_path: Path):
     spec = ProductCardSpec(product_name="Товар", image_path=photo)
     output = render_product_card_png(spec, tmp_path / "card.png")
     assert output.exists()
-    assert output.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert output.read_bytes().startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10]))
