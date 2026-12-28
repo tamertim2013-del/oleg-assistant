@@ -640,7 +640,8 @@
     if (!description) return;
     const version = (prompt('Версия:', existing?.version || '1.0.0') || '').trim();
     if (!version) return;
-    const available = (state.available_plugin_tools || []).join(', ');
+    const choices = [...new Set([...(existing?.tools || []), ...(state.available_plugin_tools || [])])];
+    const available = choices.join(', ');
     const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ') || available) || '').trim();
     const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
     const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
