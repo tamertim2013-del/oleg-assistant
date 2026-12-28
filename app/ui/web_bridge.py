@@ -233,6 +233,10 @@ class OlegWebBridge(QObject):
     def installSkill(self, manifest_json: str) -> None:
         self.main_window.install_skill_from_ui(str(manifest_json or ""))
 
+    @Slot(str)
+    def runSkill(self, name: str) -> None:
+        self.main_window.run_skill_from_ui(str(name or ""))
+
     @Slot(str, str)
     def updateSkill(self, name: str, manifest_json: str) -> None:
         self.main_window.update_skill_from_ui(str(name or ""), str(manifest_json or ""))
