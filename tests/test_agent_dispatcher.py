@@ -497,3 +497,56 @@ def test_dispatcher_returns_interrupted_when_task_state_lookup_fails(tmp_path, m
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
     assert db.get_agent_task(task_id)["status"] == "running"
     assert tools.calls == []
+
+
+
+def test_cancel_without_future_is_serialized_against_concurrent_dispatch(tmp_path, monkeypatch):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path, blocking=True)
+    task_id = make_plan(orchestrator, "Отмена одновременно с постановкой в очередь")
+    db.save_agent_task_payload(task_id, "dispatcher_state", "queued")
+    dispatcher = orchestrator.dispatcher
+
+    original_get_task = db.get_agent_task
+    read_entered = threading.Event()
+    release_read = threading.Event()
+    first_read = {"pending": True}
+
+    def pause_cancel_state_read(current_task_id):
+        if current_task_id == task_id and first_read["pending"]:
+            first_read["pending"] = False
+            read_entered.set()
+            assert release_read.wait(3)
+        return original_get_task(current_task_id)
+
+    monkeypatch.setattr(db, "get_agent_task", pause_cancel_state_read)
+    cancel_result = {}
+    cancel_thread = threading.Thread(
+        target=lambda: cancel_result.update(dispatcher.cancel(task_id)),
+    )
+    cancel_thread.start()
+    assert read_entered.wait(2)
+
+    dispatch_attempting = threading.Event()
+    dispatch_result = {}
+
+    def run_dispatch():
+        dispatch_attempting.set()
+        dispatch_result["started"] = dispatcher.dispatch_once()
+
+    dispatch_thread = threading.Thread(target=run_dispatch)
+    dispatch_thread.start()
+    assert dispatch_attempting.wait(2)
+    threading.Event().wait(0.05)
+    release_read.set()
+
+    cancel_thread.join(2)
+    dispatch_thread.join(2)
+    tools.release.set()
+
+    assert not cancel_thread.is_alive()
+    assert not dispatch_thread.is_alive()
+    assert cancel_result["status"] == "cancelled"
+    assert dispatch_result["started"] == []
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    assert tools.calls == []
+    dispatcher.stop(timeout=1)
