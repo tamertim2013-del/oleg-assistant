@@ -57,7 +57,7 @@ Current implementation: format-selection model and Qt modal, plus dedicated Qt r
 6. Для JPEG/PNG предлагает путь сохранения и экспортирует файл. Для PNG можно включить прозрачный фон.
 7. Для Figma/PSD честно сообщает, что нативные экспортёры ещё не подключены; файл не создаётся и растровая подмена не выполняется.
 
-Анализ выполняется через локальный endpoint Ollama. UI не отправляет фотографию во внешний сервис. Если модель не поддерживает vision или недоступна, операция завершается сообщением об ошибке.
+Анализ выполняется через локальный endpoint Ollama. UI не отправляет фотографию во внешний сервис. Если модель не поддерживает vision или недоступна, операция завершается сообщением об ошибке. Для этого потока добавлен отдельный GitHub Actions workflow, который запускает набор Figma-тестов на Python 3.12 с Qt offscreen.
 
 ### EN
 A **“Product card design”** entry is now available in the workspace sidebar. Workflow:
@@ -69,4 +69,4 @@ A **“Product card design”** entry is now available in the workspace sidebar.
 6. For JPEG/PNG, the user chooses a save path and the file is exported. PNG supports a transparent background.
 7. For Figma/PSD, the UI clearly reports that native exporters are not connected; no file is created and no flattened raster substitute is produced.
 
-Analysis uses the local Ollama endpoint. The UI does not send the photo to an external service. If the selected model is unavailable or lacks vision support, the workflow stops with an error message.
+Analysis uses the local Ollama endpoint. The UI does not send the photo to an external service. If the selected model is unavailable or lacks vision support, the workflow stops with an error message. A dedicated GitHub Actions workflow runs the Figma test suite on Python 3.12 with Qt offscreen.
