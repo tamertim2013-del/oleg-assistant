@@ -1,3 +1,4 @@
+import app.skills.video_agent.render_checkpoint as checkpoint_module
 from __future__ import annotations
 
 import json
@@ -60,3 +61,16 @@ def test_checkpoint_rejects_invalid_quality_and_symlink_path(tmp_path):
     with pytest.raises(RenderCheckpointError):
         store.start("ultra")
     assert len(RENDER_STAGES) == 7
+
+
+def test_checkpoint_writer_cleans_temp_after_unexpected_error(tmp_path, monkeypatch):
+    store = RenderCheckpointStore(tmp_path)
+
+    def fail_dump(*args, **kwargs):
+        raise RuntimeError("simulated serialization failure")
+
+    monkeypatch.setattr(checkpoint_module.json, "dump", fail_dump)
+    with pytest.raises(RuntimeError, match="simulated serialization failure"):
+        store.start("draft")
+    assert not (tmp_path / "render_state.json").exists()
+    assert not list(tmp_path.glob("*.tmp"))
