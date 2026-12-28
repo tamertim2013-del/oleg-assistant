@@ -39,6 +39,8 @@ def render_product_card_raster(
         renderer = QSvgRenderer(str(svg_path))
         if not renderer.isValid():
             raise ValueError("Generated product-card SVG is invalid")
+
+        # Render before the temporary source image and SVG are removed.
         image = QImage(spec.width, spec.height, QImage.Format.Format_ARGB32)
         image.fill(0xFFFFFFFF)
         painter = QPainter(image)
