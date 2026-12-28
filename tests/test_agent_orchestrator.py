@@ -55,6 +55,9 @@ class FakeTaskEngine:
     def complete_agent_task(self, task_id):
         self.db.update_agent_task(task_id, "completed")
 
+    def cancel_agent_task(self, task_id):
+        self.db.update_agent_task(task_id, "cancelled")
+
     def set_waiting_resource(self, task_id):
         self.db.update_agent_task(task_id, "waiting_resource")
 
@@ -71,6 +74,38 @@ def make_orchestrator(tmp_path, tools=None):
     tasks = FakeTaskEngine(db, bus)
     registry = tools or FakeTools()
     return db, tasks, AgentOrchestrator(tasks, registry, bus), registry
+
+
+@pytest.mark.parametrize("failure_mode", ["exception", "result"])
+def test_cancellation_during_explicit_tool_failure_prevents_retry(tmp_path, failure_mode):
+    class CancellingFailureTools(FakeTools):
+        def __init__(self, cancel_event):
+            super().__init__()
+            self.cancel_event = cancel_event
+
+        def execute(self, name, arguments, *, correlation_id, call_index):
+            self.calls.append((name, arguments, correlation_id, call_index))
+            self.cancel_event.set()
+            if failure_mode == "exception":
+                raise ValueError("deterministic tool failure")
+            return {"success": False, "message": "deterministic tool failure"}
+
+    import threading
+    cancel_event = threading.Event()
+    tools = CancellingFailureTools(cancel_event)
+    db, _tasks, orchestrator, _registry = make_orchestrator(tmp_path, tools)
+    task_id = orchestrator.create_plan("План с отменой", "Отмена при явной ошибке", [
+        {"tool": "calculate", "arguments": {"expression": "1+1"}},
+    ])
+
+    result = orchestrator.execute_plan(task_id, cancel_event=cancel_event)
+
+    assert result["status"] == "cancelled"
+    assert result["failed_step"] == 1
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "failed"
+    assert len(tools.calls) == 1
 
 
 def test_create_inspect_and_execute_persistent_plan(tmp_path):
