@@ -5,6 +5,7 @@ on:
     paths:
       - "app/skills/video_agent/**"
       - "scripts/video_agent_render_smoke.py"
+      - "tests/test_video_agent_encoder.py"
       - "scripts/provision_video_bundle.ps1"
       - "runtime/video-canvas/**"
       - ".gitmodules"
@@ -21,6 +22,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install pytest for adapter contract tests
+        run: python -m pip install pytest
+      - name: Run encoder compatibility contract tests
+        run: python -m pytest -q tests/test_video_agent_encoder.py
       - name: Provision pinned local Node, LGPL FFmpeg and Canvas runtime
         shell: pwsh
         run: ./scripts/provision_video_bundle.ps1 -Target Repo
