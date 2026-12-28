@@ -456,3 +456,62 @@ def test_mobile_request_dedup_migrates_legacy_sqlite_schema(tmp_path):
     assert row["status"] == "completed"
     assert row["response"] == "Legacy response"
 
+
+
+def test_revocation_wins_if_request_has_not_crossed_admission_boundary(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from fastapi.testclient import TestClient
+
+    reached_request_lock = Event()
+    continue_request = Event()
+
+    class CountingRuntime(FakeRuntime):
+        def __init__(self):
+            self.calls = 0
+
+        def run(self, model, messages, conversation_id=None):
+            self.calls += 1
+            return "Не должен запускаться"
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    runtime = CountingRuntime()
+    gateway = MobileGateway(db, runtime, "test-model")
+    client = TestClient(gateway.create_app())
+    issued = gateway.issue_pairing_code()
+    token = client.post("/v1/pair", json={
+        "code": issued["code"], "device_name": "Phone"
+    }).json()["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    conversation = client.post(
+        "/v1/conversations", headers=headers, json={"title": "Admission race"}
+    ).json()
+    device_id = gateway._authenticate(headers["Authorization"])["id"]
+
+    original_request_lock = gateway._device_request_lock
+
+    def pause_after_initial_auth(device):
+        reached_request_lock.set()
+        assert continue_request.wait(timeout=5)
+        return original_request_lock(device)
+
+    monkeypatch.setattr(gateway, "_device_request_lock", pause_after_initial_auth)
+    payload = {
+        "conversation_id": conversation["id"],
+        "request_id": "revocation-before-admission-01",
+        "text": "Не должно попасть в обработку",
+    }
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(
+            client.post, "/v1/messages", headers=headers, json=payload
+        )
+        assert reached_request_lock.wait(timeout=5)
+        assert gateway.revoke_device(device_id) is True
+        continue_request.set()
+        response = pending.result(timeout=5)
+
+    assert response.status_code == 401
+    assert runtime.calls == 0
+    assert db.get_messages(conversation["id"]) == []
