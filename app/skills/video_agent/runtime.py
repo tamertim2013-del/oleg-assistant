@@ -167,7 +167,17 @@ class VideoAgentEngine:
         missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Video runtime is incomplete: " + ", ".join(missing))
-        return self.renderer.render_project(project_id, quality=quality, generate_voice=generate_voice)
+        result = self.renderer.render_project(project_id, quality=quality, generate_voice=generate_voice)
+        # A requested final render must never be reported as successful after a QA downgrade.
+        if quality == "final" and (
+            result.get("quality") != "final" or result.get("quality_check_passed") is not True
+        ):
+            raise VideoEngineError(
+                "Финальный рендер остановлен: визуальный QA не пройден; "
+                "черновик не считается готовым финальным видео. "
+                + str(result.get("quality_report") or result.get("message") or "")
+            )
+        return result
 
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         return self.renderer.inspect_project(project_id)
