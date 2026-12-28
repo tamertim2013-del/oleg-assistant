@@ -1,13 +1,16 @@
 name: Video Agent Windows Render Smoke
 
 on:
+  push:
+    branches:
+      - "feat/video-agent-real-render-mvp"
   pull_request:
     paths:
       - "app/skills/video_agent/**"
       - "scripts/video_agent_render_smoke.py"
-      - "tests/test_video_agent_encoder.py"
       - "scripts/provision_video_bundle.ps1"
       - "runtime/video-canvas/**"
+      - "tests/test_video_agent_encoder.py"
       - ".gitmodules"
       - ".github/workflows/video-agent-render-smoke.yml"
 
