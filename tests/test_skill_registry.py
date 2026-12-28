@@ -28,6 +28,17 @@ def manifest(name="sample", **overrides):
     return data
 
 
+def plugin(name="sample_plugin", **overrides):
+    data = {
+        "kind": "plugin", "name": name, "version": "1.0.0",
+        "description": "Sample declarative connector", "provider": "Sample Service",
+        "entrypoint": "declarative", "tools": ["sample_plugin_run"],
+        "permissions": ["network"], "enabled": True,
+    }
+    data.update(overrides)
+    return data
+
+
 def test_skill_registry_discovers_manifests_without_importing_entrypoints(tmp_path):
     root = tmp_path / "skills"
     folder = root / "sample"
@@ -50,14 +61,16 @@ def test_skill_registry_persists_enablement_and_maps_tool_access(tmp_path):
     assert registry.is_enabled("sample") is True
     registry.set_enabled("sample", False)
     assert registry.is_enabled("sample") is False
-    assert settings.values["skill_enabled:sample"] == "0"
+    assert settings.values["extension_enabled:sample"] == "0"
 
 
 def test_skill_registry_rejects_unknown_permissions_and_mismatched_names(tmp_path):
     root = tmp_path / "skills"
     folder = root / "sample"
     folder.mkdir(parents=True)
-    (folder / "manifest.json").write_text(json.dumps(manifest(permissions=["run_shell"])), encoding="utf-8")
+    (folder / "manifest.json").write_text(
+        json.dumps(manifest(permissions=["run_shell"])), encoding="utf-8"
+    )
     registry = SkillRegistry(root, Settings())
     assert registry.list_skills()["count"] == 0
     assert registry.list_skills()["discovery_errors"]
@@ -68,6 +81,115 @@ def test_skill_registry_rejects_duplicate_tool_ownership(tmp_path):
     for name in ("alpha", "beta"):
         folder = root / name
         folder.mkdir(parents=True)
-        (folder / "manifest.json").write_text(json.dumps(manifest(name, tools=["shared_tool"])), encoding="utf-8")
+        (folder / "manifest.json").write_text(
+            json.dumps(manifest(name, tools=["shared_tool"])), encoding="utf-8"
+        )
     registry = SkillRegistry(root, Settings())
     assert registry.list_skills()["count"] < 2
+
+
+def test_plugin_install_is_disabled_by_default_and_maps_existing_tool(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry.set_available_tools({"sample_plugin_run"})
+
+    result = registry.install_plugin(plugin())
+    assert result == {"success": True, "name": "sample_plugin", "enabled": False}
+    assert registry.skill_for_tool("sample_plugin_run") == "sample_plugin"
+    assert registry.is_enabled("sample_plugin") is False
+    assert registry.list_plugins()["count"] == 1
+    assert registry.list_plugins()["plugins"][0]["origin"] == "user"
+
+    registry.set_enabled("sample_plugin", True)
+    assert registry.is_enabled("sample_plugin") is True
+
+
+def test_plugin_install_rejects_tools_outside_core_allowlist(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
+    registry.set_available_tools({"known_tool"})
+    with pytest.raises(SkillRegistryError, match="незарегистрированные"):
+        registry.install_plugin(plugin(tools=["unknown_tool"]))
+    assert registry.list_plugins()["count"] == 0
+
+
+def test_plugin_install_rejects_duplicate_tool_owner(tmp_path):
+    skills = tmp_path / "skills"
+    builtin = skills / "sample"
+    builtin.mkdir(parents=True)
+    (builtin / "manifest.json").write_text(
+        json.dumps(manifest(tools=["shared_tool"])), encoding="utf-8"
+    )
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
+    with pytest.raises(SkillRegistryError, match="принадлежат"):
+        registry.install_plugin(plugin(tools=["shared_tool"]))
+    assert registry.list_plugins()["count"] == 0
+
+
+def test_plugin_install_rejects_invalid_permission_and_empty_tools(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
+    with pytest.raises(SkillRegistryError, match="permissions"):
+        registry.install_plugin(plugin(permissions=["shell"]))
+    with pytest.raises(SkillRegistryError, match="хотя бы одному"):
+        registry.install_plugin(plugin(tools=[]))
+
+
+def test_plugin_enablement_survives_registry_restart(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    first = SkillRegistry(skills, settings, plugins_dir=plugins)
+    first.install_plugin(plugin())
+    first.set_enabled("sample_plugin", True)
+
+    second = SkillRegistry(skills, settings, plugins_dir=plugins)
+    assert second.is_enabled("sample_plugin") is True
+    assert second.skill_for_tool("sample_plugin_run") == "sample_plugin"
+
+
+def test_plugin_uninstall_removes_only_user_manifest_and_mapping(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    registry = SkillRegistry(skills, Settings(), plugins_dir=plugins)
+    registry.install_plugin(plugin())
+    result = registry.uninstall_plugin("sample_plugin")
+
+    assert result == {"success": True, "name": "sample_plugin", "removed": True}
+    assert not (plugins / "sample_plugin").exists()
+    assert registry.skill_for_tool("sample_plugin_run") is None
+
+
+def test_builtin_plugin_cannot_be_uninstalled(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    builtin = plugins / "builtin_plugin"
+    builtin.mkdir(parents=True)
+    (builtin / "manifest.json").write_text(json.dumps(plugin("builtin_plugin")), encoding="utf-8")
+    registry = SkillRegistry(skills, Settings(), plugins_dir=plugins)
+
+    with pytest.raises(SkillRegistryError, match="Встроенный"):
+        registry.uninstall_plugin("builtin_plugin")
+
+
+def test_plugin_root_symlink_is_rejected(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    actual = tmp_path / "actual_plugins"
+    actual.mkdir()
+    link = tmp_path / "plugins"
+    try:
+        link.symlink_to(actual, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are unavailable on this platform")
+    registry = SkillRegistry(skills, Settings(), plugins_dir=link)
+    assert registry.list_plugins()["count"] == 0
+    assert any("символической ссылкой" in error for error in registry.list_extensions()["discovery_errors"])
