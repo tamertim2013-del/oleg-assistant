@@ -219,3 +219,68 @@ Tests were added for six distinct style configurations, orientation-aware safe a
 - Added catalogue and renderer-token tests.
 
 **Implementation boundary:** these procedural elements are a starter template, not a frame-by-frame copy of the reference and not a complete animated-character library. Independently animated diagram nodes, full interface mockups, storyboard-driven light/dark scene changes, narration-synchronized callouts and a real MP4 render still require implementation and verification. The supplied video is treated as a visual direction, not copied shot-for-shot.
+
+
+## Локальный Remotion render worker / Local Remotion render worker
+
+**RU — Исходный код добавлен, выполнение не подтверждено:**
+- Добавлен `app/agents/video/rendering.py`: локальный worker запускает Remotion CLI без shell-интерпретации, ограничивает время каждой команды и проверяет наличие непустых MP4-сегментов.
+- Длинный проект разбивается на пяти минутные части по точным диапазонам кадров; затем FFmpeg объединяет сегменты с повторным кодированием H.264/AAC и fast-start metadata.
+- Добавлена проверка, что итоговый файл и промежуточные артефакты остаются внутри каталога проекта.
+- Добавлен ffprobe metadata reader для длительности, размеров, кодека и наличия аудиодорожек.
+- Добавлены unit-тесты с подменённым process runner: успешный сегментный pipeline, отсутствие проекта, path traversal, ошибка команды и чтение метаданных.
+
+**Граница:** это первый исполняемый orchestration слой, но он не подтверждает, что конкретный сгенерированный TSX успешно компилируется в установленной версии Remotion. Необходимо установить зависимости проекта, выполнить настоящий рендер на Windows и проверить, как Remotion обрабатывает audio при разбиении на frame ranges. UI, render queue/resume, thumbnail generation, subtitle burn-in и автоматическая коррекция аудио ещё не готовы. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `app/agents/video/rendering.py`: a local worker invokes Remotion CLI without a shell, applies per-command timeouts and verifies non-empty MP4 segment artifacts.
+- Long projects are split into five-minute frame ranges; FFmpeg then joins segments with H.264/AAC re-encoding and fast-start metadata.
+- Output and intermediate artifacts are constrained to the project directory.
+- Added an ffprobe metadata reader for duration, dimensions, codec and audio-stream count.
+- Added mocked-runner unit tests for successful segmented orchestration, missing project files, path traversal, command failure and metadata parsing.
+
+**Boundary:** this is the first executable orchestration layer, not proof that generated TSX compiles against the installed Remotion version. A real Windows dependency install/render is still required, including validation of audio behavior across frame-range segments. UI, resumable render queue, thumbnails, subtitle burn-in and automatic audio correction remain outstanding. Tests are authored, not executed.
+
+
+## Durable local render queue / Персистентная локальная очередь рендера
+
+**RU — Код добавлен, выполнение не подтверждено:**
+- Добавлен `RenderJobStore`: локальная JSON-очередь с атомарной записью состояния и восстановлением после перезапуска приложения.
+- Состояния: queued → running → completed/failed; повторный запуск доступен только для failed.
+- `claim_next()` забирает старейшую ожидающую задачу; число попыток сохраняется.
+- `recover_interrupted()` возвращает зависшие running-задачи в очередь после аварийного завершения/выключения ПК.
+- Валидация ID, параметров и запрет вывода за пределами каталога проекта.
+- Добавлены тесты на сохранение, порядок очереди, повтор после ошибки, восстановление и path traversal.
+
+**Граница:** очередь пока single-process; блокировка защищает потоки внутри одного процесса. Вызов рендера должен быть подключён отдельным worker-циклом; автозапуск, UI, прогресс сегментов и Windows acceptance ещё впереди. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `RenderJobStore`: a local JSON queue with atomic state persistence and restart recovery.
+- States: queued → running → completed/failed; only failed jobs can be retried.
+- `claim_next()` claims the oldest pending job and persists attempt counts.
+- `recover_interrupted()` requeues jobs left running after an application crash or PC shutdown.
+- Validates IDs and render settings and prevents output paths outside the project directory.
+- Added tests for persistence, ordering, retry, interrupted-job recovery and path traversal.
+
+**Boundary:** this is a single-process queue; locking is process-local. A worker loop still needs to connect the queue to the renderer. Startup integration, UI, per-segment progress and Windows acceptance remain outstanding. Tests are authored, not executed.
+
+
+## Queue-to-render worker / Связка очереди с видеорендером
+
+**RU — Код добавлен, выполнение не подтверждено:**
+- Добавлен `run_next_render_job()`: worker забирает одну задачу из очереди, запускает Remotion/FFmpeg pipeline, затем проверяет MP4 через ffprobe.
+- Задача получает статус completed только после проверки размеров кадра и длительности с допустимым отклонением.
+- Любая ошибка сохраняется в failed с диагностическим сообщением; повторный запуск выполняется явно через retry.
+- Пустая очередь не запускает процессы и возвращает отсутствие задачи.
+- Добавлены тесты успешного завершения, несовпадения разрешения, ошибки рендера и пустой очереди.
+
+**Граница:** worker вызывается явно и обрабатывает одну задачу за вызов; фоновый цикл, планировщик запуска при старте Windows, прогресс в UI и проверка визуального качества ещё не реализованы. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `run_next_render_job()`: claims one queued job, runs the Remotion/FFmpeg pipeline and probes the MP4 with ffprobe.
+- A job becomes completed only after frame dimensions and duration pass validation within a configurable tolerance.
+- Failures are persisted as failed with diagnostics; retry remains an explicit operation.
+- An empty queue does not launch processes.
+- Added tests for successful completion, wrong dimensions, render exceptions and empty queues.
+
+**Boundary:** the worker is explicitly invoked and handles one job per call; background polling, Windows startup scheduling, UI progress and visual-quality inspection remain unimplemented. Tests are authored, not executed.
