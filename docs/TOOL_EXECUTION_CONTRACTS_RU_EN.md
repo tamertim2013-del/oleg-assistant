@@ -176,25 +176,27 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 
 ## 11. C2a security-gate baseline / Базовые тесты защитных шлюзов
 
-**RU.** Перед извлечением Core Execution Gateway добавлены регрессионные проверки текущего поведения ToolRegistry.execute():
+**RU.** Перед извлечением Core Execution Gateway добавлены регрессионные проверки текущего поведения `ToolRegistry.execute()`:
 - отключённый Skill блокирует вызов до доменной диспетчеризации;
 - отсутствие явной политики остаётся default-deny;
 - ожидающее подтверждение опасное действие не вызывает адаптер;
-- одноразовое подтверждение допускает ровно один фактический вызов, а повторный вызов снова требует подтверждения.
+- одноразовое подтверждение допускает ровно один фактический вызов; повтор с той же идентичностью снова требует подтверждения, поскольку authorization выполняется до cache lookup;
+- исключение dispatch не создаёт запись в completed-call cache;
+- замена `ToolRegistry.security` после создания ToolRegistry влияет на фактическую авторизацию;
+- замена `ToolRegistry.event_bus` после создания ToolRegistry влияет на публикацию события approval.
+Существующий тест отключённого Skill также проверяет, что используется актуальная ссылка `skill_registry`, а не снимок из конструктора.
 
-**EN.** Before extracting the Core Execution Gateway, regression tests now characterize the current ToolRegistry.execute() behavior:
+**EN.** Before extracting the Core Execution Gateway, regression tests characterize the current `ToolRegistry.execute()` behavior:
 - a disabled Skill blocks execution before domain dispatch;
 - a missing explicit policy remains default-deny;
 - a dangerous call awaiting approval never invokes its adapter;
-- a one-time approval permits exactly one actual dispatch; repeating the identical call identity (correlation ID, tool name, arguments and call index) still requires fresh approval because authorization precedes the completed-call cache lookup.
+- a one-time approval permits exactly one dispatch; repeating the same call identity requires fresh approval because authorization precedes cache lookup;
+- a dispatch exception does not populate the completed-call cache;
+- replacing `ToolRegistry.security` after construction changes the authorization dependency used by execution;
+- replacing `ToolRegistry.event_bus` after construction changes where approval events are published.
+The existing disabled-Skill test also verifies that the live `skill_registry` reference is observed rather than a constructor-time snapshot.
 
-An additional regression test verifies that a dispatch exception does not populate the completed-call cache: retrying the same call identity must execute the operation again. This preserves the current exception/cache boundary. Two further tests replace `ToolRegistry.security` and `ToolRegistry.event_bus` after construction and verify that authorization and approval-event publication use the live references rather than constructor-time snapshots. The disabled-Skill test already verifies live `skill_registry` replacement. These tests protect the dependency seam required by the future gateway extraction.
-
-**RU — актуальные зависимости.** Дополнительный тест подтверждает, что исключение dispatch не создаёт запись в completed-call cache: повтор с той же идентичностью вызова должен снова выполнить операцию. Ещё два теста заменяют `ToolRegistry.security` и `ToolRegistry.event_bus` уже после создания ToolRegistry и проверяют, что авторизация и публикация события approval используют актуальные ссылки, а не снимки зависимостей из конструктора. Существующий тест отключённого Skill аналогично проверяет актуальную ссылку `skill_registry`. Это защищает точку внедрения зависимостей перед будущим извлечением Core Gateway.
-
-**EN — live dependencies.** Two further tests replace `ToolRegistry.security` and `ToolRegistry.event_bus` after construction and verify that authorization and approval-event publication use the live references rather than constructor-time snapshots. The disabled-Skill test already verifies live `skill_registry` replacement. These tests protect the dependency seam required by the future gateway extraction.
-
-These tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
+These tests protect the dependency seam required by the future gateway extraction. They are authored but not executed. This is a security-baseline step, not the gateway extraction itself; runtime implementation and public API remain unchanged.
 
 ## 12. C2 extraction seam / Точка извлечения C2
 
