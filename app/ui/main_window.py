@@ -1578,6 +1578,44 @@ class MainWindow(QMainWindow):
         self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
         self._refresh_workspace_data()
 
+    def install_skill_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = json.loads(manifest_json)
+            result = self.tool_registry.skill_registry.install_skill(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = json.loads(manifest_json)
+            result = self.tool_registry.skill_registry.update_skill(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_skill_from_ui(self, name: str) -> None:
+        try:
+            result = self.tool_registry.skill_registry.uninstall_skill(name)
+            if not result.get("removed"):
+                raise ValueError("Skill остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Skill удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить skill", str(exc))
+        self._refresh_workspace_data()
+
     def install_plugin_from_ui(self, manifest_json: str) -> None:
         try:
             if len(manifest_json) > 32_000:
