@@ -549,7 +549,7 @@ export default k => {
             available = ""
         for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
             if any(
-                re.search(r"^\\s*[A-Z.]{6}\\s+" + re.escape(encoder) + r"(?:\\s|$)", line)
+                re.search(r"^\s*[A-Z.]{6}\s+" + re.escape(encoder) + r"(?:\s|$)", line)
                 for line in available.splitlines()
             ):
                 self._video_encoder_cache = encoder

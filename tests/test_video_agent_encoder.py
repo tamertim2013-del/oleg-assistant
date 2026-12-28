@@ -82,6 +82,7 @@ def test_video_runtime_accepts_only_the_encoder_adapter_contract(tmp_path: Path,
     assert status["checks"]["ffprobe_runtime"] is True
     assert status["checks"]["canvas_runtime"] is True
     assert status["video_encoder"] == "h264_mf"
+    assert engine._video_encoder() == "h264_mf"
 
 
 def test_video_runtime_does_not_claim_encoder_when_ffmpeg_probe_fails(tmp_path: Path, monkeypatch):
