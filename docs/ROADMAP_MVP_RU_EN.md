@@ -702,3 +702,18 @@ The delivery strategy is now organized around short vertical slices and one Core
 - Prerequisite existence, cancelled-prerequisite rejection, and cycle detection are checked inside the same transaction. Cycle detection uses a recursive CTE over the persisted graph.
 - After an edge is inserted, task status is recalculated against the full dependency set: `waiting_dependency` when prerequisites remain incomplete, or `scheduled` when all are complete.
 - Added tests for rejecting late DAG mutation and transactional cycle detection. Tests are authored, not executed.
+
+
+### Atomic failure and retry transition / Атомарная фиксация ошибки и повтора
+
+**RU**
+- Ошибка выполняющейся задачи и увеличение retry counter теперь записываются только условным UPDATE по status='running' внутри BEGIN IMMEDIATE.
+- Устаревший worker больше не может перезаписать cancelled или completed на failed/scheduled, если отмена или завершение уже победили в гонке.
+- Повторная попытка сохраняет next_retry_at; терминальная ошибка очищает его.
+- Добавлена регрессионная проверка атомарного отказа при смене состояния. Тест написан, но не запускался.
+
+**EN**
+- Failure/retry state and retry-counter increment are now persisted only through a conditional UPDATE WHERE status='running' inside BEGIN IMMEDIATE.
+- A stale worker can no longer overwrite cancelled or completed with failed/scheduled after cancellation or completion wins a race.
+- Retry transitions preserve next_retry_at; terminal failure clears it.
+- Added regression coverage for refusing a stale failure transition. Test authored, not executed.
