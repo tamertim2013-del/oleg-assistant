@@ -684,7 +684,7 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(
             self,
             "Не удалось проанализировать фотографию",
-            f"Проверь Ollama, название vision-модели и файл изображения.\\n\\n{error}",
+            f"Проверь Ollama, название vision-модели и файл изображения.\n\n{error}",
         )
 
     def _continue_figma_export_after_analysis(self, analysis, spec) -> None:
@@ -709,8 +709,8 @@ class MainWindow(QMainWindow):
             preview_widget.setMinimumSize(440, 520)
             preview_layout.addWidget(preview_widget, 1)
             summary = QLabel(
-                f"Распознано: {analysis.product_label}\\n"
-                f"Описание: {analysis.visual_summary}\\n"
+                f"Распознано: {analysis.product_label}\n"
+                f"Описание: {analysis.visual_summary}\n"
                 f"Уверенность модели: {analysis.confidence:.0%}"
             )
             summary.setWordWrap(True)
@@ -736,7 +736,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Экспорт пока не подключён",
-                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\\n"
+                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\n"
                 "Файл не создан; макет не будет незаметно сведён в PNG/JPEG.",
             )
             return
