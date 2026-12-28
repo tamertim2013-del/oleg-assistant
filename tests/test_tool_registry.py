@@ -586,3 +586,18 @@ def test_google_workspace_status_does_not_start_oauth_flow(tmp_path, monkeypatch
     monkeypatch.setattr(tools.google_workspace_auth, "status", lambda: {"connected": False})
     result = tools.execute("google_workspace_status", {}, correlation_id="workspace-status", call_index=1)
     assert result == {"connected": False}
+
+
+def test_photoshop_tools_are_registered_with_explicit_approval_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "photoshop_engine_status", "photoshop_create_document",
+        "photoshop_add_text_layer", "photoshop_save_document",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    for name in expected - {"photoshop_engine_status"}:
+        assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
