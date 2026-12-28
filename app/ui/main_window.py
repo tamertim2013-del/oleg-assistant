@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import asdict
 import json
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -255,6 +256,28 @@ class VideoAgentWorker(QThread):
         try:
             if self.action == "status":
                 result = self.engine.status()
+            elif self.action == "plan":
+                from app.agents.video.ollama_planner import OllamaScenarioPlanner
+                from app.agents.video.planning import create_topic_scenario_plan
+                planner = OllamaScenarioPlanner(
+                    self.payload["model"],
+                    context_tokens=self.payload.get("context_tokens", 8192),
+                    output_tokens=self.payload.get("output_tokens", 4096),
+                )
+                plan = create_topic_scenario_plan(self.payload["topic"], planner)
+                result = {
+                    "analysis": asdict(plan.analysis),
+                    "options": [asdict(option) for option in plan.options],
+                }
+            elif self.action == "create_scenario":
+                result = self.engine.create_project_from_scenario(
+                    self.payload.get("title", ""),
+                    self.payload["scenario"],
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    resolution=self.payload.get("resolution", "1080p"),
+                    fps=self.payload.get("fps", 30),
+                    quality_preset=self.payload.get("quality", "high"),
+                )
             elif self.action == "create":
                 result = self.engine.create_project(
                     self.payload["title"],
@@ -962,6 +985,46 @@ class MainWindow(QMainWindow):
             return
         self._start_video_agent_worker("create", payload)
 
+    def generate_video_scenarios_from_ui(self, topic: str) -> None:
+        value = str(topic or "").strip()
+        if not value or len(value) > 2000:
+            self.web_bridge.toastRequested.emit("Укажи тему ролика", "Тема должна содержать от 1 до 2000 символов.")
+            return
+        model = str(self.model_name or "").strip()
+        if not model:
+            self.web_bridge.toastRequested.emit("Модель Ollama не выбрана", "Сначала подключи локальную языковую модель.")
+            return
+        self.video_agent_state = {"status": "plan", "message": "Анализирую тему и создаю три сценария с раскадровками."}
+        self._start_video_agent_worker("plan", {
+            "topic": value,
+            "model": model,
+            "context_tokens": 8192,
+            "output_tokens": 4096,
+        })
+
+    def create_video_project_from_scenario(
+        self, title: str, aspect_ratio: str, resolution: str,
+        fps: str, quality: str, scenario_json: str,
+    ) -> None:
+        try:
+            scenario = json.loads(str(scenario_json or ""))
+            if not isinstance(scenario, dict):
+                raise ValueError("Выбранный сценарий имеет неверный формат.")
+            payload = {
+                "title": str(title or "").strip() or str(scenario.get("title") or "").strip(),
+                "aspect_ratio": str(aspect_ratio or "9:16"),
+                "resolution": str(resolution or "1080p"),
+                "fps": int(fps),
+                "quality": str(quality or "high"),
+                "scenario": scenario,
+            }
+            if not payload["title"]:
+                raise ValueError("У сценария отсутствует название.")
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось подготовить сценарий", str(exc))
+            return
+        self._start_video_agent_worker("create_scenario", payload)
+
     def render_video_project_from_ui(self, quality: str) -> None:
         if not self.video_agent_project_id:
             self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
@@ -991,15 +1054,22 @@ class MainWindow(QMainWindow):
             result = {"success": False, "message": "Video Agent вернул некорректный ответ."}
         if result.get("project_id"):
             self.video_agent_project_id = str(result["project_id"])
-        if result.get("checks") is not None:
+        if self.video_agent_state.get("status") == "plan":
+            self.video_agent_state = {
+                "status": "scenarios_ready",
+                "message": "Готовы три сценария. Выбери один, чтобы создать проект.",
+                "analysis": result.get("analysis", {}),
+                "scenario_options": result.get("options", []),
+            }
+        elif result.get("checks") is not None:
             self.video_agent_runtime = result
             self.video_agent_state = {
                 "status": "ready" if result.get("ready_for_silent_video") else "blocked",
                 "message": result.get("message") or "Проверка локального видеоконтура завершена.",
                 "runtime": result,
             }
-        elif self.video_agent_state.get("status") == "create":
-            self.video_agent_state = {"status": "project_created", "message": "Проект создан.", "result": result}
+        elif self.video_agent_state.get("status") in {"create", "create_scenario"}:
+            self.video_agent_state = {"status": "project_created", "message": "Проект создан из выбранной раскадровки." if result.get("scene_count") else "Проект создан.", "result": result}
         else:
             inspected = None
             if self.video_agent_project_id:
