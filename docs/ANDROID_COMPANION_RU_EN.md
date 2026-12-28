@@ -47,7 +47,7 @@ POST /v1/messages accepts a conversation ID, a unique request ID and text up to 
 
 **Implemented in source:** backend gateway, TLS identity generation, LAN binding, one-time pairing, device token lifecycle, conversation/chat endpoints, request idempotency, desktop start/stop/pairing panel, paired-device inventory/revocation, Android Compose chat UI, TLS pinning and encrypted token storage.
 
-**Implemented in source but not verified on-device:** basic speech input via Android's system recognition activity and optional reply playback via Android TextToSpeech. This is not a streamed audio channel and depends on speech/TTS services available on the phone. **Not implemented or not verified:** QR scanner, streamed audio, push notifications, offline queue, file synchronization, multi-network interface selection, backend pytest, Android Gradle build, Windows firewall/TLS acceptance and real device pairing.
+**Implemented in source but not verified on-device:** basic speech input via Android's system recognition activity and optional reply playback via Android TextToSpeech. This is not a streamed audio channel and depends on speech/TTS services available on the phone. Speech input is delegated to the Android-configured recognition service; its processing and privacy policy are determined by that provider. The Oleg gateway does not receive or store raw audio. **Not implemented or not verified:** QR scanner, streamed audio, push notifications, offline queue, file synchronization, multi-network interface selection, backend pytest, Android Gradle build, Windows firewall/TLS acceptance and real device pairing.
 
 ## EN — architecture
 
@@ -57,4 +57,4 @@ Pairing uses a single-use 8-digit code (5-minute TTL, five failed attempts per s
 
 The API supports pairing, device listing/revocation, conversations, history and chat. Message request IDs are bound to payload hashes for safe retries. The Android client retains the same request and conversation IDs after an uncertain network result, and only creates a new identity when the message text is edited or the prior send succeeds. Sensitive actions remain subject to desktop approval.
 
-QR, streamed audio, push, offline queue, file sync, backend tests, Android build and real-device acceptance remain outstanding. Basic system speech input and optional Android TTS are present in source but still need device acceptance.
+QR, streamed audio, push, offline queue, file sync, backend tests, Android build and real-device acceptance remain outstanding. Basic system speech input and optional Android TTS are present in source but still need device acceptance. Speech recognition is handled by the phone's configured service; raw audio is not sent to or stored by the Oleg gateway.
