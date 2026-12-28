@@ -48,3 +48,20 @@ def test_planner_rejects_duplicate_creative_directions():
 def test_topic_only_planning_rejects_blank_theme():
     with pytest.raises(ValueError, match="topic"):
         create_topic_scenario_plan("  ", object())
+
+
+def test_topic_planner_returns_exactly_three_choices_when_provider_returns_more():
+    class FakePlanner:
+        def analyze_topic(self, theme):
+            return TopicAnalysis(theme, "Explain", "General", "Main idea", "Clear", "Motion design", 60)
+
+        def generate_scenarios(self, analysis):
+            return (
+                make_option("Documentary", "documentary"),
+                make_option("Cinematic", "cinematic"),
+                make_option("Explainer", "motion graphics"),
+                make_option("Experimental", "experimental collage"),
+            )
+
+    plan = create_topic_scenario_plan("A new topic", FakePlanner())
+    assert len(plan.options) == 3
