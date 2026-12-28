@@ -785,11 +785,16 @@ export default k => {
             checkpoint.mark("audio_mix", "failed", error="Final MP4 is missing or smaller than 2 KB.")
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
         checkpoint.mark("audio_mix", "completed", audio_requested=has_narration or bool(score.get("cues")))
+        checkpoint.mark("output_probe", "running")
         poster = project / "poster.jpg"
         poster_result = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
         ], timeout=60)
+        if poster_result["returncode"] != 0 or not poster.is_file() or poster.stat().st_size < 128:
+            detail = poster_result.get("output", "")[-2000:]
+            checkpoint.mark("output_probe", "failed", error="Poster extraction failed: " + detail)
+            raise VideoEngineError("Не удалось создать корректный постер готового MP4.")
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
             "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate", "-of", "json", str(video_path),
@@ -797,21 +802,34 @@ export default k => {
         metadata: dict[str, Any] = {}
         if probe["returncode"] == 0:
             try:
-                metadata = json.loads(probe["output"])
-            except json.JSONDecodeError:
+                parsed = json.loads(probe["output"])
+                metadata = parsed if isinstance(parsed, dict) else {}
+            except (json.JSONDecodeError, TypeError):
                 metadata = {}
         if probe["returncode"] != 0 or not metadata:
             checkpoint.mark("output_probe", "failed", error=probe["output"][-2000:])
             raise VideoEngineError("Не удалось подтвердить метаданные готового MP4 через ffprobe.")
         streams = metadata.get("streams", [])
-        video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
-        audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
-        actual_duration = float(fmt.get("duration") or 0)
-        if not video_stream or not actual_duration > 0:
-            checkpoint.mark("output_probe", "failed", error="ffprobe did not report a video stream and positive duration.")
-            raise VideoEngineError("ffprobe не подтвердил видеопоток или длительность MP4.")
-        if abs(actual_duration - expected_duration) > max(0.1, 1.0 / int(score.get("fps", 30)) + 0.02):
+        if not isinstance(streams, list) or not isinstance(fmt, dict):
+            checkpoint.mark("output_probe", "failed", error="ffprobe returned invalid streams/format structures.")
+            raise VideoEngineError("ffprobe вернул некорректную структуру метаданных MP4.")
+        video_stream = next((s for s in streams if isinstance(s, dict) and s.get("codec_type") == "video"), {})
+        audio_stream = next((s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"), {})
+        try:
+            actual_duration = float(fmt.get("duration") or 0)
+        except (TypeError, ValueError, OverflowError):
+            actual_duration = 0.0
+        if not video_stream or not math.isfinite(actual_duration) or actual_duration <= 0:
+            checkpoint.mark("output_probe", "failed", error="ffprobe did not report a video stream and finite positive duration.")
+            raise VideoEngineError("ffprobe не подтвердил видеопоток или конечную положительную длительность MP4.")
+        try:
+            fps = int(score.get("fps", 30))
+        except (TypeError, ValueError, OverflowError):
+            fps = 30
+        if fps <= 0:
+            fps = 30
+        if abs(actual_duration - expected_duration) > max(0.1, 1.0 / fps + 0.02):
             checkpoint.mark("output_probe", "failed", error=f"Output duration {actual_duration:.3f}s does not match project timeline {expected_duration:.3f}s.")
             raise VideoEngineError("Длительность итогового MP4 не совпадает с таймлайном проекта.")
         checkpoint.mark("output_probe", "completed", duration_seconds=actual_duration,
