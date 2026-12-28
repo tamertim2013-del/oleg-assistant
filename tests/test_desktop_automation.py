@@ -212,13 +212,56 @@ def test_ui_automation_rejects_ambiguous_window_and_stale_control_id(tmp_path):
         automation.set_control_text("Другое", fresh["controls"][0]["control_id"], "x")
 
 
-def test_browser_url_validator_allows_http_and_blocks_other_schemes():
+def test_browser_url_validator_allows_public_hosts_and_localhost_but_blocks_private_network(monkeypatch):
+    import socket
+
+    def fake_getaddrinfo(host, port, type=0):
+        if host == "example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        if host == "mixed.example":
+            return [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", port)),
+            ]
+        raise OSError("DNS lookup failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
     assert BrowserSession._validate_http_url("https://example.com/path") == "https://example.com/path"
     assert BrowserSession._validate_http_url("http://localhost:8000") == "http://localhost:8000"
-    for url in ("javascript:alert(1)", "file:///C:/secret.txt", "data:text/html,x",
+    assert BrowserSession._validate_http_url("http://127.0.0.1:8000") == "http://127.0.0.1:8000"
+    assert BrowserSession._validate_http_url("http://dev.localhost:8000") == "http://dev.localhost:8000"
+    for url in ("http://192.168.1.1", "http://10.0.0.8", "http://[::1]:8000",
+                "https://mixed.example", "https://unresolved.example",
+                "javascript:alert(1)", "file:///C:/secret.txt", "data:text/html,x",
                 "https://user:pass@example.com", "ftp://example.com"):
         with pytest.raises(DesktopAutomationError):
             BrowserSession._validate_http_url(url)
+
+
+def test_browser_route_guard_blocks_private_redirects_and_allows_public_requests():
+    class Request:
+        def __init__(self, url):
+            self.url = url
+
+    class Route:
+        def __init__(self, url):
+            self.request = Request(url)
+            self.aborted = False
+            self.continued = False
+
+        def abort(self, reason):
+            self.aborted = reason
+
+        def continue_(self):
+            self.continued = True
+
+    blocked = Route("http://169.254.169.254/latest/meta-data/")
+    BrowserSession._guard_route(blocked)
+    assert blocked.aborted == "blockedbyclient"
+
+    allowed = Route("http://localhost:8000/health")
+    BrowserSession._guard_route(allowed)
+    assert allowed.continued is True
 
 
 def test_browser_page_text_is_bounded_and_reports_title_url():
