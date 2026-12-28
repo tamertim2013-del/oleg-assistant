@@ -5,7 +5,7 @@ import pytest
 
 from app.core.security import SecurityManager
 from app.skills.video_agent.engine import (
-    VideoEngine, VideoEngineError, _clear_stale_subtitle_artifact, _validate_narration_artifacts, _validate_subtitle_artifact, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
+    VideoEngine, VideoEngineError, _clear_stale_subtitle_artifact, _validate_narration_artifacts, _validate_subtitle_artifact, _validate_final_audio_stream, _score_captions_enabled, _score_dimensions, _score_has_sound_cues,
 )
 from app.skills.video_agent.voice_pipeline import _norm
 
@@ -480,3 +480,23 @@ def test_subtitle_validation_rejects_timestamp_outside_project_duration(tmp_path
     metadata = {"words": [{"w": "Привет"}]}
     with pytest.raises(VideoEngineError, match="выходит за границы"):
         _validate_subtitle_artifact(srt, metadata, 2.0)
+
+
+def test_final_audio_stream_requires_valid_codec_parameters_and_timeline_coverage():
+    stream = {"codec_name": "aac", "duration": "5.0", "sample_rate": "48000", "channels": 2}
+    assert _validate_final_audio_stream(stream, 5.0, minimum_duration=4.8) == 5.0
+
+
+@pytest.mark.parametrize(
+    "stream",
+    [
+        {"codec_name": "aac", "duration": "0", "sample_rate": "48000", "channels": 2},
+        {"codec_name": "aac", "duration": "6.0", "sample_rate": "48000", "channels": 2},
+        {"codec_name": "aac", "duration": "4.0", "sample_rate": "48000", "channels": 2},
+        {"codec_name": "", "duration": "5.0", "sample_rate": "48000", "channels": 2},
+        {"codec_name": "aac", "duration": "5.0", "sample_rate": "0", "channels": 2},
+    ],
+)
+def test_final_audio_stream_rejects_invalid_or_truncated_audio(stream):
+    with pytest.raises(VideoEngineError, match="Аудиодорожка MP4"):
+        _validate_final_audio_stream(stream, 5.0, minimum_duration=4.8)
