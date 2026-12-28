@@ -98,7 +98,7 @@ class OllamaScenarioPlanner:
                 "scenes": [{
                     "title": "string", "visual_description": "string",
                     "narration": "string", "duration_seconds": 5,
-                    "caption": "string", "composition": "string",
+                    "on_screen_text": "string", "composition": "string",
                     "action": "string", "camera": "string", "shot_type": "string",
                     "lighting": "string", "color_palette": ["#112233"],
                     "sound_effects": ["string"], "music_cue": "string",
