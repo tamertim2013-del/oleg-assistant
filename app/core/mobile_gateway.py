@@ -386,8 +386,10 @@ class MobileGateway:
         try:
             probe.connect(("192.0.2.1", 9))
             address = probe.getsockname()[0]
-            if address and not address.startswith("127."):
-                addresses.add(address)
+            if address:
+                parsed = ipaddress.ip_address(address)
+                if parsed.version == 4 and parsed.is_private and not parsed.is_loopback and not parsed.is_link_local:
+                    addresses.add(address)
         except OSError:
             pass
         finally:
