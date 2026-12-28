@@ -70,6 +70,17 @@ def _concat_quote(path: Path) -> str:
     return f"file '{value}'"
 
 
+def _resolve_ffmpeg_command(command: str) -> str:
+    """Use a system FFmpeg or the optional bundled imageio-ffmpeg binary."""
+    if Path(command).is_file() or shutil.which(command):
+        return command
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        return command
+
+
 def render_remotion_project(
     project_dir: Path,
     output_path: Path,
@@ -80,7 +91,10 @@ def render_remotion_project(
     height: int,
     segment_seconds: int = 300,
     remotion_command: str = "npx",
+    npm_command: str = "npm",
     ffmpeg_command: str = "ffmpeg",
+    install_dependencies: bool = True,
+    ensure_browser: bool = True,
     timeout_seconds: int = 60 * 60,
     runner: CommandRunner = subprocess.run,
 ) -> RenderResult:
@@ -117,12 +131,35 @@ def render_remotion_project(
     work_root.mkdir(parents=True)
     segment_paths: list[Path] = []
 
+    # Generated projects are portable: install their declared dependencies on first render.
+    # npm writes a lockfile beside package.json so subsequent builds are reproducible.
+    remotion_bins = root / "node_modules" / ".bin"
+    remotion_installed = any(
+        (remotion_bins / name).is_file()
+        for name in ("remotion", "remotion.cmd")
+    )
+    if install_dependencies and not remotion_installed:
+        _run(
+            [npm_command, "install", "--no-audit", "--no-fund"],
+            cwd=root,
+            timeout_seconds=timeout_seconds,
+            runner=runner,
+        )
+    if ensure_browser:
+        _run(
+            [remotion_command, "--no-install", "remotion", "browser", "ensure"],
+            cwd=root,
+            timeout_seconds=timeout_seconds,
+            runner=runner,
+        )
+
     for segment in segments:
         first_frame = round(segment.start_seconds * fps)
         last_frame = min(duration_frames - 1, round(segment.end_seconds * fps) - 1)
         segment_path = work_root / f"segment_{segment.index:04d}.mp4"
         command = [
             remotion_command,
+            "--no-install",
             "remotion",
             "render",
             "index.ts",
@@ -140,7 +177,7 @@ def render_remotion_project(
     concat_file = work_root / "segments.txt"
     concat_file.write_text("\n".join(_concat_quote(path) for path in segment_paths) + "\n", encoding="utf-8")
     ffmpeg = [
-        ffmpeg_command,
+        _resolve_ffmpeg_command(ffmpeg_command),
         "-hide_banner",
         "-y",
         "-f",
@@ -185,6 +222,42 @@ class VideoProbe:
     audio_streams: int
 
 
+def _probe_with_pyav(path: Path) -> VideoProbe:
+    """Fallback metadata reader for environments without a standalone ffprobe binary."""
+    try:
+        import av
+    except ImportError as exc:
+        raise RenderCommandError(
+            "ffprobe is unavailable; install the 'video_render' extra for the local PyAV fallback"
+        ) from exc
+    try:
+        with av.open(str(path)) as container:
+            video_stream = next(stream for stream in container.streams if stream.type == "video")
+            duration = (
+                float(container.duration) / float(av.time_base)
+                if container.duration is not None
+                else 0.0
+            )
+            if duration <= 0:
+                durations = [
+                    float(stream.duration * stream.time_base)
+                    for stream in container.streams
+                    if stream.duration is not None and stream.time_base is not None
+                ]
+                duration = max(durations, default=0.0)
+            if duration <= 0:
+                raise ValueError("video duration is unavailable")
+            return VideoProbe(
+                duration_seconds=duration,
+                width=int(video_stream.codec_context.width),
+                height=int(video_stream.codec_context.height),
+                video_codec=str(video_stream.codec_context.name or ""),
+                audio_streams=sum(stream.type == "audio" for stream in container.streams),
+            )
+    except Exception as exc:
+        raise RenderCommandError(f"PyAV could not inspect rendered video: {exc}") from exc
+
+
 def probe_video_file(
     video_path: Path,
     *,
@@ -196,6 +269,8 @@ def probe_video_file(
     path = Path(video_path)
     if not path.is_file() or path.stat().st_size <= 0:
         raise FileNotFoundError(f"video output is missing or empty: {path}")
+    if ffprobe_command == "ffprobe" and shutil.which(ffprobe_command) is None:
+        return _probe_with_pyav(path)
     command = [
         ffprobe_command,
         "-v",

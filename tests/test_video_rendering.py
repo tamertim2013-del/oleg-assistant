@@ -25,8 +25,8 @@ def test_render_pipeline_renders_chunks_and_muxes_final_file(tmp_path: Path):
 
     def runner(command, **kwargs):
         calls.append(command)
-        if command[0] == "npx":
-            Path(command[5]).write_bytes(b"segment")
+        if command[0] == "npx" and "render" in command:
+            Path(command[6]).write_bytes(b"segment")
         elif command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"final-mp4")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
@@ -38,7 +38,9 @@ def test_render_pipeline_renders_chunks_and_muxes_final_file(tmp_path: Path):
     assert result.output_path == root / "final.mp4"
     assert len(result.segment_paths) == 3
     assert result.output_path.read_bytes() == b"final-mp4"
-    assert sum(command[0] == "npx" for command in calls) == 3
+    assert sum(command[0] == "npx" and "render" in command for command in calls) == 3
+    assert calls[0][:2] == ["npm", "install"]
+    assert ["npx", "--no-install", "remotion", "browser", "ensure"] in calls
     assert calls[-1][0] == "ffmpeg"
 
 
@@ -82,7 +84,7 @@ def test_probe_video_parses_stream_metadata(tmp_path: Path):
         payload += '{"codec_type":"audio","codec_name":"aac"}]}'
         return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
 
-    probe = probe_video_file(video, runner=runner)
+    probe = probe_video_file(video, ffprobe_command="ffprobe-test", runner=runner)
     assert (probe.duration_seconds, probe.width, probe.height) == (12.5, 1920, 1080)
     assert probe.video_codec == "h264"
     assert probe.audio_streams == 1
