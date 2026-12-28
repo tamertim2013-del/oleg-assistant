@@ -31,7 +31,7 @@ All routes except status and pair require Authorization: Bearer <device-token>. 
 | GET | /v1/conversations/{id}/messages | Read conversation history |
 | POST | /v1/messages | Send a message through AgentRuntime |
 
-POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. Concurrent requests for one conversation are rejected with HTTP 409.
+POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. Concurrent requests for one conversation are rejected with HTTP 409. A process-wide per-conversation lock is shared by the desktop UI and mobile gateway, preventing simultaneous chat runs against the same history.
 
 ### Security boundaries
 
