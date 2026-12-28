@@ -337,9 +337,9 @@ class MainWindow(QMainWindow):
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
         self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
-        self.memory_manager = runtime.memory_manager
-        self.task_engine = runtime.task_engine
-        self.security_manager = runtime.security_manager
+        self.memory_manager = foundation.memory_manager
+        self.task_engine = foundation.task_engine
+        self.security_manager = foundation.security_manager
         self.voice_service = VoiceService(data_dir)
         self.speech_output = SpeechOutput(data_dir / "models" / "piper")
         self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
