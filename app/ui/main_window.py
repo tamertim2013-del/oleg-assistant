@@ -648,7 +648,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Не удалось проанализировать фотографию",
-                f"Проверь Ollama, название vision-модели и файл изображения.\\n\\n{exc}",
+                f"Проверь Ollama, название vision-модели и файл изображения.\n\n{exc}",
             )
             return
 
@@ -673,8 +673,8 @@ class MainWindow(QMainWindow):
             preview_widget.setMinimumSize(440, 520)
             preview_layout.addWidget(preview_widget, 1)
             summary = QLabel(
-                f"Распознано: {analysis.product_label}\\n"
-                f"Описание: {analysis.visual_summary}\\n"
+                f"Распознано: {analysis.product_label}\n"
+                f"Описание: {analysis.visual_summary}\n"
                 f"Уверенность модели: {analysis.confidence:.0%}"
             )
             summary.setWordWrap(True)
@@ -700,7 +700,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Экспорт пока не подключён",
-                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\\n"
+                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\n"
                 "Файл не создан; макет не будет незаметно сведён в PNG/JPEG.",
             )
             return
@@ -716,8 +716,12 @@ class MainWindow(QMainWindow):
         )
         if not output_name:
             return
+        output_path = Path(output_name)
+        expected_suffix = ".png" if selection.format == ProductCardExportFormat.PNG else ".jpg"
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(expected_suffix)
         try:
-            result = export_selected_product_card(spec, Path(output_name), selection)
+            result = export_selected_product_card(spec, output_path, selection)
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка экспорта", str(exc))
             return
@@ -2124,7 +2128,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(
                     self,
                     "Олег ещё завершает работу",
-                    f"Этап: {stage}.\\n{message}\\n\\n"
+                    f"Этап: {stage}.\n{message}\n\n"
                     "Зависимые ресурсы не будут закрыты, пока активные компоненты не остановятся. "
                     "Повтори закрытие после завершения операции.",
                 )
