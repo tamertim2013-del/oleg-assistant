@@ -1,4 +1,5 @@
 import threading
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -549,4 +550,47 @@ def test_cancel_without_future_is_serialized_against_concurrent_dispatch(tmp_pat
     assert dispatch_result["started"] == []
     assert db.get_agent_task(task_id)["status"] == "cancelled"
     assert tools.calls == []
+    dispatcher.stop(timeout=1)
+
+
+
+def test_dispatcher_releases_scheduled_retry_only_after_backoff_deadline(tmp_path):
+    class FailOnceTools(FakeToolRegistry):
+        def execute(self, name, arguments, correlation_id="", call_index=0):
+            self.calls.append((name, dict(arguments)))
+            if len(self.calls) == 1:
+                return {"success": False, "message": "temporary tool failure"}
+            return {"success": True, "result": 42}
+
+    db = Database(tmp_path / "retry.sqlite3")
+    bus = EventBus()
+    task_engine = TaskEngine(db, bus)
+    tools = FailOnceTools()
+    orchestrator = AgentOrchestrator(task_engine, tools, bus)
+    task_id = make_plan(orchestrator, "Повтор после backoff")
+    dispatcher = orchestrator.dispatcher
+
+    first = dispatcher.run_and_wait(task_id, timeout=5)
+    assert first["status"] == "failed"
+    task = db.get_agent_task(task_id)
+    assert task["status"] == "scheduled"
+    payload = db.get_agent_task_payload(task_id)
+    assert payload["dispatcher_state"] == "retry_wait"
+    assert len(tools.calls) == 1
+
+    # A manual enqueue and the polling loop must both respect the backoff.
+    assert dispatcher.enqueue(task_id)["status"] == "retry_wait"
+    assert dispatcher.dispatch_once() == []
+    assert len(tools.calls) == 1
+
+    due_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    db.update_agent_task(task_id, "scheduled", next_retry_at=due_at)
+    started = dispatcher.dispatch_once()
+    assert started == [task_id]
+
+    result = dispatcher.wait_for_task(task_id, timeout=5)
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "completed"
+    assert len(tools.calls) == 2
     dispatcher.stop(timeout=1)
