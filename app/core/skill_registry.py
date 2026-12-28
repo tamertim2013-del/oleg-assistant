@@ -11,7 +11,10 @@ _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,95}$")
 _ALLOWED_PERMISSIONS = {
     "read_local", "write_workspace", "network", "desktop_control", "external_side_effect",
 }
-_RESERVED_EXTENSION_TOOLS = {"list_skills", "set_skill_enabled"}
+_RESERVED_EXTENSION_TOOLS = {
+    "list_skills", "set_skill_enabled", "create_agent_plan", "inspect_agent_plan",
+    "resolve_agent_plan_step", "execute_agent_plan", "cancel_agent_plan",
+}
 _ALLOWED_MANIFEST_FIELDS = {
     "kind", "name", "version", "description", "provider", "entrypoint",
     "tools", "permissions", "enabled", "steps",
