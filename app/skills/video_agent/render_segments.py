@@ -159,8 +159,14 @@ def validate_segment_probe(
     """Fail closed unless ffprobe confirms the segment's expected media properties."""
     if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
         raise SegmentArtifactError("Expected FPS must be a positive integer.")
-    if not (duration_seconds > 0) or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in (width, height)):
-        raise SegmentArtifactError("Expected duration and dimensions must be positive.")
+    if (
+        not isinstance(duration_seconds, (int, float))
+        or isinstance(duration_seconds, bool)
+        or not math.isfinite(float(duration_seconds))
+        or duration_seconds <= 0
+        or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in (width, height))
+    ):
+        raise SegmentArtifactError("Expected duration and dimensions must be finite and positive.")
     if not isinstance(probe, dict):
         raise SegmentArtifactError("ffprobe result must be an object.")
     fmt = probe.get("format")
@@ -197,6 +203,21 @@ def validate_segment_probe(
     }
 
 
+
+
+def file_sha256(path: str | Path) -> str:
+    """Hash a completed media artifact before it is trusted for cache reuse."""
+    target = Path(path)
+    if target.is_symlink() or not target.is_file():
+        raise SegmentArtifactError("Media artifact is missing or unsafe.")
+    digest = hashlib.sha256()
+    try:
+        with target.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError as exc:
+        raise SegmentArtifactError(f"Could not hash media artifact: {exc}") from exc
+    return digest.hexdigest()
 
 def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> None:
     """Atomically write an ffmpeg concat-demuxer manifest with safely quoted paths."""
