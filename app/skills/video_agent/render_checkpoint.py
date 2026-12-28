@@ -67,8 +67,9 @@ class RenderCheckpointStore:
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
         except OSError as exc:
-            temporary.unlink(missing_ok=True)
             raise RenderCheckpointError(f"Could not persist render checkpoint: {exc}") from exc
+        finally:
+            temporary.unlink(missing_ok=True)
         return state
 
     def snapshot(self) -> dict[str, Any]:
