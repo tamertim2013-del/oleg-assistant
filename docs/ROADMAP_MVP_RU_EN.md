@@ -402,3 +402,6 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 
 - 🟡 Retrieved memory is JSON-quoted and explicitly marked as untrusted reference data in both plain-chat and tool-enabled system prompts; regression coverage added, execution pending.
 - 🟡 Семантический экстрактор исключает stale RAG source documents до чтения фрагментов и обращения к Ollama; регрессионный тест добавлен, выполнение ожидается.
+
+
+- 🟡 External-content trust boundary strengthened: tool outputs, documents, emails, web pages, notes and API data are explicitly untrusted in both prompt modes; regression test added, execution pending.
