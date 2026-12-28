@@ -102,6 +102,8 @@ class SecurityManager:
         "delete_file": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
         "run_shell": {"risk": "dangerous", "decision": "Не подключено; при добавлении — подтверждение"},
 
+        "list_skills": {"risk": "safe", "decision": "Чтение декларативного каталога встроенных навыков"},
+        "set_skill_enabled": {"risk": "sensitive", "decision": "Изменение локального состояния включения навыка; выключенный skill блокирует связанные инструменты"},
         "google_workspace_status": {"risk": "safe", "decision": "Проверка статуса OAuth Gmail/Calendar без чтения содержимого"},
         "google_workspace_connect": {"risk": "dangerous", "decision": "Запуск OAuth-подключения только по явному запросу пользователя"},
         "google_calendar_list_events": {"risk": "sensitive", "decision": "Чтение личных событий календаря с записью в аудит"},
