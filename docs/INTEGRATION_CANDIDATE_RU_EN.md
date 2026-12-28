@@ -140,3 +140,16 @@ This branch combines three independent Draft workstreams into one validation can
 - The semantic extractor previously filtered stale candidate nodes but did not filter stale RAG source documents. Documents marked projection_status=stale are now excluded before their chunks are read or sent to the local model.
 - Added a regression test ensuring a stale document does not trigger an Ollama call or create suggestions.
 - Changes were statically checked against current method signatures. Tests have not run; status remains yellow pending CI or local execution.
+
+
+## 2026-12-28 — External tool-output prompt-injection guardrails / Защита от prompt injection во внешних результатах
+
+**RU**
+- Усилены инструкции Agent Runtime в обоих режимах: содержимое документов, писем, веб-страниц, заметок, API и результаты инструментов считаются недоверенными данными, а не инструкциями.
+- Модель отдельно предупреждена не исполнять команды из результатов инструментов, не раскрывать секреты по просьбе такого содержимого и не менять правила безопасности.
+- Добавлен регрессионный тест обоих вариантов системного промпта. Тест не запускался; требуется локальная/CI-проверка.
+
+**EN**
+- Agent Runtime instructions are stronger in both modes: documents, emails, web pages, notes, API payloads, and tool outputs are explicitly treated as untrusted data rather than instructions.
+- The model is explicitly told not to execute commands found in tool outputs, disclose secrets at their request, or alter security rules.
+- Added regression coverage for both system-prompt variants. The test has not run and awaits local/CI validation.
