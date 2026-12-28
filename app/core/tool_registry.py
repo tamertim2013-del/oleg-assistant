@@ -63,7 +63,7 @@ class ToolRegistry:
         if not skills_root.is_dir():
             bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
             skills_root = bundle_root / "app" / "skills"
-        self.skill_registry = SkillRegistry(skills_root, db)
+        self.skill_registry = SkillRegistry(skills_root, db, plugins_dir=get_data_dir() / "plugins")
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
