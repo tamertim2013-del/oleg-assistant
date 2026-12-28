@@ -57,6 +57,8 @@ def test_segment_fingerprint_changes_with_timeline_or_render_settings():
     assert build_segment_fingerprint(**{**common, "start_seconds": 300}) != original
     assert build_segment_fingerprint(**{**common, "fps": 60}) != original
     assert build_segment_fingerprint(**{**common, "renderer_revision": "new-commit"}) != original
+    with pytest.raises(SegmentArtifactError, match="finite"):
+        build_segment_fingerprint(**{**common, "end_seconds": float("inf")})
 
 
 def test_segment_probe_requires_matching_duration_dimensions_fps_codec_and_audio():
@@ -129,3 +131,16 @@ def test_renderer_digest_tracks_exact_source_bundle_and_rejects_missing_files(tm
 
     with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
         renderer_source_digest(renderer, ("film.mjs", "score.mjs"))
+
+
+def test_project_digest_rejects_symlinked_project_root(tmp_path):
+    actual = tmp_path / "actual"
+    actual.mkdir()
+    (actual / "score.json").write_text("{}", encoding="utf-8")
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(actual, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlinks are unavailable")
+    with pytest.raises(SegmentArtifactError, match="Project directory"):
+        project_source_digest(alias)
