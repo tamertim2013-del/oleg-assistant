@@ -922,6 +922,8 @@ class MainWindow(QMainWindow):
         self.model_name = value.strip()
         if self.model_name:
             self.db.set_setting("ollama_model", self.model_name)
+            if self.mobile_gateway:
+                self.mobile_gateway.model_name = self.model_name
             if hasattr(self, "chat_page"):
                 self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
