@@ -659,7 +659,7 @@
     if (!version) return;
     const choices = [...new Set([...(existing?.tools || []), ...(state.available_plugin_tools || [])])];
     const available = choices.join(', ');
-    const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ') || available) || '').trim();
+    const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ')) || '').trim();
     let tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
     let steps = [];
     if (kind === 'skill') {
