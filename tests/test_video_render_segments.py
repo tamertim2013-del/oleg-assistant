@@ -7,6 +7,7 @@ import pytest
 from app.skills.video_agent.render_segments import (
     SegmentArtifactError,
     build_segment_fingerprint,
+    file_sha256,
     project_source_digest,
     renderer_source_digest,
     read_segment_metadata,
@@ -169,3 +170,25 @@ def test_renderer_digest_recursively_tracks_assets_and_rejects_symlinks(tmp_path
         pytest.skip("symlinks are unavailable")
     with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
         renderer_source_digest(renderer, ("fonts",))
+
+def test_segment_file_hash_detects_artifact_changes_and_rejects_symlinks(tmp_path):
+    media = tmp_path / "segment.mp4"
+    media.write_bytes(b"valid media bytes")
+    first = file_sha256(media)
+    assert file_sha256(media) == first
+    media.write_bytes(b"changed media bytes")
+    assert file_sha256(media) != first
+
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"outside")
+    link = tmp_path / "linked.mp4"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable")
+    with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
+        file_sha256(link)
+
+def test_segment_probe_rejects_non_finite_expected_duration():
+    with pytest.raises(SegmentArtifactError, match="finite and positive"):
+        validate_segment_probe({}, duration_seconds=float("inf"), width=1920, height=1080, fps=30, video_codec="h264")
