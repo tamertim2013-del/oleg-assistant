@@ -53,3 +53,75 @@ def test_extension_cancellation_still_rejects_uncancelled_active_plan():
 
     with pytest.raises(RuntimeError, match="Не удалось безопасно остановить цепочку"):
         MainWindow._cancel_extension_plans(window, "sample_skill")
+
+
+class FakeSignal:
+    def emit(self, *args):
+        pass
+
+
+def make_run_window(extension, enabled=True):
+    calls = {}
+    registry = SimpleNamespace(
+        list_extensions=lambda: {"extensions": [extension]},
+        is_enabled=lambda name: enabled,
+    )
+    dispatcher = SimpleNamespace(
+        enqueue=lambda task_id: {"task_id": task_id, "status": "queued"}
+    )
+    orchestrator = SimpleNamespace(
+        create_plan=lambda **kwargs: calls.setdefault("plan", kwargs) or "task-2",
+        dispatcher=dispatcher,
+    )
+    # Avoid the truthy dict returned by setdefault being mistaken for a task ID.
+    def create_plan(**kwargs):
+        calls["plan"] = kwargs
+        return "task-2"
+    orchestrator.create_plan = create_plan
+    db = SimpleNamespace(
+        merge_agent_task_payload=lambda task_id, payload: calls.setdefault("payload", (task_id, payload))
+    )
+    window = SimpleNamespace(
+        tool_registry=SimpleNamespace(skill_registry=registry),
+        agent_orchestrator=orchestrator,
+        db=db,
+        web_bridge=SimpleNamespace(toastRequested=FakeSignal()),
+    )
+    window._refresh_workspace_data = lambda: None
+    return window, calls
+
+
+def test_run_skill_from_ui_creates_plan_with_versioned_metadata():
+    extension = {
+        "name": "sample_skill",
+        "kind": "skill",
+        "version": "2.1.0",
+        "description": "A test workflow",
+        "steps": [{"tool": "create_note", "arguments": {"title": "hello"}}],
+    }
+    window, calls = make_run_window(extension)
+
+    MainWindow.run_skill_from_ui(window, "sample_skill")
+
+    assert calls["plan"]["steps"] == extension["steps"]
+    assert calls["plan"]["title"] == "Skill sample_skill · v2.1.0"
+    assert calls["payload"] == (
+        "task-2",
+        {"skill_extension": "sample_skill", "skill_version": "2.1.0"},
+    )
+
+
+def test_run_skill_from_ui_rejects_disabled_skill_before_plan_creation():
+    extension = {
+        "name": "sample_skill",
+        "kind": "skill",
+        "version": "1.0.0",
+        "description": "A test workflow",
+        "steps": [{"tool": "create_note", "arguments": {}}],
+    }
+    window, calls = make_run_window(extension, enabled=False)
+
+    MainWindow.run_skill_from_ui(window, "sample_skill")
+
+    assert "plan" not in calls
+    assert "payload" not in calls
