@@ -1115,8 +1115,12 @@ class MainWindow(QMainWindow):
         self.video_agent_inspect_worker = worker
         worker.completed.connect(self._video_agent_inspect_completed)
         worker.failed.connect(self._video_agent_inspect_failed)
+        worker.finished.connect(self._video_agent_inspect_worker_finished)
         worker.finished.connect(worker.deleteLater)
         worker.start()
+
+    def _video_agent_inspect_worker_finished(self) -> None:
+        self.video_agent_inspect_worker = None
 
     def _video_agent_inspect_completed(self, raw: str) -> None:
         try:
