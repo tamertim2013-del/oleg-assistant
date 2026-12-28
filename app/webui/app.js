@@ -1342,7 +1342,7 @@
     $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
     $('videoStatusText').textContent = state.video.message || '';
     $('videoCreateBtn').disabled = !!state.video.busy;
-    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id;
+    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id || !(state.video.runtime || {}).ready_for_silent_video;
     $('videoCreateBtn').textContent = state.video.busy && state.video.status === 'create' ? 'Создаётся…' : 'Создать проект';
     $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
     const runtime = state.video.runtime || {};
@@ -1351,7 +1351,8 @@
       source_repo: 'Renderer source', node26: 'Node.js 26', node_runtime: 'Node.js runtime',
       ffmpeg: 'FFmpeg', ffmpeg_runtime: 'FFmpeg runtime', ffprobe: 'ffprobe',
       ffprobe_runtime: 'ffprobe runtime', canvas: 'Canvas module', canvas_runtime: 'Canvas smoke check',
-      ffmpeg_encoder_patch: 'Encoder patch', video_encoder_available: 'H.264 encoder'
+      ffmpeg_encoder_patch: 'Encoder patch', video_encoder_available: 'H.264 encoder',
+      voice_pipeline: 'Voice pipeline', voice_python: 'Voice Python', piper_voice: 'Piper voice', whisper_small: 'Whisper model'
     };
     const host = $('videoRuntimeChecks');
     host.replaceChildren();
@@ -1470,7 +1471,7 @@
     $('videoRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoAgent());
     $('videoCreateBtn')?.addEventListener('click', () => state.bridge?.createVideoProject(
       $('videoTitle').value, $('videoNarration').value, $('videoAspect').value,
-      $('videoDuration').value, $('videoResolution').value, $('videoFps').value, $('videoQuality').value
+      $('videoDuration').value, $('videoResolution').value, $('videoFps').value, $('videoQuality').value, $('videoStyle').value
     ));
     $('videoRenderBtn')?.addEventListener('click', () => state.bridge?.renderVideoProject($('videoRenderQuality').value));
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
