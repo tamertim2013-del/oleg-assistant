@@ -485,3 +485,30 @@ def test_reminder_outbox_ack_retry_does_not_duplicate_ui_signal(tmp_path, qt_app
     assert len(bus_events) == 1
     assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
     assert db.list_pending_reminder_deliveries() == []
+
+
+def test_concurrent_reminder_claims_are_serialized_before_select(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    from threading import Barrier
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Одновременное получение напоминания",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    barrier = Barrier(2)
+
+    def claim():
+        barrier.wait(timeout=5)
+        return db.claim_due_reminders(datetime.now(timezone.utc).isoformat())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _index: claim(), range(2)))
+
+    claimed = [item for batch in results for item in batch]
+    assert len(claimed) == 1
+    assert claimed[0]["task_id"] == reminder_id
+    pending = db.list_pending_reminder_deliveries()
+    assert len(pending) == 1
+    assert pending[0]["task_id"] == reminder_id
