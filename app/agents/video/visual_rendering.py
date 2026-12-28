@@ -80,7 +80,6 @@ _STYLE_CONFIGS: dict[str, VisualRenderConfig] = {
         "radial-gradient(circle at 12% 18%,rgba(241,91,58,.10) 0px,transparent 3px), radial-gradient(circle at 82% 72%,rgba(13,52,66,.08) 0px,transparent 3px), linear-gradient(135deg,#fffaf1,#f5ead9)",
         "left", "uppercase",
     ),
-    ),
 }
 
 
