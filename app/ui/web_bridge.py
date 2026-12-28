@@ -316,6 +316,19 @@ class OlegWebBridge(QObject):
         )
 
     @Slot(str)
+    def generateVideoScenarios(self, topic: str) -> None:
+        self.main_window.generate_video_scenarios_from_ui(str(topic or ""))
+
+    @Slot(str, str, str, str, str, str)
+    def createVideoProjectFromScenario(
+        self, title: str, aspect_ratio: str, resolution: str,
+        fps: str, quality: str, scenario_json: str,
+    ) -> None:
+        self.main_window.create_video_project_from_scenario(
+            title, aspect_ratio, resolution, fps, quality, scenario_json,
+        )
+
+    @Slot(str)
     def renderVideoProject(self, quality: str) -> None:
         self.main_window.render_video_project_from_ui(str(quality or "draft"))
 
