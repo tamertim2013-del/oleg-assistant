@@ -169,3 +169,24 @@ def test_lan_discovery_rejects_non_private_interfaces(monkeypatch):
 
     monkeypatch.setattr(socket, "socket", FakeSocket)
     assert MobileGateway.detect_lan_addresses() == []
+
+
+def test_device_api_lists_and_revokes_current_device(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    _, gateway = make_gateway(tmp_path)
+    client = TestClient(gateway.create_app())
+    issued = gateway.issue_pairing_code()
+    paired = client.post("/v1/pair", json={
+        "code": issued["code"], "device_name": "Phone"
+    })
+    token = paired.json()["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    listed = client.get("/v1/devices", headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()["devices"]) == 1
+    revoked = client.delete("/v1/devices/me", headers=headers)
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] is True
+    assert client.get("/v1/conversations", headers=headers).status_code == 401
