@@ -79,7 +79,35 @@ class VideoAgentEngine:
         )
 
     def create_project(self, title: str, **kwargs: Any) -> dict[str, Any]:
-        return self.renderer.create_project(title, **kwargs)
+        style_id = kwargs.pop("style_id", None)
+        style_version = kwargs.pop("style_version", None)
+        selected_style = None
+        if style_id is not None:
+            pack = self.style_registry.get_pack(str(style_id), style_version)
+            kwargs["style"] = (
+                f"{pack.style.rendering_direction}; {pack.style.prompt_suffix}"
+            )
+            selected_style = {
+                "style_id": pack.style_id,
+                "version": pack.version,
+                "name_ru": pack.style.name_ru,
+                "name_en": pack.style.name_en,
+                "prompt_suffix": pack.style.prompt_suffix,
+            }
+        result = self.renderer.create_project(title, **kwargs)
+        if selected_style is not None:
+            result["selected_style"] = selected_style
+            project_path = Path(result["project_path"])
+            project_doc = project_path / "PROJECT.md"
+            content = project_doc.read_text(encoding="utf-8")
+            content += (
+                f"\\n## Selected style pack\\n"
+                f"- ID: {selected_style['style_id']}\\n"
+                f"- Version: {selected_style['version']}\\n"
+                f"- Prompt direction: {selected_style['prompt_suffix']}\\n"
+            )
+            project_doc.write_text(content, encoding="utf-8")
+        return result
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
