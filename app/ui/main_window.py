@@ -261,6 +261,7 @@ class VideoAgentWorker(QThread):
                     narration=self.payload.get("narration", ""),
                     aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
                     target_duration=self.payload.get("duration", 30),
+                    style=self.payload.get("style", "modern editorial"),
                 )
                 settings = self.engine.configure_output_settings(
                     result["project_id"],
