@@ -6,6 +6,7 @@ from app.agents.video.duration_policy import (
     build_render_segments,
     validate_video_duration,
 )
+from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
 
 
 def test_supported_video_duration_starts_at_five_seconds_and_reaches_one_hour():
@@ -30,3 +31,25 @@ def test_long_video_is_split_into_five_minute_render_chunks():
 def test_render_segment_size_must_be_positive():
     with pytest.raises(ValueError, match="positive"):
         build_render_segments(30, segment_seconds=0)
+
+
+def test_video_project_accepts_five_seconds_and_sixty_minutes():
+    short_scene = SceneSpec("Кадр", "Описание", "Озвучка", 5)
+    short_variant = StoryboardVariant("Короткий", "Графика", "Все", 5, (short_scene,))
+    assert VideoProject("Тема", short_variant).duration_seconds == 5
+
+    long_scenes = tuple(
+        SceneSpec(f"Кадр {index}", "Описание", "Озвучка", 120)
+        for index in range(30)
+    )
+    long_variant = StoryboardVariant("Длинный", "Документальный", "Все", 3600, long_scenes)
+    assert VideoProject("Тема", long_variant).duration_seconds == 3600
+
+
+def test_storyboard_rejects_total_duration_over_sixty_minutes():
+    scenes = tuple(
+        SceneSpec(f"Кадр {index}", "Описание", "Озвучка", 120)
+        for index in range(30)
+    ) + (SceneSpec("Финал", "Описание", "Озвучка", 1),)
+    with pytest.raises(ValueError, match="between 5 and 3600"):
+        StoryboardVariant("Слишком длинный", "Документальный", "Все", 3600, scenes)
