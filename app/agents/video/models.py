@@ -77,7 +77,7 @@ class VideoProject:
             raise ValueError("theme must not be empty")
         if self.fps not in {24, 25, 30, 50, 60}:
             raise ValueError("fps must be one of 24, 25, 30, 50, 60")
-        if not 320 <= self.width <= 3840 or not 320 <= self.height <= 2160:
+        if not 320 <= self.width <= 3840 or not 320 <= self.height <= 3840:
             raise ValueError("video dimensions are outside supported bounds")
         validate_video_duration(self.duration_seconds)
 
