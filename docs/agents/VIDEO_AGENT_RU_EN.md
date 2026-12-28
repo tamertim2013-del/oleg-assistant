@@ -240,3 +240,26 @@ Tests were added for six distinct style configurations, orientation-aware safe a
 - Added mocked-runner unit tests for successful segmented orchestration, missing project files, path traversal, command failure and metadata parsing.
 
 **Boundary:** this is the first executable orchestration layer, not proof that generated TSX compiles against the installed Remotion version. A real Windows dependency install/render is still required, including validation of audio behavior across frame-range segments. UI, resumable render queue, thumbnails, subtitle burn-in and automatic audio correction remain outstanding. Tests are authored, not executed.
+
+
+## Durable local render queue / Персистентная локальная очередь рендера
+
+**RU — Код добавлен, выполнение не подтверждено:**
+- Добавлен `RenderJobStore`: локальная JSON-очередь с атомарной записью состояния и восстановлением после перезапуска приложения.
+- Состояния: queued → running → completed/failed; повторный запуск доступен только для failed.
+- `claim_next()` забирает старейшую ожидающую задачу; число попыток сохраняется.
+- `recover_interrupted()` возвращает зависшие running-задачи в очередь после аварийного завершения/выключения ПК.
+- Валидация ID, параметров и запрет вывода за пределами каталога проекта.
+- Добавлены тесты на сохранение, порядок очереди, повтор после ошибки, восстановление и path traversal.
+
+**Граница:** очередь пока single-process; блокировка защищает потоки внутри одного процесса. Вызов рендера должен быть подключён отдельным worker-циклом; автозапуск, UI, прогресс сегментов и Windows acceptance ещё впереди. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `RenderJobStore`: a local JSON queue with atomic state persistence and restart recovery.
+- States: queued → running → completed/failed; only failed jobs can be retried.
+- `claim_next()` claims the oldest pending job and persists attempt counts.
+- `recover_interrupted()` requeues jobs left running after an application crash or PC shutdown.
+- Validates IDs and render settings and prevents output paths outside the project directory.
+- Added tests for persistence, ordering, retry, interrupted-job recovery and path traversal.
+
+**Boundary:** this is a single-process queue; locking is process-local. A worker loop still needs to connect the queue to the renderer. Startup integration, UI, per-segment progress and Windows acceptance remain outstanding. Tests are authored, not executed.
