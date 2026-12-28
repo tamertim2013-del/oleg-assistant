@@ -77,6 +77,10 @@ def test_new_tool_security_policies_are_explicit():
 def test_video_render_without_narration_allows_video_only_output(tmp_path, monkeypatch):
     engine = make_engine(tmp_path)
     created = engine.create_project("Silent render", narration="", target_duration=5)
+    engine.configure_output_settings(
+        created["project_id"], aspect_ratio="16:9", resolution="1080p", fps=30,
+        quality_preset="maximum",
+    )
     project = Path(created["project_path"])
     (project / "look").mkdir()
     (project / "look" / "picture.mp4").write_bytes(b"picture" * 1024)
@@ -109,9 +113,10 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     assert result["quality"] == "final"
     assert result["quality_check_passed"] is True
     assert result["audio"] is False
+    assert result["quality_preset"] == "maximum"
     assert Path(result["video_path"]).is_file()
     assert any("-an" in command for command in calls)
-    assert render_envs and all(item["OLEG_VIDEO_QUALITY_PRESET"] == "high" for item in render_envs)
+    assert render_envs and all(item["OLEG_VIDEO_QUALITY_PRESET"] == "maximum" for item in render_envs)
 
 
 def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
