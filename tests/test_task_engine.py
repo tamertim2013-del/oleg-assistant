@@ -512,3 +512,39 @@ def test_concurrent_reminder_claims_are_serialized_before_select(tmp_path):
     pending = db.list_pending_reminder_deliveries()
     assert len(pending) == 1
     assert pending[0]["task_id"] == reminder_id
+
+def test_concurrent_idempotent_task_creation_keeps_one_dependency_set(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    first_parent = db.create_agent_task("Первый prerequisite", idempotency_key="atomic-parent-a")
+    second_parent = db.create_agent_task("Второй prerequisite", idempotency_key="atomic-parent-b")
+    barrier = Barrier(2)
+
+    def create(parent_id):
+        barrier.wait(timeout=5)
+        return db.create_agent_task(
+            "Одна идемпотентная задача",
+            idempotency_key="atomic-child",
+            dependencies=[parent_id],
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        task_ids = list(pool.map(create, [first_parent, second_parent]))
+
+    assert task_ids[0] == task_ids[1]
+    assert db.get_task_dependencies(task_ids[0]) in ([first_parent], [second_parent])
+
+
+def test_task_creation_rolls_back_when_initial_dependency_is_invalid(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+
+    with pytest.raises(ValueError, match="Зависимая задача не найдена"):
+        db.create_agent_task(
+            "Не должна остаться частичная задача",
+            idempotency_key="atomic-create-invalid-dependency",
+            dependencies=["missing-dependency"],
+        )
+
+    assert db.get_agent_task_by_idempotency_key("atomic-create-invalid-dependency") is None
