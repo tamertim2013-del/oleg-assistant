@@ -198,41 +198,46 @@ def test_runtime_completion_rolls_back_started_dispatcher_when_gateway_fails(mon
     class FakeDispatcher:
         def __init__(self):
             self.started = False
+            self.stopped = False
 
         def start(self):
             self.started = True
 
+        def stop(self, timeout=2.0):
+            self.stopped = True
+            return True
+
+    class FakeEngineManager:
+        def __init__(self):
+            self.stopped = False
+
+        def stop_all(self, timeout=2.0):
+            self.stopped = True
+            return {}
+
+    registries = []
+
     class FakeToolRegistry:
         def __init__(self, *args, **kwargs):
+            self.shutdown_called = False
             self.orchestrator = SimpleNamespace(dispatcher=FakeDispatcher())
+            registries.append(self)
 
-    class FakeShutdownCoordinator:
-        def __init__(self, dispatcher, engine_manager, tool_registry):
-            self.dispatcher = dispatcher
-            self.called = False
-
-        def shutdown(self, timeout=2.0):
-            self.called = True
-            return {"ready": True}
+        def shutdown(self):
+            self.shutdown_called = True
 
     class GatewayFailure:
         def __init__(self, *args, **kwargs):
             raise RuntimeError("gateway startup failed")
 
-    shutdown_instances = []
-
-    def make_shutdown(dispatcher, engine_manager, tool_registry):
-        instance = FakeShutdownCoordinator(dispatcher, engine_manager, tool_registry)
-        shutdown_instances.append(instance)
-        return instance
-
+    engine_manager = FakeEngineManager()
     foundation = SimpleNamespace(
         data_dir=tmp_path / "data",
         install_dir=tmp_path / "install",
         db=object(),
         knowledge_graph=object(),
         bus=object(),
-        engine_manager=object(),
+        engine_manager=engine_manager,
         deskdive_engine=object(),
         video_agent_engine=object(),
         conversation_id="conversation-rollback",
@@ -242,15 +247,13 @@ def test_runtime_completion_rolls_back_started_dispatcher_when_gateway_fails(mon
         security_manager=object(),
     )
     monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
-    monkeypatch.setattr(runtime, "ShutdownCoordinator", make_shutdown)
     monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
     monkeypatch.setattr(runtime, "MobileGateway", GatewayFailure)
-
-    import pytest
 
     with pytest.raises(RuntimeError, match="gateway startup failed"):
         runtime.complete_runtime_services(foundation)
 
-    assert shutdown_instances
-    assert shutdown_instances[0].called is True
-    assert shutdown_instances[0].dispatcher.started is True
+    assert engine_manager.stopped is True
+    assert registries[0].orchestrator.dispatcher.started is True
+    assert registries[0].orchestrator.dispatcher.stopped is True
+    assert registries[0].shutdown_called is True
