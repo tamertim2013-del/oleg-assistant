@@ -157,6 +157,36 @@ def validate_segment_probe(
     }
 
 
+
+def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> None:
+    """Atomically write an ffmpeg concat-demuxer manifest with safely quoted paths."""
+    target = Path(path)
+    if target.is_symlink():
+        raise SegmentArtifactError("Concat manifest path cannot be a symbolic link.")
+    if not segment_paths:
+        raise SegmentArtifactError("At least one segment is required for assembly.")
+    lines: list[str] = []
+    for raw_path in segment_paths:
+        segment = Path(raw_path)
+        if segment.is_symlink() or not segment.is_file():
+            raise SegmentArtifactError(f"Concat segment is missing or unsafe: {segment}")
+        normalized = segment.resolve().as_posix()
+        if any(char in normalized for char in ("\\n", "\\r", "\\0")):
+            raise SegmentArtifactError("Concat segment paths cannot contain control characters.")
+        escaped = normalized.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+        lines.append(f"file '{escaped}'\\n")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+            stream.writelines(lines)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise SegmentArtifactError(f"Could not persist concat manifest: {exc}") from exc
+
 def write_segment_metadata(path: str | Path, metadata: dict[str, Any]) -> None:
     """Persist segment provenance atomically after its media file has passed ffprobe."""
     target = Path(path)
