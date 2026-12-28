@@ -108,12 +108,14 @@ private fun OlegCompanionApp() {
     }
     val scope = rememberCoroutineScope()
 
-    fun persistPendingRequest(id: String, text: String, conversationId: String) {
-        prefs.edit()
+    fun persistPendingRequest(id: String, text: String, conversationId: String): Boolean {
+        // commit() is intentional: the request must not leave the device until
+        // its retry identity is durably stored in encrypted preferences.
+        return prefs.edit()
             .putString("pending_request_id", id)
             .putString("pending_request_text", text)
             .putString("pending_conversation_id", conversationId)
-            .apply()
+            .commit()
     }
 
     fun clearPendingRequest() {
@@ -373,11 +375,16 @@ private fun OlegCompanionApp() {
                         pendingRequestId = requestId
                         pendingConversationId = requestConversationId
                         selectedConversation = requestConversationId
-                        persistPendingRequest(requestId, outgoing, requestConversationId)
                         draft = ""
                         scope.launch {
                             busy = true
                             try {
+                                val persisted = withContext(Dispatchers.IO) {
+                                    persistPendingRequest(requestId, outgoing, requestConversationId)
+                                }
+                                check(persisted) {
+                                    "Не удалось надёжно сохранить запрос для безопасного повтора. Отправка отменена."
+                                }
                                 val payload = JSONObject()
                                     .put("conversation_id", requestConversationId)
                                     .put("request_id", requestId)
