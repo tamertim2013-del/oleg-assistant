@@ -170,10 +170,10 @@ A worker must never receive the full SQLite connection or unrestricted Core obje
 - Windows runtime, Android build/device and live integrations: **not verified by this architecture audit**.
 - This document is a proposal for review, not evidence that the architecture refactor is complete.
 
-## 11. Sources inspected / Проверенные файлы
+## 11. ToolRegistry modularization / Декомпозиция ToolRegistry\n\nThe static inventory found 72 unique tool schemas across 12 domains. The proposed extraction order, exact tool-name inventory, compatibility gates and central authorization invariants are documented in [TOOL_REGISTRY_MODULARIZATION_RU_EN.md](TOOL_REGISTRY_MODULARIZATION_RU_EN.md). The schema inventory is not a runtime refactor; no ToolRegistry code changed in this PR.\n\n## 12. Sources inspected / Проверенные файлы
 
 - `app/ui/main_window.py`
-- `app/bootstrap/runtime.py`, `tests/test_runtime_bootstrap.py` (PR #24 implementation slice; staged to preserve voice startup ordering)
+- `app/bootstrap/runtime.py`, `tests/test_runtime_bootstrap.py` (PR #24 implementation slice; staged to preserve voice startup ordering)\n- `docs/TOOL_REGISTRY_MODULARIZATION_RU_EN.md` (72-schema static inventory and extraction plan)
 - `app/core/agent_runtime.py`, `agent_orchestrator.py`, `agent_dispatcher.py`
 - `app/core/tool_registry.py`, `security.py`, `skill_registry.py`
 - `app/core/engine_manager.py`, `engine_contracts.py`, `managed_process.py`, `mcp_stdio.py`, `shutdown_coordinator.py`
