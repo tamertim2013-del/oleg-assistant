@@ -816,6 +816,23 @@ export default k => {
             raise VideoEngineError("Видеопроект не найден.")
         score_path = project / "score.json"
         score = json.loads(score_path.read_text(encoding="utf-8-sig")) if score_path.is_file() else {}
+        render_plan = None
+        render_state = None
+        render_progress_error = None
+        plan_path = project / "render_plan.json"
+        if plan_path.is_file() and not plan_path.is_symlink():
+            try:
+                render_plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+                if not isinstance(render_plan, dict):
+                    raise ValueError("render_plan.json must contain an object.")
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                render_progress_error = f"render_plan.json: {exc}"
+        try:
+            from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+            render_state = RenderCheckpointStore(project).snapshot()
+        except (OSError, ValueError, RuntimeError) as exc:
+            detail = f"render_state.json: {exc}"
+            render_progress_error = f"{render_progress_error}; {detail}" if render_progress_error else detail
         video = project / f"{project.name}.mp4"
         return {
             "success": True, "project_id": project.name, "project_path": str(project),
@@ -824,6 +841,9 @@ export default k => {
             "aspect_ratio": score.get("size"),
             "fps": score.get("fps", 30),
             "output_profile": score.get("oleg_output"),
+            "render_plan": render_plan,
+            "render_state": render_state,
+            "render_progress_error": render_progress_error,
             "rendered": video.is_file(),
             "video_path": str(video) if video.is_file() else None,
             "video_size_bytes": video.stat().st_size if video.is_file() else None,
