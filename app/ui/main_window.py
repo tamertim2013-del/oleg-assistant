@@ -1591,6 +1591,20 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Не удалось установить plugin", str(exc))
         self._refresh_workspace_data()
 
+    def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = json.loads(manifest_json)
+            result = self.tool_registry.skill_registry.update_plugin(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить plugin", str(exc))
+        self._refresh_workspace_data()
+
     def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
         try:
             result = self.tool_registry.skill_registry.set_enabled(name, enabled)
