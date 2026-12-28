@@ -393,7 +393,7 @@ export default k => {
         from app.agents.video.duration_policy import build_render_segments
         from app.skills.video_agent.render_segments import (
             SegmentArtifactError, build_segment_fingerprint, project_source_digest,
-            read_segment_metadata, validate_segment_probe, write_segment_metadata,
+            read_segment_metadata, validate_segment_probe, write_concat_manifest, write_segment_metadata,
         )
 
         size = score.get("size")
@@ -529,12 +529,10 @@ export default k => {
             })
 
         concat_list = output_dir / f"{quality}-concat.txt"
-        if concat_list.is_symlink():
-            raise VideoEngineError("Concat manifest не может быть символической ссылкой.")
-        concat_list.write_text(
-            "".join(f"file '{item['path'].replace(chr(92), '/')}'\n" for item in results),
-            encoding="utf-8",
-        )
+        try:
+            write_concat_manifest(concat_list, [item["path"] for item in results])
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось безопасно подготовить сборку сегментов: {exc}") from exc
         look_dir = project / "look"
         if look_dir.is_symlink():
             raise VideoEngineError("Каталог look не может быть символической ссылкой.")
@@ -548,12 +546,29 @@ export default k => {
             "-map", "0:v:0", "-c:v", "copy", "-an", "-movflags", "+faststart",
             str(picture_path),
         ], timeout=max(120, int(duration * 2)))
-        if assembled["returncode"] != 0 or not picture_path.is_file() or picture_path.stat().st_size < 2048:
+        if assembled["returncode"] != 0 or not picture_path.is_file() or picture_path.is_symlink() or picture_path.stat().st_size < 2048:
             raise VideoEngineError("Не удалось собрать проверенные сегменты в полную видеодорожку: " + assembled["output"][-3000:])
+        assembled_probe = self._run([
+            str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+            "-of", "json", str(picture_path),
+        ], timeout=30)
+        if assembled_probe["returncode"] != 0:
+            raise VideoEngineError("ffprobe не смог проверить собранную видеодорожку.")
+        try:
+            assembled_media = validate_segment_probe(
+                json.loads(assembled_probe["output"]),
+                duration_seconds=frame_aligned_duration,
+                width=width, height=height, fps=fps, video_codec=codec,
+                audio_expected=False,
+            )
+        except (SegmentArtifactError, json.JSONDecodeError) as exc:
+            raise VideoEngineError(f"Собранная видеодорожка не прошла проверку: {exc}") from exc
         return {
             "path": str(picture_path), "segments": results,
             "rendered_segments": rendered, "reused_segments": reused,
             "output": assembled["output"],
+            "assembled_media": assembled_media,
         }
 
     def render_project(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
