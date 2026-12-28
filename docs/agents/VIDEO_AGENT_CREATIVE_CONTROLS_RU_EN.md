@@ -120,3 +120,11 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Motion reference analysis produces timestamped, confidence-scored data; the user can preview and adjust retargeting before final render.
 - Long renders can resume from validated checkpoints.
 - All claims are backed by automated tests and real Windows acceptance evidence; planned features are never reported as complete.
+
+
+## Final-render QA contract / Контракт финального рендера
+
+- A request for `quality="final"` is fail-closed at the VideoAgentEngine boundary: if the renderer downgrades the result to draft or visual QA is not explicitly true, the call raises `VideoEngineError` instead of returning a successful-looking draft.
+- Draft rendering remains available when visual QA is not passed, with the QA report preserved for iteration.
+- Regression coverage: `tests/test_video_agent_final_render_contract.py` checks final rejection, draft allowance and successful final acceptance. The tests are authored; execution is not yet verified.
+- Запрос `quality="final"` теперь завершается ошибкой, если движок понизил качество до draft или визуальный QA не вернул явный успех. Черновой рендер при провале QA по-прежнему разрешён, но не маскируется под финальный.
