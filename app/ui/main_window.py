@@ -1474,6 +1474,7 @@ class MainWindow(QMainWindow):
             "available_plugin_tools": [
                 item["function"]["name"] for item in self.tool_registry.definitions()
                 if item["function"]["name"] not in {"list_skills", "set_skill_enabled"}
+                and item["function"]["name"] not in self.agent_orchestrator.PLAN_MANAGEMENT_TOOLS
                 and self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
             ],
         }
