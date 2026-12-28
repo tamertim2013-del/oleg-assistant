@@ -544,3 +544,43 @@ def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeyp
 
     assert observed == ["0"]
     assert registry.is_enabled("sample" if extension_kind == "skill" else "sample_plugin") is False
+
+
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_path, monkeypatch, extension_kind):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+
+    if extension_kind == "skill":
+        registry.install_skill(manifest())
+        registry.set_enabled("sample", True)
+        name = "sample"
+        root = skills
+        tool = "sample_run"
+    else:
+        registry.set_available_tools({"sample_plugin_run"})
+        registry.install_plugin(plugin())
+        registry.set_enabled("sample_plugin", True)
+        name = "sample_plugin"
+        root = plugins
+        tool = "sample_plugin_run"
+
+    def fail_cleanup(path):
+        raise PermissionError("simulated cleanup failure")
+
+    monkeypatch.setattr("app.core.skill_registry.shutil.rmtree", fail_cleanup)
+    with pytest.raises(SkillRegistryError, match="отключён и изолирован"):
+        if extension_kind == "skill":
+            registry.uninstall_skill(name)
+        else:
+            registry.uninstall_plugin(name)
+
+    assert settings.get_setting(f"extension_enabled:{name}") == "0"
+    assert registry.skill_for_tool(tool) is None
+    assert registry.list_extensions()["count"] == 0
+    quarantined = list(tmp_path.glob(f".oleg-uninstall-{root.name}-{name}-*"))
+    assert len(quarantined) == 1
+    assert (quarantined[0] / "manifest.json").is_file()
