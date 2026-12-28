@@ -127,3 +127,10 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** При установке Skill или Plugin значение `extension_enabled:<name>=0` сохраняется до создания каталога и появления manifest в discovery root. Это исключает окно, в котором повторная установка могла унаследовать старое разрешение из локальных настроек или legacy `skill_enabled`.
 
 **EN:** Installing a Skill or Plugin now persists `extension_enabled:<name>=0` before creating the directory or making its manifest discoverable. This closes the window in which a reinstall could inherit a stale enablement value from local settings or the legacy `skill_enabled` key. A parameterized regression test covers both extension types.
+
+
+## Failed update rollback / Ошибка отката обновления
+
+**RU:** Если обновление manifest завершается ошибкой и автоматическое восстановление предыдущего файла тоже не удаётся, операция теперь возвращает отдельную ошибку восстановления. Execution gate остаётся закрытым; реестр повторно обновляется best-effort, а расширение нельзя случайно запустить. Требуется ручная проверка каталога.
+
+**EN:** If manifest update fails and automatic restoration of the previous file also fails, the operation now raises an explicit rollback error. The execution gate remains closed; the registry is refreshed on a best-effort basis, preventing accidental execution. Manual inspection of the extension directory is required. Parameterized regression coverage exercises both Skills and Plugins.
