@@ -85,7 +85,8 @@ def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_p
     assert rendered_ids[-2:] == ["draft-0001", "draft-0002"]
 
 
-def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monkeypatch):
+@pytest.mark.parametrize("symlink_kind", ["artifact", "directory"])
+def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monkeypatch, symlink_kind):
     engine = VideoEngine.__new__(VideoEngine)
     project = tmp_path / "project"
     project.mkdir()
@@ -108,8 +109,14 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
     outside = tmp_path / "outside.mp4"
     outside.write_bytes(b"preserve this target")
     output_dir = project / "render_segments"
-    output_dir.mkdir()
-    (output_dir / "draft-0001.mp4").symlink_to(outside)
+    if symlink_kind == "artifact":
+        output_dir.mkdir()
+        (output_dir / "draft-0001.mp4").symlink_to(outside)
+    else:
+        outside_dir = tmp_path / "outside-cache"
+        outside_dir.mkdir()
+        (outside_dir / "draft-0001.mp4").write_bytes(outside.read_bytes())
+        output_dir.symlink_to(outside_dir, target_is_directory=True)
 
     def fake_run(args, timeout=900, env_overrides=None):
         command = [str(value) for value in args]
