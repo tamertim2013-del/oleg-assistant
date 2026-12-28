@@ -97,9 +97,7 @@ class VideoOutputSettings:
         if self.aspect_ratio == AspectRatio.SQUARE:
             return short_side
         ratio = self._ratio_value(self.aspect_ratio)
-        if self.aspect_ratio == AspectRatio.LANDSCAPE:
-            return long_side
-        if self.aspect_ratio == AspectRatio.PORTRAIT:
+        if ratio < 1:
             return short_side
         return round(short_side * ratio / 2) * 2
 
@@ -110,8 +108,9 @@ class VideoOutputSettings:
         long_side, short_side = _RESOLUTION_DIMENSIONS[self.resolution]
         if self.aspect_ratio == AspectRatio.SQUARE:
             return short_side
-        if self.aspect_ratio == AspectRatio.PORTRAIT:
-            return long_side
+        ratio = self._ratio_value(self.aspect_ratio)
+        if ratio < 1:
+            return round(short_side / ratio / 2) * 2
         return short_side
 
     def to_dict(self) -> dict[str, object]:
