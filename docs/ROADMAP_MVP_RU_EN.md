@@ -574,3 +574,10 @@ The delivery strategy is now organized around short vertical slices and one Core
 - **RU:** Исправлено противоречие между Task Engine и Dispatcher: при временной ошибке Task Engine мог сохранять `scheduled` и `next_retry_at`, но Dispatcher помечал собственное состояние как `failed`, блокируя повтор. Добавлено состояние `retry_wait`; ручная постановка в очередь и polling учитывают срок `next_retry_at`. Некорректная дата не приводит к раннему повтору. Добавлен тест: ранний повтор запрещён, после наступления срока повтор успешно выполняется.
 - **EN:** Fixed a mismatch where Task Engine persisted a retryable task as `scheduled` with `next_retry_at`, while Dispatcher marked it `failed` and blocked retry. Added `retry_wait`; both manual enqueue and polling honor the backoff deadline. Invalid timestamps fail closed. Added a regression test proving no early retry and successful execution after the deadline.
 - **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 22 Dispatcher = 91 test functions. Authored, not executed.
+
+
+### Retry event delivery failure / Сбой доставки события повтора
+
+- **RU:** Дополнительно закрыт сценарий, когда Task Engine успевает записать `scheduled` и `next_retry_at`, но публикация события повтора завершается ошибкой до возврата из `execute_plan`. Dispatcher сохраняет `retry_wait`, если контрольная точка однозначно `failed` и нет неоднозначных `running/interrupted` шагов. Добавлен регрессионный тест.
+- **EN:** Covered the case where Task Engine commits `scheduled` and `next_retry_at`, but retry event delivery fails before `execute_plan` returns. Dispatcher preserves `retry_wait` when the step checkpoint is definitively failed and no ambiguous running/interrupted checkpoint exists. Added a regression test.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 23 Dispatcher = 92 test functions. Authored, not executed.
