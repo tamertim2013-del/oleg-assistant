@@ -506,3 +506,41 @@ def test_discovered_user_extensions_ignore_manifest_enabled_true(tmp_path):
     assert registry.is_enabled("manual_skill") is False
     assert registry.is_enabled("manual_plugin") is False
     assert registry.list_extensions()["count"] == 2
+
+
+
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeypatch, extension_kind):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    if extension_kind == "skill":
+        registry.set_available_tools({"sample_run"})
+        registry.install_skill(manifest())
+        registry.set_enabled("sample", True)
+        target_manifest = skills / "sample" / "manifest.json"
+        update = lambda: registry.update_skill("sample", manifest(version="2.0.0"))
+    else:
+        registry.set_available_tools({"sample_plugin_run"})
+        registry.install_plugin(plugin())
+        registry.set_enabled("sample_plugin", True)
+        target_manifest = plugins / "sample_plugin" / "manifest.json"
+        update = lambda: registry.update_plugin("sample_plugin", plugin(version="2.0.0"))
+
+    path_type = type(target_manifest)
+    original_replace = path_type.replace
+    observed = []
+
+    def guarded_replace(path, destination):
+        if destination == target_manifest:
+            key = "extension_enabled:sample" if extension_kind == "skill" else "extension_enabled:sample_plugin"
+            observed.append(settings.get_setting(key))
+        return original_replace(path, destination)
+
+    monkeypatch.setattr(path_type, "replace", guarded_replace)
+    update()
+
+    assert observed == ["0"]
+    assert registry.is_enabled("sample" if extension_kind == "skill" else "sample_plugin") is False
