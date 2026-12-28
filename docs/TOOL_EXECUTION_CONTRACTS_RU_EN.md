@@ -219,7 +219,7 @@ The current source layout supports a narrow extraction without moving domain ope
 - Gateway должен получать актуальные ссылки на `skill_registry`, `security`, `event_bus`, schemas и `_completed_calls`; тесты и bootstrap сейчас могут подменять эти зависимости после создания ToolRegistry. Нельзя захватить устаревшие ссылки при инициализации.
 - `call_fingerprint` рассчитывается строго по формуле: SHA-256 от `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` — неотрицательное целое; `bool` отклоняется. Одинаковый индекс при том же correlation ID означает повтор того же вызова, другой индекс — самостоятельный вызов.
 - Проверка approval выполняется до fingerprint/cache lookup — даже повторный опасный вызов без нового действующего подтверждения не должен обходить gate через кэш.
-- Финальный audit/cache выполняется только после успешного возврата dispatch callback, как в текущей реализации.
+- Финальный audit выполняется после возврата dispatch callback. В кэш попадают только терминальные успешные результаты (`audit_decision == completed`); `success=false` и временные статусы `paused`, `waiting_resource`, `waiting_approval`, `approval_required` не кэшируются, чтобы тот же вызов можно было повторить после устранения причины ожидания.
 - `shutdown()` и владение automation/Figma остаются у ToolRegistry на этом этапе.
 
 **EN — compatibility constraints:**
@@ -227,7 +227,7 @@ The current source layout supports a narrow extraction without moving domain ope
 - The gateway must observe the current `skill_registry`, `security`, `event_bus`, schemas and `_completed_calls` references. Bootstrap and tests may replace these dependencies after ToolRegistry construction; capturing stale references is unsafe.
 - Preserve the exact fingerprint formula: SHA-256 of `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` is a non-negative integer; booleans are rejected. The same index under the same correlation ID identifies a replay; a different index identifies a distinct call.
 - Approval must remain before fingerprint/cache lookup, so a cached result cannot bypass a required fresh approval for a later dangerous invocation.
-- Final audit/cache happens only after the dispatch callback returns successfully, matching current behavior.
+- Final audit happens after the dispatch callback returns. Cache only terminal successful outcomes (`audit_decision == completed`); do not cache `success=false` or transient statuses such as `paused`, `waiting_resource`, `waiting_approval` or `approval_required`, so the same call identity can be retried after the condition changes.
 - ToolRegistry retains automation/Figma shutdown ownership in this step.
 
 **Exit gate / Критерий выхода:** baseline tests in PR #28 must execute successfully on a supported runner or the target Windows environment before runtime extraction. Then implement the gateway seam as a separate Draft PR stacked on this baseline, with parity tests for all existing schema names and the full dispatch branch inventory. No domain handlers move in C2.
