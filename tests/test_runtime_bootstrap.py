@@ -192,3 +192,65 @@ def test_main_window_delegates_core_construction_to_bootstrap():
     voice_position = source.index("self.voice_service = VoiceService(data_dir)")
     completion_position = source.index("runtime = complete_runtime_services(foundation)")
     assert foundation_position < voice_position < completion_position
+
+
+def test_runtime_completion_rolls_back_started_dispatcher_when_gateway_fails(monkeypatch, tmp_path):
+    class FakeDispatcher:
+        def __init__(self):
+            self.started = False
+
+        def start(self):
+            self.started = True
+
+    class FakeToolRegistry:
+        def __init__(self, *args, **kwargs):
+            self.orchestrator = SimpleNamespace(dispatcher=FakeDispatcher())
+
+    class FakeShutdownCoordinator:
+        def __init__(self, dispatcher, engine_manager, tool_registry):
+            self.dispatcher = dispatcher
+            self.called = False
+
+        def shutdown(self, timeout=2.0):
+            self.called = True
+            return {"ready": True}
+
+    class GatewayFailure:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("gateway startup failed")
+
+    shutdown_instances = []
+
+    def make_shutdown(dispatcher, engine_manager, tool_registry):
+        instance = FakeShutdownCoordinator(dispatcher, engine_manager, tool_registry)
+        shutdown_instances.append(instance)
+        return instance
+
+    foundation = SimpleNamespace(
+        data_dir=tmp_path / "data",
+        install_dir=tmp_path / "install",
+        db=object(),
+        knowledge_graph=object(),
+        bus=object(),
+        engine_manager=object(),
+        deskdive_engine=object(),
+        video_agent_engine=object(),
+        conversation_id="conversation-rollback",
+        model_name="qwen2.5:7b",
+        memory_manager=object(),
+        task_engine=object(),
+        security_manager=object(),
+    )
+    monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", make_shutdown)
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
+    monkeypatch.setattr(runtime, "MobileGateway", GatewayFailure)
+
+    import pytest
+
+    with pytest.raises(RuntimeError, match="gateway startup failed"):
+        runtime.complete_runtime_services(foundation)
+
+    assert shutdown_instances
+    assert shutdown_instances[0].called is True
+    assert shutdown_instances[0].dispatcher.started is True
