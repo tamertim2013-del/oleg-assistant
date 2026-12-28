@@ -6,7 +6,7 @@
 
 1. **Reliable local render / Надёжный локальный рендер.** First prove the existing integrated VideoEngine can produce a real MP4 on supported Windows systems. Keep the renderer, visual QA, poster and metadata checks as the first delivery gate.
 2. **Project controls / Параметры проекта.** Implemented backend slice: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions, batch-export project variants, and a primary VideoEngine method that applies pixel dimensions and FPS. MP4 is the only accepted container. Remaining: UI wiring, quality-to-encoder mapping, codec negotiation and Windows render acceptance.
-3. **Style library / Библиотека стилей.** Add versioned, extensible style packs with previews and compatibility metadata.
+3. **Style library / Библиотека стилей.** Initial backend registry is implemented: built-in presets plus versioned declarative JSON packs, previews and compatibility metadata. UI browsing/selection and provider capability negotiation remain open.
 4. **Reference analysis / Анализ референсов.** Extract motion and camera information from user-supplied videos.
 5. **Motion transfer / Перенос движений.** Retarget approved motion data to a selected character/scene, preview it, then render.
 
@@ -54,6 +54,15 @@ Initial style families:
 - Stop-motion, paper craft and clay / Покадровая анимация, бумага и пластилин
 
 Each style pack must include: stable ID and version, description, preview, supported aspect ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance, safety notes, and compatibility tests. User-installed styles must be isolated and removable. A style name is not a promise that a specific external model/provider is available.
+
+### Implemented registry slice / Реализованный слой реестра
+
+- Module: `app/agents/video/style_registry.py`; tests: `tests/test_video_style_registry.py`.
+- `StylePackRegistry` exposes list/filter, exact-version lookup, style lookup, installation, reload and removal. Built-in styles are registered as immutable built-in entries.
+- Pack format is a versioned `manifest.json` (schema version 1, semantic style version). It contains stable ID, bilingual names/descriptions, prompt direction, category/tags, preview asset, supported ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance and safety notes.
+- Installation validates the manifest and preview path, rejects duplicate IDs, symlinks, path traversal and oversized assets, then stages and atomically places the pack in the managed directory. Invalid optional packs are skipped during reload so one damaged pack does not break the library.
+- Packs are declarative data only. The registry does not import, evaluate or execute Python, JavaScript or other code from a style pack. Provider/model availability is still checked separately at render time.
+- The focused registry tests are included in the cross-platform Video Agent contract workflow. They are authored; execution remains unverified until a runner actually starts.
 
 ## 5. Video reference and motion transfer / Видео-референс и перенос движений
 
