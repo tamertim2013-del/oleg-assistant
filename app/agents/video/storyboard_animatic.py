@@ -53,7 +53,11 @@ def validate_scenario_payload(payload: Mapping[str, Any]) -> ScenarioOption:
             value = raw.get(field, "")
             if not isinstance(value, str) or len(value) > limit:
                 raise ValueError(f"scene {field} must be a string of at most {limit} characters")
+        duration_value = raw.get("duration_seconds", 5.0)
+        if isinstance(duration_value, bool) or not isinstance(duration_value, (int, float)):
+            raise ValueError("scene duration_seconds must be a finite number")
         values = dict(raw)
+        values["duration_seconds"] = float(duration_value)
         palette = values.get("color_palette") or ()
         effects = values.get("sound_effects") or ()
         if not isinstance(palette, (list, tuple)) or len(palette) > 8 or any(
