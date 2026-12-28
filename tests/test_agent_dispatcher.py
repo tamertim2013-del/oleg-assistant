@@ -466,3 +466,34 @@ def test_dispatcher_result_metadata_failure_does_not_rewrite_completed_task(tmp_
     assert "dispatcher_persistence_error" in result
     assert db.get_agent_task(task_id)["status"] == "completed"
     assert len(tools.calls) == 1
+
+
+
+def test_dispatcher_returns_interrupted_when_task_state_lookup_fails(tmp_path, monkeypatch):
+    db, tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой чтения статуса задачи")
+    tasks.start_agent_task(task_id)
+
+    def fail_execution(*_args, **_kwargs):
+        raise RuntimeError("execution boundary failed")
+
+    monkeypatch.setattr(orchestrator, "execute_plan", fail_execution)
+    original_get_task = db.get_agent_task
+    first_read = {"pending": True}
+
+    def fail_first_task_read(current_task_id):
+        if first_read["pending"]:
+            first_read["pending"] = False
+            raise RuntimeError("sqlite task read failed")
+        return original_get_task(current_task_id)
+
+    monkeypatch.setattr(db, "get_agent_task", fail_first_task_read)
+    result = orchestrator.dispatcher._execute(
+        task_id, None, threading.Event(), threading.Event(),
+    )
+
+    assert result["status"] == "interrupted"
+    assert result["task_state_lookup_error"] == "sqlite task read failed"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
+    assert db.get_agent_task(task_id)["status"] == "running"
+    assert tools.calls == []
