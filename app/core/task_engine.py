@@ -114,9 +114,8 @@ class TaskEngine(QObject):
         task_id = self.db.create_agent_task(
             title.strip(), description.strip(), priority,
             idempotency_key=task_key, max_retries=max_retries,
+            dependencies=list(dict.fromkeys(dependencies or [])),
         )
-        for dependency_id in dict.fromkeys(dependencies or []):
-            self.add_task_dependency(task_id, dependency_id)
         all_dependencies = self.db.get_task_dependencies(task_id)
         status = "waiting_dependency" if all_dependencies and not self.db.dependencies_completed(task_id) else "created"
         current = self.db.get_agent_task(task_id)
