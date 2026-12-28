@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +16,15 @@ class Database:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conversation_locks: dict[str, threading.Lock] = {}
+        self._conversation_locks_guard = threading.Lock()
         self._init_schema()
+
+    def conversation_lock(self, conversation_id: str) -> threading.Lock:
+        """Return the process-wide lock shared by desktop and mobile chat paths."""
+        key = str(conversation_id)
+        with self._conversation_locks_guard:
+            return self._conversation_locks.setdefault(key, threading.Lock())
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=20)

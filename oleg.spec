@@ -93,7 +93,8 @@ hiddenimports = [
 
 # Runtime packages are collected selectively. Avoid bundling test suites,
 # training-only Piper modules and NumPy's optional test tree into the desktop app.
-for package in ("pywinauto", "playwright", "sounddevice", "onnx_asr", "faster_whisper", "av"):
+for package in ("pywinauto", "playwright", "sounddevice", "onnx_asr", "faster_whisper", "av",
+                "fastapi", "uvicorn", "cryptography"):
     try:
         package_data, package_binaries, package_imports = collect_all(package)
         datas += package_data

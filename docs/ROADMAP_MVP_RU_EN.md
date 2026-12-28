@@ -6,6 +6,7 @@
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
 **Integrated validation candidate / Интеграционный кандидат:** [PR #19](https://github.com/tamertim2013-del/oleg-assistant/pull/19) — PR #16 Knowledge Graph + PR #17 Reminders/Recovery + PR #18 Task DAG; still Draft, not merged.
 **Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — both `ubuntu-latest` and `windows-latest` jobs fail before step 1 with `runner_id=0`; no tests have run on the integrated candidate.
+**Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; Draft, not merged.
 **Parallel workstreams / Параллельные потоки:** [Implementation Workstreams RU/EN](IMPLEMENTATION_WORKSTREAMS_RU_EN.md)
 
 ## Product delivery target: 31 December 2026 / Цель выпуска: 31 декабря 2026
@@ -27,7 +28,7 @@
 
 - **Must-have for Windows release:** reliable startup/shutdown, chat and local model routing, safe tool permissions, task/reminder lifecycle with correct timezone behavior, memory search, finance ledger and export, voice input/output with explicit toggle, recoverable local storage, diagnostics and installer/archive.
 - **Integration-dependent:** Google Sheets OAuth, mail/calendar providers, browser and Figma/Photoshop adapters. Code can be prepared in parallel, but live account authorization and provider acceptance require the user.
-- **Separate platform milestone:** Android companion requires its own app build, pairing/auth, sync and notification acceptance. It must not be declared complete from shared backend code alone.
+- **Separate platform milestone:** Android Companion source implementation is now tracked in Draft PR #22 and documented in [ANDROID_COMPANION_RU_EN.md](ANDROID_COMPANION_RU_EN.md). Kotlin client, HTTPS LAN gateway, pairing and device revocation are in code; Android build, backend tests, Windows LAN/TLS and physical-device acceptance remain open. Basic Android system speech input and optional reply TTS are in source but unverified; QR, streamed audio, push, offline queue and file sync are not implemented. It must not be declared complete from shared backend code alone.
 
 ### Release rule / Правило выпуска
 
@@ -123,7 +124,7 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 | 🟡 | Full target-PC Windows GUI/E2E acceptance / Полная GUI/E2E приёмка на ПК пользователя | Pending |
 | 🟡 | Verify clean DEV29 EXE launch, graceful shutdown, logs and archive integrity / Проверить запуск DEV29 EXE, остановку, логи и архив | DEV28 candidate exists; DEV29 package build and runtime acceptance are pending |
 | 🟡 | Final deliverables: EXE, verified archive, SHA256, Russian guide, bilingual release notes and done/partial/not-done comparison / Итоговая поставка и сравнение концепции | Pending final acceptance |
-| 🟡 | Android companion pairing and real-device command/status/confirmation test / Сопряжение Android и проверка команд/статуса/подтверждений на устройстве | No verified Android implementation in current branch |
+| 🟡 | Android Companion: Kotlin/Compose client, HTTPS LAN gateway, one-time pairing and chat API in Draft PR #22; Gradle build, backend tests and physical-device pairing remain unverified. Basic system speech input and optional TTS are implemented in source but unverified; QR, streamed audio, push and offline sync remain. |
 | 🟡 | MVP release gate review and final sign-off / Проверка всех критериев и финальный выпуск MVP | Blocked until all required gates pass |
 
 ## 7. Immediate next steps / Ближайшие шаги

@@ -45,7 +45,7 @@ Oleg is a local-first autonomous execution agent for Windows desktop, with an An
 | Mail/messages/calendar / Почта, сообщения, календарь | Search/read/draft/send only through connected providers and explicit action permissions; calendar/task sync | Target domains agreed; provider integrations must be verified individually |
 | GitHub/Cloudflare / Разработка и деплой | Inspect repos, edit code, run tests, manage approved GitHub/Cloudflare workflows and verify deployments | Developer tools foundation exists; deploy integration and safeguards need E2E |
 | Self-improvement research / Саморазвитие | Periodically research tools/repos and propose evidence-based improvements; never self-modify without approval | Policy agreed; scheduled research and proposal UI outstanding |
-| Android companion / Android | Secure pairing, voice/text requests, task status, confirmations and notifications against Windows agent | Target platform agreed; no verified Android implementation in current branch |
+| Android companion / Android | Secure pairing, voice/text requests, task status, confirmations and notifications against Windows agent | Initial Kotlin/Compose chat client, TLS-pinned LAN gateway, one-time pairing and device revocation in Draft PR #22; Gradle build, backend tests and real-device acceptance remain unverified. Voice, push and sync remain. |
 
 ## 3. Mandatory safety invariants / Обязательные инварианты безопасности
 
@@ -85,7 +85,7 @@ A build is not an MVP release until all gates below pass on the target Windows m
 - [ ] **Spreadsheet E2E:** dictated ledger entry, one row per transaction, summary and filters; verify Excel and Google Sheets separately.
 - [ ] **Security E2E:** approval gates, audit log, secret redaction, path containment, ambiguous-step recovery and physical-intervention stop.
 - [ ] **Regression:** full pytest, compileall, JS syntax, diff check, Windows GUI smoke, clean one-folder EXE launch, archive integrity and hashes.
-- [ ] **Android:** secure pairing and basic text/voice command/status/confirmation flow tested on a real device before claiming Android MVP support.
+- [ ] **Android:** build the Kotlin client, run backend tests, verify TLS-pinned pairing and text chat on a real device, then add voice/status/confirmation/notification acceptance before claiming Android MVP support.
 - [ ] **Deliverables:** Oleg.exe, verified archive, Russian start guide, bilingual release notes, concept comparison (done/partial/not done), known limitations and SHA256 hashes.
 
 Сборка не считается MVP-релизом, пока все применимые критерии не пройдены на целевой Windows-машине. Android нельзя объявлять поддерживаемым MVP, пока не проверены защищённое сопряжение и базовый цикл команд/статуса/подтверждений на реальном устройстве.
@@ -95,13 +95,13 @@ A build is not an MVP release until all gates below pass on the target Windows m
 - The local dev24 branch is not published. The current GitHub dev25 branch was created from dev23 and does not contain the exact local DeskDive/Video Agent source changes.
 - The Windows Desktop Commander connection has been unstable; therefore no current local build, full test run or EXE verification can be claimed.
 - The current published spec was previously found not to package all optional runtime assets. The exact local spec patch has not been confirmed.
-- Figma has a foundation; Photoshop, spreadsheet providers, mail/calendar providers and Android need verified implementations and acceptance tests.
+- Figma has a foundation; Photoshop and external providers need verified implementations and acceptance tests. Android now has a first code foundation in Draft PR #22, but build and device acceptance remain open.
 - This branch can improve source code and release discipline, but GitHub commits alone do not prove that the local app works.
 
 - Локальная ветка dev24 не опубликована. Текущая GitHub-ветка dev25 создана от dev23 и не содержит точных локальных исходников DeskDive/Video Agent.
 - Подключение Windows Desktop Commander нестабильно; поэтому нельзя утверждать, что выполнена текущая локальная сборка, полный тестовый прогон или проверка EXE.
 - Ранее выяснилось, что опубликованный spec не упаковывает все optional runtime assets. Применение точного локального патча spec не подтверждено.
-- Для Figma есть основа; Photoshop, провайдеры таблиц, почты/календаря и Android требуют проверенной реализации и приёмочных тестов.
+- Для Figma есть основа; Photoshop и внешние провайдеры требуют проверенной реализации и приёмочных тестов. Для Android добавлена первая кодовая основа в Draft PR #22, но сборка и проверка устройства остаются открытыми.
 - Эта ветка может улучшать исходники и дисциплину релиза, но коммиты GitHub сами по себе не доказывают работоспособность локального приложения.
 
 ## 6. Delivery rule / Правило выдачи

@@ -151,7 +151,19 @@
           </div>
         </section>
         <section class="page-view" id="page-activity"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">ПРОЗРАЧНОСТЬ</span><h1>История действий</h1><p>Журнал событий, планов и результатов выполнения.</p></div><div class="data-list" id="activityList"></div></div></section>
-        <section class="page-view" id="page-security"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">КОНТРОЛЬ</span><h1>Безопасность</h1><p>Решения Security Manager и ожидающие подтверждения.</p></div><div class="security-summary" id="securitySummary"></div><div class="data-list" id="securityList"></div></div></section>
+        <section class="page-view" id="page-security"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">КОНТРОЛЬ</span><h1>Безопасность</h1><p>Решения Security Manager и ожидающие подтверждения.</p></div><div class="security-summary" id="securitySummary"></div><div class="data-list" id="securityList"></div>
+          <div class="security-summary mobile-gateway-card">
+            <div class="security-card-heading"><strong>Android Companion</strong><small>Безопасное подключение телефона к локальному Олегу</small></div>
+            <p id="mobileGatewayStatus">Шлюз выключен. Запускай его только в доверенной локальной сети.</p>
+            <div class="developer-actions">
+              <button class="primary-action" id="mobileGatewayStart">Запустить шлюз и получить код</button>
+              <button class="secondary-action" id="mobileGatewayStop" disabled>Остановить</button>
+            </div>
+            <pre id="mobileGatewayPairing" hidden></pre>
+            <small>HTTPS + pinning SHA-256 + одноразовый код. Не открывай порт 8765 в публичный интернет.</small>
+            <div class="security-card-heading"><strong>Сопряжённые устройства</strong><button class="secondary-action" id="mobileDevicesRefresh">Обновить</button></div>
+            <div id="mobileGatewayDevices"></div>
+          </div></div></section>
         <section class="page-view" id="page-developer">
           <div class="section-page developer-page">
             <div class="section-intro">

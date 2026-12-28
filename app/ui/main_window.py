@@ -17,6 +17,7 @@ from app.core.shutdown_coordinator import ShutdownCoordinator
 from app.core.memory import MemoryManager
 from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.agent_runtime import AgentRuntime
+from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.tool_registry import ToolRegistry
 from app.core.paths import get_data_dir, get_install_dir
@@ -351,6 +352,7 @@ class MainWindow(QMainWindow):
             self.db.set_setting("ollama_model", self.model_name)
             self.db.set_setting("chat_quality_profile_migration", "v1")
         self.worker: OllamaWorker | None = None
+        self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
         self.knowledge_graph_ai_worker: KnowledgeGraphAIWorker | None = None
@@ -405,6 +407,8 @@ class MainWindow(QMainWindow):
         self.dispatcher_ui_timer.timeout.connect(self._refresh_dispatcher_ui_if_active)
         self.dispatcher_ui_timer.start()
         self.agent_runtime = AgentRuntime(self.memory_manager, self.tool_registry, self.bus)
+        self.mobile_gateway: MobileGateway | None = MobileGateway(self.db, self.agent_runtime, self.model_name)
+        self.mobile_gateway_pairing_info: dict[str, str] = {}
         self.developer_workspace = ""
         self.developer_runtime = None
         self.developer_worker: DeveloperTaskWorker | None = None
@@ -919,6 +923,8 @@ class MainWindow(QMainWindow):
         self.model_name = value.strip()
         if self.model_name:
             self.db.set_setting("ollama_model", self.model_name)
+            if self.mobile_gateway:
+                self.mobile_gateway.model_name = self.model_name
             if hasattr(self, "chat_page"):
                 self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
@@ -1033,6 +1039,8 @@ class MainWindow(QMainWindow):
             if self.agent_plan_worker and self.agent_plan_worker.isRunning():
                 self.web_bridge.toastRequested.emit("Планировщик занят", "Дождись завершения текущего планирования.")
                 return
+            if not self._acquire_chat_conversation_lock():
+                return
             self.chat_page.add_message("user", text)
             self.web_bridge.messageAdded.emit("user", text)
             self.db.add_message(self.conversation_id, "user", text)
@@ -1051,6 +1059,8 @@ class MainWindow(QMainWindow):
             if self.agent_execution_worker and self.agent_execution_worker.isRunning():
                 self.web_bridge.toastRequested.emit("Олег уже выполняет план", "Дождись завершения текущего этапа.")
                 return
+            if not self._acquire_chat_conversation_lock():
+                return
             self.chat_page.add_message("user", text)
             self.web_bridge.messageAdded.emit("user", text)
             self.db.add_message(self.conversation_id, "user", text)
@@ -1066,6 +1076,8 @@ class MainWindow(QMainWindow):
             notice = "Олег ещё формирует ответ. Дождись завершения текущего запроса."
             self.chat_page.add_message("system", notice)
             self.web_bridge.messageAdded.emit("system", notice)
+            return
+        if not self._acquire_chat_conversation_lock():
             return
         if self.speech_worker and self.speech_worker.isRunning():
             self.stop_speech()
@@ -1106,6 +1118,7 @@ class MainWindow(QMainWindow):
             elif self.voice_mode_active and self.speech_output_enabled:
                 self.voice_page.set_state("speaking", "Олег озвучивает ответ")
                 self.web_bridge.voiceStateChanged.emit("speaking", "Олег озвучивает ответ")
+            self._release_chat_conversation_lock()
             return
 
         history = self.db.get_messages(self.conversation_id, limit=8)
@@ -1377,10 +1390,87 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(1200, self._start_voice_listener)
         self.bus.publish(AppEvent("assistant.response_failed", "ollama", {"error": message}, "high"))
 
+    def _acquire_chat_conversation_lock(self) -> bool:
+        if self._active_chat_lock is not None:
+            return False
+        lock = self.db.conversation_lock(self.conversation_id)
+        if not lock.acquire(blocking=False):
+            self.web_bridge.toastRequested.emit(
+                "Диалог занят", "В этом диалоге уже обрабатывается запрос с другого устройства."
+            )
+            return False
+        self._active_chat_lock = lock
+        return True
+
+    def _release_chat_conversation_lock(self) -> None:
+        lock = self._active_chat_lock
+        self._active_chat_lock = None
+        if lock is not None:
+            lock.release()
+
     def _restore_send_button(self) -> None:
+        self._release_chat_conversation_lock()
         self.chat_page.send_button.setEnabled(True)
         self.chat_page.send_button.setIcon(icon("send", "#191919", 19))
         self.web_bridge.busyChanged.emit(False)
+
+
+    def start_mobile_gateway(self) -> str:
+        """Start the opt-in LAN gateway and return short-lived manual pairing details."""
+        if self.mobile_gateway and getattr(self.mobile_gateway, "_server_thread", None):
+            thread = self.mobile_gateway._server_thread
+            if thread and thread.is_alive():
+                certificate_path = self.mobile_gateway_certificate_path
+                payload = self.mobile_gateway.pairing_payload(
+                    self.mobile_gateway_pairing_info["base_url"], certificate_path,
+                )
+                payload["lan_addresses"] = self.mobile_gateway_pairing_info["lan_addresses"]
+                payload["port"] = "8765"
+                payload["security_note"] = self.mobile_gateway_pairing_info["security_note"]
+                self.mobile_gateway_pairing_info = payload
+                return json.dumps(payload, ensure_ascii=False)
+        addresses = MobileGateway.detect_lan_addresses()
+        if not addresses:
+            raise MobileGatewayError(
+                "Не удалось определить LAN-адрес. Подключи ПК к локальной сети и повтори запуск."
+            )
+        gateway = self.mobile_gateway or MobileGateway(self.db, self.agent_runtime, self.model_name)
+        gateway.model_name = self.model_name
+        certificate_path, private_key_path = gateway.generate_tls_identity(get_data_dir(), addresses)
+        gateway.start_server(addresses[0], 8765, certificate_path, private_key_path)
+        payload = gateway.pairing_payload(f"https://{addresses[0]}:8765", certificate_path)
+        payload["lan_addresses"] = ", ".join(addresses)
+        payload["port"] = "8765"
+        payload["security_note"] = (
+            "Только доверенная локальная сеть. Не публикуй порт в интернете. "
+            "Разреши входящее подключение в Windows Firewall только для частной сети, если потребуется."
+        )
+        self.mobile_gateway = gateway
+        self.mobile_gateway_certificate_path = certificate_path
+        self.mobile_gateway_pairing_info = payload
+        self.statusBar().showMessage("Мобильный шлюз запущен · TLS · сопряжение по одноразовому коду", 10000)
+        return json.dumps(payload, ensure_ascii=False)
+
+
+    def list_mobile_devices(self) -> str:
+        devices = self.mobile_gateway.list_devices() if self.mobile_gateway else []
+        return json.dumps({"devices": devices}, ensure_ascii=False, default=str)
+
+    def revoke_mobile_device(self, device_id: str) -> str:
+        if not self.mobile_gateway:
+            return json.dumps({"revoked": False, "error": "Мобильный шлюз не инициализирован."}, ensure_ascii=False)
+        revoked = self.mobile_gateway.revoke_device(device_id)
+        self.statusBar().showMessage(
+            "Доступ мобильного устройства отозван" if revoked else "Устройство уже отключено или не найдено",
+            5000,
+        )
+        return json.dumps({"revoked": revoked}, ensure_ascii=False)
+
+    def stop_mobile_gateway(self) -> None:
+        if self.mobile_gateway:
+            self.mobile_gateway.stop_server()
+        self.mobile_gateway_pairing_info = {}
+        self.statusBar().showMessage("Мобильный шлюз остановлен", 5000)
 
     def export_ui_state(self) -> str:
         graph_state = self.knowledge_graph.snapshot()
@@ -1757,6 +1847,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.microphone_recorder.abort()
         self.stop_speech()
+        if self.mobile_gateway:
+            self.mobile_gateway.stop_server()
         if self.speech_worker and self.speech_worker.isRunning():
             self.speech_worker.wait(5000)
             if self.speech_worker.isRunning():

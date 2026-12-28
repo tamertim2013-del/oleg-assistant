@@ -1413,7 +1413,83 @@
     });
     $('speechStopBtn').addEventListener('click', () => state.bridge?.stopSpeech());
     $('inspectorRefresh').addEventListener('click', () => state.bridge?.refreshState());
-    $('settingsBtn').addEventListener('click', () => setPage('security'));
+    const refreshMobileDevices = () => {
+      const raw = state.bridge?.getMobileDevices();
+      if (!raw) return;
+      let payload = {};
+      try { payload = JSON.parse(raw); } catch (_) {}
+      const host = $('mobileGatewayDevices');
+      if (!host) return;
+      host.replaceChildren();
+      const devices = payload.devices || [];
+      if (!devices.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Пока нет сопряжённых устройств.';
+        host.appendChild(empty);
+        return;
+      }
+      devices.forEach(device => {
+        const row = document.createElement('div');
+        row.className = 'mobile-device-row';
+        const details = document.createElement('div');
+        const name = document.createElement('strong');
+        name.textContent = device.name || 'Android';
+        const meta = document.createElement('small');
+        meta.textContent = device.id + ' · последний доступ: ' + (device.last_seen_at || 'неизвестно');
+        details.append(name, meta);
+        row.appendChild(details);
+        if (!device.revoked_at) {
+          const revoke = document.createElement('button');
+          revoke.className = 'secondary-action';
+          revoke.textContent = 'Отозвать';
+          revoke.addEventListener('click', () => {
+            const result = JSON.parse(state.bridge?.revokeMobileDevice(device.id) || '{}');
+            if (result.revoked) refreshMobileDevices();
+          });
+          row.appendChild(revoke);
+        } else {
+          const revoked = document.createElement('small');
+          revoked.textContent = 'Доступ отозван';
+          row.appendChild(revoked);
+        }
+        host.appendChild(row);
+      });
+    };
+    $('settingsBtn').addEventListener('click', () => {
+      setPage('security');
+      refreshMobileDevices();
+    });
+    $('mobileDevicesRefresh')?.addEventListener('click', refreshMobileDevices);
+    $('mobileGatewayStart')?.addEventListener('click', () => {
+      const raw = state.bridge?.startMobileGateway();
+      if (!raw) return;
+      let payload = {};
+      try { payload = JSON.parse(raw); } catch (_) {}
+      if (payload.error) {
+        $('mobileGatewayStatus').textContent = payload.error;
+        return;
+      }
+      $('mobileGatewayStatus').textContent = 'Шлюз запущен · ' + (payload.lan_addresses || payload.base_url);
+      $('mobileGatewayPairing').hidden = false;
+      $('mobileGatewayPairing').textContent =
+        'Адрес: ' + payload.base_url + '\n' +
+        'SHA-256 сертификата: ' + payload.certificate_sha256 + '\n' +
+        'Одноразовый код: ' + payload.pairing_code + '\n' +
+        'Истекает: ' + payload.expires_at + '\n\n' +
+        (payload.security_note || '');
+      $('mobileGatewayStart').disabled = false;
+      $('mobileGatewayStart').textContent = 'Выдать новый код';
+      $('mobileGatewayStop').disabled = false;
+      refreshMobileDevices();
+    });
+    $('mobileGatewayStop')?.addEventListener('click', () => {
+      state.bridge?.stopMobileGateway();
+      $('mobileGatewayStatus').textContent = 'Шлюз остановлен.';
+      $('mobileGatewayPairing').hidden = true;
+      $('mobileGatewayStart').disabled = false;
+      $('mobileGatewayStart').textContent = 'Запустить шлюз и получить код';
+      $('mobileGatewayStop').disabled = true;
+    });
     $('quickToolsBtn').addEventListener('click', () => showToast('Быстрые действия', 'Напиши Олегу, какое действие нужно выполнить.'));
     document.addEventListener('keydown', event => {
       if (event.ctrlKey && event.key.toLowerCase() === 'n') { event.preventDefault(); state.bridge?.newChat(); }

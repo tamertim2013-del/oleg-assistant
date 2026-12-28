@@ -36,7 +36,7 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Область | Открытый пункт |
 |---|---|
-| Android companion | No validated Android build or real-device acceptance. |
+| Android companion | Kotlin/Compose client, HTTPS LAN gateway, one-time pairing and device revocation added in Draft PR #22; no validated Android build or real-device acceptance yet. |
 | Finance / Google Sheets | Dictation-to-ledger, row-level persistence, summaries, filters and live Google Sheets integration are not accepted in DEV29. |
 | Mail / messaging | Real account integrations, sending/receiving workflows and external-side-effect confirmations are not accepted. |
 | Calendar / reminders | Full calendar provider integration, scheduling, timezone and notification E2E are not accepted. |
@@ -75,7 +75,7 @@ This document compares the broader Oleg concept with evidence available in the D
 
 | Area | Open item |
 |---|---|
-| Android companion | No validated Android build or real-device acceptance. |
+| Android companion | Kotlin/Compose client, HTTPS LAN gateway, one-time pairing and device revocation added in Draft PR #22; no validated Android build or real-device acceptance yet. |
 | Finance / Google Sheets | Dictation-to-ledger, row-level persistence, summaries, filters and live Google Sheets integration are not accepted in DEV29. |
 | Mail / messaging | Real account integrations, send/receive workflows and external-side-effect confirmations are not accepted. |
 | Calendar / reminders | Full calendar-provider integration, scheduling, timezone and notification E2E are not accepted. |
