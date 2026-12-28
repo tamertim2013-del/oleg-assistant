@@ -618,3 +618,53 @@ def test_install_closes_stale_enablement_gate_before_manifest_discovery(tmp_path
     assert observed == ["0"]
     assert settings.get_setting(f"extension_enabled:{name}") == "0"
     assert registry.is_enabled(name) is False
+
+
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_failed_update_rollback_reports_error_and_keeps_extension_disabled(tmp_path, monkeypatch, extension_kind):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    if extension_kind == "skill":
+        registry.install_skill(manifest())
+        registry.set_enabled("sample", True)
+        name = "sample"
+        target = skills / name
+        update = lambda: registry.update_skill(name, manifest(version="2.0.0"))
+    else:
+        registry.set_available_tools({"sample_plugin_run"})
+        registry.install_plugin(plugin())
+        registry.set_enabled("sample_plugin", True)
+        name = "sample_plugin"
+        target = plugins / name
+        update = lambda: registry.update_plugin(name, plugin(version="2.0.0"))
+
+    path_type = type(target / "manifest.json")
+    original_replace = path_type.replace
+
+    def fail_restore(path, destination):
+        if path.name == ".manifest.json.restore":
+            raise PermissionError("simulated restore failure")
+        return original_replace(path, destination)
+
+    monkeypatch.setattr(path_type, "replace", fail_restore)
+    original_refresh = registry.refresh
+    refresh_calls = 0
+
+    def fail_after_manifest_swap_once():
+        nonlocal refresh_calls
+        refresh_calls += 1
+        if refresh_calls == 1:
+            raise RuntimeError("simulated post-swap validation failure")
+        return original_refresh()
+
+    monkeypatch.setattr(registry, "refresh", fail_after_manifest_swap_once)
+    with pytest.raises(SkillRegistryError, match="расширение оставлено отключённым"):
+        update()
+
+    assert settings.get_setting(f"extension_enabled:{name}") == "0"
+    assert registry.is_enabled(name) is False
+    saved = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert saved["version"] == "2.0.0"
