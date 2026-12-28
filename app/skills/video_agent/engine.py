@@ -66,6 +66,8 @@ class VideoEngine:
             and 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in source
             and "...filterArgs" in source
             and 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in source
+            and 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in source
+            and "const qualityLevels = {" in source
         )
 
     def status(self) -> dict[str, Any]:
@@ -285,6 +287,7 @@ export default k => {
             **profile,
             "container_applied": "mp4",
             "quality_preset_applied": False,
+            "quality_preset_configured": True,
         }
         temporary = score_path.with_name("score.json.tmp")
         try:
@@ -297,8 +300,8 @@ export default k => {
             "success": True,
             "project_id": project.name,
             "output_settings": score["oleg_output"],
-            "applied_to_renderer": ["dimensions", "fps", "mp4_container"],
-            "pending_renderer_controls": ["quality_preset"],
+            "applied_to_renderer": ["dimensions", "fps", "mp4_container", "quality_preset_for_render"],
+            "pending_renderer_controls": [],
         }
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
@@ -360,10 +363,13 @@ export default k => {
         env["TRANSFORMERS_OFFLINE"] = "1"
         return env
 
-    def _run(self, args: list[str], timeout: int = 900) -> dict[str, Any]:
+    def _run(self, args: list[str], timeout: int = 900, env_overrides: dict[str, str] | None = None) -> dict[str, Any]:
+        env = self._env()
+        if env_overrides:
+            env.update(env_overrides)
         try:
             result = subprocess.run(
-                args, cwd=str(self.film_dir), env=self._env(), capture_output=True,
+                args, cwd=str(self.film_dir), env=env, capture_output=True,
                 text=True, encoding="utf-8", errors="replace", timeout=timeout,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -383,6 +389,11 @@ export default k => {
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
         score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         has_narration = bool(score.get("lines"))
+        output_profile = score.get("oleg_output") or {}
+        quality_preset = output_profile.get("quality_preset", "high")
+        if quality_preset not in {"draft", "standard", "high", "maximum"}:
+            raise VideoEngineError("В score.json указан неизвестный пресет качества.")
+        render_env = {"OLEG_VIDEO_QUALITY_PRESET": quality_preset}
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
@@ -407,13 +418,13 @@ export default k => {
         if times["returncode"] != 0:
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
 
-        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900)
+        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900, env_overrides=render_env)
         if draft["returncode"] != 0:
             raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
         checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900)
         quality_ok = checks["returncode"] == 0
         if quality == "final" and quality_ok:
-            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200)
+            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200, env_overrides=render_env)
             if final_picture["returncode"] != 0:
                 raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
         elif quality == "final" and not quality_ok:
@@ -480,6 +491,8 @@ export default k => {
             "fps": video_stream.get("avg_frame_rate"),
             "video_codec": video_stream.get("codec_name"),
             "output_profile": score.get("oleg_output"),
+            "quality_preset": quality_preset,
+            "quality_preset_applied": self._encoder_patch_is_applied(),
             "audio": bool(audio_stream),
             "render_log": (draft["output"] + "\n" + mixed["output"])[-5000:],
             "message": "Финальный ролик создан и проверен." if quality_ok and quality == "final" else "Создан черновой ролик. Проверь отчёт качества и при необходимости поправь film.mjs.",
