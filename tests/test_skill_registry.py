@@ -167,6 +167,56 @@ def test_plugin_uninstall_removes_only_user_manifest_and_mapping(tmp_path):
     assert registry.skill_for_tool("sample_plugin_run") is None
 
 
+def test_plugin_update_replaces_manifest_and_disables_until_reapproved(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry.set_available_tools({"sample_plugin_run", "second_plugin_run"})
+    registry.install_plugin(plugin())
+    registry.set_enabled("sample_plugin", True)
+
+    updated = registry.update_plugin(
+        "sample_plugin",
+        plugin(version="2.0.0", description="Updated connector", tools=["second_plugin_run"]),
+    )
+
+    assert updated == {
+        "success": True, "name": "sample_plugin", "version": "2.0.0", "enabled": False
+    }
+    assert registry.is_enabled("sample_plugin") is False
+    assert registry.skill_for_tool("sample_plugin_run") is None
+    assert registry.skill_for_tool("second_plugin_run") == "sample_plugin"
+
+
+def test_plugin_update_rejects_tool_owned_by_another_extension(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry.set_available_tools({"first_tool", "second_tool"})
+    registry.install_plugin(plugin(tools=["first_tool"]))
+    registry.install_plugin(plugin("another_plugin", tools=["second_tool"]))
+
+    with pytest.raises(SkillRegistryError, match="принадлежат"):
+        registry.update_plugin("sample_plugin", plugin(tools=["second_tool"]))
+
+
+def test_plugin_uninstall_refuses_to_delete_unmanaged_files(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    registry = SkillRegistry(skills, Settings(), plugins_dir=plugins)
+    registry.install_plugin(plugin())
+    (plugins / "sample_plugin" / "unexpected.txt").write_text("keep", encoding="utf-8")
+
+    with pytest.raises(SkillRegistryError, match="дополнительные файлы"):
+        registry.uninstall_plugin("sample_plugin")
+    assert (plugins / "sample_plugin" / "unexpected.txt").read_text(encoding="utf-8") == "keep"
+
+
 def test_builtin_plugin_cannot_be_uninstalled(tmp_path):
     skills = tmp_path / "skills"
     skills.mkdir()
