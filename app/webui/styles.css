@@ -675,3 +675,5 @@ body {
 .mobile-device-row strong,.mobile-device-row small{display:block}
 .mobile-device-row strong{font-size:11px;color:#516178}
 .mobile-device-row small{font-size:9px;color:#8995a5;overflow-wrap:anywhere}
+
+.figma-workflow-card{display:grid;grid-template-columns:74px minmax(0,1fr);gap:20px;align-items:start;padding:25px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:var(--shadow);max-width:760px}.figma-workflow-icon{height:58px;width:58px;border-radius:16px;display:grid;place-items:center;background:#edf3ff;color:#5579b5;font-size:26px}.figma-workflow-card h2{margin:2px 0 8px;font-size:18px;color:#344052}.figma-workflow-card p,.figma-workflow-note{font-size:12px;line-height:1.7;color:#7f8998}.figma-workflow-card ul{padding-left:18px;color:#687588;font-size:11px;line-height:1.9;margin:13px 0 18px}.figma-workflow-note{max-width:760px;margin-top:16px}
