@@ -507,3 +507,10 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 **RU:** PR #28 не меняет runtime-код и не считается завершённым извлечением шлюза. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
 
 **EN:** PR #28 changes no runtime code and is not the gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
+
+
+### Agent plan crash recovery / Восстановление прерванных планов
+
+- **RU:** При восстановлении задачи в `waiting_resource` контрольная точка `running` нормализуется в `interrupted`; неоднозначность сохраняется, автоматический повтор блокируется. После этого доступны оба явных решения: `retry` с новой попыткой или `mark_completed` без повтора побочного эффекта.
+- **EN:** When a task is recovered in `waiting_resource`, a `running` checkpoint is normalized to `interrupted`; ambiguity is persisted and automatic replay remains blocked. Both explicit resolutions become available: `retry` with a fresh attempt or `mark_completed` without replaying the side effect.
+- Regression coverage added for both recovery decisions. Tests are authored, not executed.
