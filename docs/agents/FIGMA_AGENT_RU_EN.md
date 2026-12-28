@@ -108,3 +108,14 @@ The user sends a **product photo** as the minimum input. Oleg analyzes only visi
 - Added input validation for title, palette, dimensions and benefit count; user-provided text is XML-escaped. The source photo must be present beside the generated SVG under its original basename.
 
 **Not implemented/verified yet:** automated vision analysis from a photo-only request, product-fact confidence/provenance, automatic copy/layout selection, Figma API document/frame/layer creation, PNG export verification and marketplace-specific quality gates. The current renderer needs a prepared ProductCardSpec; it does not yet infer product details from the photo. Tests are authored but not executed; no Windows acceptance or CI success is claimed.
+
+
+## Implementation log — 2026-12-28 (local workflow increment)
+
+**Added in source (not executed yet):**
+- Added an end-to-end local workflow: validate/analyze one supplied photo, copy the original into the output package, and create an editable SVG product card.
+- The SVG and source image are placed together so the relative image reference remains portable when the package is moved.
+- Optional PNG export is available through the existing Qt SVG renderer; it is not required for SVG creation.
+- Added tests for source-photo portability and for avoiding invented product benefits.
+
+**Still pending:** a real vision-model adapter, automatic layout/copy refinement, direct Figma document/frame/layer creation, marketplace-specific templates and visual acceptance tests. The local SVG workflow does not claim that a Figma cloud file has been created.
