@@ -1,5 +1,6 @@
-import app.skills.video_agent.render_segments as render_segments_module
 from __future__ import annotations
+
+import app.skills.video_agent.render_segments as render_segments_module
 
 import json
 
