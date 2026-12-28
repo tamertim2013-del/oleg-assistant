@@ -34,6 +34,6 @@ To check a specific executable:
 .\scripts\preflight_release_candidate.ps1 -OlegExePath "D:\OpenAI\oleg_dev29\dist\Олег\Олег.exe"
 ```
 
-It checks Python 3.12, the local SQLite database, Piper fallback, OAuth config/token presence without reading secrets, RHVoice SAPI5, Ollama, Node.js, FFmpeg, local Figma bridge, ADB/Android and Photoshop executable availability.
+It checks Python 3.12, the local SQLite database, Piper fallback, OAuth config/token presence without reading secrets, RHVoice SAPI5, Ollama, Node.js, FFmpeg, local Figma bridge, ADB/Android and Photoshop COM registration and automation availability.
 
 Missing Android/Photoshop or a stopped Figma bridge is reported as WARN, not as successful integration. The script does not prove E2E readiness.
