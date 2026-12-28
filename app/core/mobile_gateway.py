@@ -122,6 +122,23 @@ class MobileGateway:
             )
         return {"device_id": device_id, "device_name": name, "access_token": token}
 
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,name,created_at,last_seen_at,revoked_at FROM mobile_devices "
+                "ORDER BY created_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke_device(self, device_id: str) -> bool:
+        with self.db.connection() as conn:
+            cursor = conn.execute(
+                "UPDATE mobile_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+                (self._now().isoformat(), str(device_id)),
+            )
+        return cursor.rowcount > 0
+
     def _authenticate(self, authorization: str | None) -> dict[str, str]:
         if not authorization or not authorization.startswith("Bearer "):
             raise PermissionError("Требуется авторизация устройства.")
