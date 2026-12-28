@@ -802,6 +802,40 @@ def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path)
     assert attempts == ["6 * 7", "6 * 7"]
 
 
+@pytest.mark.parametrize(
+    "first_result,second_result",
+    [
+        ({"success": False}, {"success": True, "state": "recovered"}),
+        ({"success": False, "status": "waiting_resource"}, {"success": True, "state": "resource_ready"}),
+        ({"success": True, "status": "paused"}, {"success": True, "state": "resumed"}),
+        ({"success": False, "status": "approval_required"}, {"success": True, "state": "approved"}),
+    ],
+)
+def test_nonterminal_or_failed_results_are_not_cached(
+    tmp_path, first_result, second_result,
+):
+    _db, tools = make_tools(tmp_path)
+    class FakeEngineManager:
+        def __init__(self):
+            self.results = [first_result, second_result]
+            self.calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return self.results.pop(0)
+
+    manager = FakeEngineManager()
+    tools.engine_manager = manager
+    kwargs = {"correlation_id": "gateway-nonterminal-cache", "call_index": 1}
+
+    first = tools.execute("desktop_agent_status", {}, **kwargs)
+    second = tools.execute("desktop_agent_status", {}, **kwargs)
+
+    assert first == first_result
+    assert second == second_result
+    assert manager.calls == 2
+
+
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     db, tools = make_tools(tmp_path)
     called = []
