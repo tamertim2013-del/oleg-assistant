@@ -33,6 +33,28 @@ def _seconds(value: Any, label: str, *, default: float, maximum: float = 10.0) -
 
 
 
+def _clear_stale_voice_artifacts(project: Path) -> None:
+    """Remove generated narration artifacts when a project no longer has narration."""
+    audio_dir = project / "audio"
+    if audio_dir.is_symlink():
+        raise VoicePipelineError("Каталог audio не может быть символической ссылкой.")
+    if not audio_dir.exists():
+        return
+    if not audio_dir.is_dir():
+        raise VoicePipelineError("Путь audio должен быть каталогом.")
+    for name in ("voice.wav", "words.json"):
+        target = audio_dir / name
+        if target.is_symlink():
+            raise VoicePipelineError(f"Файл {name} не может быть символической ссылкой.")
+        if target.exists():
+            if not target.is_file():
+                raise VoicePipelineError(f"Путь {name} должен быть обычным файлом.")
+            try:
+                target.unlink()
+            except OSError as exc:
+                raise VoicePipelineError(f"Не удалось удалить устаревший файл {name}: {exc}") from exc
+
+
 def _atomic_write_wav(path: Path, pcm: bytes, sample_rate: int) -> None:
     if path.is_symlink() or path.parent.is_symlink():
         raise VoicePipelineError("Путь выходного WAV не может проходить через символическую ссылку.")
@@ -91,6 +113,7 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
     if not isinstance(lines, list) or len(lines) > 1000:
         raise VoicePipelineError("lines должен быть списком не более чем из 1000 строк.")
     if not lines:
+        _clear_stale_voice_artifacts(project)
         return {"success": True, "voice": None, "words": 0, "message": "В сценарии нет озвучиваемых строк."}
 
     lead = _seconds(score.get("lead"), "lead", default=0.12)
