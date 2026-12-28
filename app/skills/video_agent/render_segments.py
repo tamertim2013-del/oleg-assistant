@@ -295,6 +295,12 @@ def update_render_plan(
         for stale_key in ("assembled_path", "duration_seconds", "error"):
             run.pop(stale_key, None)
     run.update({"status": status, **details})
+    if status == "failed":
+        failure = str(details.get("error", "render execution failed"))[:2000]
+        for segment_state in run["segments"].values():
+            if isinstance(segment_state, dict) and segment_state.get("status") == "running":
+                segment_state["status"] = "failed"
+                segment_state["error"] = failure
     if segment_index is not None:
         if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 1:
             raise SegmentArtifactError("Render plan segment index must be a positive integer.")
