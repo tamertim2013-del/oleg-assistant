@@ -8,6 +8,7 @@ from typing import Any
 
 _EXTENSION_NAME = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,95}$")
+_SENSITIVE_ARGUMENT_KEY = re.compile(r"(password|passwd|secret|token|api[_-]?key|authorization|cookie)", re.IGNORECASE)
 _ALLOWED_PERMISSIONS = {
     "read_local", "write_workspace", "network", "desktop_control", "external_side_effect",
 }
@@ -27,6 +28,18 @@ class SkillRegistryError(ValueError):
 
 class SkillRegistry:
     """Discover declarative skills/plugins; manifests are data and are never executed."""
+
+    @staticmethod
+    def _contains_sensitive_argument_key(value: Any) -> bool:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if _SENSITIVE_ARGUMENT_KEY.search(str(key)):
+                    return True
+                if SkillRegistry._contains_sensitive_argument_key(child):
+                    return True
+        elif isinstance(value, list):
+            return any(SkillRegistry._contains_sensitive_argument_key(item) for item in value)
+        return False
 
     def __init__(
         self, skills_dir: str | Path, settings_store: Any,
@@ -162,6 +175,8 @@ class SkillRegistry:
                 raise SkillRegistryError(f"Шаг {index}: tool должен входить в список tools расширения.")
             if not isinstance(arguments, dict):
                 raise SkillRegistryError(f"Шаг {index}: arguments должен быть JSON-объектом.")
+            if SkillRegistry._contains_sensitive_argument_key(arguments):
+                raise SkillRegistryError(f"Шаг {index}: credentials нельзя хранить в manifest; используй локальное защищённое хранилище.")
             if not isinstance(label, str) or len(label) > 200:
                 raise SkillRegistryError(f"Шаг {index}: label должен быть строкой до 200 символов.")
             try:
