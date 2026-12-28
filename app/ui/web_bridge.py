@@ -315,6 +315,14 @@ class OlegWebBridge(QObject):
             title, narration, aspect_ratio, duration, resolution, fps, quality, style,
         )
 
+    @Slot()
+    def refreshVideoProjects(self) -> None:
+        self.main_window.refresh_video_projects_from_ui()
+
+    @Slot(str)
+    def openVideoProject(self, project_id: str) -> None:
+        self.main_window.open_video_project_from_ui(str(project_id or ""))
+
     @Slot(str)
     def generateVideoScenarios(self, topic: str) -> None:
         self.main_window.generate_video_scenarios_from_ui(str(topic or ""))
