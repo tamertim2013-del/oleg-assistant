@@ -20,7 +20,7 @@ class SegmentArtifactError(ValueError):
 
 
 def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ...]) -> str:
-    """Hash the exact pinned renderer sources that can affect rendered frames."""
+    """Hash exact renderer source files and directory bundles deterministically."""
     raw_root = Path(renderer_dir).expanduser()
     if raw_root.is_symlink():
         raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
@@ -29,17 +29,31 @@ def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ..
         raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
     digest = hashlib.sha256()
     for name in source_files:
-        if not isinstance(name, str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
+        relative_root = Path(name)
+        if (
+            not isinstance(name, str) or not name
+            or relative_root.is_absolute() or ".." in relative_root.parts
+        ):
             raise SegmentArtifactError("Renderer source names must be safe relative paths.")
-        path = root / name
-        if path.is_symlink() or not path.is_file():
+        target = root / relative_root
+        if target.is_symlink() or not target.exists():
             raise SegmentArtifactError(f"Renderer source is missing or unsafe: {name}")
-        digest.update(name.encode("utf-8"))
-        digest.update(b"\\0")
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        digest.update(b"\\0")
+        candidates = [target] if target.is_file() else sorted(
+            (item for item in target.rglob("*") if item.is_file() or item.is_symlink()),
+            key=lambda item: item.relative_to(root).as_posix(),
+        )
+        if target.is_dir() and not candidates:
+            raise SegmentArtifactError(f"Renderer source directory is empty: {name}")
+        for path in candidates:
+            if path.is_symlink() or not path.is_file():
+                raise SegmentArtifactError(f"Renderer source is missing or unsafe: {path.relative_to(root)}")
+            relative = path.relative_to(root).as_posix()
+            digest.update(relative.encode("utf-8"))
+            digest.update(b"\\0")
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            digest.update(b"\\0")
     return digest.hexdigest()
 
 def project_source_digest(project_dir: str | Path) -> str:
