@@ -53,8 +53,8 @@ This branch combines three independent Draft workstreams into one validation can
 
 ## Final branch sync / Синхронизация веток
 
-- RU: Интеграционный кандидат синхронизирован с последним DEV29 (ahead 97, behind 0). Исходные PR #16, #17 и #18 также синхронизированы с DEV29; все четыре PR (#16–#19) остаются открытыми Draft и сейчас mergeable=true. Никаких слияний PR не выполнялось.
-- EN: The integration candidate is synchronized with the latest DEV29 (ahead 97, behind 0). Source PRs #16, #17, and #18 are also synchronized with DEV29; all four PRs (#16–#19) remain open Draft and currently report mergeable=true. No pull request has been merged.
+- RU: Интеграционный кандидат синхронизирован с последним DEV29 (ahead 127, behind 0). Исходные PR #16, #17 и #18 также синхронизированы с DEV29; все четыре PR (#16–#19) остаются открытыми Draft и сейчас mergeable=true. Никаких слияний PR не выполнялось.
+- EN: The integration candidate is synchronized with the latest DEV29 (ahead 127, behind 0). Source PRs #16, #17, and #18 are also synchronized with DEV29; all four PRs (#16–#19) remain open Draft and currently report mergeable=true. No pull request has been merged.
 
 - RU: Для PR #16–#19 GitHub создал CI runs #195, #199, #200 и #201. Во всех job `test-windows` отмечен failure до появления шагов; список шагов пуст, журналы недоступны, build job skipped. Ни один запуск не подтверждает фактическое исполнение pytest, compileall или JS syntax check.
 - EN: GitHub created CI runs #195, #199, #200, and #201 for PRs #16–#19. In every run, `test-windows` is marked failure before any steps appear; the step list is empty, logs are unavailable, and the build job is skipped. None of these runs evidences actual pytest, compileall, or JavaScript syntax-check execution.
@@ -117,10 +117,10 @@ This branch combines three independent Draft workstreams into one validation can
 - Детерминированный поиск упоминаний в RAG-документах теперь использует ту же границу приватности, что и семантический экстрактор: исключает финансовые узлы по source_type и node_type, архивированную память и stale-проекции.
 - Устаревшие RAG-документы также исключаются из источников предложений. Сам механизм по-прежнему создаёт только pending suggestions с дословным evidence и не создаёт рёбра автоматически.
 - Добавлен regression test, где один документ упоминает обычный проект, финансовый узел, архивную память и удалённую заметку; предложение должно создаваться только для обычного проекта.
-- Тест добавлен, но не запускался. CI run #248 ожидает Linux runner; Windows job снова завершился до первого шага без логов.
+- Тест добавлен, но не запускался. CI runs #248 and #251 failed before the first step on Linux and Windows; no steps or logs were available and the Windows build was skipped.
 
 **EN**
 - Deterministic RAG document mention matching now applies the same privacy boundary as the semantic extractor: it excludes financial nodes by source_type and node_type, archived memory, and stale projections.
 - Stale RAG documents are also excluded as suggestion sources. The mechanism still creates pending suggestions only, requires verbatim evidence, and never creates graph edges automatically.
 - Added a regression test where one document mentions a normal project, a financial node, archived memory, and a deleted note; only the normal project may receive a suggestion.
-- The test is added but has not run. CI run #248 is waiting for a Linux runner; the Windows job again ended before its first step with no logs.
+- The test is added but has not run. CI runs #248 and #251 failed before the first step on Linux and Windows; no steps or logs were available and the Windows build was skipped.
