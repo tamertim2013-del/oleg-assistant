@@ -307,6 +307,23 @@ class VideoAgentWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class VideoAgentInspectWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, engine, project_id: str) -> None:
+        super().__init__()
+        self.engine = engine
+        self.project_id = project_id
+
+    def run(self) -> None:
+        try:
+            result = self.engine.inspect_project(self.project_id)
+            self.completed.emit(json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class FinanceSheetsSyncWorker(QThread):
     succeeded = Signal(str)
     failed = Signal(str)
@@ -465,6 +482,8 @@ class MainWindow(QMainWindow):
         self.video_agent_worker: VideoAgentWorker | None = None
         self.video_agent_busy = False
         self.video_agent_project_id = ""
+        self.video_agent_project_narration_lines: int | None = None
+        self.video_agent_inspect_worker: VideoAgentInspectWorker | None = None
         self.video_agent_runtime: dict = {}
         self.video_agent_state: dict = {"status": "idle", "message": "Проверь готовность локального видеоконтура."}
         self.video_agent_poll_timer = QTimer(self)
@@ -1029,15 +1048,13 @@ class MainWindow(QMainWindow):
         if not self.video_agent_project_id:
             self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
             return
-        try:
-            project = self.video_agent_engine.inspect_project(self.video_agent_project_id)
-        except Exception as exc:
-            self.web_bridge.toastRequested.emit("Не удалось прочитать проект", str(exc))
-            return
         if not self.video_agent_runtime.get("ready_for_silent_video"):
             self.web_bridge.toastRequested.emit("Видеоконтур не готов", "Сначала проверь runtime и устрани блокирующие компоненты.")
             return
-        if project.get("narration_lines", 0) and not self.video_agent_runtime.get("ready_for_narrated_video"):
+        if self.video_agent_project_narration_lines is None:
+            self.web_bridge.toastRequested.emit("Нет данных проекта", "Повтори открытие проекта или создай новый проект.")
+            return
+        if self.video_agent_project_narration_lines and not self.video_agent_runtime.get("ready_for_narrated_video"):
             self.web_bridge.toastRequested.emit("Озвучка не готова", "Для проекта с диктором нужны доступные Piper и Whisper. Удали текст озвучки или настрой голосовой runtime.")
             return
         self.video_agent_poll_timer.start()
@@ -1054,6 +1071,8 @@ class MainWindow(QMainWindow):
             result = {"success": False, "message": "Video Agent вернул некорректный ответ."}
         if result.get("project_id"):
             self.video_agent_project_id = str(result["project_id"])
+        if result.get("narration_lines") is not None:
+            self.video_agent_project_narration_lines = int(result["narration_lines"])
         if self.video_agent_state.get("status") == "plan":
             self.video_agent_state = {
                 "status": "scenarios_ready",
@@ -1071,18 +1090,14 @@ class MainWindow(QMainWindow):
         elif self.video_agent_state.get("status") in {"create", "create_scenario"}:
             self.video_agent_state = {"status": "project_created", "message": "Проект создан из выбранной раскадровки." if result.get("scene_count") else "Проект создан.", "result": result}
         else:
-            inspected = None
-            if self.video_agent_project_id:
-                try:
-                    inspected = self.video_agent_engine.inspect_project(self.video_agent_project_id)
-                except Exception:
-                    inspected = None
             self.video_agent_state = {
                 "status": "completed", "message": result.get("message", "Операция завершена."),
-                "result": result, "project": inspected,
+                "result": result,
             }
         self.video_agent_poll_timer.stop()
         self._emit_video_agent_state()
+        if self.video_agent_project_id and self.video_agent_state.get("status") == "completed":
+            QTimer.singleShot(150, self._poll_video_agent_progress)
 
     def _video_agent_worker_failed(self, error: str) -> None:
         self.video_agent_busy = False
@@ -1094,19 +1109,41 @@ class MainWindow(QMainWindow):
     def _poll_video_agent_progress(self) -> None:
         if not self.video_agent_project_id:
             return
+        if self.video_agent_inspect_worker and self.video_agent_inspect_worker.isRunning():
+            return
+        worker = VideoAgentInspectWorker(self.video_agent_engine, self.video_agent_project_id)
+        self.video_agent_inspect_worker = worker
+        worker.completed.connect(self._video_agent_inspect_completed)
+        worker.failed.connect(self._video_agent_inspect_failed)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _video_agent_inspect_completed(self, raw: str) -> None:
         try:
-            result = self.video_agent_engine.inspect_project(self.video_agent_project_id)
-            self.video_agent_state = {
-                "status": "rendering" if self.video_agent_busy else "project",
-                "message": "Состояние проекта обновлено.",
-                "project": result,
-            }
-            self._emit_video_agent_state()
-        except Exception as exc:
-            self.video_agent_state = {"status": "failed", "message": str(exc)}
-            self._emit_video_agent_state()
-            if not self.video_agent_busy:
-                self.video_agent_poll_timer.stop()
+            result = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            self._video_agent_inspect_failed("Video Agent вернул некорректное состояние проекта.")
+            return
+        status = "rendering" if self.video_agent_busy else "project"
+        self.video_agent_state = {
+            **self.video_agent_state,
+            "status": status,
+            "message": "Состояние проекта обновлено.",
+            "project": result,
+        }
+        if result.get("narration_lines") is not None:
+            self.video_agent_project_narration_lines = int(result["narration_lines"])
+        self._emit_video_agent_state()
+
+    def _video_agent_inspect_failed(self, error: str) -> None:
+        self.video_agent_state = {
+            **self.video_agent_state,
+            "inspection_error": error,
+            "message": "Не удалось обновить состояние проекта: " + error,
+        }
+        self._emit_video_agent_state()
+        if not self.video_agent_busy:
+            self.video_agent_poll_timer.stop()
 
     def start_finance_voice_entry(self) -> None:
         self.finance_voice_entry = True
