@@ -1368,9 +1368,24 @@ class Database:
         if expected_status not in {"pending", "approved"}:
             raise ValueError("Недопустимый исходный статус подтверждения.")
         with self.connection() as conn:
+            now = self.now()
+            if status == "approved":
+                cursor = conn.execute(
+                    """UPDATE approval_requests SET status='approved',resolved_at=?
+                       WHERE id=? AND status=? AND expires_at>?""",
+                    (now, request_id, expected_status, now),
+                )
+                if cursor.rowcount == 0:
+                    # Expiry and approval race at the DB boundary: expiration wins.
+                    conn.execute(
+                        """UPDATE approval_requests SET status='expired',resolved_at=?
+                           WHERE id=? AND status=? AND expires_at<=?""",
+                        (now, request_id, expected_status, now),
+                    )
+                return cursor.rowcount == 1
             cursor = conn.execute(
                 "UPDATE approval_requests SET status=?,resolved_at=? WHERE id=? AND status=?",
-                (status, self.now(), request_id, expected_status),
+                (status, now, request_id, expected_status),
             )
             return cursor.rowcount == 1
 
