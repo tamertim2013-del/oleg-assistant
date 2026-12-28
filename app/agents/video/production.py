@@ -50,7 +50,7 @@ const Scene: React.FC<{{ scene: typeof scenes[number] }}> = ({{ scene }}) => {{
   const scale = scene.motion.includes("zoom") ? 1 + progress * 0.08 : 1;
   return <AbsoluteFill style={{{{ background: "#101827", color: "#fff", justifyContent: "center", padding: 100, fontFamily: "Arial, sans-serif" }}}}>
     <div style={{{{ position: "absolute", inset: 0, opacity: 0.25, background: "radial-gradient(circle at 70% 25%, #4f8cff, transparent 55%)" }}}} />
-    <div style={{{{ transform: \`scale(\${scale})\`, fontSize: 34, opacity: 0.8, marginBottom: 28 }}}}>{{scene.visual}}</div>
+    <div style={{{{ transform: "scale(" + scale + ")", fontSize: 34, opacity: 0.8, marginBottom: 28 }}}}>{{scene.visual}}</div>
     <div style={{{{ fontSize: 68, fontWeight: 700, lineHeight: 1.12, maxWidth: "90%" }}}}>{{scene.title}}</div>
     <div style={{{{ position: "absolute", bottom: 90, left: 100, right: 100, textAlign: "center", fontSize: 38, background: "rgba(0,0,0,.62)", padding: "18px 26px", borderRadius: 16 }}}}>{{scene.caption}}</div>
   </AbsoluteFill>;
@@ -63,7 +63,7 @@ export const Video: React.FC = () => {{
     from += scene.durationFrames;
     return <Sequence key={{index}} from={{start}} durationInFrames={{scene.durationFrames}}><Scene scene={{scene}} /></Sequence>;
   }});
-  return <AbsoluteFill>{{sequences}}<Audio src={{staticFile("voiceover.wav")}} /></AbsoluteFill>;
+  return <AbsoluteFill>{{sequences}}{/* TTS audio track is attached after voiceover synthesis. */}</AbsoluteFill>;
 }};
 
 export const videoConfig = {{ id: "oleg-video", component: Video, durationInFrames: totalFrames, fps: {project.fps}, width: {project.width}, height: {project.height} }};
