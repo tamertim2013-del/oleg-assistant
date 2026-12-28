@@ -578,6 +578,7 @@ def test_google_workspace_tools_are_registered_with_explicit_security_policies(t
     assert names <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["google_calendar_create_event"]["risk"] == "dangerous"
     assert SecurityManager.TOOL_POLICIES["gmail_create_draft"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["google_workspace_connect"]["risk"] == "dangerous"
 
 
 def test_google_workspace_status_does_not_start_oauth_flow(tmp_path, monkeypatch):
