@@ -102,12 +102,18 @@ class BlenderBackend:
 
     @property
     def available(self) -> bool:
-        return bool(self.executable)
+        if not self.executable:
+            return False
+        candidate = Path(self.executable)
+        if candidate.is_absolute() or candidate.parent != Path("."):
+            return candidate.is_file()
+        return shutil.which(self.executable) is not None
 
     def render_still(self, project: AdultCreativeProject, request: BlenderRenderRequest) -> Path:
         validate_project(project)
-        if not self.executable:
+        if not self.available:
             raise RuntimeError("Blender was not found. Install it or configure its executable path.")
+        executable = str(Path(self.executable).resolve()) if Path(self.executable).is_absolute() else shutil.which(self.executable)
         output_dir = project.output_dir.resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = request.output_path.resolve()
@@ -116,7 +122,7 @@ class BlenderBackend:
         script_path = output_dir / "blender_scene_generated.py"
         script_path.write_text(build_blender_scene_script(project, request), encoding="utf-8")
         completed = subprocess.run(
-            [self.executable, "--background", "--factory-startup", "--python", str(script_path)],
+            [executable, "--background", "--factory-startup", "--python", str(script_path)],
             capture_output=True, text=True, timeout=request.timeout_seconds, check=False,
         )
         if completed.returncode != 0:
