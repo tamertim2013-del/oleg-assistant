@@ -1583,7 +1583,7 @@ class MainWindow(QMainWindow):
 
     def install_skill_from_ui(self, manifest_json: str) -> None:
         try:
-            if len(manifest_json) > 32_000:
+            if len(manifest_json.encode("utf-8")) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
             manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             result = self.tool_registry.skill_registry.install_skill(manifest)
@@ -1597,7 +1597,7 @@ class MainWindow(QMainWindow):
 
     def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
         try:
-            if len(manifest_json) > 32_000:
+            if len(manifest_json.encode("utf-8")) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
             manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             if not isinstance(manifest, dict):
@@ -1625,7 +1625,7 @@ class MainWindow(QMainWindow):
 
     def install_plugin_from_ui(self, manifest_json: str) -> None:
         try:
-            if len(manifest_json) > 32_000:
+            if len(manifest_json.encode("utf-8")) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
             manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             result = self.tool_registry.skill_registry.install_plugin(manifest)
@@ -1639,7 +1639,7 @@ class MainWindow(QMainWindow):
 
     def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
         try:
-            if len(manifest_json) > 32_000:
+            if len(manifest_json.encode("utf-8")) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
             manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
             if not isinstance(manifest, dict):
