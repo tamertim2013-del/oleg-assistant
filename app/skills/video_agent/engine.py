@@ -529,12 +529,19 @@ export default k => {
             })
 
         concat_list = output_dir / f"{quality}-concat.txt"
+        if concat_list.is_symlink():
+            raise VideoEngineError("Concat manifest не может быть символической ссылкой.")
         concat_list.write_text(
             "".join(f"file '{item['path'].replace(chr(92), '/')}'\n" for item in results),
             encoding="utf-8",
         )
-        picture_path = project / "look" / "picture.mp4"
-        picture_path.parent.mkdir(parents=True, exist_ok=True)
+        look_dir = project / "look"
+        if look_dir.is_symlink():
+            raise VideoEngineError("Каталог look не может быть символической ссылкой.")
+        look_dir.mkdir(parents=True, exist_ok=True)
+        picture_path = look_dir / "picture.mp4"
+        if picture_path.is_symlink():
+            raise VideoEngineError("picture.mp4 не может быть символической ссылкой.")
         assembled = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_list),
