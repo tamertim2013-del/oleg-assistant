@@ -117,6 +117,8 @@ class BrowserSession:
                         self._allowed_local_origin = self._loopback_origin(url)
                         page.goto(url, wait_until="domcontentloaded", timeout=20000)
                         self._allowed_local_origin = self._loopback_origin(page.url)
+                    else:
+                        self._allowed_local_origin = None
                     page.bring_to_front()
                     result = {"success": True, "title": page.title(), "url": page.url,
                               "profile_dir": str(self.profile_dir)}
@@ -135,8 +137,10 @@ class BrowserSession:
                     result = self._fill_field(page, args[0], args[1])
                 elif action == "click_link":
                     result = self._click_link(page, args[0])
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                 elif action == "click_button":
                     result = self._click_button(page, args[0])
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                 else:
                     raise DesktopAutomationError("Неизвестная операция браузера.")
                 future.set_result(result)
