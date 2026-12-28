@@ -1,0 +1,36 @@
+name: Video Agent Windows Render Smoke
+
+on:
+  pull_request:
+    paths:
+      - "app/skills/video_agent/**"
+      - "scripts/video_agent_render_smoke.py"
+      - "scripts/provision_video_bundle.ps1"
+      - "runtime/video-canvas/**"
+      - ".gitmodules"
+      - ".github/workflows/video-agent-render-smoke.yml"
+
+jobs:
+  real-windows-render:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Provision pinned local Node, LGPL FFmpeg and Canvas runtime
+        shell: pwsh
+        run: ./scripts/provision_video_bundle.ps1 -Target Repo
+      - name: Verify the integrated Video Agent creates a real MP4
+        shell: pwsh
+        run: |
+          python scripts/video_agent_render_smoke.py --output-dir artifacts/video-agent-render
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oleg-video-agent-windows-render
+          path: artifacts/video-agent-render
+          if-no-files-found: error
