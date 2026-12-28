@@ -247,6 +247,37 @@ class AgentOrchestrator:
                 pause_event=pause_event,
             )
 
+    def mark_ambiguous_steps_interrupted(self, task_id: str) -> list[int]:
+        """Normalize persisted running checkpoints before requiring user reconciliation."""
+        with self._execution_lock:
+            task = self.db.get_agent_task(task_id)
+            if not task or task["status"] != "waiting_resource":
+                return []
+            plan = self._get_plan_checkpoint(task_id)
+            interrupted: list[int] = []
+            for index, step in enumerate(plan["steps"], start=1):
+                previous = self._get_step_checkpoint(task_id, index)
+                if not previous or previous.get("status") not in {"running", "interrupted"}:
+                    continue
+                if previous.get("status") == "running":
+                    checkpoint = dict(previous)
+                    checkpoint.update({
+                        "status": "interrupted",
+                        "interrupted_at": datetime.now(timezone.utc).isoformat(),
+                        "message": (
+                            "Процесс завершился во время шага. Результат действия неизвестен; "
+                            "автоматический повтор запрещён до явного решения пользователя."
+                        ),
+                    })
+                    self.db.save_task_checkpoint(
+                        task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", checkpoint,
+                    )
+                    self._emit("agent_plan.step_interrupted", task_id, {
+                        "step": index, "tool": step["tool"],
+                    }, "high")
+                interrupted.append(index)
+            return interrupted
+
     def resolve_interrupted_step(
         self, task_id: str, step_index: int, resolution: str,
     ) -> dict[str, Any]:
