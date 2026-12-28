@@ -198,16 +198,16 @@ def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> 
         if segment.is_symlink() or not segment.is_file():
             raise SegmentArtifactError(f"Concat segment is missing or unsafe: {segment}")
         normalized = segment.resolve().as_posix()
-        if any(char in normalized for char in ("\\n", "\\r", "\\0")):
+        if any(char in normalized for char in ("\n", "\r", "\0")):
             raise SegmentArtifactError("Concat segment paths cannot contain control characters.")
-        escaped = normalized.replace("'", "\\'")
-        lines.append(f"file '{escaped}'\\n")
+        escaped = normalized.replace("'", "'\\\\'")
+        lines.append(f"file '{escaped}'\n")
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.parent.is_symlink():
         raise SegmentArtifactError("Concat manifest directory cannot be a symbolic link.")
     temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             stream.writelines(lines)
             stream.flush()
             os.fsync(stream.fileno())
