@@ -61,7 +61,7 @@ Each style pack must include: stable ID and version, description, preview, suppo
 ### Implemented registry slice / Реализованный слой реестра
 
 - Module: `app/agents/video/style_registry.py`; tests: `tests/test_video_style_registry.py`.
-- `StylePackRegistry` exposes list/filter, exact-version lookup, style lookup, installation, reload and removal. Built-in styles are registered as immutable built-in entries. The VideoAgentEngine adapter now exposes `list_styles`, `get_style`, `install_style_pack` and `remove_style_pack` capabilities.
+- `StylePackRegistry` exposes list/filter, exact-version lookup, style lookup, installation, reload and removal. Built-in styles are registered as immutable built-in entries. The VideoAgentEngine adapter exposes `list_styles`, `get_style`, `install_style_pack` and `remove_style_pack`; project creation accepts `style_id` + optional `style_version` and records the selected pack and prompt direction in `PROJECT.md`.
 - Pack format is a versioned `manifest.json` (schema version 1, semantic style version). It contains stable ID, bilingual names/descriptions, prompt direction, category/tags, preview asset, supported ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance and safety notes.
 - Installation validates the manifest and preview path, rejects duplicate IDs, symlinks, path traversal and oversized assets, then stages and atomically places the pack in the managed directory. Invalid optional packs are skipped during reload so one damaged pack does not break the library.
 - Packs are declarative data only. The registry does not import, evaluate or execute Python, JavaScript or other code from a style pack. Provider/model availability is still checked separately at render time.
