@@ -224,14 +224,18 @@ class TaskEngine(QObject):
 
     def cancel_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
-        for dependent in self.db.list_agent_tasks():
-            if dependent["status"] in {"completed", "cancelled"}:
-                continue
-            if task_id in self.db.get_task_dependencies(dependent["id"]):
-                raise ValueError(
-                    "Нельзя отменить prerequisite: сначала завершите или отмените зависимые задачи."
-                )
-        self._transition(task, "cancelled")
+        result = self.db.cancel_agent_task_if_unreferenced(task_id)
+        if result == "has_active_dependents":
+            raise ValueError(
+                "Нельзя отменить prerequisite: сначала завершите или отмените зависимые задачи."
+            )
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "cancelled":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть отменена из состояния: {state}.")
+        self._emit("agent_task.cancelled", {"task_id": task_id, "title": task["title"]})
+        self.agent_tasks_changed.emit()
 
     def set_waiting_approval(self, task_id: str) -> None:
         task = self._require_task(task_id)
