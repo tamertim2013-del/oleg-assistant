@@ -644,3 +644,18 @@ The delivery strategy is now organized around short vertical slices and one Core
 - **EN:** If an initial dependency is missing or cancelled, the transaction rolls back both the task and its edges. TaskEngine now uses this atomic path instead of separate task creation and dependency inserts.
 - **Regression coverage / Регрессионные тесты:** concurrent same-key creation with competing dependency sets; rollback on missing dependency. Tests authored, not executed.
 - **Verification / Проверка:** source and test presence verified after publication. CI/workflow execution and Windows acceptance remain pending.
+
+
+### Atomic Task DAG launch guard / Атомарная проверка DAG перед запуском
+
+**RU**
+- Проверка prerequisite и перевод задачи в `running` теперь выполняются одной SQLite-транзакцией `BEGIN IMMEDIATE`.
+- Перед запуском повторно читаются все зависимости; отсутствующая или любая не-`completed` зависимость блокирует запуск. Если задача ещё ожидает запуска, её статус сохраняется как `waiting_dependency`.
+- Это закрывает окно между отдельной проверкой готовности и записью `running`: штатные изменения состояния prerequisite не могут вклиниться между этими операциями.
+- Добавлен регрессионный тест, моделирующий отмену prerequisite после предыдущего наблюдения готовности. Тест написан, но не запускался.
+
+**EN**
+- Prerequisite validation and the transition to `running` now happen in one SQLite `BEGIN IMMEDIATE` transaction.
+- All dependencies are re-read at the launch boundary; a missing or non-`completed` prerequisite blocks the launch. A task that has not started remains `waiting_dependency`.
+- This closes the gap between a separate readiness check and persisting `running`: normal prerequisite state changes cannot interleave between those operations.
+- Added a regression test that simulates prerequisite cancellation after an earlier readiness observation. The test is authored, not executed.
