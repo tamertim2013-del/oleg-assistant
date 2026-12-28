@@ -11,8 +11,10 @@ def make_runtime(tmp_path: Path, *, patched: bool) -> VideoEngine:
     film.mkdir(parents=True)
     source = (
         'const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";\n'
+        'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";\n'
+        'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];\n'
         'const codecArgs = encoder === "h264_mf" ? ["-c:v", "h264_mf"] : [];\n'
-        'const args = [...codecArgs];\n'
+        'const args = [...filterArgs, ...codecArgs];\n'
     ) if patched else 'const args = ["-c:v", "libx264"];\n'
     (film / "film.mjs").write_text(source, encoding="utf-8")
     for name in ("mix.mjs", "check.mjs"):
