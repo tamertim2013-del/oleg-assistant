@@ -78,6 +78,12 @@ class MobileGateway:
                 conn.execute(
                     "ALTER TABLE mobile_request_dedup ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
                 )
+            # A processing row left by a previous Gateway process has an
+            # unknown execution outcome: tools may already have caused side effects.
+            # Never replay it automatically on startup.
+            conn.execute(
+                "UPDATE mobile_request_dedup SET status='interrupted' WHERE status='processing'"
+            )
 
     @staticmethod
     def _now() -> datetime:
@@ -336,9 +342,19 @@ class MobileGateway:
                             if (str(prior["conversation_id"]) != payload.conversation_id
                                     or str(prior["request_hash"]) != request_hash):
                                 raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
-                            if str(prior["status"]) == "completed":
+                            prior_status = str(prior["status"])
+                            if prior_status == "completed":
                                 return {"conversation_id": payload.conversation_id,
                                         "response": str(prior["response"]), "replayed": True}
+                            if prior_status in {"processing", "interrupted"}:
+                                raise HTTPException(
+                                    status_code=409,
+                                    detail=(
+                                        "Предыдущий запуск этого запроса прервался; результат и побочные "
+                                        "эффекты неизвестны. Автоматический повтор заблокирован. "
+                                        "Проверь историю диалога и отправь новое сообщение, если повтор нужен."
+                                    ),
+                                )
                         else:
                             # Commit the idempotency identity and user message together.
                             # A retry resumes this request without appending the user message twice.
@@ -361,30 +377,45 @@ class MobileGateway:
                                 )
                             gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
 
-                    history = gateway.db.get_messages(payload.conversation_id, limit=8)
-                    system_prompt = gateway.agent_runtime.build_system_prompt(text)
-                    answer = gateway.agent_runtime.run(
-                        gateway.model_name,
-                        [{"role": "system", "content": system_prompt}] + history,
-                        conversation_id=payload.conversation_id,
-                    )
-                    # Assistant output and the completed dedup record are one
-                    # transaction: a crash cannot persist only one of them.
-                    now = gateway.db.now()
-                    with gateway.db.connection() as conn:
-                        conn.execute(
-                            "INSERT INTO messages VALUES(?,?,?,?,?)",
-                            (str(uuid4()), payload.conversation_id, "assistant", answer, now),
+                    try:
+                        history = gateway.db.get_messages(payload.conversation_id, limit=8)
+                        system_prompt = gateway.agent_runtime.build_system_prompt(text)
+                        answer = gateway.agent_runtime.run(
+                            gateway.model_name,
+                            [{"role": "system", "content": system_prompt}] + history,
+                            conversation_id=payload.conversation_id,
                         )
-                        conn.execute(
-                            "UPDATE conversations SET updated_at=? WHERE id=?",
-                            (now, payload.conversation_id),
-                        )
-                        conn.execute(
-                            "UPDATE mobile_request_dedup SET response=?,status='completed' "
-                            "WHERE device_id=? AND request_id=? AND status='processing'",
-                            (answer, device["id"], payload.request_id),
-                        )
+                        # Assistant output and the completed dedup record are one
+                        # transaction: a crash cannot persist only one of them.
+                        now = gateway.db.now()
+                        with gateway.db.connection() as conn:
+                            conn.execute(
+                                "INSERT INTO messages VALUES(?,?,?,?,?)",
+                                (str(uuid4()), payload.conversation_id, "assistant", answer, now),
+                            )
+                            conn.execute(
+                                "UPDATE conversations SET updated_at=? WHERE id=?",
+                                (now, payload.conversation_id),
+                            )
+                            conn.execute(
+                                "UPDATE mobile_request_dedup SET response=?,status='completed' "
+                                "WHERE device_id=? AND request_id=? AND status='processing'",
+                                (answer, device["id"], payload.request_id),
+                            )
+                    except Exception:
+                        # The runtime may have executed external side effects before
+                        # failing. Preserve the request identity and require an explicit
+                        # new user action instead of blindly replaying this execution.
+                        try:
+                            with gateway.db.connection() as conn:
+                                conn.execute(
+                                    "UPDATE mobile_request_dedup SET status='interrupted' "
+                                    "WHERE device_id=? AND request_id=? AND status='processing'",
+                                    (device["id"], payload.request_id),
+                                )
+                        except Exception:
+                            pass
+                        raise
                     return {"conversation_id": payload.conversation_id,
                             "response": answer, "replayed": False}
                 finally:
