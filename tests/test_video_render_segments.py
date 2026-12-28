@@ -235,6 +235,17 @@ def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_pa
     restarted = json.loads(plan_path.read_text(encoding="utf-8"))
     assert restarted["executions"]["draft"]["segments"] == {}
     assert "assembled_path" not in restarted["executions"]["draft"]
+
+    # A new attempt must propagate failure into the newly reset state, not a
+    # detached dictionary left over from the previous attempt.
+    update_render_plan(
+        plan_path, "draft", "running", segment_index=1,
+        segment_status="running", start_seconds=0, end_seconds=300,
+    )
+    update_render_plan(plan_path, "draft", "failed", error="renderer failed after restart")
+    failed = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert failed["executions"]["draft"]["segments"]["1"]["status"] == "failed"
+    assert failed["executions"]["draft"]["segments"]["1"]["error"] == "renderer failed after restart"
     assert not list(tmp_path.glob("*.tmp"))
 
 
