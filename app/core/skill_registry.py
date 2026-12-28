@@ -11,7 +11,7 @@ _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,95}$")
 _ALLOWED_PERMISSIONS = {
     "read_local", "write_workspace", "network", "desktop_control", "external_side_effect",
 }
-_RESERVED_PLUGIN_TOOLS = {"list_skills", "set_skill_enabled"}
+_RESERVED_EXTENSION_TOOLS = {"list_skills", "set_skill_enabled"}
 _ALLOWED_MANIFEST_FIELDS = {
     "kind", "name", "version", "description", "provider", "entrypoint",
     "tools", "permissions", "enabled",
@@ -97,7 +97,7 @@ class SkillRegistry:
                     if self._available_tools is not None:
                         unknown = [tool for tool in extension["tools"] if tool not in self._available_tools]
                         if unknown:
-                            raise SkillRegistryError("Plugin ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
+                            raise SkillRegistryError("Расширение ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
                     duplicates = [tool for tool in extension["tools"] if tool in self._tool_map]
                     if duplicates:
                         raise SkillRegistryError(
@@ -154,9 +154,9 @@ class SkillRegistry:
             raise SkillRegistryError("Plugin должен быть привязан хотя бы к одному зарегистрированному инструменту.")
         if kind == "plugin" and entrypoint.strip() != "declarative":
             raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
-        reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
-        if kind == "plugin" and reserved:
-            raise SkillRegistryError("Plugin не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
+        reserved = sorted(set(tools) & _RESERVED_EXTENSION_TOOLS)
+        if reserved:
+            raise SkillRegistryError("Расширение не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
         if kind == "plugin" and entrypoint.strip() != "declarative":
             raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
         reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
