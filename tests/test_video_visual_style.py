@@ -66,3 +66,9 @@ def test_style_preview_can_show_all_scenes_for_short_storyboard():
 def test_style_preview_rejects_invalid_frame_count():
     with pytest.raises(ValueError, match="max_frames"):
         build_style_preview_board(storyboard(), DEFAULT_VISUAL_STYLES[0], max_frames=0)
+
+
+def test_style_preview_supports_single_representative_frame():
+    board = build_style_preview_board(storyboard(), DEFAULT_VISUAL_STYLES[0], max_frames=1)
+    assert len(board.frames) == 1
+    assert board.frames[0].scene_index == 4
