@@ -397,3 +397,8 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 
 - 🟡 Deterministic document-mention suggestions now exclude finance, archived memory, stale nodes, and stale RAG source documents; a regression test covers the privacy boundary. Execution remains unverified.
 - 🟡 Предложения связей по точным упоминаниям в документах теперь исключают финансовые узлы, архивную память, stale-узлы и устаревшие RAG-документы; добавлен регрессионный тест границы приватности. Выполнение пока не подтверждено.
+
+## 2026-12-28 — RAG trust-boundary follow-up / Усиление границ доверия RAG
+
+- 🟡 Retrieved memory is JSON-quoted and explicitly marked as untrusted reference data in both plain-chat and tool-enabled system prompts; regression coverage added, execution pending.
+- 🟡 Семантический экстрактор исключает stale RAG source documents до чтения фрагментов и обращения к Ollama; регрессионный тест добавлен, выполнение ожидается.
