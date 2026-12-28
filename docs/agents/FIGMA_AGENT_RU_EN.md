@@ -119,3 +119,22 @@ The user sends a **product photo** as the minimum input. Oleg analyzes only visi
 - Added tests for source-photo portability and for avoiding invented product benefits.
 
 **Still pending:** a real vision-model adapter, automatic layout/copy refinement, direct Figma document/frame/layer creation, marketplace-specific templates and visual acceptance tests. The local SVG workflow does not claim that a Figma cloud file has been created.
+
+
+## Implementation log — 2026-12-28 (local Ollama vision adapter)
+
+**RU — Добавлено в исходный код (не запускалось):**
+- Добавлен `OllamaProductPhotoAnalyzer`: он кодирует локальную фотографию в Base64 и передаёт её установленной vision-модели через существующий Ollama client.
+- Endpoint ограничен loopback-адресами; фотография не отправляется во внешний облачный сервис этим адаптером.
+- Ответ разбирается в `ProductPhotoAnalysis`; предусмотрены проверки пустого/некорректного JSON и confidence через существующую модель.
+- Промпт запрещает выдумывать бренд, цену, сертификаты и характеристики, не подтверждаемые изображением.
+- Добавлены тесты передачи изображения, разбора ответа, пустого результата и запрета удалённого endpoint.
+
+**EN — Added in source (not executed):**
+- Added `OllamaProductPhotoAnalyzer`: it Base64-encodes a local product photo and sends it to an installed vision-capable model through the existing Ollama client.
+- The endpoint is restricted to loopback addresses; this adapter does not send the photo to an external cloud service.
+- The response is parsed into `ProductPhotoAnalysis`, with empty/invalid JSON handling and confidence validation supplied by the existing model.
+- The prompt prohibits inventing brands, prices, certifications or product specifications that are not supported by the image.
+- Added tests for image transmission, response parsing, empty output and remote-endpoint rejection.
+
+**Ограничения / Limitations:** a vision-capable Ollama model must be installed and selected; no model is downloaded or assumed to exist. The adapter does not yet verify whether the selected model supports images before inference. Direct Figma cloud document/layer creation and automated design quality checks remain pending. Tests are authored, not run.
