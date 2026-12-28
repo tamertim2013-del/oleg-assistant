@@ -134,3 +134,9 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Если обновление manifest завершается ошибкой и автоматическое восстановление предыдущего файла тоже не удаётся, операция теперь возвращает отдельную ошибку восстановления. Execution gate остаётся закрытым; реестр повторно обновляется best-effort, а расширение нельзя случайно запустить. Требуется ручная проверка каталога.
 
 **EN:** If manifest update fails and automatic restoration of the previous file also fails, the operation now raises an explicit rollback error. The execution gate remains closed; the registry is refreshed on a best-effort basis, preventing accidental execution. Manual inspection of the extension directory is required. Parameterized regression coverage exercises both Skills and Plugins.
+
+## Failed install quarantine / Изоляция при неудачной установке
+
+**RU:** Если установка не проходит повторную проверку после записи manifest, каталог частичной установки сначала атомарно переносится за пределы discovery root, затем реестр обновляется и только после этого выполняется рекурсивная очистка. Если очистка не удалась, расширение остаётся отключённым и невидимым для discovery; операция сообщает об оставшемся изолированном каталоге. Это также защищает от вложенных файлов/каталогов, которые нельзя удалить прежней очисткой только верхнего уровня.
+
+**EN:** If post-write validation fails during installation, the partial extension directory is atomically moved outside the discovery root, the registry is refreshed, and only then is recursive cleanup attempted. If cleanup fails, the extension remains disabled and undiscoverable and the operation reports the isolated leftover directory. This also handles nested files/directories that the previous top-level-only cleanup could leave behind. Parameterized regression coverage exercises both Skills and Plugins.
