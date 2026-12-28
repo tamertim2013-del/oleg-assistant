@@ -92,8 +92,10 @@ class RenderCheckpointStore:
         if already_failed:
             # Preserve the first failure and its timestamp when a wrapper or
             # cleanup path calls fail() again for the same attempt.
-            state.setdefault("last_error", first_error)
-            state.setdefault("finished_at", self._now())
+            if not state.get("last_error"):
+                state["last_error"] = first_error
+            if not state.get("finished_at"):
+                state["finished_at"] = self._now()
             return self._write(state)
         state["status"] = "failed"
         state["last_error"] = message
