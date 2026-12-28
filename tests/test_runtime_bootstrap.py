@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import app.bootstrap.runtime as runtime
+
+
+def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
+    data_dir = tmp_path / "data"
+    install_dir = tmp_path / "install"
+    calls = []
+
+    class FakeDatabase:
+        def __init__(self, path):
+            self.path = path
+            self.settings = {"ollama_model": "qwen2.5:3b"}
+            calls.append(("database", path))
+
+        def save_event(self, event):
+            calls.append(("save_event", event))
+
+        def ensure_conversation(self):
+            return "conversation-123"
+
+        def get_setting(self, key, default=""):
+            return self.settings.get(key, default)
+
+        def set_setting(self, key, value):
+            self.settings[key] = value
+            calls.append(("setting", key, value))
+
+    class FakeEventBus:
+        def __init__(self):
+            self.subscriptions = []
+
+        def subscribe(self, event_type, handler):
+            self.subscriptions.append((event_type, handler))
+
+    class FakeEngineManager:
+        def __init__(self, bus):
+            self.bus = bus
+            self.engines = []
+
+        def register(self, engine):
+            self.engines.append(engine)
+
+    class FakeEngine:
+        def __init__(self, *args, **kwargs):
+            self.args = args
+            self.kwargs = kwargs
+
+    class FakeDispatcher:
+        def __init__(self):
+            self.started = False
+
+        def start(self):
+            self.started = True
+
+    class FakeToolRegistry:
+        def __init__(self, db, task_engine, bus, security_manager, **kwargs):
+            self.args = (db, task_engine, bus, security_manager)
+            self.kwargs = kwargs
+            self.orchestrator = SimpleNamespace(dispatcher=FakeDispatcher())
+
+    class FakeMobileGateway:
+        def __init__(self, db, agent_runtime, model_name):
+            self.args = (db, agent_runtime, model_name)
+
+    class FakeShutdownCoordinator:
+        def __init__(self, dispatcher, engine_manager, tool_registry):
+            self.args = (dispatcher, engine_manager, tool_registry)
+
+    monkeypatch.setattr(runtime, "Database", FakeDatabase)
+    monkeypatch.setattr(runtime, "KnowledgeGraphManager", lambda db: ("knowledge", db))
+    monkeypatch.setattr(runtime, "EventBus", FakeEventBus)
+    monkeypatch.setattr(runtime, "EngineManager", FakeEngineManager)
+    monkeypatch.setattr(runtime, "DeskDiveEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "VideoAgentEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "MemoryManager", lambda db: ("memory", db))
+    monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: ("tasks", db, bus))
+    monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: ("security", db, bus))
+    monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", FakeShutdownCoordinator)
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda memory, registry, bus: ("agent", memory, registry, bus))
+    monkeypatch.setattr(runtime, "MobileGateway", FakeMobileGateway)
+
+    services = runtime.create_runtime_services(data_dir=data_dir, install_dir=install_dir)
+
+    assert services.data_dir == data_dir
+    assert services.install_dir == install_dir
+    assert services.db.path == data_dir / "oleg.sqlite3"
+    assert services.conversation_id == "conversation-123"
+    assert services.model_name == "qwen2.5:7b"
+    assert services.db.settings["chat_quality_profile_migration"] == "v1"
+    assert services.db.settings["ollama_model"] == "qwen2.5:7b"
+
+    assert services.bus.subscriptions == [("*", services.db.save_event)]
+    assert services.engine_manager.engines == [services.deskdive_engine, services.video_agent_engine]
+    assert services.tool_registry.args == (
+        services.db,
+        services.task_engine,
+        services.bus,
+        services.security_manager,
+    )
+    assert services.tool_registry.kwargs["engine_manager"] is services.engine_manager
+    assert services.tool_registry.kwargs["deskdive_engine"] is services.deskdive_engine
+    assert services.tool_registry.kwargs["video_engine"] is services.video_agent_engine
+    assert services.agent_orchestrator.dispatcher.started is True
+    assert services.shutdown_coordinator.args == (
+        services.agent_orchestrator.dispatcher,
+        services.engine_manager,
+        services.tool_registry,
+    )
+    assert services.mobile_gateway.args == (
+        services.db,
+        services.agent_runtime,
+        "qwen2.5:7b",
+    )
+
+
+def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp_path):
+    class FakeDatabase:
+        def __init__(self, path):
+            self.settings = {
+                "ollama_model": "qwen2.5:14b",
+                "chat_quality_profile_migration": "v1",
+            }
+
+        def save_event(self, event):
+            pass
+
+        def ensure_conversation(self):
+            return "conversation-existing"
+
+        def get_setting(self, key, default=""):
+            return self.settings.get(key, default)
+
+        def set_setting(self, key, value):
+            self.settings[key] = value
+
+    class FakeBus:
+        def subscribe(self, event_type, handler):
+            pass
+
+    class FakeEngineManager:
+        def __init__(self, bus):
+            pass
+
+        def register(self, engine):
+            pass
+
+    class FakeEngine:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    class FakeToolRegistry:
+        def __init__(self, *args, **kwargs):
+            self.orchestrator = SimpleNamespace(dispatcher=SimpleNamespace(start=lambda: None))
+
+    monkeypatch.setattr(runtime, "Database", FakeDatabase)
+    monkeypatch.setattr(runtime, "KnowledgeGraphManager", lambda db: object())
+    monkeypatch.setattr(runtime, "EventBus", FakeBus)
+    monkeypatch.setattr(runtime, "EngineManager", FakeEngineManager)
+    monkeypatch.setattr(runtime, "DeskDiveEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "VideoAgentEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "MemoryManager", lambda db: object())
+    monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: object())
+    monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: object())
+    monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args: object())
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
+    monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
+
+    services = runtime.create_runtime_services(data_dir=tmp_path / "data", install_dir=tmp_path / "install")
+
+    assert services.model_name == "qwen2.5:14b"
+    assert services.conversation_id == "conversation-existing"
+    assert services.db.settings["chat_quality_profile_migration"] == "v1"
