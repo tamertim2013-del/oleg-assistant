@@ -42,6 +42,19 @@ class SkillRegistry:
     """Discover declarative skills/plugins; manifests are data and are never executed."""
 
     @staticmethod
+    def parse_manifest_json(raw_json: str) -> dict[str, Any]:
+        """Parse UI-supplied manifest JSON without accepting duplicate keys."""
+        if not isinstance(raw_json, str):
+            raise SkillRegistryError("Manifest должен быть JSON-строкой.")
+        try:
+            raw = json.loads(raw_json, object_pairs_hook=_unique_json_object)
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise SkillRegistryError("Manifest содержит некорректный JSON.") from exc
+        if not isinstance(raw, dict):
+            raise SkillRegistryError("Manifest должен быть JSON-объектом.")
+        return raw
+
+    @staticmethod
     def _contains_sensitive_argument_key(value: Any) -> bool:
         if isinstance(value, dict):
             for key, child in value.items():
