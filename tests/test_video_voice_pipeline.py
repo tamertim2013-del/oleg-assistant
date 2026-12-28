@@ -94,6 +94,7 @@ def test_build_voice_creates_word_aligned_audio_and_metadata(tmp_path: Path, fak
     assert result["words"] == 4
     assert result["duration"] == 1.4
     assert Path(result["audio_path"]).is_file()
+    assert not list((project / "audio").glob("*.tmp"))
 
     metadata = json.loads((project / "audio" / "words.json").read_text(encoding="utf-8"))
     assert [word["w"] for word in metadata["words"]] == ["Привет,", "мир!", "Олег", "готов."]
@@ -111,6 +112,7 @@ def test_build_voice_rejects_whisper_word_mismatch(tmp_path: Path, fake_voice_ru
     with pytest.raises(VoicePipelineError, match="Не удалось точно совместить"):
         build_voice(project, fake_voice_runtime)
     assert not (project / "audio" / "voice.wav").exists()
+    assert not list((project / "audio").glob("*.tmp"))
 
 
 def test_build_voice_rejects_say_rules_that_change_word_count(tmp_path: Path, fake_voice_runtime: Path):
