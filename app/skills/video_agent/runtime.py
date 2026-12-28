@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from math import gcd
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +135,14 @@ class VideoAgentEngine:
         selected = score.get("oleg_style")
         if isinstance(selected, dict):
             pack = self.style_registry.get_pack(selected.get("style_id", ""), selected.get("version"))
-            requested_ratio = kwargs.get("aspect_ratio", "9:16")
+            current_size = score.get("size", "9:16")
+            if isinstance(current_size, (list, tuple)) and len(current_size) == 2:
+                width, height = current_size
+                divisor = gcd(int(width), int(height)) if width and height else 1
+                current_ratio = f"{int(width) // divisor}:{int(height) // divisor}"
+            else:
+                current_ratio = str(current_size)
+            requested_ratio = kwargs.get("aspect_ratio", current_ratio)
             requested_resolution = kwargs.get("resolution", "1080p")
             requested_fps = kwargs.get("fps", 30)
             if requested_ratio not in pack.supported_aspect_ratios:
