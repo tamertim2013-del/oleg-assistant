@@ -121,3 +121,23 @@ def test_run_skill_from_ui_rejects_disabled_skill_before_plan_creation():
 
     assert "plan" not in calls
     assert "payload" not in calls
+
+
+def test_disable_extension_is_not_applied_when_active_plan_cannot_be_cancelled():
+    db = FakeDatabase({"id": "task-1", "status": "running"})
+    dispatcher = FakeDispatcher(db, "not_cancellable")
+    calls = {"set_enabled": []}
+    registry = SimpleNamespace(
+        set_enabled=lambda name, enabled: calls["set_enabled"].append((name, enabled)),
+    )
+    window = SimpleNamespace(
+        db=db,
+        agent_orchestrator=SimpleNamespace(dispatcher=dispatcher),
+        tool_registry=SimpleNamespace(skill_registry=registry),
+        web_bridge=SimpleNamespace(toastRequested=FakeSignal()),
+    )
+    window._refresh_workspace_data = lambda: None
+
+    MainWindow.set_extension_enabled_from_ui(window, "sample_skill", False)
+
+    assert calls["set_enabled"] == []
