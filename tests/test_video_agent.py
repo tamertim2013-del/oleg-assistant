@@ -182,7 +182,8 @@ def test_primary_engine_applies_social_dimensions_and_fps(tmp_path):
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
     assert score["size"] == [1080, 1350]
     assert score["fps"] == 50
-    assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container", "quality_preset_for_render"]
+    assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container"]
+    assert result["scheduled_for_render"] == ["quality_preset"]
     assert result["output_settings"]["quality_preset"] == "maximum"
     assert result["pending_renderer_controls"] == []
     assert score["oleg_output"]["quality_preset_configured"] is True
