@@ -70,6 +70,17 @@ def _concat_quote(path: Path) -> str:
     return f"file '{value}'"
 
 
+def _resolve_ffmpeg_command(command: str) -> str:
+    """Use a system FFmpeg or the optional bundled imageio-ffmpeg binary."""
+    if Path(command).is_file() or shutil.which(command):
+        return command
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        return command
+
+
 def render_remotion_project(
     project_dir: Path,
     output_path: Path,
@@ -80,7 +91,10 @@ def render_remotion_project(
     height: int,
     segment_seconds: int = 300,
     remotion_command: str = "npx",
+    npm_command: str = "npm",
     ffmpeg_command: str = "ffmpeg",
+    install_dependencies: bool = True,
+    ensure_browser: bool = True,
     timeout_seconds: int = 60 * 60,
     runner: CommandRunner = subprocess.run,
 ) -> RenderResult:
@@ -117,6 +131,23 @@ def render_remotion_project(
     work_root.mkdir(parents=True)
     segment_paths: list[Path] = []
 
+    # Generated projects are portable: install their declared dependencies on first render.
+    # npm writes a lockfile beside package.json so subsequent builds are reproducible.
+    if install_dependencies:
+        _run(
+            [npm_command, "install", "--no-audit", "--no-fund"],
+            cwd=root,
+            timeout_seconds=timeout_seconds,
+            runner=runner,
+        )
+    if ensure_browser:
+        _run(
+            [remotion_command, "remotion", "browser", "ensure"],
+            cwd=root,
+            timeout_seconds=timeout_seconds,
+            runner=runner,
+        )
+
     for segment in segments:
         first_frame = round(segment.start_seconds * fps)
         last_frame = min(duration_frames - 1, round(segment.end_seconds * fps) - 1)
@@ -140,7 +171,7 @@ def render_remotion_project(
     concat_file = work_root / "segments.txt"
     concat_file.write_text("\n".join(_concat_quote(path) for path in segment_paths) + "\n", encoding="utf-8")
     ffmpeg = [
-        ffmpeg_command,
+        _resolve_ffmpeg_command(ffmpeg_command),
         "-hide_banner",
         "-y",
         "-f",
