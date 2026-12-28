@@ -96,23 +96,6 @@ def test_preview_rejects_windows_separator_for_portability():
         validate_style_manifest(manifest(preview="..\\outside.png"))
 
 
-@pytest.mark.parametrize("version", ["0.0.1", "1.2.3", "12.34.56", "1.2.3-beta.1", "1.2.3+build.7", "1.2.3-rc.1+build.7"])
-def test_manifest_accepts_semver_versions(version):
-    pack = validate_style_manifest(manifest(version=version))
-    assert pack.version == version
-
-
-@pytest.mark.parametrize("version", ["01.2.3", "1.02.3", "1.2", "v1.2.3", "latest"])
-def test_manifest_rejects_non_semver_versions(version):
-    with pytest.raises(StylePackError, match="semantic versioning"):
-        validate_style_manifest(manifest(version=version))
-
-
-def test_preview_rejects_windows_separator_for_portability():
-    with pytest.raises(StylePackError, match="relative asset path"):
-        validate_style_manifest(manifest(preview="..\\outside.png"))
-
-
 def test_preview_must_exist_inside_pack_root(tmp_path):
     root = tmp_path / "pack"
     root.mkdir()
