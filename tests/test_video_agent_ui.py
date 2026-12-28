@@ -31,6 +31,10 @@ class FakeVideoEngine:
         self.calls.append(("inspect_project", project_id))
         return {"success": True, "project_id": project_id, "narration_lines": 3}
 
+    def list_projects(self):
+        self.calls.append(("list_projects",))
+        return {"success": True, "count": 1, "projects": [{"project_id": "scenario-project", "rendered": True}]}
+
 
 def run_worker(worker):
     completed = []
@@ -154,6 +158,21 @@ def test_video_agent_inspection_worker_reads_project_state():
     worker.run()
     assert not failed
     result = json.loads(completed[0])
+    assert result["project_id"] == "scenario-project"
+    assert result["narration_lines"] == 3
+    assert engine.calls == [("inspect_project", "scenario-project")]
+
+def test_video_agent_worker_lists_saved_projects():
+    engine = FakeVideoEngine()
+    result = run_worker(VideoAgentWorker(engine, "list_projects"))
+    assert result["count"] == 1
+    assert result["projects"][0]["project_id"] == "scenario-project"
+    assert engine.calls == [("list_projects",)]
+
+
+def test_video_agent_worker_opens_existing_project_in_background():
+    engine = FakeVideoEngine()
+    result = run_worker(VideoAgentWorker(engine, "open_project", {"project_id": "scenario-project"}))
     assert result["project_id"] == "scenario-project"
     assert result["narration_lines"] == 3
     assert engine.calls == [("inspect_project", "scenario-project")]
