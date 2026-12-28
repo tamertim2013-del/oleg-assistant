@@ -616,11 +616,13 @@
       toggle.addEventListener('click', () => state.bridge?.setExtensionEnabled(item.name, !item.enabled));
       actions.appendChild(toggle);
       if (item.kind === 'plugin' && item.origin !== 'builtin') {
+        const update = el('button', 'mini-action', 'Обновить');
+        update.addEventListener('click', () => installPluginFromPrompt(item));
         const remove = el('button', 'mini-action danger', 'Удалить');
         remove.addEventListener('click', () => {
           if (confirm('Удалить декларативный plugin «' + item.name + '»?')) state.bridge?.uninstallPlugin(item.name);
         });
-        actions.appendChild(remove);
+        actions.append(update, remove);
       }
       card.appendChild(actions);
       ext.appendChild(card);
@@ -629,21 +631,24 @@
     if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный plugin, чтобы привязать существующие инструменты.'));
   }
 
-  function installPluginFromPrompt() {
-    const name = (prompt('Уникальный ID plugin (латиница, например my_workspace):', '') || '').trim().toLowerCase();
+  function installPluginFromPrompt(existing = null) {
+    const name = (prompt('Уникальный ID plugin (латиница):', existing?.name || '') || '').trim().toLowerCase();
     if (!name) return;
-    const provider = (prompt('Провайдер или система:', '') || '').trim();
+    const provider = (prompt('Провайдер или система:', existing?.provider || '') || '').trim();
     if (!provider) return;
-    const description = (prompt('Что делает plugin:', '') || '').trim();
+    const description = (prompt('Что делает plugin:', existing?.description || '') || '').trim();
     if (!description) return;
+    const version = (prompt('Версия:', existing?.version || '1.0.0') || '').trim();
+    if (!version) return;
     const available = (state.available_plugin_tools || []).join(', ');
-    const toolsRaw = (prompt('Выбери только свободные инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов') , available) || '').trim();
+    const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ') || available) || '').trim();
     const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
-    const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', 'network') || '').trim();
+    const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
     const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
-    const manifest = { kind: 'plugin', name, version: '1.0.0', description, provider,
+    const manifest = { kind: 'plugin', name, version, description, provider,
       entrypoint: 'declarative', tools, permissions, enabled: false };
-    state.bridge?.installPlugin(JSON.stringify(manifest));
+    if (existing) state.bridge?.updatePlugin(existing.name, JSON.stringify(manifest));
+    else state.bridge?.installPlugin(JSON.stringify(manifest));
   }
   function catalogCard(item, kind) {
     const card = makeDataCard(item.title, item.description, kind === 'tools' ? 'Пользовательский инструмент' : 'Запись каталога расширений', 'Настраиваемый');
