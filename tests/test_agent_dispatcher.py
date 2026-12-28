@@ -92,9 +92,40 @@ def test_dispatcher_resumes_durable_queued_task_but_not_running_task(tmp_path):
 
     assert restarted_dispatcher.dispatch_once() == []
     assert db.get_agent_task(ambiguous_task)["status"] == "waiting_resource"
-    with pytest.raises(ValueError, match="неоднозначный шаг"):
-        restarted_dispatcher.enqueue(ambiguous_task)
-    assert len(tools.calls) == 1
+    step = orchestrator._get_step_checkpoint(ambiguous_task, 1)
+    assert step["status"] == "interrupted"
+    assert "автоматический повтор запрещён" in step["message"]
+
+    # Explicit user reconciliation is now reachable after recovery. Retrying
+    # creates a fresh attempt and resumes only after that explicit decision.
+    resolved = orchestrator.resolve_interrupted_step(ambiguous_task, 1, "retry")
+    assert resolved["status"] == "resolved"
+    assert orchestrator._get_step_checkpoint(ambiguous_task, 1)["status"] == "pending"
+    resumed = restarted_dispatcher.run_and_wait(ambiguous_task, timeout=5)
+    assert resumed["status"] == "completed"
+    assert len(tools.calls) == 2
+
+
+def test_dispatcher_recovery_can_mark_ambiguous_side_effect_completed(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сверка уже выполненного действия")
+    db.update_agent_task(task_id, "running")
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "running", "tool": "calculate", "attempt_id": "uncertain",
+    })
+    db.update_agent_task(task_id, "waiting_resource")
+    db.save_agent_task_payload(task_id, "dispatcher_state", "running")
+
+    dispatcher = AgentTaskDispatcher(orchestrator)
+    assert dispatcher.dispatch_once() == []
+    assert orchestrator._get_step_checkpoint(task_id, 1)["status"] == "interrupted"
+
+    resolved = orchestrator.resolve_interrupted_step(task_id, 1, "mark_completed")
+    assert resolved["resolution"] == "mark_completed"
+    result = dispatcher.run_and_wait(task_id, timeout=5)
+
+    assert result["status"] == "completed"
+    assert tools.calls == []
 
 
 def test_dispatcher_cancels_at_safe_step_boundary(tmp_path):
