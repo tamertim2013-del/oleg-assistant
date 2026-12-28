@@ -7,6 +7,7 @@ import secrets
 import socket
 import ssl
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -405,6 +406,14 @@ class MobileGateway:
             target=self._server.run, name="OlegMobileGateway", daemon=True,
         )
         self._server_thread.start()
+        deadline = time.monotonic() + 8.0
+        while self._server_thread.is_alive() and not self._server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not self._server.started:
+            self.stop_server(timeout=2.0)
+            raise MobileGatewayError(
+                "HTTPS-шлюз не запустился. Проверь, свободен ли порт, и разрешения Windows Firewall."
+            )
 
     def stop_server(self, timeout: float = 5.0) -> None:
         server = getattr(self, "_server", None)
