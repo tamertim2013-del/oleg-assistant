@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import uuid
 import wave
@@ -31,6 +32,39 @@ def _seconds(value: Any, label: str, *, default: float, maximum: float = 10.0) -
     return result
 
 
+
+def _atomic_write_wav(path: Path, pcm: bytes, sample_rate: int) -> None:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise VoicePipelineError("Путь выходного WAV не может проходить через символическую ссылку.")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("xb") as raw:
+            with wave.open(raw, "wb") as writer:
+                writer.setnchannels(1)
+                writer.setsampwidth(2)
+                writer.setframerate(sample_rate)
+                writer.writeframes(pcm)
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.replace(temporary, path)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise VoicePipelineError(f"Не удалось атомарно сохранить WAV: {exc}") from exc
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise VoicePipelineError("Путь выходного файла не может проходить через символическую ссылку.")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise VoicePipelineError(f"Не удалось атомарно сохранить метаданные озвучки: {exc}") from exc
 def _snapshot(models_dir: Path) -> Path:
     root = models_dir / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
     snapshots = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True) if root.is_dir() else []
@@ -185,9 +219,7 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
     frame_cursor += tail_frames
     audio_path = project / "audio" / "voice.wav"
     audio_path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(audio_path), "wb") as writer:
-        writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(sample_rate)
-        writer.writeframes(b"".join(pcm_parts))
+    _atomic_write_wav(audio_path, b"".join(pcm_parts), sample_rate)
 
     from_fields = {key: score.get(key) for key in ("lines", "say", "lead", "tail", "voice")}
     metadata = {
@@ -197,7 +229,7 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
         "from": from_fields,
         "words": words,
     }
-    (audio_path.parent / "words.json").write_text(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    _atomic_write_text(audio_path.parent / "words.json", json.dumps(metadata, ensure_ascii=False, separators=(",", ":")))
     return {"success": True, "voice": metadata["voice"], "words": len(words), "duration": metadata["duration"], "audio_path": str(audio_path)}
 
 
