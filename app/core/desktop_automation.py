@@ -32,6 +32,7 @@ class BrowserSession:
         self._thread: threading.Thread | None = None
         self._thread_lock = threading.Lock()
         self._stopped = False
+        self._allowed_local_origin: tuple[str, str, int] | None = None
 
     def _ensure_worker(self) -> None:
         with self._thread_lock:
@@ -113,13 +114,17 @@ class BrowserSession:
                     url = args[0] if args else "about:blank"
                     if url != "about:blank":
                         self._validate_http_url(url)
+                        self._allowed_local_origin = self._loopback_origin(url)
                         page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                        self._allowed_local_origin = self._loopback_origin(page.url)
                     page.bring_to_front()
                     result = {"success": True, "title": page.title(), "url": page.url,
                               "profile_dir": str(self.profile_dir)}
                 elif action == "navigate":
                     url = self._validate_http_url(args[0])
+                    self._allowed_local_origin = self._loopback_origin(url)
                     page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                    self._allowed_local_origin = self._loopback_origin(page.url)
                     page.bring_to_front()
                     result = {"success": True, "title": page.title(), "url": page.url}
                 elif action == "inspect":
@@ -158,7 +163,8 @@ class BrowserSession:
         return f"Playwright: {text[:400]}"
 
     @staticmethod
-    def _validate_http_url(value: str) -> str:
+    def _validate_http_url(value: str, *, allowed_local_origin: tuple[str, str, int] | None = None,
+                           require_local_origin: bool = False) -> str:
         if not isinstance(value, str) or not value.strip() or len(value) > 2048:
             raise DesktopAutomationError("Укажи корректный HTTP(S)-адрес длиной до 2048 символов.")
         url = value.strip()
@@ -176,6 +182,9 @@ class BrowserSession:
 
         hostname = parsed.hostname.rstrip(".").casefold()
         if hostname == "localhost" or hostname.endswith(".localhost"):
+            origin = (parsed.scheme.casefold(), hostname, port)
+            if require_local_origin and origin != allowed_local_origin:
+                raise DesktopAutomationError("Локальный адрес разрешён только при прямом открытии этого origin пользователем.")
             return url
         try:
             address = ipaddress.ip_address(hostname)
@@ -191,15 +200,36 @@ class BrowserSession:
             if not addresses or any(not item.is_global for item in addresses):
                 raise DesktopAutomationError("Переход к локальным, приватным или специальным сетевым адресам запрещён.")
         else:
-            if not address.is_global and not address.is_loopback:
+            if address.is_loopback:
+                origin = (parsed.scheme.casefold(), hostname, port)
+                if require_local_origin and origin != allowed_local_origin:
+                    raise DesktopAutomationError("Локальный адрес разрешён только при прямом открытии этого origin пользователем.")
+            elif not address.is_global:
                 raise DesktopAutomationError("Переход к приватным или специальным IP-адресам запрещён.")
         return url
 
-    @classmethod
-    def _guard_route(cls, route: Any) -> None:
-        """Validate every browser request, including redirects and subresources."""
+    @staticmethod
+    def _loopback_origin(value: str) -> tuple[str, str, int] | None:
         try:
-            cls._validate_http_url(route.request.url)
+            parsed = urlparse(value)
+            hostname = (parsed.hostname or "").rstrip(".").casefold()
+            if hostname == "localhost" or hostname.endswith(".localhost"):
+                return (parsed.scheme.casefold(), hostname, parsed.port or (443 if parsed.scheme.casefold() == "https" else 80))
+            address = ipaddress.ip_address(hostname)
+            if address.is_loopback:
+                return (parsed.scheme.casefold(), hostname, parsed.port or (443 if parsed.scheme.casefold() == "https" else 80))
+        except (ValueError, TypeError):
+            return None
+        return None
+
+    def _guard_route(self, route: Any) -> None:
+        """Validate every request; local access is limited to the explicitly opened loopback origin."""
+        try:
+            self._validate_http_url(
+                route.request.url,
+                allowed_local_origin=self._allowed_local_origin,
+                require_local_origin=True,
+            )
         except Exception:
             route.abort("blockedbyclient")
             return
