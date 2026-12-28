@@ -126,23 +126,22 @@ class TaskEngine(QObject):
         return task_id
 
     def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
-        task = self.db.get_agent_task(task_id)
-        if not task:
+        result = self.db.add_task_dependency_guarded(task_id, depends_on_task_id)
+        if result == "missing_task":
             raise ValueError(f"Задача не найдена: {task_id}")
-        dependency = self.db.get_agent_task(depends_on_task_id)
-        if not dependency:
+        if result == "missing_dependency":
             raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
-        if task["status"] not in {"created", "scheduled", "waiting_dependency"}:
-            raise ValueError(
-                "Изменять зависимости можно только до начала выполнения задачи."
-            )
-        if dependency["status"] == "cancelled":
+        if result == "cancelled_dependency":
             raise ValueError("Нельзя добавить зависимость от отменённой задачи.")
-        if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
+        if result == "cycle":
             raise ValueError("Зависимости образуют цикл. Создать такую связь нельзя.")
-        self.db.add_task_dependency(task_id, depends_on_task_id)
-        if not self.db.dependencies_completed(task_id) and task["status"] in {"created", "scheduled"}:
-            self.db.update_agent_task(task_id, "waiting_dependency")
+        if result.startswith("invalid_task_state:"):
+            state = result.split(":", 1)[1]
+            raise ValueError(
+                f"Изменять зависимости можно только до начала выполнения задачи (текущее состояние: {state})."
+            )
+        if result not in {"added", "exists"}:
+            raise RuntimeError(f"Неизвестный результат добавления зависимости: {result}")
         self._emit("agent_task.dependency_added", {
             "task_id": task_id, "depends_on_task_id": depends_on_task_id,
         })
