@@ -115,11 +115,21 @@ class VideoEngine:
         candidate = Path(project_id).expanduser()
         if not candidate.is_absolute():
             candidate = root / candidate
-        candidate = candidate.resolve()
+        # Inspect the lexical path before resolve(): resolving first hides a
+        # symlink in the project directory (or any parent below videos/).
+        lexical_candidate = Path(os.path.abspath(str(candidate)))
+        try:
+            relative = lexical_candidate.relative_to(root)
+        except ValueError:
+            raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.") from None
+        cursor = root
+        for part in relative.parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise VideoEngineError("Папка видеопроекта и её родительские каталоги не могут быть символическими ссылками.")
+        candidate = lexical_candidate.resolve()
         if candidate == root or not candidate.is_relative_to(root):
             raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
-        if candidate.is_symlink():
-            raise VideoEngineError("Папка видеопроекта не может быть символической ссылкой.")
         return candidate
 
     def create_project(
