@@ -146,9 +146,9 @@ class SkillRegistry:
         ) or len(permissions) != len(set(permissions)):
             raise SkillRegistryError("Manifest содержит неизвестные или повторяющиеся permissions.")
         provider = raw.get("provider", "")
-        if kind == "plugin" and (
-            not isinstance(provider, str) or not provider.strip() or len(provider) > 120
-        ):
+        if not isinstance(provider, str) or len(provider) > 120:
+            raise SkillRegistryError("Поле provider должно быть строкой длиной до 120 символов.")
+        if kind == "plugin" and not provider.strip():
             raise SkillRegistryError("Для plugin требуется непустое поле provider длиной до 120 символов.")
         if kind == "plugin" and not tools:
             raise SkillRegistryError("Plugin должен быть привязан хотя бы к одному зарегистрированному инструменту.")
@@ -160,7 +160,7 @@ class SkillRegistry:
         return {
             "name": name, "kind": kind, "version": version.strip(),
             "description": description.strip(), "entrypoint": entrypoint.strip(),
-            "provider": provider.strip() if isinstance(provider, str) else "",
+            "provider": provider.strip(),
             "tools": list(tools), "permissions": list(permissions),
             "default_enabled": enabled,
         }
