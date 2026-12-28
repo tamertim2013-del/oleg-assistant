@@ -1,11 +1,11 @@
 # Video Agent — Creative Controls & Motion Reference Roadmap / Управление видео и перенос движений
 
-**Status / Статус:** planned / запланировано. This document defines the target product contract; it does not claim these capabilities are implemented.
+**Status / Статус:** partially implemented / частично реализовано. The output-profile data model and batch-export planning slice are implemented on the PR branch; the primary local renderer, UI, codec capability negotiation and real export validation are not yet wired to every setting. This document distinguishes code that exists from planned work.
 
 ## Product sequence / Очерёдность
 
 1. **Reliable local render / Надёжный локальный рендер.** First prove the existing integrated VideoEngine can produce a real MP4 on supported Windows systems. Keep the renderer, visual QA, poster and metadata checks as the first delivery gate.
-2. **Project controls / Параметры проекта.** Add validated, explicit project settings and preserve them in the project manifest.
+2. **Project controls / Параметры проекта.** Initial code slice implemented: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions and persistence through batch-export project variants. Remaining: connect the primary renderer and UI, negotiate installed codecs and verify actual output metadata.
 3. **Style library / Библиотека стилей.** Add versioned, extensible style packs with previews and compatibility metadata.
 4. **Reference analysis / Анализ референсов.** Extract motion and camera information from user-supplied videos.
 5. **Motion transfer / Перенос движений.** Retarget approved motion data to a selected character/scene, preview it, then render.
@@ -15,17 +15,23 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 ## 1. Output formats and aspect ratios / Форматы и соотношения сторон
 
 - Container/format selection: MP4 (H.264/H.265 where available), WebM (VP9/AV1 where available), and MOV when the selected codec/container combination is supported.
-- Aspect ratios: 16:9, 9:16, 1:1, 4:5, 2:3, 3:2, plus custom width/height.
+- Aspect ratios in the current settings model: 16:9, 9:16, 1:1, 4:5, 2:3, 3:2, 4:3, 3:4, plus custom width/height.
 - Presets must describe container, video codec, audio codec, dimensions, pixel format and compatibility. Never show an unsupported combination as available.
 - Preserve the original project timeline and regenerate output variants from the same project rather than duplicating scene logic.
 
 ## 2. Quality and frame rate / Качество и частота кадров
 
-- Resolution presets: 480p, 720p, 1080p, 1440p, 2160p (4K), plus custom dimensions within hardware/runtime limits.
+- Resolution presets in the current settings model: 480p, 720p, 1080p, 1440p, 2160p (4K), plus custom dimensions within validated bounds.
 - Frame-rate presets: 24, 25, 30, 50 and 60 FPS; allow other values only when the renderer supports them.
-- Expose quality presets (Draft / Standard / High / Maximum) mapped to codec-specific settings, bitrate or rate-control, scaling and render passes.
+- Quality presets (Draft / Standard / High / Maximum) are currently validated and persisted as project/export metadata. Mapping them to codec-specific settings, bitrate or rate-control, scaling and render passes remains future work; do not imply that a selected preset changes render quality yet.
 - Before rendering, estimate disk space, duration and hardware suitability. Explain when a requested setting falls back; never silently claim a higher resolution/FPS than the output metadata confirms.
 - Final delivery gate: ffprobe metadata, non-empty file, poster, visual QA, and audio-stream validation where audio is requested.
+
+### Current implementation boundary / Граница текущей реализации
+
+- `VideoOutputSettings` validates aspect ratio, resolution, FPS, output container, quality label and custom dimensions.
+- `build_batch_export_plan` carries dimensions, FPS, container and quality into independent project variants without mutating the source project.
+- This is planning/data-model support, not proof that MP4/WebM/MOV encoders are installed or that the renderer exports every combination. Codec negotiation, UI controls, primary-renderer integration and ffprobe acceptance remain open.
 
 ## 3. Duration and timeline / Длительность и таймлайн
 
