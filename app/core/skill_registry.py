@@ -6,6 +6,16 @@ from pathlib import Path
 from typing import Any
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object while rejecting ambiguous duplicate keys."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise SkillRegistryError(f"Manifest содержит повторяющийся JSON-ключ: {key}")
+        result[key] = value
+    return result
+
+
 _EXTENSION_NAME = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,95}$")
 _SENSITIVE_ARGUMENT_KEY = re.compile(r"(password|passwd|secret|token|api[_-]?key|authorization|cookie)", re.IGNORECASE)
@@ -100,7 +110,7 @@ class SkillRegistry:
                     resolved_manifest = manifest_path.resolve(strict=True)
                     if not resolved_manifest.is_relative_to(resolved_dir):
                         raise SkillRegistryError("Manifest не может ссылаться за пределы каталога расширения.")
-                    raw = json.loads(resolved_manifest.read_text(encoding="utf-8"))
+                    raw = json.loads(resolved_manifest.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
                     extension = self._validate_manifest(raw, directory.name, default_kind)
                     if not builtin and extension["entrypoint"] != "declarative":
                         raise SkillRegistryError("Пользовательские расширения могут использовать только declarative entrypoint.")
