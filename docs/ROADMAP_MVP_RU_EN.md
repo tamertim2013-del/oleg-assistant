@@ -456,7 +456,7 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Status | Work item / Задача | Evidence / Подтверждение |
 |---|---|---|
 | 🟡 | C1 typed tool-domain contracts / Типизированные контракты доменов инструментов | Draft PR [#27](https://github.com/tamertim2013-del/oleg-assistant/pull/27); types and focused tests authored, not run |
-| 🟡 | C2a Core execution security-gate baseline / Базовые тесты защитных шлюзов Core | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28), stacked on #27; tests cover disabled Skill, default-deny, pending approval and one-time approval. Tests not run; no workflow runs found for the PR head. |
+| 🟡 | C2a Core execution security-gate baseline / Базовые тесты защитных шлюзов Core | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28), stacked on #27; tests cover disabled Skill, default-deny, pending/one-time approval, and no cache entry after dispatch exceptions. Tests not run; no workflow runs found for the PR head. |
 | 🟡 | C2 Core Execution Gateway extraction / Выделение центрального шлюза выполнения | Not started. Next: extract orchestration behind ToolRegistry compatibility facade only after the security baseline can be executed and reviewed. |
 
 **RU:** PR #28 не меняет runtime-код и не считается завершённым извлечением шлюза. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
