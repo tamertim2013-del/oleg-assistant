@@ -377,3 +377,29 @@ def test_interrupted_step_resolution_tool_is_exposed_and_requires_approval(tmp_p
     )
     assert decision.status == "approval_required"
     assert decision.risk_level == "dangerous"
+
+
+
+def test_cancel_requested_at_completion_gate_wins_over_success(tmp_path, monkeypatch):
+    import threading
+
+    db, _tasks, orchestrator, tools = make_orchestrator(tmp_path)
+    task_id = orchestrator.create_plan("Отмена на границе завершения", "Проверка гонки", [
+        {"tool": "calculate", "arguments": {"expression": "9+9"}},
+    ])
+    cancel_event = threading.Event()
+    original_gate = orchestrator.dispatcher.complete_if_not_cancelled
+
+    def request_cancel_at_gate(current_task_id, current_cancel_event):
+        current_cancel_event.set()
+        return original_gate(current_task_id, current_cancel_event)
+
+    monkeypatch.setattr(
+        orchestrator.dispatcher, "complete_if_not_cancelled", request_cancel_at_gate,
+    )
+    result = orchestrator.execute_plan(task_id, cancel_event=cancel_event)
+
+    assert result["status"] == "cancelled"
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    assert orchestrator._get_step_checkpoint(task_id, 1)["status"] == "completed"
+    assert len(tools.calls) == 1
