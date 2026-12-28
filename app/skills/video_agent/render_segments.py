@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -99,9 +100,10 @@ def _rate(value: Any) -> float | None:
         top, bottom = float(numerator), float(denominator)
     except ValueError:
         return None
-    if bottom == 0:
+    if bottom == 0 or not math.isfinite(top) or not math.isfinite(bottom):
         return None
-    return top / bottom
+    rate = top / bottom
+    return rate if math.isfinite(rate) else None
 
 
 def validate_segment_probe(
@@ -133,7 +135,7 @@ def validate_segment_probe(
     except (TypeError, ValueError):
         raise SegmentArtifactError("Segment duration is missing or invalid.") from None
     tolerance = max(0.025, 1.0 / fps + 0.005)
-    if abs(actual_duration - duration_seconds) > tolerance:
+    if not math.isfinite(actual_duration) or abs(actual_duration - duration_seconds) > tolerance:
         raise SegmentArtifactError("Segment duration does not match its planned time range.")
     if video.get("width") != width or video.get("height") != height:
         raise SegmentArtifactError("Segment dimensions do not match the output profile.")
