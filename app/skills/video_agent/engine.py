@@ -368,8 +368,11 @@ class VideoEngine:
             "lines": lines,
             "cues": [],
         }
+        # Keep the requested project timeline for narrated videos as well.
+        # Voice duration is validated against this target, and shorter speech is
+        # padded by the final mix instead of producing a sub-5-second video.
+        score["duration"] = float(target_duration)
         if not lines:
-            score["duration"] = float(target_duration)
             score["captions"] = False
         (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
         render_plan = {

@@ -27,6 +27,7 @@ def test_video_project_scaffold_is_local_and_complete(tmp_path):
     assert project.parent == engine.projects_dir
     assert [line["text"] for line in score["lines"]] == ["Первая строка.", "Вторая строка."]
     assert score["size"] == "9:16"
+    assert score["duration"] == 25.0
     assert (project / "film.mjs").is_file()
     assert (project / "sound.mjs").is_file()
     assert (project / "PROJECT.md").is_file()

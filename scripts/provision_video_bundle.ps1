@@ -5,6 +5,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# PowerShell 7 can promote native stderr (FFmpeg prints its license banner there) to a terminating error.
+# Capture native output explicitly and validate each executable exit code below instead.
+$PSNativeCommandUseErrorActionPreference = $false
 $ProgressPreference = "SilentlyContinue"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -107,7 +110,7 @@ if ($Target -eq "Repo") {
             : encoder === "h264_nvenc"
               ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", quality.nvenc]
               : ["-c:v", "mpeg4", "-q:v", quality.mpeg4];
-    '@
+'@
     if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";') -and $filmSource.Contains("const qualityLevels = {") -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
         Write-Host "Explainer-video encoder compatibility patch already applied."
     }
@@ -145,32 +148,40 @@ if ($Target -eq "Repo") {
     # This is deliberately source-checked: a changed upstream implementation must be reviewed.
     $segmentStart = '    const n = Math.round(film.duration * film.fps), t0 = Date.now(), to = look("picture.mp4");'
     $segmentFrames = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: i / film.fps, blur })), async a => {'
-    $segmentStartPatched = @'
-    const fromFlag = flags.find(a => a.startsWith("--from="));
-    const toFlag = flags.find(a => a.startsWith("--to="));
-    const segmentFlag = flags.find(a => a.startsWith("--segment="));
-    const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;
-    const segmentTo = toFlag ? Number(toFlag.slice(5)) : film.duration;
-    const segmentId = segmentFlag ? segmentFlag.slice(10) : null;
-    if (!Number.isFinite(segmentFrom) || !Number.isFinite(segmentTo) || segmentFrom < 0 || segmentTo <= segmentFrom || segmentTo > film.duration + 1e-6) throw new Error("invalid video segment range");
-    const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);
-    if (Math.abs(firstFrame / film.fps - segmentFrom) > 1e-6 || Math.abs(endFrame / film.fps - segmentTo) > 1e-6) throw new Error("segment bounds must align to frame boundaries");
-    if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId)) throw new Error("invalid segment output id");
-    const n = endFrame - firstFrame, t0 = Date.now();
-    const to = segmentId ? outFile(dir, "render_segments", segmentId + ".mp4") : look("picture.mp4");
-'@
+    $segmentStartPatched = @(
+        '    const fromFlag = flags.find(a => a.startsWith("--from="));',
+        '    const toFlag = flags.find(a => a.startsWith("--to="));',
+        '    const segmentFlag = flags.find(a => a.startsWith("--segment="));',
+        '    const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        '    const segmentTo = toFlag ? Number(toFlag.slice(5)) : film.duration;',
+        '    const segmentId = segmentFlag ? segmentFlag.slice(10) : null;',
+        '    if (!Number.isFinite(segmentFrom) || !Number.isFinite(segmentTo) || segmentFrom < 0 || segmentTo <= segmentFrom || segmentTo > film.duration + 1e-6) throw new Error("invalid video segment range");',
+        '    const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);',
+        '    if (Math.abs(firstFrame / film.fps - segmentFrom) > 1e-6 || Math.abs(endFrame / film.fps - segmentTo) > 1e-6) throw new Error("segment bounds must align to frame boundaries");',
+        '    if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId)) throw new Error("invalid segment output id");',
+        '    const n = endFrame - firstFrame, t0 = Date.now();',
+        '    const to = segmentId ? outFile(dir, "render_segments", segmentId + ".mp4") : look("picture.mp4");'
+    ) -join [Environment]::NewLine
     $segmentFramesPatched = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: (firstFrame + i) / film.fps, blur })), async a => {'
     $segmentEnd = '    console.log(`${to}: ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
     $segmentEndPatched = '    console.log(`${to}: frames ${firstFrame}–${endFrame - 1} (absolute timeline), ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
     $segmentMarkers = @(
         'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
         'const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);',
+        'if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId))',
         't: (firstFrame + i) / film.fps',
         'render_segments'
     )
     $missingSegmentMarkers = @($segmentMarkers | Where-Object { !$filmSource.Contains($_) })
+    $badSegmentRegex = 'if (segmentId && !/^(draft|final)-\\d{4,6}$/.test(segmentId))'
+    $goodSegmentRegex = 'if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId))'
     if ($missingSegmentMarkers.Count -eq 0) {
         Write-Host "Explainer-video absolute-timestamp segment renderer patch already applied."
+    }
+    elseif ($filmSource.Contains($badSegmentRegex)) {
+        $filmSource = $filmSource.Replace($badSegmentRegex, $goodSegmentRegex)
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Corrected the escaped segment ID validation expression."
     }
     elseif ($filmSource.Contains($segmentStart) -and $filmSource.Contains($segmentFrames) -and $filmSource.Contains($segmentEnd)) {
         $filmSource = $filmSource.Replace($segmentStart, $segmentStartPatched.TrimEnd())
@@ -271,16 +282,22 @@ Build source: https://github.com/FFmpeg-Builds/FFmpeg-Builds
 The executable is a separate process; this distribution does not link FFmpeg libraries into Oleg.
 "@ | Set-Content -LiteralPath (Join-Path $ffmpegStage "NOTICE_RU_EN.txt") -Encoding UTF8
 $stagedFfmpeg = Join-Path $ffmpegStage "bin\ffmpeg.exe"
-$licenseText = (& $stagedFfmpeg -L 2>&1 | Out-String)
+$licenseText = (& cmd.exe /d /c ('"{0}" -L 2>&1' -f $stagedFfmpeg) | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg license probe failed with exit code $LASTEXITCODE." }
 if ($licenseText -notmatch "GNU Lesser General Public License" -or $licenseText -match "GNU General Public License version 3") {
     throw "FFmpeg license verification failed; expected LGPL-only build."
 }
-$buildConfig = (& $stagedFfmpeg -buildconf 2>&1 | Out-String)
+$buildConfig = (& cmd.exe /d /c ('"{0}" -buildconf 2>&1' -f $stagedFfmpeg) | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg build configuration probe failed with exit code $LASTEXITCODE." }
 if ($buildConfig -match "--enable-gpl" -or $buildConfig -match "--enable-nonfree") {
     throw "Refusing to bundle a GPL/nonfree FFmpeg build."
 }
-$encoderText = (& $stagedFfmpeg -hide_banner -encoders 2>&1 | Out-String)
+$encoderText = (& cmd.exe /d /c ('"{0}" -hide_banner -encoders 2>&1' -f $stagedFfmpeg) | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg encoder probe failed with exit code $LASTEXITCODE." }
 if ($encoderText -notmatch "h264_mf") { throw "FFmpeg build does not expose the required h264_mf encoder." }
+$ffmpegVersionText = (& cmd.exe /d /c ('"{0}" -version 2>&1' -f $stagedFfmpeg) | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg version probe failed with exit code $LASTEXITCODE." }
+$ffmpegVersionLine = ($ffmpegVersionText -split "`r?`n" | Select-Object -First 1).Trim()
 
 # Canvas: npm lockfile is checked into the repository; lifecycle scripts are disabled.
 $canvasSource = Join-Path $repoRoot "runtime\video-canvas"
@@ -329,7 +346,7 @@ try {
 Target: $Target
 Node.js: $(& $nodeFinal --version)
 Node archive SHA-256: $nodeSha256
-FFmpeg: $((& $ffmpegFinal -version | Select-Object -First 1).Trim())
+FFmpeg: $ffmpegVersionLine
 FFmpeg license: LGPL v3+
 FFmpeg archive SHA-256: $ffmpegSha256
 Canvas: @napi-rs/canvas 1.2.1 (MIT)
@@ -361,5 +378,5 @@ foreach ($destination in $installedDestinations) {
 Write-Output "VIDEO_RUNTIME_READY"
 Write-Output "TARGET_ROOT=$targetRoot"
 Write-Output "NODE=$(& $nodeFinal --version)"
-Write-Output "FFMPEG=$((& $ffmpegFinal -version | Select-Object -First 1).Trim())"
+Write-Output "FFMPEG=$ffmpegVersionLine"
 Write-Output "CANVAS=$("$finalCanvas".Trim())"
