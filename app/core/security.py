@@ -200,7 +200,7 @@ class SecurityManager:
 
         args_hash = self._arguments_hash(arguments)
         now = self._utc_now()
-        approved = self.db.find_approval_by_hash(args_hash, ("approved",), tool_name)
+        approved = self.db.find_approval_by_hash(args_hash, ("approved",), tool_name, correlation_id)
         if approved:
             try:
                 still_valid = datetime.fromisoformat(approved["expires_at"]) > now
@@ -218,7 +218,7 @@ class SecurityManager:
             if not still_valid:
                 self.db.resolve_approval_request(approved["id"], "expired", expected_status="approved")
 
-        pending = self.db.find_approval_by_hash(args_hash, ("pending",), tool_name)
+        pending = self.db.find_approval_by_hash(args_hash, ("pending",), tool_name, correlation_id)
         if pending and pending["tool_name"] == tool_name:
             approval_id = pending["id"]
         else:
