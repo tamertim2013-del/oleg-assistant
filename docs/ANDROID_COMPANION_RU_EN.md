@@ -35,8 +35,8 @@ POST /v1/messages accepts a conversation ID, a unique request ID and text up to 
 
 ### Security boundaries / Границы безопасности
 
-- **RU:** Все сопряжённые устройства считаются доверенными клиентами одного локального владельца Олега. Они используют общий список диалогов и могут читать историю любого существующего диалога. Разграничения доступа по устройствам или отдельным диалогам пока нет. Потерянное или больше не доверенное устройство необходимо отозвать.
-- **EN:** All paired devices are trusted clients of the same local Oleg owner. They share the conversation list and can read any existing conversation history. Per-device or per-conversation access controls are not implemented yet. Revoke any lost or no-longer-trusted device.
+- **RU:** Все сопряжённые устройства считаются доверенными клиентами одного локального владельца Олега. Они используют общий список диалогов и могут читать историю любого существующего диалога. Разграничения доступа по устройствам или отдельным диалогам пока нет. Потерянное или больше не доверенное устройство необходимо отозвать. Отзыв блокирует новые запросы сразу после фиксации отзыва, но уже начавшийся вызов AgentRuntime принудительно не прерывается и может завершиться; отзыв не отменяет побочные эффекты уже запущенных инструментов.
+- **EN:** All paired devices are trusted clients of the same local Oleg owner. They share the conversation list and can read any existing conversation history. Per-device or per-conversation access controls are not implemented yet. Revoke any lost or no-longer-trusted device. Revocation blocks new requests once committed, but does not forcibly interrupt an AgentRuntime call that had already started; that call may finish, and revocation cannot roll back side effects from tools already in progress.
 
 - No arbitrary tool invocation endpoint.
 - No filesystem, shell, browser-control or desktop-control endpoint.
@@ -44,7 +44,7 @@ POST /v1/messages accepts a conversation ID, a unique request ID and text up to 
 - Dangerous actions remain behind the existing desktop SecurityManager approval flow.
 - No message bodies or tokens are written to gateway logs by application code.
 - Pairing and token checks are performed server-side; token hashes are compared with constant-time comparison.
-- Device revocation is immediate for subsequent authenticated requests.
+- Device revocation is immediate for subsequent authenticated requests. A request whose AgentRuntime execution had already started before revocation is not forcibly cancelled and may finish; revocation prevents new requests but is not a rollback mechanism for already-started tool side effects.
 
 ### Implemented vs remaining
 
