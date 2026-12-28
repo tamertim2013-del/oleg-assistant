@@ -54,6 +54,17 @@ class VideoEngine:
         self.voice_script = Path(__file__).resolve().parent / "voice_pipeline.py"
         self._video_encoder_cache: str | None = None
 
+    def _encoder_patch_is_applied(self) -> bool:
+        """The pinned upstream script must honor the locally verified LGPL encoder."""
+        try:
+            source = (self.film_dir / "film.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return (
+            'const codecArgs = encoder === "h264_mf"' in source
+            and "...codecArgs" in source
+        )
+
     def status(self) -> dict[str, Any]:
         models = self.data_dir / "models"
         piper = models / "piper" / "ru_RU-dmitri-medium.onnx"
@@ -67,17 +78,19 @@ class VideoEngine:
             "ffmpeg": (self.ffmpeg_bin / "ffmpeg.exe").is_file(),
             "ffprobe": (self.ffmpeg_bin / "ffprobe.exe").is_file(),
             "canvas": (self.canvas_cache / "node_modules" / "@napi-rs" / "canvas").is_dir(),
+            "ffmpeg_encoder_patch": self._encoder_patch_is_applied(),
             "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
             "whisper_small": any(p.is_dir() for p in snapshots),
         }
-        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch")
         core_ready = all(checks[key] for key in core_keys)
         voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
         return {
             "success": core_ready and voice_ready, "ready_for_silent_video": core_ready,
             "ready_for_narrated_video": core_ready and voice_ready, "checks": checks,
             "runtime_root": str(self.runtime_root), "projects_dir": str(self.projects_dir),
-            "runtime": "Node.js 26 permission sandbox + FFmpeg + optional local Piper/Whisper",
+            "runtime": "Node.js 26 permission sandbox + LGPL FFmpeg + Canvas + optional local Piper/Whisper",
+            "video_encoder": self._video_encoder() if checks["ffmpeg"] else "unavailable",
             "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны."),
         }
 
@@ -259,7 +272,7 @@ export default k => {
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
-        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas"]
+        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch"]
         if has_narration and generate_voice:
             required_checks.extend(["voice_pipeline", "voice_python", "piper_voice", "whisper_small"])
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
