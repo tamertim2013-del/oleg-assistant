@@ -423,7 +423,15 @@ export default k => {
 
         encoder = render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
         codec = "mpeg4" if encoder == "mpeg4" else "h264"
-        renderer_revision = "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
+        node_identity = self._run([str(self.node), "--version"], timeout=15)
+        ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15)
+        if node_identity["returncode"] != 0 or ffmpeg_identity["returncode"] != 0:
+            raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
+        renderer_revision = (
+            "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
+            + "|" + node_identity["output"].splitlines()[0]
+            + "|" + ffmpeg_identity["output"].splitlines()[0]
+        )
         try:
             source_digest = project_source_digest(project)
             frame_aligned_duration = int(duration * fps + 1e-9) / fps
@@ -434,6 +442,8 @@ export default k => {
             raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
 
         output_dir = project / "render_segments"
+        if output_dir.is_symlink():
+            raise VideoEngineError("Каталог сегментов не может быть символической ссылкой.")
         output_dir.mkdir(parents=True, exist_ok=True)
         results: list[dict[str, Any]] = []
         rendered = reused = 0
@@ -453,6 +463,8 @@ export default k => {
             was_reused = False
             try:
                 saved = read_segment_metadata(metadata_path, expected_fingerprint=fingerprint)
+                if saved.get("status") != "completed" or saved.get("file_name") != video_path.name:
+                    raise SegmentArtifactError("Segment metadata does not describe a completed expected artifact.")
                 if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
                     raise SegmentArtifactError("Segment MP4 is missing or too small.")
                 probe = self._run([
