@@ -1219,6 +1219,29 @@ class Database:
             )
             return "cancelled" if cursor.rowcount == 1 else "invalid_state:changed"
 
+    def fail_running_agent_task(
+        self, task_id: str, status: str, error_message: str,
+        next_retry_at: str | None = None,
+    ) -> bool:
+        """Persist a failure/retry transition only if the task is still running.
+
+        The status check, retry counter increment and transition are one write
+        transaction so a stale worker cannot overwrite cancellation/completion.
+        """
+        if status not in {"failed", "scheduled"}:
+            raise ValueError("Failure status must be failed or scheduled.")
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status=?, updated_at=?, error_message=?, next_retry_at=?,
+                       retry_count=retry_count+1
+                   WHERE id=? AND status='running'""",
+                (status, now, error_message, next_retry_at, task_id),
+            )
+            return cursor.rowcount == 1
+
     def update_agent_task(
         self, task_id: str, status: str, *, error_message: str | None = None,
         next_retry_at: str | None = None, increment_retry: bool = False,
