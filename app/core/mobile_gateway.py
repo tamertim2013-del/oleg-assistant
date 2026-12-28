@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import secrets
 import socket
@@ -194,7 +193,6 @@ class MobileGateway:
         def pair(payload: PairRequest, request: Request):
             source_ip = request.client.host if request.client else "unknown"
             try:
-                ipaddress.ip_address(source_ip)
                 return gateway._pair(payload.code, payload.device_name, source_ip)
             except PermissionError as exc:
                 raise HTTPException(status_code=429 if "много попыток" in str(exc) else 401,
@@ -280,7 +278,7 @@ class MobileGateway:
                         "INSERT INTO mobile_request_dedup(device_id,request_id,conversation_id,response) "
                         "VALUES(?,?,?,?,?)",
                         (device["id"], payload.request_id, payload.conversation_id,
-                         json.dumps(answer, ensure_ascii=False), gateway._now().isoformat()),
+                         answer, gateway._now().isoformat()),
                     )
                 return {"conversation_id": payload.conversation_id,
                         "response": answer, "replayed": False}
