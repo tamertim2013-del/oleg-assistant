@@ -113,3 +113,10 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Обновление Skill или Plugin сначала записывает `extension_enabled:<name>=0`, и только затем читает/заменяет manifest. Если проверка или запись завершается ошибкой и старый manifest восстанавливается, расширение остаётся отключённым до явного повторного включения. Это закрывает окно, в котором ранее включённое расширение могло оставаться доступным во время замены manifest. Добавлен параметризованный регрессионный тест, проверяющий, что gate закрыт до атомарной замены для обоих типов расширений.
 
 **EN:** Skill or Plugin update now persists `extension_enabled:<name>=0` before reading/replacing the manifest. If validation or writing fails and the old manifest is restored, the extension remains disabled until explicitly re-enabled. This closes the window in which a previously enabled extension could remain callable during manifest replacement. A parameterized regression test verifies the gate is closed before atomic replacement for both extension types.
+
+
+## Uninstall quarantine / Изоляция при удалении
+
+**RU:** Удаление сначала сохраняет `extension_enabled:<name>=0`, затем атомарно переносит каталог расширения за пределы discovery root и обновляет реестр. Только после этого удаляется изолированный каталог. Если очистка файловой системы не удалась, расширение остаётся отключённым и невидимым для discovery; операция сообщает об оставшемся временном каталоге вместо возврата частично удалённого расширения в реестр.
+
+**EN:** Uninstall first persists `extension_enabled:<name>=0`, then atomically moves the extension directory outside the discovery root and refreshes the registry. Only then is the isolated directory deleted. If filesystem cleanup fails, the extension remains disabled and undiscoverable; the operation reports the leftover quarantine directory rather than exposing a partially deleted extension.
