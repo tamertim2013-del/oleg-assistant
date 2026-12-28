@@ -423,7 +423,10 @@ export default k => {
         renderer_revision = "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
         try:
             source_digest = project_source_digest(project)
-            segments = build_render_segments(int(duration))
+            frame_aligned_duration = int(duration * fps + 1e-9) / fps
+            if frame_aligned_duration <= 0:
+                raise SegmentArtifactError("Timeline is shorter than one output frame.")
+            segments = build_render_segments(frame_aligned_duration)
         except (OSError, ValueError, TypeError) as exc:
             raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
 
@@ -444,6 +447,7 @@ export default k => {
             )
             expected_duration = segment.duration_seconds
             media: dict[str, Any] | None = None
+            was_reused = False
             try:
                 saved = read_segment_metadata(metadata_path, expected_fingerprint=fingerprint)
                 if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
@@ -463,6 +467,7 @@ export default k => {
                 if saved.get("file_size_bytes") != video_path.stat().st_size:
                     raise SegmentArtifactError("Cached segment file size changed.")
                 reused += 1
+                was_reused = True
             except (SegmentArtifactError, OSError, json.JSONDecodeError, TypeError, ValueError):
                 command = [
                     node, str(self.film_dir / "film.mjs"), "video", str(project),
@@ -505,7 +510,7 @@ export default k => {
             results.append({
                 "index": segment.index, "start_seconds": segment.start_seconds,
                 "end_seconds": segment.end_seconds, "path": str(video_path),
-                "reused": segment.index <= len(results) and segment_id,
+                "reused": was_reused,
             })
 
         concat_list = output_dir / f"{quality}-concat.txt"
