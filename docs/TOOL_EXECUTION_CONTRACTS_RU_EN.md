@@ -1,0 +1,178 @@
+# Tool Execution Contracts / Контракты выполнения инструментов
+
+**Date / Дата:** 2026-12-28  
+**Status / Статус:** Design proposal only; no runtime contract or handler extraction is implemented by this document.  
+**Parent / Основа:** Draft PR #25 (`test/tool-registry-schema-contracts`).
+
+## 1. Decision / Решение
+
+**RU.** Разделять ToolRegistry на доменные модули через один Core-owned execution gateway. Доменные обработчики получают только узкий контекст выполнения и свои зависимости. Они не получают полномочий самостоятельно авторизовывать вызов, запрашивать/потреблять подтверждение, писать security audit или обходить идемпотентность.
+
+**EN.** Split ToolRegistry into domain modules behind one Core-owned execution gateway. Domain handlers receive a narrow execution context and their required dependencies. They must not authorize calls, request/consume approvals, write security audit records, or bypass idempotency.
+
+This is a contract design, not an implementation. The current `ToolRegistry.execute()` remains authoritative until a later, separately reviewed migration step.
+
+## 2. Current execution boundary / Текущая граница выполнения
+
+Static inspection of `app/core/tool_registry.py` and `app/core/security.py` shows this current order:
+
+1. Validate that arguments are a dictionary.
+2. Check the tool name against the schema allow-list; unknown names are denied and audited.
+3. Resolve the owning skill; a disabled skill is denied and audited.
+4. Call `SecurityManager.authorize_tool()`. Missing policy is default-deny. Dangerous calls require a matching, unexpired, one-time approval; the approval is consumed during authorization.
+5. If approval is required, publish `security.approval_required` and return without dispatching the tool body.
+6. Build a deterministic call fingerprint from correlation ID, tool name and canonical arguments; return a cached result for a duplicate completed call.
+7. Execute the explicit tool dispatch branch.
+8. Record the final execution audit decision and cache the result, with a bounded in-memory cache.
+
+**RU.** Этот порядок — compatibility invariant на время миграции. Нельзя перемещать доменный handler перед skill/policy/approval gates, считать approval доказательством авторизации вне Core или кэшировать результат до завершения фактического handler. Любое изменение порядка — отдельное security-reviewed изменение с тестами.
+
+**EN.** This order is a migration compatibility invariant. A domain handler must never run before the skill, policy and approval gates. An approval is not an authorization token that handlers may interpret independently. Result caching must not occur before handler completion. Any change to this order requires a separate security-reviewed change and tests.
+
+## 3. Proposed contracts / Предлагаемые контракты
+
+The following is illustrative API shape, not code to copy into production without adapting to the repository's Python version and dependency conventions.
+
+```python
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+    correlation_id: str
+    call_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ToolContext:
+    correlation_id: str
+    call_index: int
+    call_fingerprint: str
+    # Narrow domain ports only; never a general service locator.
+    notes: "NotesPort | None" = None
+    tasks: "TasksPort | None" = None
+    events: "DomainEventPublisher | None" = None
+    cancellation: "CancellationPort | None" = None
+    deadline_monotonic: float | None = None
+
+
+class ToolHandler(Protocol):
+    def execute(
+        self, arguments: dict[str, Any], context: ToolContext,
+    ) -> dict[str, Any]: ...
+
+
+class ToolDomain(Protocol):
+    def definitions(self) -> tuple[dict[str, Any], ...]: ...
+    def handlers(self) -> dict[str, ToolHandler]: ...
+```
+
+### Context rules / Правила контекста
+
+- **RU:** Контекст создаёт только Core dispatcher после центральных gates. В нём нет `SecurityManager`, прямого доступа к approval storage, глобального `Database`, `ToolRegistry` или произвольного контейнера зависимостей.
+- **EN:** Only the Core dispatcher creates the context, after the central gates. It must not expose `SecurityManager`, approval storage, the global `Database`, `ToolRegistry`, or an unrestricted dependency container.
+- Context is immutable for one invocation. Domain ports are narrow interfaces scoped to the handler's domain.
+- Correlation and call identifiers are propagated unchanged to events, diagnostics and downstream worker requests.
+- Cancellation and deadline are cooperative controls. A handler that cannot safely cancel must document that limitation; the dispatcher still enforces an outer timeout where the underlying execution model supports it.
+- Do not pass raw user credentials, OAuth tokens, approval IDs or secrets through generic context fields. Provider credentials are obtained through their dedicated trusted adapter.
+
+### Handler rules / Правила обработчиков
+
+1. A handler owns domain input validation, domain operation and domain result shaping.
+2. A handler does not decide whether the caller is allowed to invoke the tool.
+3. A handler does not request, consume or persist approvals.
+4. A handler does not write central security audit records. It may publish domain events through a narrow publisher; the Core writes invocation/execution audit.
+5. A handler must not silently retry non-idempotent external side effects.
+6. A handler returns a bounded JSON-serializable dictionary, preserving the existing public result shape during migration.
+7. Expected domain failures use typed/domain exceptions mapped by the gateway to the existing public error contract. Unexpected exceptions are sanitized at the boundary; secrets and raw provider payloads must not leak into logs or agent context.
+8. A handler must not import or call another handler directly. Cross-domain orchestration belongs in Core application services.
+
+## 4. Registry and dispatcher responsibilities / Ответственность реестра и диспетчера
+
+| Component | Owns / Ответственность |
+|---|---|
+| Domain definition provider | Ordered JSON function schemas for one domain; no execution or policy decisions. |
+| Domain handler map | Explicit tool-name-to-handler mapping; duplicate names fail closed. |
+| Tool catalog/registry | Combines domain definitions in a deterministic order; validates unique names and schema/handler parity. |
+| Core execution gateway | Allow-list, skill enabled-state, central SecurityManager authorization, approval response, correlation, idempotency, audit, exception mapping and result compatibility. |
+| Domain handler | Input validation, domain-specific service calls and bounded result mapping only. |
+| Worker adapter | Narrow transport/lifecycle operation; no independent user approval or global policy authority. |
+
+**RU.** Registry не должен превращаться во второй SecurityManager. Он описывает доступные capabilities и маршрутизацию. Решение о доступе принимает единый Core execution gateway при каждом вызове.
+
+**EN.** The registry must not become a second SecurityManager. It describes capabilities and routing. A single Core execution gateway makes the access decision on every invocation.
+
+## 5. Error and result contract / Контракт ошибок и результатов
+
+Preserve the current external behavior first:
+
+- Successful handler: return the existing tool result dictionary.
+- Approval pending: return `success=false`, `status=approval_required`, approval identifier and user-facing message; do not invoke a handler.
+- Policy/skill/unknown-tool denial: reject before handler execution and record the central audit decision.
+- Expected domain error: map to the existing `ToolExecutionError`/agent-facing error shape without exposing secrets.
+- Unexpected exception: record a sanitized failure centrally and preserve the application's established exception propagation semantics; do not convert every exception into success-shaped output.
+- Lifecycle/cancellation/timeout errors: use stable error codes in internal diagnostics; preserve backward-compatible public output until clients are migrated.
+
+No new public error envelope is introduced in this phase.
+
+## 6. Idempotency and side effects / Идемпотентность и побочные эффекты
+
+- Keep the current fingerprint inputs (correlation ID, tool name, canonical arguments) unchanged during the first extraction.
+- Keep the current cache ownership and bounded-cache behavior in the gateway initially. Do not move cache state into individual handlers.
+- For durable/external side effects, use domain-specific idempotency keys and provider idempotency where supported. The in-memory duplicate-call cache is not a substitute for durable idempotency across process restarts.
+- Do not automatically retry create/send/publish/write operations unless the operation has a verified idempotency strategy.
+- Approval consumption remains centralized and one-time. The approval gate must not be bypassed by a direct handler call.
+
+## 7. Migration sequence / Последовательность миграции
+
+| Step | Scope | Exit criteria |
+|---|---|---|
+| C0 — Contract | This design and review of the current security order. | Contract approved; no runtime change. |
+| C1 — Types | Add ToolCall, ToolContext, ToolHandler and domain protocols in a dependency-light module. | Type/import tests; no behavior change. |
+| C2 — Gateway seam | Extract only the pre-dispatch and post-dispatch orchestration behind a compatibility facade. | Existing public ToolRegistry API and execution order preserved; security regression tests. |
+| C3 — Pure handlers | Move calculation and read-only/system handlers first. | Schema parity, dispatch parity and focused behavior tests. |
+| C4 — Local state handlers | Move notes/tasks/reminders with narrow repository/event ports. | Persistence, event and idempotency tests. |
+| C5 — Platform handlers | Move Windows/browser/creative/integration domains one at a time. | Approval, policy, cancellation, timeout and platform tests per domain. |
+| C6 — Thin facade | Reduce ToolRegistry to compatibility facade and catalog wiring. | Full regression suite and Windows acceptance; no direct handler access from agent runtime. |
+
+Do not combine C1–C6 in one PR. Each runtime step must be small, stacked, Draft and independently reviewable. Do not merge without explicit user approval.
+
+## 8. Required tests / Обязательные проверки
+
+Before any runtime extraction, add tests proving:
+
+- Unknown tool names never reach a handler and produce a denial audit.
+- Disabled skill tools never reach a handler.
+- Missing policy remains default-deny.
+- Dangerous tools with pending, rejected, expired, mismatched or absent approvals never reach a handler.
+- A valid one-time approval is consumed once and cannot authorize a second call.
+- Approval-required responses do not dispatch handlers.
+- Duplicate completed calls preserve the current fingerprint and return the cached result without repeating side effects.
+- Handler exceptions do not produce a success cache entry.
+- Every schema has exactly one handler; no handler is exposed without a schema.
+- Domain schema order and complete JSON schema content match the canonical fixture.
+- Audit redaction and correlation IDs remain intact.
+- Shutdown still closes owned resources exactly once.
+
+Tests must be run on the user's Windows environment or a functioning CI runner before marking runtime migration complete. Authored tests are not passing tests.
+
+## 9. Explicit non-goals / Не входит в этап
+
+- No runtime ToolRegistry extraction in this document.
+- No new microservices, message broker, distributed database or network tool endpoint.
+- No change to approval UX, risk classifications, SecurityManager policy or OAuth handling.
+- No plugin/skill manifest entrypoint execution.
+- No change to tool schemas or public names.
+- No claim that tests or CI passed.
+
+## 10. Source inspection / Проверенные исходники
+
+- `app/core/tool_registry.py`: schema allow-list, skill gate, authorization call, approval response, fingerprint/cache, dispatch and post-execution audit.
+- `app/core/security.py`: default-deny policy, argument-hash approval matching, expiry, one-time consumption and audit redaction.
+- `app/core/skill_registry.py`: declarative manifest validation, tool ownership and enabled-state checks.
+- `docs/TOOL_REGISTRY_MODULARIZATION_RU_EN.md`: 72-schema inventory and staged extraction plan.
+
+Static inspection only. No local tests, CI runs, Windows runtime checks or manual acceptance were performed for this document.
