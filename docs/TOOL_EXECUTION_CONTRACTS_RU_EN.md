@@ -183,7 +183,9 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - одноразовое подтверждение допускает ровно один фактический вызов; повтор с той же идентичностью снова требует подтверждения, поскольку authorization выполняется до cache lookup;
 - исключение dispatch не создаёт запись в completed-call cache;
 - замена `ToolRegistry.security` после создания ToolRegistry влияет на фактическую авторизацию;
-- замена `ToolRegistry.event_bus` после создания ToolRegistry влияет на публикацию события approval.
+- замена `ToolRegistry.event_bus` после создания ToolRegistry влияет на публикацию события approval;
+- замена `_schemas` после создания ToolRegistry меняет активный allow-list;
+- замена `_completed_calls` после создания ToolRegistry влияет на результат idempotency lookup.
 Существующий тест отключённого Skill также проверяет, что используется актуальная ссылка `skill_registry`, а не снимок из конструктора.
 
 **EN.** Before extracting the Core Execution Gateway, regression tests characterize the current `ToolRegistry.execute()` behavior:
@@ -193,7 +195,9 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - a one-time approval permits exactly one dispatch; repeating the same call identity requires fresh approval because authorization precedes cache lookup;
 - a dispatch exception does not populate the completed-call cache;
 - replacing `ToolRegistry.security` after construction changes the authorization dependency used by execution;
-- replacing `ToolRegistry.event_bus` after construction changes where approval events are published.
+- replacing `ToolRegistry.event_bus` after construction changes where approval events are published;
+- replacing `_schemas` after construction changes the active allow-list;
+- replacing `_completed_calls` after construction changes the idempotency lookup result.
 The existing disabled-Skill test also verifies that the live `skill_registry` reference is observed rather than a constructor-time snapshot.
 
 These tests protect the dependency seam required by the future gateway extraction. They are authored but not executed. This is a security-baseline step, not the gateway extraction itself; runtime implementation and public API remain unchanged.
