@@ -317,10 +317,22 @@ class MobileGateway:
         directory.mkdir(parents=True, exist_ok=True)
         certificate_path = directory / "server-cert.pem"
         private_key_path = directory / "server-key.pem"
-        if certificate_path.is_file() and private_key_path.is_file():
-            return certificate_path, private_key_path
-
         names = list(dict.fromkeys(["localhost", *(hostnames or [])]))
+        expected_names = set(names)
+        if certificate_path.is_file() and private_key_path.is_file():
+            try:
+                existing = x509.load_pem_x509_certificate(certificate_path.read_bytes())
+                san_ext = existing.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+                existing_names = {
+                    str(value) for value in san_ext.get_values_for_type(x509.DNSName)
+                } | {
+                    str(value) for value in san_ext.get_values_for_type(x509.IPAddress)
+                }
+                if expected_names.issubset(existing_names):
+                    return certificate_path, private_key_path
+            except (ValueError, x509.ExtensionNotFound, OSError):
+                pass
+
         sans = []
         for name in names:
             try:
