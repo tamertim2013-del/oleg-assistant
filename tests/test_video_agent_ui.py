@@ -23,6 +23,10 @@ class FakeVideoEngine:
         self.calls.append(("render_project", project_id, quality, generate_voice))
         return {"success": True, "project_id": project_id, "message": "rendered"}
 
+    def create_project_from_scenario(self, title, scenario, **settings):
+        self.calls.append(("create_project_from_scenario", title, scenario, settings))
+        return {"success": True, "project_id": "scenario-project", "scene_count": len(scenario["scenes"])}
+
 
 def run_worker(worker):
     completed = []
@@ -80,3 +84,58 @@ def test_video_agent_worker_reports_engine_errors():
     worker.failed.connect(failed.append)
     worker.run()
     assert failed == ["runtime unavailable"]
+
+def test_video_agent_worker_generates_three_scenarios_with_selected_local_model(monkeypatch):
+    from app.agents.video.models import SceneSpec
+    from app.agents.video.planning import ScenarioOption, TopicAnalysis
+
+    class FakePlanner:
+        def __init__(self, model, **kwargs):
+            assert model == "qwen3.5:4b"
+
+        def analyze_topic(self, theme):
+            return TopicAnalysis(theme, "Explain", "General", "Main idea", "Clear", "Motion design", 30)
+
+        def generate_scenarios(self, analysis):
+            return tuple(
+                ScenarioOption(
+                    title=title,
+                    premise=f"Premise {title}",
+                    creative_direction=direction,
+                    audience="General",
+                    scenes=(
+                        SceneSpec("Opening", "A city skyline", "The story begins.", 5),
+                        SceneSpec("Middle", "Connected systems", "Systems work together.", 5),
+                        SceneSpec("Ending", "People in the city", "Life becomes easier.", 5),
+                    ),
+                )
+                for title, direction in (
+                    ("Documentary", "documentary"),
+                    ("Cinematic", "cinematic camera"),
+                    ("Explainer", "motion graphics"),
+                )
+            )
+
+    monkeypatch.setattr("app.agents.video.ollama_planner.OllamaScenarioPlanner", FakePlanner)
+    result = run_worker(VideoAgentWorker(None, "plan", {"topic": "Smart city", "model": "qwen3.5:4b"}))
+    assert result["analysis"]["theme"] == "Smart city"
+    assert len(result["options"]) == 3
+    assert result["options"][0]["scenes"][0]["title"] == "Opening"
+
+
+def test_video_agent_worker_creates_project_from_selected_scenario():
+    engine = FakeVideoEngine()
+    scenario = {"title": "Cinematic", "scenes": [{"title": "A"}, {"title": "B"}, {"title": "C"}]}
+    result = run_worker(VideoAgentWorker(engine, "create_scenario", {
+        "title": "My video",
+        "scenario": scenario,
+        "aspect_ratio": "9:16",
+        "resolution": "1080p",
+        "fps": 30,
+        "quality": "high",
+    }))
+    assert result["project_id"] == "scenario-project"
+    assert engine.calls == [(
+        "create_project_from_scenario", "My video", scenario,
+        {"aspect_ratio": "9:16", "resolution": "1080p", "fps": 30, "quality_preset": "high"},
+    )]
