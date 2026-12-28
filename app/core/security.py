@@ -39,6 +39,15 @@ class SecurityManager:
     APPROVAL_TTL_MINUTES = 5
     TOOL_POLICIES: dict[str, dict[str, str]] = {
         "desktop_agent_status": {"risk": "safe", "decision": "Чтение состояния подключённых desktop/video engines"},
+        "uiax_engine_status": {"risk": "safe", "decision": "Чтение состояния локального UIA-X accessibility backend"},
+        "uiax_process_list": {"risk": "sensitive", "decision": "Чтение списка окон и процессов через локальный UIA-X"},
+        "uiax_select_window": {"risk": "sensitive", "decision": "Выбор окна для последующих операций UIA-X"},
+        "uiax_inspect": {"risk": "sensitive", "decision": "Чтение дерева доступных элементов окна через UIA-X"},
+        "uiax_get_text": {"risk": "sensitive", "decision": "Чтение текста выбранного UIA-элемента"},
+        "uiax_invoke": {"risk": "dangerous", "decision": "Активация UI-элемента через UIA-X требует одноразового подтверждения"},
+        "uiax_set_value": {"risk": "dangerous", "decision": "Изменение значения UI-поля через UIA-X требует одноразового подтверждения"},
+        "uiax_send_keys": {"risk": "dangerous", "decision": "Ввод клавиш в окно через UIA-X требует одноразового подтверждения"},
+        "uiax_mouse_click": {"risk": "dangerous", "decision": "Щелчок мышью через UIA-X требует одноразового подтверждения"},
         "desktop_observe": {"risk": "sensitive", "decision": "Локальное наблюдение рабочего стола с записью в аудит"},
         "desktop_act": {"risk": "dangerous", "decision": "Управление рабочим столом через DeskDive; требуется одноразовое подтверждение Олега и локальные барьеры DeskDive"},
         "video_engine_status": {"risk": "safe", "decision": "Проверка готовности локального Video Agent runtime"},

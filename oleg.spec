@@ -55,6 +55,7 @@ if video_requirements.is_file():
     datas.append((str(video_requirements), "."))
 
 for source, destination in (
+    (ROOT / "tools" / "uiax", "tools/uiax"),
     (ROOT / "tools" / "node26", "tools/node26"),
     (ROOT / "tools" / "ffmpeg" / "bin", "tools/ffmpeg/bin"),
     (ROOT / "tools" / "video-node-cache" / "canvas", "tools/video-node-cache/canvas"),

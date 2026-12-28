@@ -1,0 +1,64 @@
+name: UIA-X Windows integration
+
+on:
+  pull_request:
+    paths:
+      - "app/skills/desktop_agent/uiax_engine.py"
+      - "app/core/mcp_stdio.py"
+      - "app/core/tool_registry.py"
+      - "app/core/security.py"
+      - "tests/test_uiax_engine.py"
+      - "scripts/setup_uiax.ps1"
+      - "scripts/uiax_server_entry.py"
+      - "pyproject.toml"
+      - "oleg.spec"
+      - ".github/workflows/uiax-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  uiax-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Oleg test and UIA-X dependencies
+        run: python -m pip install -e ".[desktop_uia,build,dev]"
+      - name: Run adapter contract tests
+        run: python -m pytest -q tests/test_uiax_engine.py
+      - name: Build pinned UIA-X sidecar
+        shell: pwsh
+        run: ./scripts/setup_uiax.ps1
+      - name: Verify UIA-X MCP handshake and tool discovery
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          from app.core.mcp_stdio import McpStdioClient
+
+          executable = Path("tools/uiax/uiax-server.exe").resolve()
+          client = McpStdioClient(executable, cwd=executable.parent, env={
+              **__import__("os").environ,
+              "UIAX_AUTH": "none",
+              "UIAX_BACKEND": "mock",
+          }, request_timeout=20)
+          try:
+              handshake = client.start()
+              names = {item.get("name") for item in client.list_tools()}
+              required = {"process_list", "select_window", "uia_inspect", "uia_get_text", "uia_invoke"}
+              missing = required - names
+              if missing:
+                  raise SystemExit(f"UIA-X MCP missing tools: {sorted(missing)}")
+              print("UIA-X MCP handshake OK:", handshake)
+              print("Discovered tools:", sorted(names))
+          finally:
+              client.close()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uiax-sidecar-windows-x64
+          path: tools/uiax/uiax-server.exe
+          if-no-files-found: error
