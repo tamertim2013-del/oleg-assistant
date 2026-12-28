@@ -189,3 +189,31 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - a one-time approval permits exactly one actual dispatch, while a later call requires a new approval.
 
 These tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
+
+## 12. C2 extraction seam / Точка извлечения C2
+
+The current source layout supports a narrow extraction without moving domain operations in the same change:
+
+1. Keep the existing public ToolRegistry.execute(name, arguments, *, correlation_id, call_index) signature unchanged.
+2. Move the current pre-dispatch sequence into CoreToolExecutionGateway: dictionary validation, schema allow-list, Skill ownership/enabled check, SecurityManager authorization, approval-required event/result, canonical fingerprint and completed-call lookup.
+3. Extract the existing long name-based operation body into ToolRegistry._dispatch_authorized(name, arguments, correlation_id, call_index, call_fingerprint). It remains a compatibility dispatcher in this step; no domain handler classes are introduced yet.
+4. After the callback returns, the gateway preserves the current result-status classification, final security audit payload, bounded 256-entry cache and returned dictionary.
+5. Keep exception semantics unchanged: if the dispatch callback raises, do not create a completed-call cache entry; do not silently turn the exception into a success-shaped result.
+
+**RU — важные детали совместимости:**
+- `ToolRegistry.execute()` остаётся публичной точкой входа для AgentRuntime и TaskOrchestrator.
+- Gateway должен получать актуальные ссылки на `skill_registry`, `security`, `event_bus`, schemas и `_completed_calls`; тесты и bootstrap сейчас могут подменять эти зависимости после создания ToolRegistry. Нельзя захватить устаревшие ссылки при инициализации.
+- `call_fingerprint` рассчитывается строго по текущей формуле: SHA-256 от `correlation_id:name:canonical_json(arguments)`.
+- Проверка approval выполняется до fingerprint/cache lookup — даже повторный опасный вызов без нового действующего подтверждения не должен обходить gate через кэш.
+- Финальный audit/cache выполняется только после успешного возврата dispatch callback, как в текущей реализации.
+- `shutdown()` и владение automation/Figma остаются у ToolRegistry на этом этапе.
+
+**EN — compatibility constraints:**
+- `ToolRegistry.execute()` remains the public entry point used by AgentRuntime and TaskOrchestrator.
+- The gateway must observe the current `skill_registry`, `security`, `event_bus`, schemas and `_completed_calls` references. Bootstrap and tests may replace these dependencies after ToolRegistry construction; capturing stale references is unsafe.
+- Preserve the exact fingerprint formula: SHA-256 of `correlation_id:name:canonical_json(arguments)`.
+- Approval must remain before fingerprint/cache lookup, so a cached result cannot bypass a required fresh approval for a later dangerous invocation.
+- Final audit/cache happens only after the dispatch callback returns successfully, matching current behavior.
+- ToolRegistry retains automation/Figma shutdown ownership in this step.
+
+**Exit gate / Критерий выхода:** baseline tests in PR #28 must execute successfully on a supported runner or the target Windows environment before runtime extraction. Then implement the gateway seam as a separate Draft PR stacked on this baseline, with parity tests for all existing schema names and the full dispatch branch inventory. No domain handlers move in C2.
