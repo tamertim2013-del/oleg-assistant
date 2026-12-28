@@ -1,6 +1,6 @@
 import json
 
-from app.ui.main_window import VideoAgentWorker
+from app.ui.main_window import VideoAgentInspectWorker, VideoAgentWorker
 
 
 class FakeVideoEngine:
@@ -26,6 +26,10 @@ class FakeVideoEngine:
     def create_project_from_scenario(self, title, scenario, **settings):
         self.calls.append(("create_project_from_scenario", title, scenario, settings))
         return {"success": True, "project_id": "scenario-project", "scene_count": len(scenario["scenes"])}
+
+    def inspect_project(self, project_id):
+        self.calls.append(("inspect_project", project_id))
+        return {"success": True, "project_id": project_id, "narration_lines": 3}
 
 
 def run_worker(worker):
@@ -139,3 +143,17 @@ def test_video_agent_worker_creates_project_from_selected_scenario():
         "create_project_from_scenario", "My video", scenario,
         {"aspect_ratio": "9:16", "resolution": "1080p", "fps": 30, "quality_preset": "high"},
     )]
+
+def test_video_agent_inspection_worker_reads_project_state():
+    engine = FakeVideoEngine()
+    completed = []
+    failed = []
+    worker = VideoAgentInspectWorker(engine, "scenario-project")
+    worker.completed.connect(completed.append)
+    worker.failed.connect(failed.append)
+    worker.run()
+    assert not failed
+    result = json.loads(completed[0])
+    assert result["project_id"] == "scenario-project"
+    assert result["narration_lines"] == 3
+    assert engine.calls == [("inspect_project", "scenario-project")]
