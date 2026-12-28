@@ -308,3 +308,51 @@ def test_mobile_and_desktop_share_process_conversation_lock(tmp_path):
     assert desktop_lock.acquire(blocking=False) is True
     assert gateway._conversation_lock("conversation-1").acquire(blocking=False) is False
     desktop_lock.release()
+
+def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    class FailOnceRuntime(FakeRuntime):
+        def __init__(self):
+            self.calls = 0
+
+        def run(self, model, messages, conversation_id=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary model failure")
+            return "Ответ после повтора"
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    runtime = FailOnceRuntime()
+    gateway = MobileGateway(db, runtime, "test-model")
+    client = TestClient(gateway.create_app(), raise_server_exceptions=False)
+    issued = gateway.issue_pairing_code()
+    token = client.post("/v1/pair", json={
+        "code": issued["code"], "device_name": "Android phone"
+    }).json()["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    conversation = client.post(
+        "/v1/conversations", headers=headers, json={"title": "Retry recovery"}
+    ).json()
+    payload = {
+        "conversation_id": conversation["id"],
+        "request_id": "retry-after-runtime-error-01",
+        "text": "Повтори безопасно",
+    }
+
+    failed = client.post("/v1/messages", headers=headers, json=payload)
+    assert failed.status_code == 500
+    assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user"]
+
+    retried = client.post("/v1/messages", headers=headers, json=payload)
+    assert retried.status_code == 200
+    assert retried.json()["response"] == "Ответ после повтора"
+    assert runtime.calls == 2
+    assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user", "assistant"]
+
+    replayed = client.post("/v1/messages", headers=headers, json=payload)
+    assert replayed.status_code == 200
+    assert replayed.json()["replayed"] is True
+    assert runtime.calls == 2
+
