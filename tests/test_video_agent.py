@@ -98,11 +98,11 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
         if "-an" in command:
             Path(command[-1]).write_bytes(b"video-only" * 512)
         elif "-frames:v" in command:
-            Path(command[-1]).write_bytes(b"poster")
+            Path(command[-1]).write_bytes(b"poster" * 64)
         if any(part.endswith("ffprobe.exe") for part in command):
             return {"returncode": 0, "output": json.dumps({
                 "format": {"duration": "5.0", "size": "5120"},
-                "streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
+                "streams": [{"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "avg_frame_rate": "30/1"}],
             })}
         return {"returncode": 0, "output": ""}
 
