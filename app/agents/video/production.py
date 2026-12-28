@@ -54,10 +54,12 @@ def _scene_payload(project: VideoProject, voiceover_files: dict[int, str] | None
 
 
 def render_remotion_source(project: VideoProject, voiceover_files: dict[int, str] | None = None) -> str:
-    """Generate deterministic motion-graphics source from the approved storyboard."""
+    """Compile the storyboard using the selected style and canvas-aware composition."""
+    from app.agents.video.visual_rendering import build_visual_render_config
+
     data = json.dumps(_scene_payload(project, voiceover_files), ensure_ascii=False, separators=(",", ":"))
+    style_data = json.dumps(build_visual_render_config(project), ensure_ascii=False, separators=(",", ":"))
     return f'''import React from "react";
-// TTS audio track is attached to each storyboard scene when voiceover assets are supplied.
 import {{ AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame }} from "remotion";
 
 type SceneData = {{
@@ -66,9 +68,19 @@ type SceneData = {{
   composition: string; action: string; camera: string; shotType: string; lighting: string;
   palette: string[]; soundEffects: string[]; musicCue: string; assetPrompt: string; voiceoverSrc: string;
 }};
+type VisualStyle = {{
+  style_id: string; background: string; accent: string; secondary: string;
+  text: string; muted_text: string; font_family: string; title_weight: number;
+  title_transform: string; panel_background: string; panel_border: string;
+  panel_radius: number; texture: string; alignment: string; eyebrow_transform: string;
+  orientation: string; width: number; height: number; shortEdge: number;
+  safeMargin: number; titleFontSize: number; bodyFontSize: number;
+  captionFontSize: number; verticalLayout: boolean;
+}};
 const scenes: SceneData[] = {data};
+const visualStyle: VisualStyle = {style_data};
 const totalFrames = scenes.reduce((sum, scene) => sum + scene.durationFrames, 0);
-const fallbackPalette = ["#101827", "#4f8cff", "#ffffff"];
+const fallbackPalette = [visualStyle.background, visualStyle.accent, visualStyle.text];
 
 const Scene: React.FC<{{ scene: SceneData }}> = ({{ scene }}) => {{
   const frame = useCurrentFrame();
@@ -76,22 +88,32 @@ const Scene: React.FC<{{ scene: SceneData }}> = ({{ scene }}) => {{
   const palette = scene.palette.length ? scene.palette : fallbackPalette;
   const zoom = scene.motion.toLowerCase().includes("zoom") || scene.camera.toLowerCase().includes("наезд");
   const pan = scene.motion.toLowerCase().includes("pan") || scene.camera.toLowerCase().includes("панорам");
-  const scale = zoom ? 1 + progress * 0.09 : 1;
-  const translateX = pan ? (progress - 0.5) * -70 : 0;
+  const scale = zoom ? 1 + progress * 0.055 : 1;
+  const translateX = pan ? (progress - 0.5) * -visualStyle.shortEdge * 0.06 : 0;
   const enter = scene.transition === "fade" ? interpolate(frame, [0, 12], [0, 1], {{ extrapolateRight: "clamp" }}) : 1;
-  const accent = palette[1] || "#4f8cff";
-  return <AbsoluteFill style={{{{ background: palette[0] || fallbackPalette[0], color: palette[2] || "#ffffff", opacity: enter, overflow: "hidden", fontFamily: "Arial, sans-serif" }}}}>
-    <AbsoluteFill style={{{{ background: "radial-gradient(ellipse at 75% 20%, " + accent + "66, transparent 58%)" }}}} />
-    <AbsoluteFill style={{{{ justifyContent: "center", padding: 100, transform: "translateX(" + translateX + "px) scale(" + scale + ")" }}}}>
-      <div style={{{{ color: accent, fontSize: 24, fontWeight: 700, letterSpacing: 5, textTransform: "uppercase", marginBottom: 26 }}}}>{{scene.shotType || "STORY"}}</div>
-      <div style={{{{ fontSize: 34, opacity: 0.78, marginBottom: 24, maxWidth: "88%" }}}}>{{scene.visual}}</div>
-      <div style={{{{ fontSize: 68, fontWeight: 800, lineHeight: 1.08, maxWidth: "90%" }}}}>{{scene.title}}</div>
-      {{scene.action ? <div style={{{{ marginTop: 28, fontSize: 30, color: accent }}}}>{{scene.action}}</div> : null}}
-      {{scene.composition ? <div style={{{{ marginTop: 16, fontSize: 20, opacity: 0.65 }}}}>{{scene.composition}}</div> : null}}
-      {{scene.camera ? <div style={{{{ position: "absolute", top: 0, right: 0, fontSize: 18, opacity: 0.5 }}}}>{{scene.camera}}</div> : null}}
+  const accent = palette[1] || visualStyle.accent;
+  const centered = visualStyle.alignment === "center" || visualStyle.verticalLayout;
+  const textAlign = centered ? "center" : "left";
+  const justify = visualStyle.verticalLayout ? "center" : "center";
+  const titleSize = visualStyle.titleFontSize * (visualStyle.verticalLayout ? 0.92 : 1);
+  const titleMaxWidth = visualStyle.verticalLayout ? "100%" : "88%";
+  const captionBottom = visualStyle.safeMargin * 0.72;
+  return <AbsoluteFill style={{{{ background: visualStyle.background, color: visualStyle.text, opacity: enter, overflow: "hidden", fontFamily: visualStyle.font_family }}}}>
+    <AbsoluteFill style={{{{ background: visualStyle.texture }}}} />
+    {{visualStyle.style_id === "isometric" ? <AbsoluteFill style={{{{ opacity: 0.55, background: "repeating-linear-gradient(30deg,transparent 0px,transparent 42px,rgba(101,214,194,.10) 43px,transparent 45px)" }}}} /> : null}}
+    {{visualStyle.style_id === "motion_design" ? <div style={{{{ position: "absolute", top: visualStyle.safeMargin * .6, right: visualStyle.safeMargin, width: visualStyle.shortEdge * .22, height: visualStyle.shortEdge * .22, border: "2px solid " + visualStyle.secondary, transform: "rotate(45deg)", opacity: .5 }}}} /> : null}}
+    <AbsoluteFill style={{{{ justifyContent: justify, padding: visualStyle.safeMargin, transform: "translateX(" + translateX + "px) scale(" + scale + ")", boxSizing: "border-box" }}}}>
+      <div style={{{{ display: "flex", flexDirection: "column", alignItems: centered ? "center" : "flex-start", textAlign, maxWidth: "100%", gap: visualStyle.verticalLayout ? 18 : 22 }}}}>
+        <div style={{{{ color: accent, fontSize: visualStyle.bodyFontSize * .82, fontWeight: 800, letterSpacing: visualStyle.style_id === "motion_design" ? 7 : 4, textTransform: visualStyle.eyebrow_transform as any, marginBottom: 4 }}}}>{{scene.shotType || scene.title}}</div>
+        <div style={{{{ color: visualStyle.muted_text, fontSize: visualStyle.bodyFontSize, lineHeight: 1.35, maxWidth: titleMaxWidth }}}}>{{scene.visual}}</div>
+        <div style={{{{ color: visualStyle.text, fontSize: titleSize, fontWeight: visualStyle.title_weight, lineHeight: 1.04, maxWidth: titleMaxWidth, textTransform: visualStyle.title_transform as any, textShadow: visualStyle.style_id === "hand_drawn_2d" ? "1px 2px 0 rgba(164,71,50,.14)" : "none" }}}}>{{scene.title}}</div>
+        {{scene.action ? <div style={{{{ marginTop: 4, fontSize: visualStyle.bodyFontSize * 1.12, color: accent, fontWeight: 700, maxWidth: titleMaxWidth }}}}>{{scene.action}}</div> : null}}
+        {{scene.composition && !visualStyle.verticalLayout ? <div style={{{{ fontSize: visualStyle.bodyFontSize * .76, color: visualStyle.muted_text, opacity: .8, maxWidth: "82%" }}}}>{{scene.composition}}</div> : null}}
+      </div>
     </AbsoluteFill>
-    <div style={{{{ position: "absolute", left: 100, right: 100, bottom: 76, textAlign: "center", fontSize: 36, fontWeight: 600, background: "rgba(0,0,0,.68)", padding: "18px 26px", borderRadius: 16 }}}}>{{scene.caption}}</div>
-    <div style={{{{ position: "absolute", left: 0, bottom: 0, width: (progress * 100) + "%", height: 7, background: accent }}}} />
+    {{scene.camera ? <div style={{{{ position: "absolute", top: visualStyle.safeMargin * .55, right: visualStyle.safeMargin, maxWidth: "34%", textAlign: "right", fontSize: visualStyle.bodyFontSize * .62, color: visualStyle.muted_text, opacity: .72 }}}}>{{scene.camera}}</div> : null}}
+    <div style={{{{ position: "absolute", left: visualStyle.safeMargin, right: visualStyle.safeMargin, bottom: captionBottom, textAlign: "center", fontSize: visualStyle.captionFontSize, fontWeight: 650, lineHeight: 1.25, color: visualStyle.text, background: visualStyle.panel_background, border: visualStyle.panel_border, padding: visualStyle.safeMargin * .18 + "px " + visualStyle.safeMargin * .24 + "px", borderRadius: visualStyle.panel_radius, boxSizing: "border-box" }}}}>{{scene.caption}}</div>
+    <div style={{{{ position: "absolute", left: 0, bottom: 0, width: (progress * 100) + "%", height: Math.max(4, visualStyle.shortEdge * .005), background: accent }}}} />
   </AbsoluteFill>;
 }};
 
@@ -107,7 +129,6 @@ export const Video: React.FC = () => {{
 
 export const videoConfig = {{ id: "oleg-video", component: Video, durationInFrames: totalFrames, fps: {project.fps}, width: {project.width}, height: {project.height} }};
 '''
-
 
 def write_video_project(
     project: VideoProject,
