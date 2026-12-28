@@ -1400,7 +1400,10 @@
         choose.type = 'button';
         choose.setAttribute('aria-pressed', selected ? 'true' : 'false');
         choose.addEventListener('click', () => {
-          state.video.selected_scenario = option;
+          state.video.selected_scenario = {
+            ...option,
+            theme: (state.video.analysis || {}).theme || $('videoTopic').value.trim()
+          };
           state.video.selected_scenario_index = index;
           renderVideoAgentState({ ...state.video });
         });
