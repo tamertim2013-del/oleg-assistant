@@ -528,3 +528,10 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - Added a deterministic regression test that injects cancellation exactly at the completion gate. Code and test are committed to PR #28; tests remain authored, not executed.
 
 - **RU/EN:** Добавлен детерминированный тест конкуренции: финализация получает dispatcher lock первой, после чего поздняя отмена обязана вернуть not_cancellable; дополнительно проверяется, что cancellation event не выставлен и завершённая задача остаётся completed. Статический inventory dispatcher tests: 14 функций; тесты не запускались.
+
+
+### Dispatcher boundary exception recovery / Восстановление после ошибки на границе Dispatcher
+
+- **RU:** Внешний обработчик Dispatcher больше не превращает любое исключение в обычный failed. Он сверяет durable task/step checkpoints: если шаг уже completed, сохраняет его как выполненный и переводит задачу в waiting_resource для безопасного продолжения; если шаг остаётся running/interrupted, переводит его в interrupted и блокирует автоматический повтор до сверки. Ошибки сохранения итогового payload или публикации события не должны переписывать исходный результат в ложный failed; если БД недоступна, оставляется консервативный путь восстановления при следующем запуске.
+- **EN:** Dispatcher boundary exceptions are no longer blindly mapped to ordinary failed. The handler reconciles durable task/step checkpoints: an already-completed step remains completed and the task moves to waiting_resource for safe continuation; a running/interrupted step is quarantined as interrupted and must be reconciled before retry. Failures persisting the dispatcher result or publishing its event do not overwrite the underlying outcome as a false failed state; if the database is unavailable, conservative startup recovery remains the fallback.
+- Added regression coverage for an event-transport exception after the completed step checkpoint has been persisted. Tests are authored, not executed.
