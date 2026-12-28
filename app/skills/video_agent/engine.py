@@ -786,15 +786,20 @@ export default k => {
             except Exception as exc:
                 checkpoint.mark("voice", "failed", error=str(exc))
                 raise VideoEngineError("Не удалось очистить устаревшие артефакты озвучки: " + str(exc)) from exc
-        if not has_narration or not _score_captions_enabled(score):
-            _clear_stale_subtitle_artifact(project)
+        # SRT is generated output: clear the previous render's file even when
+        # captions remain enabled, so a failed current mix cannot pass on stale text.
+        _clear_stale_subtitle_artifact(project)
         checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         expected_duration = float(score.get("duration") or 0)
-        if expected_duration <= 0:
-            words_path = project / "audio" / "words.json"
-            if words_path.is_file():
-                words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
-                expected_duration = float(words_metadata.get("duration") or 0)
+        if has_narration and generate_voice:
+            words_metadata = _validate_narration_artifacts(project / "audio" / "voice.wav", project / "audio" / "words.json")
+            voice_duration = float(words_metadata["duration"])
+            if expected_duration > 0 and expected_duration + 0.01 < voice_duration:
+                raise VideoEngineError("Длительность таймлайна короче WAV дикторской речи: голос будет обрезан.")
+            if expected_duration <= 0:
+                expected_duration = voice_duration
+        elif expected_duration <= 0:
+            raise VideoEngineError("Не удалось определить длительность проекта после подготовки озвучки.")
         if expected_duration <= 0:
             raise VideoEngineError("Не удалось определить длительность проекта после подготовки озвучки.")
         if not (project / "sound.mjs").is_file():
