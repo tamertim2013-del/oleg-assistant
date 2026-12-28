@@ -47,7 +47,7 @@ Skills описывают встроенные возможности Олега
 
 ### Проверки и приёмка
 
-В PR добавлены тесты для discovery, запрета неизвестных permissions, конфликтов владения tools, установки, default-disabled, allow-list validation, сохранения enabled state, обновления с повторным отключением, удаления, защиты встроенных plugins, отказа при дополнительных файлах и symlink root. Тесты подготовлены, но не запускались в текущем окружении. Нужны pytest, Windows UI и ручная проверка на целевой сборке.
+В PR добавлены тесты для discovery, запрета неизвестных permissions, конфликтов владения tools, установки, default-disabled, allow-list validation, сохранения enabled state, обновления с повторным отключением, удаления, защиты встроенных plugins, отказа при дополнительных файлах и symlink root. Дополнительно добавлены UI integration tests для гонки отмены: если Agent Plan завершился между чтением списка активных задач и вызовом cancel(), завершившаяся задача не блокирует disable/update/uninstall; действительно активная неотменённая задача по-прежнему блокирует операцию. Тесты подготовлены, но не запускались в текущем окружении. Нужны pytest, Windows UI и ручная проверка на целевой сборке.
 
 ## EN
 
@@ -96,4 +96,4 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 
 ### Verification and acceptance
 
-The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, bounded skill-chain validation, unmanaged-file protection and user-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
+The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, bounded skill-chain validation, unmanaged-file protection and user-root symlinks. Additional UI integration tests cover the cancellation race: if an Agent Plan completes between the active-task snapshot and `cancel()`, the completed task no longer blocks disable/update/uninstall; a genuinely active, uncancelled plan still blocks the operation. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
