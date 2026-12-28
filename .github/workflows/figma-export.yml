@@ -33,3 +33,4 @@ jobs:
           tests/test_figma_raster_export.py
           tests/test_figma_ui_bridge.py
           tests/test_figma_document_model.py
+          tests/test_figma_plugin_import.py
