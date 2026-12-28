@@ -144,3 +144,16 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 **Added in source (not executed yet):** each scene now has structured fields for composition, action, camera movement, shot type, lighting, color palette, sound effects, music cue and asset-generation prompt. Palette and sound-effect lists have explicit size/content validation. These fields are retained in the serialized project so later animation, sound and asset providers can consume them.
 
 **Still pending:** map these fields into rich visual animation components and actual generated assets; integrate sound/TTS and validate timing in rendered media.
+
+
+## Implementation log — 2026-12-28 (storyboard rendering increment)
+
+**Added in source (not executed yet):** the Remotion scene renderer now consumes the structured storyboard fields: palette, camera movement, shot type, action, composition and transition. It applies deterministic zoom/pan movement, fade-in, scene-specific accent colors, on-screen scene direction and a per-scene progress indicator. Sound and asset prompts remain serialized metadata; no sound is played and no image assets are generated yet. Added a focused source-generation test.
+
+**Still pending:** actual image/video asset generation, sound/TTS providers, audio synchronization, MP4 render and rendered-frame quality checks.
+
+## Implementation log — 2026-12-28 (storyboard rendering increment)
+
+**Added in source (not executed yet):** the Remotion scene renderer now consumes the structured storyboard fields: palette, camera movement, shot type, action, composition and transition. It applies deterministic zoom/pan movement, fade-in, scene-specific accent colors, on-screen scene direction and a per-scene progress indicator. Sound and asset prompts remain serialized metadata; no sound is played and no image assets are generated yet. Added a focused source-generation test.
+
+**Still pending:** actual image/video asset generation, sound/TTS providers, audio synchronization, MP4 render and rendered-frame quality checks.
