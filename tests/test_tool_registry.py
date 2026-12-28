@@ -854,3 +854,38 @@ def test_execution_publishes_approval_through_live_event_bus_reference(tmp_path)
     assert len(published) == 1
     assert published[0].event_type == "security.approval_required"
 
+def test_execution_uses_live_schema_allowlist_after_registry_construction(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    tools._schemas = []
+    with pytest.raises(ToolExecutionError, match="не зарегистрирован"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-schemas", call_index=1,
+        )
+
+
+def test_execution_uses_live_completed_call_cache_after_registry_construction(tmp_path):
+    import hashlib
+    import json
+
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    correlation_id = "gateway-live-cache"
+    canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(
+        f"{correlation_id}:calculate:{canonical_args}".encode("utf-8")
+    ).hexdigest()
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    # Replacing the cache object after construction must be visible to the
+    # future gateway; it must not keep a stale dictionary captured in __init__.
+    tools._completed_calls = {fingerprint: {"result": 42, "cached_by": "replacement"}}
+    result = tools.execute(
+        "calculate", arguments,
+        correlation_id=correlation_id, call_index=1,
+    )
+
+    assert result == {"result": 42, "cached_by": "replacement"}
+    assert dispatched == []
+
