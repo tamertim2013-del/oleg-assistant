@@ -13,6 +13,8 @@ Skills описывают встроенные возможности Олега
 
 ### Реализовано в Skills & Plugins Management
 
+Схема пользовательского manifest v1: `docs/architecture/user-extension-manifest-v1.schema.json`.
+
 - Обнаружение и валидация встроенных Skills, пользовательских Skills и Plugins.
 - Список, версия, описание, provider, список связанных инструментов, декларативные permissions, источник и состояние включения.
 - Включение/отключение встроенных Skills и установленных Plugins с сохранением состояния в SQLite settings.
@@ -57,6 +59,8 @@ A single `SkillRegistry` discovers both extension types:
 - `%LOCALAPPDATA%/OlegAssistant/plugins/` — user-installed plugin manifests.
 
 ### Implemented in Skills & Plugins Management
+
+User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.json`.
 
 - Discovery and validation of built-in Skills, user-installed Skills and Plugins.
 - Listing version, description, provider, mapped tools, declared permissions, origin and enabled state.
