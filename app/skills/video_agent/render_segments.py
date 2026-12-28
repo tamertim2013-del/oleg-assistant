@@ -250,6 +250,60 @@ def write_concat_manifest(path: str | Path, segment_paths: list[str | Path]) -> 
         temporary.unlink(missing_ok=True)
         raise SegmentArtifactError(f"Could not persist concat manifest: {exc}") from exc
 
+def update_render_plan(
+    path: str | Path,
+    quality: str,
+    status: str,
+    *,
+    segment_index: int | None = None,
+    segment_status: str | None = None,
+    **details: Any,
+) -> bool:
+    """Atomically record per-quality segment execution without changing the plan."""
+    target = Path(path)
+    if target.is_symlink():
+        raise SegmentArtifactError("Render plan path cannot be a symbolic link.")
+    if quality not in {"draft", "final"} or status not in {"running", "completed", "failed"}:
+        raise SegmentArtifactError("Render plan quality or execution status is invalid.")
+    if not target.is_file():
+        return False  # Older projects may predate render-plan scaffolding.
+    try:
+        plan = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SegmentArtifactError("Render plan is unreadable; refusing to overwrite it.") from exc
+    if not isinstance(plan, dict) or plan.get("schema_version") != 1 or not isinstance(plan.get("segments"), list):
+        raise SegmentArtifactError("Render plan schema is invalid.")
+    executions = plan.setdefault("executions", {})
+    if not isinstance(executions, dict):
+        raise SegmentArtifactError("Render plan execution state is invalid.")
+    run = executions.setdefault(quality, {"status": "pending", "segments": {}})
+    if not isinstance(run, dict) or not isinstance(run.get("segments", {}), dict):
+        raise SegmentArtifactError("Render plan quality execution is invalid.")
+    run.update({"status": status, **details})
+    if segment_index is not None:
+        if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 1:
+            raise SegmentArtifactError("Render plan segment index must be a positive integer.")
+        if not any(isinstance(item, dict) and item.get("index") == segment_index for item in plan["segments"]):
+            raise SegmentArtifactError("Render plan does not contain the requested segment.")
+        if segment_status not in {"running", "completed", "reused", "failed"}:
+            raise SegmentArtifactError("Render plan segment status is invalid.")
+        run["segments"][str(segment_index)] = {"status": segment_status, **details}
+
+    temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+            json.dump(plan, stream, ensure_ascii=False, sort_keys=True, indent=2)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except OSError as exc:
+        raise SegmentArtifactError(f"Could not persist render plan: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
 def write_segment_metadata(path: str | Path, metadata: dict[str, Any]) -> None:
     """Persist segment provenance atomically after its media file has passed ffprobe."""
     target = Path(path)
