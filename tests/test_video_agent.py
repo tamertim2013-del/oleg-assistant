@@ -132,6 +132,13 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     assert Path(result["video_path"]).is_file()
     assert any("-an" in command for command in calls)
     assert render_envs and all(item["OLEG_VIDEO_QUALITY_PRESET"] == "maximum" for item in render_envs)
+    final_probe = next(
+        command for command in calls
+        if any(part.endswith("ffprobe.exe") for part in command)
+        and command[-1] == result["video_path"]
+    )
+    probe_fields = final_probe[final_probe.index("-show_entries") + 1]
+    assert "duration,sample_rate,channels" in probe_fields
 
 
 def test_inspect_project_exposes_segment_plan_and_stage_journal(tmp_path):

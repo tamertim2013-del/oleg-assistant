@@ -975,7 +975,7 @@ export default k => {
             raise VideoEngineError("Не удалось создать корректный постер готового MP4.")
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate", "-of", "json", str(video_path),
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels", "-of", "json", str(video_path),
         ], timeout=30)
         metadata: dict[str, Any] = {}
         if probe["returncode"] == 0:

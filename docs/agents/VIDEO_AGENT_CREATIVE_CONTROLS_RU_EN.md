@@ -282,3 +282,11 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - Added a regression scenario: segment one is rendered and validated, segment two fails with an encoder error, and a retry must reuse segment one by fingerprint/SHA-256 while rendering only segment two.
 - This encodes the intended completed-segment preservation contract; the test has not run, so actual recovery is not yet verified.
+
+
+### Финальная проверка аудиометаданных / Final audio metadata probe
+- Финальный `ffprobe` запрос теперь явно включает `duration`, `sample_rate` и `channels` аудиопотока; эти поля используются fail-closed валидатором итогового MP4, а не только тестовыми фикстурами.
+- Регрессионный тест проверяет, что команда финального output probe действительно запрашивает все обязательные поля. Тест добавлен, но не исполнялся.
+
+- The final `ffprobe` query explicitly requests audio-stream `duration`, `sample_rate` and `channels`; the fail-closed MP4 validator now receives the metadata it requires rather than relying on test-only fixtures.
+- A regression assertion verifies that the final output probe requests these fields. The test is authored but has not been executed.
