@@ -5,7 +5,7 @@
 ## Product sequence / Очерёдность
 
 1. **Reliable local render / Надёжный локальный рендер.** First prove the existing integrated VideoEngine can produce a real MP4 on supported Windows systems. Keep the renderer, visual QA, poster and metadata checks as the first delivery gate.
-2. **Project controls / Параметры проекта.** Initial code slice implemented: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions and persistence through batch-export project variants. Remaining: connect the primary renderer and UI, negotiate installed codecs and verify actual output metadata.
+2. **Project controls / Параметры проекта.** Implemented backend slice: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions, batch-export project variants, and a primary VideoEngine method that applies pixel dimensions and FPS. MP4 is the only accepted container. Remaining: UI wiring, quality-to-encoder mapping, codec negotiation and Windows render acceptance.
 3. **Style library / Библиотека стилей.** Add versioned, extensible style packs with previews and compatibility metadata.
 4. **Reference analysis / Анализ референсов.** Extract motion and camera information from user-supplied videos.
 5. **Motion transfer / Перенос движений.** Retarget approved motion data to a selected character/scene, preview it, then render.
@@ -31,7 +31,8 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 
 - `VideoOutputSettings` validates aspect ratio, resolution, FPS, output container, quality label and custom dimensions.
 - `build_batch_export_plan` carries dimensions, FPS, container and quality into independent project variants without mutating the source project.
-- This is planning/data-model support, not proof that MP4/WebM/MOV encoders are installed or that the renderer exports every combination. Codec negotiation, UI controls, primary-renderer integration and ffprobe acceptance remain open.
+- `VideoEngine.configure_output_settings` now writes the selected pixel dimensions and FPS into the primary explainer-video `score.json`; the pinned upstream renderer explicitly accepts `[width, height]` even-pixel dimensions and FPS. The primary renderer currently accepts MP4 only; WebM/MOV requests fail closed.
+- The selected quality preset is persisted as requested metadata but is not yet mapped to codec/rate-control. The renderer returns the requested profile alongside ffprobe-observed dimensions, FPS and codec. UI wiring, quality-to-encoder mapping and Windows acceptance remain open.
 
 ## 3. Duration and timeline / Длительность и таймлайн
 
