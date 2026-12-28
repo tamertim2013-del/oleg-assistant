@@ -1,0 +1,34 @@
+# Oleg Android Companion / Мобильный клиент Олега
+
+## RU
+
+Это исходный проект Android Companion (Kotlin + Jetpack Compose), не готовый APK. Минимальная версия включает сопряжение по одноразовому коду, TLS certificate pinning, защищённое хранение токена Android Keystore через EncryptedSharedPreferences, список диалогов, историю и отправку сообщений.
+
+### Сборка
+1. Открой каталог `android/` в Android Studio (JDK 17, Android SDK 35).
+2. Дождись синхронизации Gradle.
+3. Подключи Android-телефон с включённой USB debugging или используй эмулятор.
+4. Выполни Build → Build Bundle(s) / APK(s) → Build APK(s).
+
+### Сопряжение
+1. На Windows Олег должен запустить Mobile Gateway с TLS-сертификатом.
+2. Компьютер и телефон должны быть в одной доверенной локальной сети.
+3. В мобильном приложении введи HTTPS-адрес компьютера, SHA-256 отпечаток сертификата и одноразовый восьмизначный код, показанный Олегом.
+4. После сопряжения токен хранится в зашифрованном Android-хранилище. Кнопка «Отключить» отзывает токен на сервере.
+
+Не отключай TLS pinning и не используй HTTP. Не открывай порт шлюза в интернет. Android companion не получает прямого доступа к произвольным инструментам или файловой системе; вызовы действий проходят через обычный Agent Core и существующие approval rules.
+
+### Текущие ограничения
+- Ввод pairing-данных вручную; QR scanner ещё не добавлен.
+- Голос, push-уведомления, синхронизация файлов и offline queue ещё не добавлены.
+- Шлюз пока не подключён к интерфейсу MainWindow; серверный модуль и Android-клиент подготовлены, нужна интеграция кнопки/диалога запуска и отображения pairing payload.
+- Сертификат генерируется локально и pin-ится; нужно проверить hostname SAN для выбранного LAN IP.
+- Сборка Gradle и запуск на физическом устройстве ещё не выполнялись.
+
+## EN
+
+Kotlin/Jetpack Compose Android source project. It includes one-time pairing, pinned TLS certificate trust, encrypted token storage, conversation listing/history and message sending. Open `android/` in Android Studio with JDK 17 and Android SDK 35, sync Gradle, then build an APK.
+
+Pair only on a trusted LAN. Enter the desktop HTTPS URL, certificate SHA-256 fingerprint and one-time eight-digit code. Never disable certificate pinning or expose the gateway to the public internet.
+
+Not yet implemented: QR scanning, voice, push notifications, offline queue, file sync and the MainWindow launch/pairing dialog. Gradle/device acceptance is pending.
