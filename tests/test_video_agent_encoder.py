@@ -18,6 +18,11 @@ def make_runtime(tmp_path: Path, *, patched: bool) -> VideoEngine:
         'const quality = qualityLevels[qualityPreset] || qualityLevels.high;\n'
         'const codecArgs = encoder === "h264_mf" ? ["-c:v", "h264_mf", "-quality", quality.mf] : [];\n'
         'const args = [...filterArgs, ...codecArgs];\n'
+        'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;\n'
+        'const segmentTo = toFlag ? Number(toFlag.slice(5)) : film.duration;\n'
+        'const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);\n'
+        'const segmentOutput = outFile(dir, "render_segments", segmentId + ".mp4");\n'
+        'const asks = Array.from({ length: n }, (_, i) => ({ t: (firstFrame + i) / film.fps }));\n'
     ) if patched else 'const args = ["-c:v", "libx264"];\n'
     (film / "film.mjs").write_text(source, encoding="utf-8")
     for name in ("mix.mjs", "check.mjs"):
@@ -66,6 +71,9 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
     assert 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in script
     assert 'const qualityLevels = {' in script
+    assert 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in script
+    assert 't: (firstFrame + i) / film.fps' in script
+    assert 'outFile(dir, "render_segments", segmentId + ".mp4")' in script
     assert 'draft: { mf: "60", x264: "28", nvenc: "30", mpeg4: "8" }' in script
     assert 'maximum: { mf: "95", x264: "14", nvenc: "16", mpeg4: "1" }' in script
     assert "Upgraded the existing encoder patch with quality-preset controls." in script
@@ -79,6 +87,7 @@ def test_appdata_provisioning_verifies_without_mutating_packaged_source():
     appdata_guard = script.index("else {\n    # AppData provisioning must never mutate")
     appdata_section = script[appdata_guard:script.index("# Node.js:", appdata_guard)]
     assert "requiredPatchMarkers" in appdata_section
+    assert 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in appdata_section
     assert "WriteAllText" not in appdata_section
     assert "Packaged LGPL encoder compatibility patch verified; installed source was not modified." in appdata_section
 
