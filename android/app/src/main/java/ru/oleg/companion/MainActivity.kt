@@ -75,6 +75,7 @@ private fun OlegCompanionApp() {
     // response was lost. Editing the retry payload starts a new request.
     var pendingRequestId by remember { mutableStateOf<String?>(null) }
     var pendingRequestText by remember { mutableStateOf<String?>(null) }
+    var pendingConversationId by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -263,6 +264,7 @@ private fun OlegCompanionApp() {
                             if (pendingRequestId != null && next.trim() != pendingRequestText) {
                                 pendingRequestId = null
                                 pendingRequestText = null
+                                pendingConversationId = null
                             }
                             draft = next
                         },
@@ -271,20 +273,25 @@ private fun OlegCompanionApp() {
                     Button(enabled = !busy && draft.isNotBlank() && selectedConversation.isNotBlank(), onClick = {
                         val outgoing = pendingRequestText ?: draft.trim()
                         val requestId = pendingRequestId ?: UUID.randomUUID().toString()
+                        val requestConversationId = pendingConversationId ?: selectedConversation
                         pendingRequestText = outgoing
                         pendingRequestId = requestId
+                        pendingConversationId = requestConversationId
                         draft = ""
                         scope.launch {
                             busy = true
                             try {
                                 val payload = JSONObject()
-                                    .put("conversation_id", selectedConversation)
+                                    .put("conversation_id", requestConversationId)
                                     .put("request_id", requestId)
                                     .put("text", outgoing)
                                 withContext(Dispatchers.IO) { api("/v1/messages", "POST", payload) }
-                                refreshMessages(selectedConversation)
+                                if (selectedConversation == requestConversationId) {
+                                    refreshMessages(requestConversationId)
+                                }
                                 pendingRequestId = null
                                 pendingRequestText = null
+                                pendingConversationId = null
                                 status = "Ответ получен."
                             } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
                             finally { busy = false }
