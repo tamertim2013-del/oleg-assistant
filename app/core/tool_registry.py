@@ -41,9 +41,38 @@ class ToolRegistry:
     # call identity would make status and clock reads stale rather than
     # preventing a duplicate side effect.
     _NON_CACHEABLE_TOOLS = frozenset({
+        # Live observations must not replay an old snapshot for the same call
+        # identity. This includes local state, files, browser/desktop state,
+        # external workspace queries, and project/engine inspection.
         "get_current_datetime",
         "desktop_agent_status",
         "video_engine_status",
+        "desktop_observe",
+        "get_explainer_video_guide",
+        "inspect_explainer_video_project",
+        "list_explainer_video_projects",
+        "search_notes",
+        "list_agent_tasks",
+        "list_windows",
+        "inspect_window_controls",
+        "inspect_controlled_browser_page",
+        "list_controlled_browser_elements",
+        "figma_engine_status",
+        "figma_rest_get_file",
+        "figma_get_document_summary",
+        "list_skills",
+        "google_workspace_status",
+        "google_calendar_list_events",
+        "gmail_search_messages",
+        "photoshop_engine_status",
+        "inspect_agent_plan",
+        "list_workspace_files",
+        "read_workspace_file",
+        "search_workspace_text",
+        "check_python_syntax",
+        "workspace_git_status",
+        "workspace_git_diff",
+        "get_workspace_directory",
     })
 
     def __init__(
