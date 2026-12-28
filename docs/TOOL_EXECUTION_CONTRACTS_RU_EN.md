@@ -1,10 +1,12 @@
 # Tool Execution Contracts / Контракты выполнения инструментов
 
 **Date / Дата:** 2026-12-28  
-**Status / Статус:** Design proposal only; no runtime contract or handler extraction is implemented by this document.  
+**Status / Статус:** C1 contract types implemented; not connected to the runtime dispatcher. No ToolRegistry execution behavior changed.  
 **Parent / Основа:** Draft PR #25 (`test/tool-registry-schema-contracts`).
 
 ## 1. Decision / Решение
+
+**C1 implementation / Реализация C1:** `app/core/tool_domains/contracts.py` now defines frozen `ToolCall` and `ToolContext` dataclasses, plus structural `ToolHandler` and `ToolDomain` protocols, `CancellationPort` and `DomainEventPublisher`. Focused tests are in `tests/test_tool_domain_contracts.py`. These tests are authored but have not been run.
 
 **RU.** Разделять ToolRegistry на доменные модули через один Core-owned execution gateway. Доменные обработчики получают только узкий контекст выполнения и свои зависимости. Они не получают полномочий самостоятельно авторизовывать вызов, запрашивать/потреблять подтверждение, писать security audit или обходить идемпотентность.
 
@@ -31,17 +33,13 @@ Static inspection of `app/core/tool_registry.py` and `app/core/security.py` show
 
 ## 3. Proposed contracts / Предлагаемые контракты
 
-The following is illustrative API shape, not code to copy into production without adapting to the repository's Python version and dependency conventions.
+The following API is now implemented as dependency-light Python types in `app/core/tool_domains/contracts.py`. It is still not wired into `ToolRegistry.execute()`; this is a contract-only step.
 
 ```python
-from dataclasses import dataclass
-from typing import Any, Protocol
-
-
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     name: str
-    arguments: dict[str, Any]
+    arguments: Mapping[str, Any]
     correlation_id: str
     call_index: int
 
@@ -51,24 +49,23 @@ class ToolContext:
     correlation_id: str
     call_index: int
     call_fingerprint: str
-    # Narrow domain ports only; never a general service locator.
-    notes: "NotesPort | None" = None
-    tasks: "TasksPort | None" = None
-    events: "DomainEventPublisher | None" = None
-    cancellation: "CancellationPort | None" = None
+    cancellation: CancellationPort | None = None
     deadline_monotonic: float | None = None
+    events: DomainEventPublisher | None = None
 
 
 class ToolHandler(Protocol):
     def execute(
-        self, arguments: dict[str, Any], context: ToolContext,
+        self, arguments: Mapping[str, Any], context: ToolContext,
     ) -> dict[str, Any]: ...
 
 
 class ToolDomain(Protocol):
-    def definitions(self) -> tuple[dict[str, Any], ...]: ...
-    def handlers(self) -> dict[str, ToolHandler]: ...
+    def definitions(self) -> tuple[Mapping[str, Any], ...]: ...
+    def handlers(self) -> Mapping[str, ToolHandler]: ...
 ```
+
+Handler-specific repositories and adapters are injected into handler instances through narrow domain interfaces; they are deliberately not collected in a generic `ToolContext`. The context contains invocation metadata and only optional, invocation-scoped capabilities.
 
 ### Context rules / Правила контекста
 
