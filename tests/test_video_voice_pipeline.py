@@ -4,7 +4,7 @@ import json
 import sys
 import wave
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -53,8 +53,12 @@ def fake_voice_runtime(tmp_path: Path, monkeypatch):
     (piper_dir / "ru_RU-dmitri-medium.onnx.json").write_text("{}", encoding="utf-8")
     whisper_dir = tmp_path / "models" / "whisper" / "models--Systran--faster-whisper-small" / "snapshots" / "fixture"
     whisper_dir.mkdir(parents=True)
-    monkeypatch.setitem(sys.modules, "piper_tts", SimpleNamespace(PiperVoice=FakePiperVoice))
-    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel))
+    piper_module = ModuleType("piper_tts")
+    piper_module.PiperVoice = FakePiperVoice
+    whisper_module = ModuleType("faster_whisper")
+    whisper_module.WhisperModel = FakeWhisperModel
+    monkeypatch.setitem(sys.modules, "piper_tts", piper_module)
+    monkeypatch.setitem(sys.modules, "faster_whisper", whisper_module)
     return tmp_path / "models"
 
 
