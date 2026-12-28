@@ -650,3 +650,21 @@ def test_guarded_dependency_update_detects_cycle_inside_transaction(tmp_path, qt
 
     assert db.get_task_dependencies(first) == [second]
     assert db.get_task_dependencies(second) == []
+
+
+def test_stale_failure_transition_cannot_overwrite_cancelled_task(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task("Задача с гонкой отмены", idempotency_key="stale-failure")
+
+    engine.start_agent_task(task_id)
+    db.update_agent_task(task_id, "cancelled")
+
+    applied = db.fail_running_agent_task(
+        task_id, "failed", "late worker failure", next_retry_at=None,
+    )
+
+    assert applied is False
+    task = db.get_agent_task(task_id)
+    assert task["status"] == "cancelled"
+    assert task["retry_count"] == 0
