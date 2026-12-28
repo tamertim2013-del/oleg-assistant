@@ -1,4 +1,5 @@
 """Product-card design foundation compatible with Figma SVG import."""
+from app.agents.figma.photo_intake import ProductPhotoAnalysis, ProductPhotoAnalyzer, inspect_product_photo
 from app.agents.figma.product_card import ProductCardSpec, render_product_card_png, render_product_card_svg
 
-__all__ = ["ProductCardSpec", "render_product_card_svg", "render_product_card_png"]
+__all__ = ["ProductPhotoAnalysis", "ProductPhotoAnalyzer", "inspect_product_photo", "ProductCardSpec", "render_product_card_svg", "render_product_card_png"]
