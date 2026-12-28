@@ -192,3 +192,49 @@ def test_segment_file_hash_detects_artifact_changes_and_rejects_symlinks(tmp_pat
 def test_segment_probe_rejects_non_finite_expected_duration():
     with pytest.raises(SegmentArtifactError, match="finite and positive"):
         validate_segment_probe({}, duration_seconds=float("inf"), width=1920, height=1080, fps=30, video_codec="h264")
+
+def test_render_plan_records_draft_and_final_segment_execution_atomically(tmp_path):
+    from app.skills.video_agent.render_segments import update_render_plan
+
+    plan_path = tmp_path / "render_plan.json"
+    plan_path.write_text(json.dumps({
+        "schema_version": 1,
+        "execution_status": "tracked_per_quality",
+        "executions": {},
+        "segments": [
+            {"index": 1, "start_seconds": 0, "end_seconds": 300},
+            {"index": 2, "start_seconds": 300, "end_seconds": 305},
+        ],
+    }), encoding="utf-8")
+
+    update_render_plan(plan_path, "draft", "running", segment_count=2)
+    update_render_plan(
+        plan_path, "draft", "running", segment_index=1,
+        segment_status="completed", file_name="draft-0001.mp4", sha256="a" * 64,
+    )
+    update_render_plan(
+        plan_path, "draft", "running", segment_index=2,
+        segment_status="reused", file_name="draft-0002.mp4", sha256="b" * 64,
+    )
+    update_render_plan(plan_path, "draft", "completed", rendered_segments=1, reused_segments=1)
+    update_render_plan(plan_path, "final", "running", segment_count=2)
+
+    saved = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert saved["executions"]["draft"]["status"] == "completed"
+    assert saved["executions"]["draft"]["segments"]["1"]["status"] == "completed"
+    assert saved["executions"]["draft"]["segments"]["2"]["status"] == "reused"
+    assert saved["executions"]["final"]["status"] == "running"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_render_plan_rejects_unknown_segment_and_preserves_invalid_file(tmp_path):
+    from app.skills.video_agent.render_segments import SegmentArtifactError, update_render_plan
+
+    plan_path = tmp_path / "render_plan.json"
+    original = json.dumps({"schema_version": 1, "segments": [{"index": 1}]})
+    plan_path.write_text(original, encoding="utf-8")
+    with pytest.raises(SegmentArtifactError, match="does not contain"):
+        update_render_plan(
+            plan_path, "draft", "running", segment_index=2, segment_status="running",
+        )
+    assert plan_path.read_text(encoding="utf-8") == original
