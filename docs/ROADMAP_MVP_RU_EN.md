@@ -504,9 +504,9 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | 🟡 | C2a Core execution security-gate baseline / Базовые тесты защитных шлюзов Core | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28), stacked on #27; regression suite covers call-index-aware idempotency, invalid indexes, correlation-scoped approvals, retry-safe outcomes, fresh clock/engine observations, live read-only query refresh (tasks/files/skills/workspace and connected-service reads), and no cache eviction on failed/non-cacheable calls. Read-only handlers bypass the completed-call cache; repeated identical observation calls must fetch current state. Fingerprint includes correlation ID, call index, tool name and canonical arguments. Only terminal successful replay-safe results are cached. Static inventory: 52 test functions. ToolRegistry rejects empty, non-string and over-256-character correlation IDs. Tests authored, not run; no workflow runs found for the PR head. |
 | 🟡 | C2 Core Execution Gateway extraction / Выделение центрального шлюза выполнения | Not started. Next: extract orchestration behind ToolRegistry compatibility facade only after the security baseline can be executed and reviewed. |
 
-**RU:** PR #28 не меняет runtime-код и не считается завершённым извлечением шлюза. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
+**RU:** PR #28 содержит ограниченные runtime correctness/security fixes и регрессионные тесты, но не является завершённым извлечением Core Execution Gateway. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
 
-**EN:** PR #28 changes no runtime code and is not the gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
+**EN:** PR #28 contains narrow runtime correctness/security fixes and regression tests, but it is not the Core Execution Gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
 
 
 ### Agent plan crash recovery / Восстановление прерванных планов
