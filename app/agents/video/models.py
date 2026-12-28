@@ -71,6 +71,7 @@ class VideoProject:
     project_id: str = field(default_factory=lambda: str(uuid4()))
     voice_name: str = "default"
     music_asset: str = ""
+    visual_style_id: str = "cinematic_3d"
 
     def __post_init__(self) -> None:
         if not self.theme.strip():
