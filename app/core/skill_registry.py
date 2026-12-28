@@ -14,7 +14,7 @@ _ALLOWED_PERMISSIONS = {
 _RESERVED_EXTENSION_TOOLS = {"list_skills", "set_skill_enabled"}
 _ALLOWED_MANIFEST_FIELDS = {
     "kind", "name", "version", "description", "provider", "entrypoint",
-    "tools", "permissions", "enabled",
+    "tools", "permissions", "enabled", "steps",
 }
 
 
@@ -130,6 +130,7 @@ class SkillRegistry:
         entrypoint = raw.get("entrypoint", "declarative")
         tools = raw.get("tools", [])
         permissions = raw.get("permissions", [])
+        steps = raw.get("steps", [])
         if not isinstance(version, str) or not version.strip() or len(version) > 40:
             raise SkillRegistryError("Некорректная версия расширения.")
         if not isinstance(description, str) or not description.strip() or len(description) > 500:
@@ -145,6 +146,28 @@ class SkillRegistry:
             for permission in permissions
         ) or len(permissions) != len(set(permissions)):
             raise SkillRegistryError("Manifest содержит неизвестные или повторяющиеся permissions.")
+        if not isinstance(steps, list) or len(steps) > 20:
+            raise SkillRegistryError("Поле steps должно быть списком не более чем из 20 шагов.")
+        normalized_steps = []
+        for index, step in enumerate(steps, start=1):
+            if not isinstance(step, dict) or set(step) - {"tool", "arguments", "label"}:
+                raise SkillRegistryError(f"Шаг {index}: manifest допускает только tool, arguments и label.")
+            tool = step.get("tool")
+            arguments = step.get("arguments", {})
+            label = step.get("label", "")
+            if not isinstance(tool, str) or tool not in tools:
+                raise SkillRegistryError(f"Шаг {index}: tool должен входить в список tools расширения.")
+            if not isinstance(arguments, dict):
+                raise SkillRegistryError(f"Шаг {index}: arguments должен быть JSON-объектом.")
+            if not isinstance(label, str) or len(label) > 200:
+                raise SkillRegistryError(f"Шаг {index}: label должен быть строкой до 200 символов.")
+            try:
+                json.dumps(arguments, ensure_ascii=False)
+            except (TypeError, ValueError) as exc:
+                raise SkillRegistryError(f"Шаг {index}: arguments должен быть JSON-совместимым.") from exc
+            normalized_steps.append({"tool": tool, "arguments": dict(arguments), "label": label})
+        if kind == "plugin" and normalized_steps:
+            raise SkillRegistryError("Plugin manifests не могут содержать исполняемые skill steps.")
         provider = raw.get("provider", "")
         if not isinstance(provider, str) or len(provider) > 120:
             raise SkillRegistryError("Поле provider должно быть строкой длиной до 120 символов.")
@@ -162,7 +185,7 @@ class SkillRegistry:
             "description": description.strip(), "entrypoint": entrypoint.strip(),
             "provider": provider.strip(),
             "tools": list(tools), "permissions": list(permissions),
-            "default_enabled": enabled,
+            "steps": normalized_steps, "default_enabled": enabled,
         }
 
     def _get_extension(self, name: str, kind: str | None = None) -> dict[str, Any]:
