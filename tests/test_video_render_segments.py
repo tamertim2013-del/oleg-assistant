@@ -145,3 +145,27 @@ def test_project_digest_rejects_symlinked_project_root(tmp_path):
         pytest.skip("directory symlinks are unavailable")
     with pytest.raises(SegmentArtifactError, match="Project directory"):
         project_source_digest(alias)
+
+
+def test_renderer_digest_recursively_tracks_assets_and_rejects_symlinks(tmp_path):
+    renderer = tmp_path / "renderer"
+    scripts = renderer / "scripts" / "film"
+    fonts = renderer / "fonts"
+    scripts.mkdir(parents=True)
+    fonts.mkdir()
+    (scripts / "film.mjs").write_text("scene A", encoding="utf-8")
+    (fonts / "font.woff2").write_bytes(b"font A")
+    first = renderer_source_digest(renderer, ("scripts/film", "fonts"))
+
+    (fonts / "font.woff2").write_bytes(b"font B")
+    assert renderer_source_digest(renderer, ("scripts/film", "fonts")) != first
+
+    outside = tmp_path / "outside.woff2"
+    outside.write_bytes(b"outside")
+    link = fonts / "linked.woff2"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable")
+    with pytest.raises(SegmentArtifactError, match="missing or unsafe"):
+        renderer_source_digest(renderer, ("fonts",))
