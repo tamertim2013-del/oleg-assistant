@@ -351,16 +351,29 @@ class AgentTaskDispatcher:
                             # A still-running checkpoint is intentionally left
                             # durable for startup recovery if this write fails.
                             pass
-                result = {
-                    "status": "interrupted", "task_id": task_id,
-                    "ambiguous_steps": ambiguous,
-                    "error": str(exc),
-                    **({"task_state_lookup_error": task_lookup_error} if task_lookup_error else {}),
-                    "message": (
-                        "Ошибка при обработке результата диспетчером. Сверь сохранённые "
-                        "контрольные точки; автоматический повтор неоднозначного действия запрещён."
-                    ),
-                }
+                if (
+                    task and task["status"] == "scheduled"
+                    and task.get("next_retry_at") and not ambiguous
+                ):
+                    # The task engine may have durably scheduled a retry before
+                    # event delivery failed. A failed checkpoint is definitive;
+                    # preserve the retry deadline instead of quarantining it.
+                    result = {
+                        "status": "failed", "task_id": task_id,
+                        "retry_at": task["next_retry_at"], "error": str(exc),
+                        "message": "Повтор сохранён в очереди и будет доступен после установленной задержки.",
+                    }
+                else:
+                    result = {
+                        "status": "interrupted", "task_id": task_id,
+                        "ambiguous_steps": ambiguous,
+                        "error": str(exc),
+                        **({"task_state_lookup_error": task_lookup_error} if task_lookup_error else {}),
+                        "message": (
+                            "Ошибка при обработке результата диспетчером. Сверь сохранённые "
+                            "контрольные точки; автоматический повтор неоднозначного действия запрещён."
+                        ),
+                    }
 
         state = {
             "completed": "completed",
