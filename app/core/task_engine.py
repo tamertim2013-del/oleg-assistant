@@ -180,11 +180,23 @@ class TaskEngine(QObject):
             retry_datetime = retry_datetime.astimezone(timezone.utc)
             if datetime.now(timezone.utc) < retry_datetime:
                 raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
-        if not self.db.dependencies_completed(task_id):
-            self.db.update_agent_task(task_id, "waiting_dependency")
-            self.agent_tasks_changed.emit()
+        result = self.db.start_agent_task_if_dependencies_completed(task_id)
+        if result == "blocked_dependency":
+            latest = self.db.get_agent_task(task_id)
+            if latest and latest["status"] == "waiting_dependency":
+                if task["status"] != "waiting_dependency":
+                    self._emit("agent_task.waiting_dependency", {
+                        "task_id": task_id, "title": task["title"],
+                    })
+                    self.agent_tasks_changed.emit()
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
-        self._transition(task, "running")
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "running":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть запущена из состояния: {state}.")
+        self._emit("agent_task.running", {"task_id": task_id, "title": task["title"]})
+        self.agent_tasks_changed.emit()
 
     def acknowledge_recovered_agent_task(self, task_id: str) -> None:
         """Явное подтверждение оператора после проверки возможных внешних эффектов."""
