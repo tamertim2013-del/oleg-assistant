@@ -52,17 +52,21 @@ Initial style families:
 - Isometric and miniature worlds / Изометрия и миниатюрные миры
 - Documentary and educational explainer / Документальный и образовательный ролик
 - Stop-motion, paper craft and clay / Покадровая анимация, бумага и пластилин
+- Original anime-inspired designs / Оригинальная аниме-эстетика
+- Documentary realism / Документальный реализм
+- Whiteboard explainers and miniature worlds / Whiteboard-объяснения и миниатюрные миры
 
 Each style pack must include: stable ID and version, description, preview, supported aspect ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance, safety notes, and compatibility tests. User-installed styles must be isolated and removable. A style name is not a promise that a specific external model/provider is available.
 
 ### Implemented registry slice / Реализованный слой реестра
 
 - Module: `app/agents/video/style_registry.py`; tests: `tests/test_video_style_registry.py`.
-- `StylePackRegistry` exposes list/filter, exact-version lookup, style lookup, installation, reload and removal. Built-in styles are registered as immutable built-in entries.
+- `StylePackRegistry` exposes list/filter, exact-version lookup, style lookup, installation, reload and removal. Built-in styles are registered as immutable built-in entries. The VideoAgentEngine adapter now exposes `list_styles`, `get_style`, `install_style_pack` and `remove_style_pack` capabilities.
 - Pack format is a versioned `manifest.json` (schema version 1, semantic style version). It contains stable ID, bilingual names/descriptions, prompt direction, category/tags, preview asset, supported ratios/resolutions/FPS, required assets/models, resource estimate, license/provenance and safety notes.
 - Installation validates the manifest and preview path, rejects duplicate IDs, symlinks, path traversal and oversized assets, then stages and atomically places the pack in the managed directory. Invalid optional packs are skipped during reload so one damaged pack does not break the library.
 - Packs are declarative data only. The registry does not import, evaluate or execute Python, JavaScript or other code from a style pack. Provider/model availability is still checked separately at render time.
-- The focused registry tests are included in the cross-platform Video Agent contract workflow. They are authored; execution remains unverified until a runner actually starts.
+- Built-in catalogue expanded with original anime-inspired, documentary, paper-cutout, clay stop-motion, miniature-world and whiteboard families, in addition to the existing 3D, 2D, photoreal, isometric, motion-design and explainer presets.
+- The focused registry and runtime-adapter tests are included in the cross-platform Video Agent contract workflow. They are authored; execution remains unverified until a runner actually starts.
 
 ## 5. Video reference and motion transfer / Видео-референс и перенос движений
 
