@@ -372,3 +372,28 @@ def test_dispatcher_boundary_error_preserves_completed_checkpoint_for_safe_resum
     assert checkpoint["status"] == "completed"
     assert len(tools.calls) == 1
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
+
+
+
+def test_dispatcher_reconciles_checkpoints_without_holding_dispatch_lock(tmp_path, monkeypatch):
+    db, _tasks, _tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+    task_id = make_plan(orchestrator, "Проверка порядка блокировок")
+    db.update_agent_task(task_id, "running")
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "running", "tool": "calculate", "attempt_id": "lock-order",
+    })
+    db.update_agent_task(task_id, "waiting_resource")
+    db.save_agent_task_payload(task_id, "dispatcher_state", "queued")
+
+    original = orchestrator.mark_ambiguous_steps_interrupted
+    observed = []
+
+    def assert_dispatch_lock_released(current_task_id):
+        observed.append(not dispatcher._lock._is_owned())
+        return original(current_task_id)
+
+    monkeypatch.setattr(orchestrator, "mark_ambiguous_steps_interrupted", assert_dispatch_lock_released)
+    assert dispatcher.dispatch_once() == []
+    assert observed == [True]
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "interrupted"
