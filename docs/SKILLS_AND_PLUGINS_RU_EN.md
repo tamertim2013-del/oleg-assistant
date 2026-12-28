@@ -106,3 +106,10 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** Поле `enabled` в пользовательском manifest не является разрешением на запуск. При каждом discovery реестр принудительно задаёт пользовательским Skills и Plugins `default_enabled=false`; включение возможно только отдельным локальным toggle после установки. Это также защищает от ручного копирования manifest в пользовательские каталоги.
 
 **EN:** The `enabled` field in a user manifest is not execution authorization. On every discovery, the registry forces user Skills and Plugins to `default_enabled=false`; enabling requires the separate local toggle after installation. This also protects against manually copied manifests in user directories.
+
+
+## Update gate ordering / Порядок блокировки при обновлении
+
+**RU:** Обновление Skill или Plugin сначала записывает `extension_enabled:<name>=0`, и только затем читает/заменяет manifest. Если проверка или запись завершается ошибкой и старый manifest восстанавливается, расширение остаётся отключённым до явного повторного включения. Это закрывает окно, в котором ранее включённое расширение могло оставаться доступным во время замены manifest. Добавлен параметризованный регрессионный тест, проверяющий, что gate закрыт до атомарной замены для обоих типов расширений.
+
+**EN:** Skill or Plugin update now persists `extension_enabled:<name>=0` before reading/replacing the manifest. If validation or writing fails and the old manifest is restored, the extension remains disabled until explicitly re-enabled. This closes the window in which a previously enabled extension could remain callable during manifest replacement. A parameterized regression test verifies the gate is closed before atomic replacement for both extension types.
