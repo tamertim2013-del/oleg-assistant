@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 MIN_VIDEO_DURATION_SECONDS = 5
@@ -10,7 +11,7 @@ DEFAULT_RENDER_SEGMENT_SECONDS = 5 * 60
 def validate_video_duration(seconds: float) -> float:
     """Validate the supported end-to-end video duration: 5 seconds to 60 minutes."""
     value = float(seconds)
-    if value < MIN_VIDEO_DURATION_SECONDS or value > MAX_VIDEO_DURATION_SECONDS:
+    if not math.isfinite(value) or value < MIN_VIDEO_DURATION_SECONDS or value > MAX_VIDEO_DURATION_SECONDS:
         raise ValueError(
             f"video duration must be between {MIN_VIDEO_DURATION_SECONDS} and "
             f"{MAX_VIDEO_DURATION_SECONDS} seconds"
@@ -37,8 +38,8 @@ def build_render_segments(
 ) -> tuple[RenderSegment, ...]:
     """Split a validated video timeline into bounded chunks for resilient rendering."""
     duration = validate_video_duration(duration_seconds)
-    if segment_seconds < 1:
-        raise ValueError("segment_seconds must be positive")
+    if not isinstance(segment_seconds, int) or isinstance(segment_seconds, bool) or segment_seconds < 1:
+        raise ValueError("segment_seconds must be a positive integer")
     segments: list[RenderSegment] = []
     cursor = 0.0
     while cursor < duration:
