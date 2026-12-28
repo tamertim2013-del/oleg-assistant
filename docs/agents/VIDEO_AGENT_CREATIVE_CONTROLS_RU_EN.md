@@ -75,6 +75,7 @@ Each style pack must include: stable ID and version, description, preview, suppo
 - say pronunciation substitutions are intentionally restricted to one-to-one word-count replacements. If Whisper does not reproduce the spoken token sequence exactly, the pipeline fails closed instead of silently publishing misaligned captions.
 - A mocked contract suite (tests/test_video_voice_pipeline.py) now covers successful alignment, mismatch rejection, invalid substitutions, invalid rule shapes and the no-narration fast path. It uses no downloaded voice models.
 - CI mocks do not prove acoustic quality, real Piper/Whisper compatibility, pronunciation accuracy or end-to-end audio/video synchronization. Those still require a Windows acceptance run with the pinned local models and a rendered narrated MP4.
+- An opt-in Windows acceptance harness is available at `scripts/video_agent_narrated_smoke.py`. Run `python scripts/video_agent_narrated_smoke.py` after provisioning the local video runtime and installing Piper Dmitri + Whisper Small under `%LOCALAPPDATA%\\OlegAssistant\\models`. It requires a final MP4 with an ffprobe-detected audio stream, a poster, SRT subtitles, non-empty word-alignment metadata and a passing visual QA gate. It is intentionally not part of model-free CI.
 
 ## 6. Video reference and motion transfer / Видео-референс и перенос движений
 
