@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from app.agents.figma.export_selection import ExportSelection, ProductCardExportFormat
@@ -12,7 +13,8 @@ def export_selected_product_card(
 ) -> Path:
     """Export a card in the selected format or fail explicitly if unavailable."""
     if selection.format == ProductCardExportFormat.PNG:
-        return render_product_card_png(spec, output_path)
+        png_spec = replace(spec, transparent_background=selection.transparent_background)
+        return render_product_card_png(png_spec, output_path)
     if selection.format == ProductCardExportFormat.JPEG:
         return render_product_card_jpeg(spec, output_path)
     if selection.format == ProductCardExportFormat.FIGMA:
