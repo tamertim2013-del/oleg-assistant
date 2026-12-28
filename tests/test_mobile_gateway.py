@@ -139,3 +139,33 @@ def test_pairing_payload_refuses_plain_http(tmp_path):
     _, gateway = make_gateway(tmp_path)
     with pytest.raises(Exception, match="HTTPS"):
         gateway.pairing_payload("http://192.168.1.20:8765", tmp_path / "missing.pem")
+
+
+def test_desktop_device_inventory_and_revocation(tmp_path):
+    _, gateway = make_gateway(tmp_path)
+    issued = gateway.issue_pairing_code()
+    device = gateway._pair(issued["code"], "Oleg phone", "192.168.1.5")
+    rows = gateway.list_devices()
+    assert len(rows) == 1
+    assert rows[0]["id"] == device["device_id"]
+    assert rows[0]["revoked_at"] is None
+    assert gateway.revoke_device(device["device_id"]) is True
+    assert gateway.revoke_device(device["device_id"]) is False
+    assert gateway.list_devices()[0]["revoked_at"] is not None
+
+
+def test_lan_discovery_rejects_non_private_interfaces(monkeypatch):
+    import socket
+
+    class FakeSocket:
+        def __init__(self, *args):
+            pass
+        def connect(self, address):
+            pass
+        def getsockname(self):
+            return ("8.8.8.8", 12345)
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    assert MobileGateway.detect_lan_addresses() == []
