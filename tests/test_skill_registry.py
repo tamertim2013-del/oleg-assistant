@@ -712,3 +712,10 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     quarantined = list(tmp_path.glob(f".oleg-install-failed-{root.name}-{name}-*"))
     assert len(quarantined) == 1
     assert (quarantined[0] / "manifest.json").is_file()
+
+
+def test_manifest_json_parser_rejects_duplicate_keys_at_every_nesting_level():
+    with pytest.raises(SkillRegistryError, match="повторяющийся JSON-ключ"):
+        SkillRegistry.parse_manifest_json(
+            '{"name":"safe","steps":[{"tool":"sample_run","arguments":{"query":"a","query":"b"}}]}'
+        )
