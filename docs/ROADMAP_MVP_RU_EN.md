@@ -661,6 +661,20 @@ The delivery strategy is now organized around short vertical slices and one Core
 - Added a regression test that simulates prerequisite cancellation after an earlier readiness observation. The test is authored, not executed.
 
 
+### Atomic prerequisite completion and dependent release / Атомарное завершение prerequisite и разблокировка зависимых задач
+
+**RU**
+- Завершение выполняющейся задачи и перевод зависимых задач в `scheduled` теперь выполняются в одной транзакции `BEGIN IMMEDIATE`.
+- Для каждого ожидающего потомка проверяется весь набор prerequisite; задача разблокируется только если все зависимости существуют и имеют статус `completed`.
+- Это устраняет crash window между фиксацией завершения родительской задачи и отдельной разблокировкой потомков. Добавлен тест цепочки с двумя prerequisite: после первого завершения потомок остаётся в ожидании, после второго — планируется.
+- Тест добавлен, но не запускался; CI и Windows-приёмка не заявляются.
+
+**EN**
+- Completing a running task and moving eligible dependents to `scheduled` now happen in one `BEGIN IMMEDIATE` transaction.
+- Each waiting child is checked against its full prerequisite set; it is released only when every dependency exists and is `completed`.
+- This removes the crash window between committing parent completion and separately releasing children. Added a two-prerequisite chain test: the child remains waiting after the first completion and becomes scheduled after the second.
+- The test is authored, not executed; no CI or Windows acceptance is claimed.
+
 ### Atomic DAG mutation guard / Атомарная защита изменения DAG
 
 **RU**
