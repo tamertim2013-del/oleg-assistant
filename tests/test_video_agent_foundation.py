@@ -51,3 +51,35 @@ def test_scene_rejects_empty_narration_and_invalid_transition():
         SceneSpec("Сцена", "Описание", " ")
     with pytest.raises(ValueError, match="transition"):
         SceneSpec("Сцена", "Описание", "Текст", transition="unknown")
+
+
+def test_remotion_source_uses_storyboard_camera_palette_and_action():
+    variant = StoryboardVariant(
+        title="Детальная раскадровка",
+        creative_direction="Кинематографичная графика",
+        audience="Широкая аудитория",
+        target_duration_seconds=6,
+        scenes=(
+            SceneSpec(
+                "Город просыпается",
+                "Исторический город на рассвете",
+                "Начинается новый день.",
+                6,
+                camera="Медленный наезд",
+                shot_type="Общий план",
+                action="В окнах загорается свет",
+                composition="Город в нижней трети кадра",
+                color_palette=("#17243A", "#E6A85C", "#FFFFFF"),
+                sound_effects=("Колокольный звон",),
+                music_cue="Тихие струнные",
+                asset_prompt="Панорама исторического города",
+            ),
+        ),
+    )
+    source = render_remotion_source(VideoProject(theme="Исторический город", selected_variant=variant))
+    assert "Медленный наезд" in source
+    assert "Общий план" in source
+    assert "В окнах загорается свет" in source
+    assert "#E6A85C" in source
+    assert "scene.camera" in source
+    assert "scene.palette" in source
