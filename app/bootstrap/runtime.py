@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
@@ -53,7 +52,7 @@ def create_runtime_services(
     """Build the trusted Oleg runtime graph without depending on Qt widgets.
 
     This is the composition root for application services. It deliberately
-    preserves the previous MainWindow construction order and startup behavior.
+    preserves the existing Core dependency order and lifecycle startup behavior.
     UI-only objects (Qt pages, timers, recorders and presentation workers) stay
     in the UI layer.
     """
