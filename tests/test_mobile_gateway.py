@@ -193,6 +193,55 @@ def test_device_api_lists_and_revokes_current_device(tmp_path):
 
 
 
+
+def test_paired_devices_share_history_but_revocation_blocks_history_and_send(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    db, gateway = make_gateway(tmp_path)
+    client = TestClient(gateway.create_app())
+
+    def pair(name):
+        issued = gateway.issue_pairing_code()
+        response = client.post("/v1/pair", json={
+            "code": issued["code"], "device_name": name
+        })
+        assert response.status_code == 200
+        return response.json()["access_token"]
+
+    first_token = pair("Owner phone")
+    first_headers = {"Authorization": "Bearer " + first_token}
+    conversation = client.post(
+        "/v1/conversations", headers=first_headers, json={"title": "Shared history"}
+    ).json()
+    sent = client.post("/v1/messages", headers=first_headers, json={
+        "conversation_id": conversation["id"],
+        "request_id": "shared-history-request-01",
+        "text": "История для сопряжённых устройств",
+    })
+    assert sent.status_code == 200
+
+    second_token = pair("Owner tablet")
+    second_headers = {"Authorization": "Bearer " + second_token}
+    shared_history = client.get(
+        f"/v1/conversations/{conversation['id']}/messages", headers=second_headers
+    )
+    assert shared_history.status_code == 200
+    assert [item["role"] for item in shared_history.json()["messages"]] == ["user", "assistant"]
+
+    assert gateway.revoke_device(gateway._authenticate(first_headers["Authorization"])["id"])
+    assert client.get(
+        f"/v1/conversations/{conversation['id']}/messages", headers=first_headers
+    ).status_code == 401
+    assert client.post("/v1/messages", headers=first_headers, json={
+        "conversation_id": conversation["id"],
+        "request_id": "revoked-device-request-01",
+        "text": "Это устройство уже отозвано",
+    }).status_code == 401
+    assert client.get(
+        f"/v1/conversations/{conversation['id']}/messages", headers=second_headers
+    ).status_code == 200
+
 def test_mobile_request_id_is_serialized_across_conversations(tmp_path):
     pytest.importorskip("fastapi")
     from concurrent.futures import ThreadPoolExecutor
