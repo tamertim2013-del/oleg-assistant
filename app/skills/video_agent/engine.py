@@ -125,8 +125,14 @@ class VideoEngine:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
             raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9.")
-        if isinstance(target_duration, bool) or not isinstance(target_duration, int) or not 1 <= target_duration <= 180:
-            raise VideoEngineError("Целевая длительность должна быть целым числом от 1 до 180 секунд.")
+        if isinstance(target_duration, bool) or not isinstance(target_duration, int):
+            raise VideoEngineError("Целевая длительность должна быть целым числом секунд.")
+        from app.agents.video.duration_policy import build_render_segments, validate_video_duration
+        try:
+            validate_video_duration(target_duration)
+        except ValueError as exc:
+            raise VideoEngineError(str(exc)) from exc
+        render_segments = build_render_segments(target_duration)
         if len(narration) > 8000:
             raise VideoEngineError("Текст озвучки не должен превышать 8000 символов.")
         self.projects_dir.mkdir(parents=True, exist_ok=True)
@@ -158,6 +164,25 @@ class VideoEngine:
             score["duration"] = float(target_duration)
             score["captions"] = False
         (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
+        render_plan = {
+            "schema_version": 1,
+            "duration_seconds": target_duration,
+            "segment_seconds": 300,
+            "execution_status": "planned_not_rendered",
+            "segments": [
+                {
+                    "index": segment.index,
+                    "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds,
+                    "duration_seconds": segment.duration_seconds,
+                    "status": "pending",
+                }
+                for segment in render_segments
+            ],
+        }
+        (project / "render_plan.json").write_text(
+            json.dumps(render_plan, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         starter = '''// Oleg Video Agent starter scene. Replace this with the storyboard animation.
 // This file runs only inside the explainer-video Node permission worker.
 export default k => {
@@ -192,7 +217,8 @@ export default k => {
         )
         return {
             "success": True, "project_id": project_id, "project_path": str(project),
-            "files": ["score.json", "film.mjs", "sound.mjs", "PROJECT.md"],
+            "files": ["score.json", "render_plan.json", "film.mjs", "sound.mjs", "PROJECT.md"],
+            "render_plan": render_plan,
             "narration_lines": len(lines),
             "next": "Изучи PROJECT.md и score.json. Подготовь раскадровку, затем замени film.mjs оригинальным кодом анимации. Используй k.caption(t) для синхронных субтитров. После этого вызови render_explainer_video.",
         }
