@@ -186,7 +186,7 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - a disabled Skill blocks execution before domain dispatch;
 - a missing explicit policy remains default-deny;
 - a dangerous call awaiting approval never invokes its adapter;
-- a one-time approval permits exactly one actual dispatch, while a later call requires a new approval.
+- a one-time approval permits exactly one actual dispatch; repeating the identical call identity (correlation ID, tool name, arguments and call index) still requires fresh approval because authorization precedes the completed-call cache lookup.
 
 These tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
 
