@@ -16,6 +16,7 @@ class ProductCardSpec:
     background_color: str = "#F5F1E9"
     width: int = 1080
     height: int = 1350
+    transparent_background: bool = False
 
     def __post_init__(self) -> None:
         if not self.product_name.strip():
@@ -50,9 +51,12 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
             f'<text x="135" y="{y}" class="benefit">{escape(benefit)}</text>'
         )
     brand_node = f'<text x="88" y="92" class="brand">{brand}</text>' if brand else ""
+    background_node = "" if spec.transparent_background else (
+        f'<rect width="100%" height="100%" fill="{spec.background_color}"/>'
+    )
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{spec.width}" height="{spec.height}" viewBox="0 0 {spec.width} {spec.height}">
   <defs><clipPath id="photo"><rect x="70" y="155" width="940" height="760" rx="42"/></clipPath></defs>
-  <rect width="100%" height="100%" fill="{spec.background_color}"/>
+  {background_node}
   <g transform="translate({offset_x:.3f} {offset_y:.3f}) scale({scale:.6f})">
   <rect x="0" y="0" width="1080" height="18" fill="{spec.accent_color}"/>
   {brand_node}
@@ -72,7 +76,6 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(svg, encoding="utf-8")
     return output_path
-
 
 
 def render_product_card_png(spec: ProductCardSpec, output_path: Path) -> Path:

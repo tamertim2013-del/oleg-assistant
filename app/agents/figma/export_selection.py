@@ -16,6 +16,11 @@ class ExportSelection:
     """User-selected delivery format and its non-negotiable fidelity needs."""
 
     format: ProductCardExportFormat
+    transparent_background: bool = False
+
+    def __post_init__(self) -> None:
+        if self.transparent_background and self.format != ProductCardExportFormat.PNG:
+            raise ValueError("transparent background is currently available only for PNG")
 
     @property
     def editable_project(self) -> bool:
@@ -52,7 +57,7 @@ class ExportSelection:
                 "Готовое растровое изображение JPEG. Слои и эффекты объединяются."
             ),
             ProductCardExportFormat.PNG: (
-                "Растровое изображение PNG без потерь; формат поддерживает прозрачность, если она предусмотрена макетом."
+                "Растровое изображение PNG без потерь; можно сохранить прозрачный фон."
             ),
             ProductCardExportFormat.PSD: (
                 "Многослойный документ Photoshop: именованные слои и группы, "
