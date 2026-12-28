@@ -182,8 +182,22 @@ if ($Target -eq "Repo") {
         [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
         Write-Host "Applied absolute-timestamp segment rendering patch."
     }
+    # Preserve an explicit captions=false choice in the pinned score parser.
+    $scoreScript = Join-Path $repoRoot "third_party\\explainer-video\\skills\\make\\scripts\\film\\score.mjs"
+    if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
+    $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
+    $oldCaptionExpression = "phrases: phrases(words, score.captions || {}),"
+    $newCaptionExpression = "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),"
+    if ($scoreSource.Contains($newCaptionExpression)) {
+        Write-Host "Explainer-video explicit caption-disable patch already applied."
+    }
+    elseif ($scoreSource.Contains($oldCaptionExpression)) {
+        $scoreSource = $scoreSource.Replace($oldCaptionExpression, $newCaptionExpression)
+        [System.IO.File]::WriteAllText($scoreScript, $scoreSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Applied explicit caption-disable patch."
+    }
     else {
-        throw "Unexpected explainer-video film CLI source. Refusing to apply an unverified segment patch."
+        throw "Unexpected explainer-video score parser source. Refusing to apply an unverified caption patch."
     }
 
 }
@@ -191,6 +205,12 @@ else {
     # AppData provisioning must never mutate the installed application bundle.
     # The encoder patch is applied before packaging with -Target Repo.
     $filmSource = [System.IO.File]::ReadAllText($filmScript)
+    $scoreScript = Join-Path $repoRoot "third_party\\explainer-video\\skills\\make\\scripts\\film\\score.mjs"
+    if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
+    $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
+    if (!$scoreSource.Contains("phrases: score.captions === false ? [] : phrases(words, score.captions || {}),")) {
+        throw "This Oleg build does not contain the verified caption-disable patch. Rebuild the app after running scripts/provision_video_bundle.ps1 -Target Repo."
+    }
     $requiredPatchMarkers = @(
         'const codecArgs = encoder === "h264_mf"',
         'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";',
