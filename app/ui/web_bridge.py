@@ -306,13 +306,13 @@ class OlegWebBridge(QObject):
     def refreshVideoAgent(self) -> None:
         self.main_window.refresh_video_agent_status()
 
-    @Slot(str, str, str, str, str, str, str)
+    @Slot(str, str, str, str, str, str, str, str)
     def createVideoProject(
         self, title: str, narration: str, aspect_ratio: str, duration: str,
-        resolution: str, fps: str, quality: str,
+        resolution: str, fps: str, quality: str, style: str,
     ) -> None:
         self.main_window.create_video_project_from_ui(
-            title, narration, aspect_ratio, duration, resolution, fps, quality,
+            title, narration, aspect_ratio, duration, resolution, fps, quality, style,
         )
 
     @Slot(str)
