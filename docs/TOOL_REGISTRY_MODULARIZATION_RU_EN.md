@@ -111,7 +111,9 @@ A domain handler receives only the dependencies it needs. Do not pass the entire
 
 - Static inventory: **72 unique schema names mapped to 12 domains**.
 - Runtime changes: **none in this audit**.
-- Tests: **not run**; schema parity and handler parity tests are required before extraction.
+- Canonical schema baseline: `tests/fixtures/tool_registry_schemas.json` captures all 72 complete function definitions in their current order, including descriptions, parameters, required fields, enums and additional-properties rules.
+- Regression test: `test_tool_registry_definitions_match_canonical_schema_baseline` compares `ToolRegistry.definitions()` with that exact baseline and checks the 72-name uniqueness/order invariants.
+- Tests: **authored but not run**; runtime parity, handler parity and security regression suites remain required before extraction.
 - Security: the central execution pipeline was inspected; this document does not claim a complete security audit of every tool handler.
 
 ## 8. Source / Источник
