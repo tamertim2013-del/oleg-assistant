@@ -57,7 +57,7 @@ def render_remotion_source(project: VideoProject, voiceover_files: dict[int, str
     """Generate deterministic motion-graphics source from the approved storyboard."""
     data = json.dumps(_scene_payload(project, voiceover_files), ensure_ascii=False, separators=(",", ":"))
     return f'''import React from "react";
-import {{ AbsoluteFill, Sequence, interpolate, useCurrentFrame }} from "remotion";
+import {{ AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame }} from "remotion";
 
 type SceneData = {{
   title: string; visual: string; narration: string; caption: string;
@@ -99,7 +99,7 @@ export const Video: React.FC = () => {{
   const sequences = scenes.map((scene, index) => {{
     const start = from;
     from += scene.durationFrames;
-    return <Sequence key={{index}} from={{start}} durationInFrames={{scene.durationFrames}}><Scene scene={{scene}} /></Sequence>;
+    return <Sequence key={{index}} from={{start}} durationInFrames={{scene.durationFrames}}><Scene scene={{scene}} />{{scene.voiceoverSrc ? <Audio src={{staticFile(scene.voiceoverSrc)}} /> : null}}</Sequence>;
   }});
   return <AbsoluteFill>{{sequences}}</AbsoluteFill>;
 }};
