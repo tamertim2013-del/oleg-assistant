@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.ui.main_window import MainWindow
+from app.core.skill_registry import SkillRegistry
 
 
 class FakeDatabase:
@@ -167,3 +168,40 @@ def test_invalid_extension_update_does_not_cancel_active_plan(method_name, manif
 
     assert calls["cancel"] == []
     assert calls["update"] == []
+
+
+@pytest.mark.parametrize(
+    ("method_name", "manifest_json", "lifecycle_method"),
+    [
+        ("install_skill_from_ui", '{"name":"safe","name":"shadow"}', "install_skill"),
+        ("install_plugin_from_ui", '{"name":"safe","name":"shadow"}', "install_plugin"),
+        ("update_skill_from_ui", '{"name":"safe","name":"shadow"}', "update_skill"),
+        ("update_plugin_from_ui", '{"name":"safe","name":"shadow"}', "update_plugin"),
+    ],
+)
+def test_ui_rejects_duplicate_manifest_keys_before_extension_lifecycle(
+    method_name, manifest_json, lifecycle_method,
+):
+    calls = {"lifecycle": [], "cancel": []}
+    registry = SimpleNamespace(
+        parse_manifest_json=SkillRegistry.parse_manifest_json,
+        install_skill=lambda manifest: calls["lifecycle"].append(("install_skill", manifest)),
+        install_plugin=lambda manifest: calls["lifecycle"].append(("install_plugin", manifest)),
+        update_skill=lambda name, manifest: calls["lifecycle"].append(("update_skill", name, manifest)),
+        update_plugin=lambda name, manifest: calls["lifecycle"].append(("update_plugin", name, manifest)),
+    )
+    window = SimpleNamespace(
+        tool_registry=SimpleNamespace(skill_registry=registry),
+        web_bridge=SimpleNamespace(toastRequested=FakeSignal()),
+    )
+    window._cancel_extension_plans = lambda name: calls["cancel"].append(name)
+    window._refresh_workspace_data = lambda: None
+
+    method = getattr(MainWindow, method_name)
+    if method_name.startswith("update_"):
+        method(window, "sample_extension", manifest_json)
+    else:
+        method(window, manifest_json)
+
+    assert calls["lifecycle"] == []
+    assert calls["cancel"] == []
