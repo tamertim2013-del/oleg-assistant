@@ -41,7 +41,7 @@ def test_video_project_without_narration_has_fixed_duration(tmp_path):
 def test_video_project_rejects_invalid_format_and_duration(tmp_path):
     engine = make_engine(tmp_path)
     with pytest.raises(VideoEngineError):
-        engine.create_project("Bad format", aspect_ratio="3:2")
+        engine.create_project("Bad format", aspect_ratio="5:4")
     with pytest.raises(VideoEngineError):
         engine.create_project("Bad duration", target_duration=0)
 
@@ -157,3 +157,67 @@ def test_video_encoder_can_be_overridden_without_probe(tmp_path, monkeypatch):
     monkeypatch.setenv("OLEG_FFMPEG_VIDEO_ENCODER", "h264_mf")
     monkeypatch.setattr(video_engine_module.subprocess, "run", lambda *args, **kwargs: pytest.fail("probe should not run"))
     assert engine._env()["FFMPEG_VIDEO_ENCODER"] == "h264_mf"
+
+
+
+def test_primary_engine_applies_social_dimensions_and_fps(tmp_path):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Output profile", narration="", target_duration=5)
+    result = engine.configure_output_settings(
+        created["project_id"],
+        aspect_ratio="4:5",
+        resolution="1080p",
+        fps=50,
+        quality_preset="maximum",
+    )
+    score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
+    assert score["size"] == [864, 1080]
+    assert score["fps"] == 50
+    assert result["applied_to_renderer"] == ["dimensions", "fps", "mp4_container"]
+    assert result["output_settings"]["quality_preset"] == "maximum"
+    assert result["pending_renderer_controls"] == ["quality_preset"]
+    assert score["oleg_output"]["quality_preset_applied"] is False
+
+
+def test_primary_engine_applies_custom_dimensions(tmp_path):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Custom output", narration="", target_duration=5)
+    result = engine.configure_output_settings(
+        created["project_id"],
+        aspect_ratio="custom",
+        resolution="custom",
+        fps=24,
+        custom_width=1600,
+        custom_height=900,
+    )
+    score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
+    assert score["size"] == [1600, 900]
+    assert score["fps"] == 24
+    assert result["output_settings"]["width"] == 1600
+
+
+def test_primary_engine_rejects_unimplemented_containers_without_mutating_project(tmp_path):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("MP4 only", narration="", target_duration=5)
+    score_path = Path(created["project_path"]) / "score.json"
+    original = score_path.read_text(encoding="utf-8")
+    with pytest.raises(VideoEngineError, match="только MP4"):
+        engine.configure_output_settings(created["project_id"], output_container="webm")
+    assert score_path.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"aspect_ratio": "custom"},
+        {"resolution": "custom"},
+        {"fps": 29},
+        {"aspect_ratio": "4:5", "custom_width": 1600, "custom_height": 900},
+        {"aspect_ratio": "custom", "resolution": "custom", "custom_width": 1599, "custom_height": 900},
+    ],
+)
+def test_primary_engine_rejects_invalid_output_profiles(tmp_path, kwargs):
+    engine = make_engine(tmp_path)
+    created = engine.create_project("Invalid output", narration="", target_duration=5)
+    with pytest.raises(VideoEngineError, match="Некорректные параметры"):
+        engine.configure_output_settings(created["project_id"], **kwargs)
