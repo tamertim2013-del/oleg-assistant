@@ -620,3 +620,21 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
                   correlation_id="skills-disable", call_index=1)
     with pytest.raises(ToolExecutionError, match="отключён"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+
+def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
+    import json
+    from pathlib import Path
+
+    _db, tools = make_tools(tmp_path)
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    expected = json.loads(fixture_path.read_text(encoding="utf-8"))
+    actual = tools.definitions()
+
+    actual_names = [item["function"]["name"] for item in actual]
+    expected_names = [item["function"]["name"] for item in expected]
+    assert len(actual) == 72
+    assert len(actual_names) == len(set(actual_names)) == 72
+    assert actual_names == expected_names
+    assert actual == expected
