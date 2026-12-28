@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -52,9 +53,7 @@ class OllamaProductPhotoAnalyzer:
         content = response.get("message", {}).get("content", "")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("Ollama vision model returned an empty response")
-        value = content.strip()
-        if value.startswith("```"):
-            value = value.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        value = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", content.strip(), flags=re.IGNORECASE)
         start, end = value.find("{"), value.rfind("}")
         if start < 0 or end <= start:
             raise ValueError("Ollama vision model did not return a JSON object")
