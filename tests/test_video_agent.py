@@ -382,7 +382,7 @@ def _write_test_narration_artifacts(tmp_path: Path, *, words=None, duration: flo
         writer.setnchannels(1)
         writer.setsampwidth(2)
         writer.setframerate(22050)
-        writer.writeframes(b"\\x00\\x00" * 22050)
+        writer.writeframes(bytes(44100))
     metadata = {
         "duration": duration,
         "words": words if words is not None else [{"w": "Привет", "line": 0, "start": 0.1, "end": 0.5}],
