@@ -260,17 +260,26 @@ class AgentTaskDispatcher:
             # An exception at the dispatcher boundary is not automatically a
             # failed action: the tool may have completed and its checkpoint may
             # already be durable. Reconcile from persisted task/step state.
-            task = self.db.get_agent_task(task_id)
+            task_lookup_error: str | None = None
+            try:
+                task = self.db.get_agent_task(task_id)
+            except Exception as lookup_exc:
+                # The database may be unavailable precisely while reconciling an
+                # execution failure. Preserve a recoverable result for the caller;
+                # do not let the Future itself fail with a secondary DB exception.
+                task = None
+                task_lookup_error = str(lookup_exc)
             if task and task["status"] in {"completed", "cancelled", "failed"}:
                 result = {"status": task["status"], "task_id": task_id, "error": str(exc)}
             else:
-                ambiguous: list[int] = []
+                ambiguous: list[int] = [-1] if task_lookup_error else []
                 try:
-                    plan = self.orchestrator._get_plan_checkpoint(task_id)
-                    for index, _step in enumerate(plan["steps"], start=1):
-                        checkpoint = self.orchestrator._get_step_checkpoint(task_id, index)
-                        if checkpoint and checkpoint.get("status") in {"running", "interrupted"}:
-                            ambiguous.append(index)
+                    if not ambiguous:
+                        plan = self.orchestrator._get_plan_checkpoint(task_id)
+                        for index, _step in enumerate(plan["steps"], start=1):
+                            checkpoint = self.orchestrator._get_step_checkpoint(task_id, index)
+                            if checkpoint and checkpoint.get("status") in {"running", "interrupted"}:
+                                ambiguous.append(index)
                 except Exception:
                     # If the checkpoint store itself is unavailable, fail closed.
                     ambiguous = [-1]
@@ -309,6 +318,7 @@ class AgentTaskDispatcher:
                     "status": "interrupted", "task_id": task_id,
                     "ambiguous_steps": ambiguous,
                     "error": str(exc),
+                    **({"task_state_lookup_error": task_lookup_error} if task_lookup_error else {}),
                     "message": (
                         "Ошибка при обработке результата диспетчером. Сверь сохранённые "
                         "контрольные точки; автоматический повтор неоднозначного действия запрещён."
