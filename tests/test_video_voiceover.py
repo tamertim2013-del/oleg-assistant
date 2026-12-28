@@ -1,0 +1,68 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
+from app.agents.video.voiceover import generate_voiceover_assets
+
+
+class FakeVoice:
+    def synthesize(self, text: str, output_path: Path, *, voice_name: str, language: str) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(("audio:" + text).encode("utf-8"))
+        return output_path
+
+
+class EscapingVoice:
+    def __init__(self, outside: Path):
+        self.outside = outside
+
+    def synthesize(self, text: str, output_path: Path, *, voice_name: str, language: str) -> Path:
+        self.outside.parent.mkdir(parents=True, exist_ok=True)
+        self.outside.write_bytes(b"audio")
+        return self.outside
+
+
+def project() -> VideoProject:
+    return VideoProject(
+        theme="Тема",
+        selected_variant=StoryboardVariant(
+            title="Сценарий",
+            creative_direction="Документальный",
+            audience="Все",
+            target_duration_seconds=5,
+            scenes=(
+                SceneSpec("Кадр 1", "Визуал 1", "Первая фраза.", 2),
+                SceneSpec("Кадр 2", "Визуал 2", "Вторая фраза.", 3),
+            ),
+        ),
+    )
+
+
+def test_voiceover_generates_scene_assets_and_manifest(tmp_path: Path):
+    assets = generate_voiceover_assets(project(), FakeVoice(), tmp_path / "project")
+    assert assets["scene_001"].is_file()
+    assert assets["scene_002"].is_file()
+    data = json.loads(assets["manifest"].read_text(encoding="utf-8"))
+    assert data["synchronization_status"] == "not_measured"
+    assert data["scenes"][1]["start_seconds"] == 2
+    assert len(data["scenes"][0]["sha256"]) == 64
+
+
+def test_voiceover_rejects_provider_path_outside_project(tmp_path: Path):
+    outside = tmp_path / "outside" / "escape.wav"
+    with pytest.raises(ValueError, match="outside project"):
+        generate_voiceover_assets(project(), EscapingVoice(outside), tmp_path / "project")
+
+
+def test_voiceover_rejects_unsupported_audio_extension(tmp_path: Path):
+    class BadFormat:
+        def synthesize(self, text, output_path, *, voice_name, language):
+            bad = output_path.with_suffix(".exe")
+            bad.parent.mkdir(parents=True, exist_ok=True)
+            bad.write_bytes(b"not audio")
+            return bad
+
+    with pytest.raises(ValueError, match="unsupported voiceover format"):
+        generate_voiceover_assets(project(), BadFormat(), tmp_path / "project")
