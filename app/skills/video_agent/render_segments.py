@@ -10,7 +10,7 @@ from uuid import uuid4
 
 SEGMENT_SCHEMA_VERSION = 1
 _GENERATED_DIRS = {"look", "render_segments"}
-_GENERATED_FILES = {"render_state.json", "poster.jpg"}
+_GENERATED_FILES = {"render_state.json", "render_plan.json", "poster.jpg"}
 
 
 class SegmentArtifactError(ValueError):
