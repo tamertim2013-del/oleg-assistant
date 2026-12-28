@@ -97,6 +97,49 @@ def _validate_narration_artifacts(voice_path: Path, words_path: Path) -> dict[st
         previous_end = float(end)
     return metadata
 
+
+def _validate_subtitle_artifact(srt_path: Path, words_metadata: dict[str, Any], max_duration: float) -> None:
+    """Require the current SRT to cover the same ordered words as voice alignment."""
+    if srt_path.is_symlink() or not srt_path.is_file() or srt_path.stat().st_size == 0:
+        raise VideoEngineError("Не создан актуальный SRT-файл запрошенных субтитров.")
+    try:
+        content = srt_path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
+    except (OSError, UnicodeError) as exc:
+        raise VideoEngineError(f"Не удалось прочитать SRT: {exc}") from exc
+    blocks = [block for block in re.split(r"\n{2,}", content) if block.strip()]
+    expected_words = [word.get("w") for word in words_metadata.get("words", []) if isinstance(word, dict)]
+    actual_words: list[str] = []
+    previous_end = 0.0
+
+    def parse_timestamp(value: str) -> float | None:
+        match = re.fullmatch(r"(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})", value)
+        if not match:
+            return None
+        hours, minutes, seconds, millis = (int(part) for part in match.groups())
+        return hours * 3600 + minutes * 60 + seconds + millis / 1000
+
+    if not blocks or not expected_words:
+        raise VideoEngineError("SRT или список синхронизированных слов пуст.")
+    for index, block in enumerate(blocks, start=1):
+        lines = block.splitlines()
+        if len(lines) != 3 or lines[0].strip() != str(index):
+            raise VideoEngineError(f"Некорректный блок SRT №{index}.")
+        timing = re.fullmatch(r"(\S+)\s+-->\s+(\S+)", lines[1].strip())
+        if not timing:
+            raise VideoEngineError(f"Некорректный таймкод SRT №{index}.")
+        start = parse_timestamp(timing.group(1))
+        end = parse_timestamp(timing.group(2))
+        if (start is None or end is None or start < previous_end - 0.001
+            or end <= start or end > max_duration + 0.01):
+            raise VideoEngineError(f"Таймкод SRT №{index} выходит за границы или нарушает порядок.")
+        caption_words = lines[2].strip().split()
+        if not caption_words:
+            raise VideoEngineError(f"Пустой текст SRT №{index}.")
+        actual_words.extend(caption_words)
+        previous_end = end
+    if actual_words != expected_words:
+        raise VideoEngineError("Текст SRT не совпадает с актуальным порядком слов из words.json.")
+
 def _score_has_sound_cues(score: dict[str, Any]) -> bool:
     cues = score.get("cues")
     return isinstance(cues, list) and any(
@@ -991,6 +1034,12 @@ export default k => {
             except VideoEngineError as exc:
                 checkpoint.mark("output_probe", "failed", error=str(exc))
                 raise
+            if _score_captions_enabled(score):
+                try:
+                    _validate_subtitle_artifact(srt_path, words_metadata, expected_duration)
+                except VideoEngineError as exc:
+                    checkpoint.mark("output_probe", "failed", error=str(exc))
+                    raise
 
         fps = expected_fps
         if abs(actual_duration - expected_duration) > max(0.1, 1.0 / fps + 0.02):
