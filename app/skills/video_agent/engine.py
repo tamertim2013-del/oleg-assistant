@@ -134,8 +134,17 @@ class VideoEngine:
         project = self.projects_dir / project_id
         project.mkdir(parents=False, exist_ok=False)
         lines = [{"text": line.strip(), "gap": 0.25} for line in narration.splitlines() if line.strip()]
+        if aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}:
+            renderer_size: str | list[int] = aspect_ratio
+        else:
+            from app.agents.video.visual_style import AspectRatio, Resolution, VideoOutputSettings
+            profile = VideoOutputSettings(
+                aspect_ratio=AspectRatio(aspect_ratio),
+                resolution=Resolution.FULL_HD,
+            )
+            renderer_size = [profile.width, profile.height]
         score: dict[str, Any] = {
-            "size": aspect_ratio,
+            "size": renderer_size,
             "fps": 30,
             "blur": 5,
             "captions": {"chars": 24, "most": 5},
