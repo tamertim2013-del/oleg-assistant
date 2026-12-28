@@ -209,3 +209,10 @@ The manifest must be validated, migrated between schema versions, and remain rea
 
 - `_project_path()` now checks every path component below `workspace/videos` before calling `resolve()`. This closes the bypass where normalization hid a project symlink or a symlinked parent directory.
 - Added regression tests for a direct project symlink and a symlinked parent directory. Tests are authored but not executed.
+
+### Идемпотентность аварийного завершения / Idempotent failure finalization
+- Повторный вызов `RenderCheckpointStore.fail()` больше не перезаписывает исходную причину сбоя и время завершения попытки. Незавершённые этапы по-прежнему переводятся в `failed`, а уже завершённые остаются `completed`.
+- Добавлен тест на повторный вызов fail и сохранение первого исключения. Тест написан, но не исполнялся.
+
+- Repeated calls to `RenderCheckpointStore.fail()` no longer overwrite the original failure reason or attempt finish time. Incomplete stages are still moved to `failed`, while completed stages remain `completed`.
+- Added a regression test for repeated failure finalization and preservation of the first exception. The test is authored but not executed.
