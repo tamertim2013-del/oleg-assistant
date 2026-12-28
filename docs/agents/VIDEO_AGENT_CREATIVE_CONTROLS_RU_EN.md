@@ -272,3 +272,11 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Inspection of the pinned upstream `score.mjs` found that `score.captions || {}` converted `captions: false` into default settings and still generated phrases/SRT. Provisioning now applies a source-checked idempotent patch: `captions: false` yields no phrases; AppData mode verifies the marker and never mutates the installed bundle.
 - Runtime readiness requires this patch. Final validation always requires voice.wav and words.json for narrated projects, but requires SRT only when captions are enabled. Captions remain enabled by default.
 - Added tests for caption-patch readiness and the optional-SRT policy. Tests are authored but not executed.
+
+
+### Восстановление после частичного сегментного рендера / Recovery after partial segment rendering
+- Добавлен сценарий регрессии: первый сегмент успешно записан и проверен, второй сегмент прерывается ошибкой кодировщика, повторная попытка должна переиспользовать первый сегмент по fingerprint/SHA-256 и перерендерить только второй.
+- Это подтверждает ожидаемый контракт сохранения готовых сегментов на уровне тестового сценария; сам тест пока не запускался, поэтому фактическое восстановление не считается проверенным.
+
+- Added a regression scenario: segment one is rendered and validated, segment two fails with an encoder error, and a retry must reuse segment one by fingerprint/SHA-256 while rendering only segment two.
+- This encodes the intended completed-segment preservation contract; the test has not run, so actual recovery is not yet verified.
