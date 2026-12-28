@@ -12,7 +12,7 @@ from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 class VideoAgentEngine:
     """Lifecycle adapter and guarded project API for the local Video Agent."""
 
-    CORE_CHECKS = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+    CORE_CHECKS = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch")
 
     def __init__(
         self,
