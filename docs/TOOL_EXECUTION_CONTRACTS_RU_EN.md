@@ -188,7 +188,7 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - a dangerous call awaiting approval never invokes its adapter;
 - a one-time approval permits exactly one actual dispatch; repeating the identical call identity (correlation ID, tool name, arguments and call index) still requires fresh approval because authorization precedes the completed-call cache lookup.
 
-These tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
+An additional regression test verifies that a dispatch exception does not populate the completed-call cache: retrying the same call identity must execute the operation again. This preserves the current exception/cache boundary.\n\nThese tests are authored but not executed. This is a security-baseline step, not the gateway extraction itself. The runtime implementation and public API remain unchanged.
 
 ## 12. C2 extraction seam / Точка извлечения C2
 
