@@ -405,6 +405,13 @@ def test_narration_artifact_validation_rejects_non_wav_file(tmp_path):
         _validate_narration_artifacts(voice, words)
 
 
+def test_narration_artifact_validation_rejects_truncated_wav_payload(tmp_path):
+    voice, words = _write_test_narration_artifacts(tmp_path)
+    voice.write_bytes(voice.read_bytes()[:-128])
+    with pytest.raises(VideoEngineError, match="должен быть полным mono PCM"):
+        _validate_narration_artifacts(voice, words)
+
+
 def test_narration_artifact_validation_rejects_word_timestamp_outside_wav(tmp_path):
     voice, words = _write_test_narration_artifacts(
         tmp_path, words=[{"w": "Поздно", "line": 0, "start": 0.8, "end": 1.2}],
