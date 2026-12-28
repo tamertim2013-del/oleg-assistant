@@ -6,6 +6,7 @@
     bridge: null,
     page: 'chat',
     developer: { workspace: '', status: 'Выбери папку проекта для начала работы.', result: '', inventory: '', busy: false, pending_approval: false, pending_tool: '', console_output: '', console_events: [], console_busy: false },
+    video: { status: 'idle', message: 'Проверь готовность локального видеоконтура.', busy: false, project_id: '' },
     conversationId: '',
     messages: [],
     conversations: [],
@@ -39,7 +40,7 @@
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки'
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', video: 'Видеостудия'
   };
 
   function safeDate(value) {
@@ -1330,6 +1331,63 @@
     if (voiceToggle) { voiceToggle.classList.toggle('on', state.speechOutputEnabled); voiceToggle.setAttribute('aria-checked', String(state.speechOutputEnabled)); }
   }
 
+  function renderVideoAgentState(next) {
+    if (!next) return;
+    state.video = { ...state.video, ...next };
+    const statusLabels = {
+      idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
+      create: 'Создание…', project_created: 'Проект создан', render: 'Рендер…',
+      rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
+    };
+    $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
+    $('videoStatusText').textContent = state.video.message || '';
+    $('videoCreateBtn').disabled = !!state.video.busy;
+    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id;
+    $('videoCreateBtn').textContent = state.video.busy && state.video.status === 'create' ? 'Создаётся…' : 'Создать проект';
+    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
+    const runtime = state.video.runtime || {};
+    const checks = runtime.checks || {};
+    const labels = {
+      source_repo: 'Renderer source', node26: 'Node.js 26', node_runtime: 'Node.js runtime',
+      ffmpeg: 'FFmpeg', ffmpeg_runtime: 'FFmpeg runtime', ffprobe: 'ffprobe',
+      ffprobe_runtime: 'ffprobe runtime', canvas: 'Canvas module', canvas_runtime: 'Canvas smoke check',
+      ffmpeg_encoder_patch: 'Encoder patch', video_encoder_available: 'H.264 encoder'
+    };
+    const host = $('videoRuntimeChecks');
+    host.replaceChildren();
+    const entries = Object.entries(labels);
+    if (!entries.some(([key]) => Object.prototype.hasOwnProperty.call(checks, key))) {
+      host.appendChild(el('div', 'empty-state-card', 'Диагностика ещё не запускалась.'));
+    } else {
+      entries.forEach(([key, label]) => {
+        const card = el('div', 'video-check-card');
+        const name = el('strong', '', label);
+        const value = el('span', checks[key] ? 'video-check-ok' : 'video-check-fail', checks[key] ? 'Доступно' : 'Не готово');
+        card.append(name, value);
+        host.appendChild(card);
+      });
+    }
+    const project = state.video.project || (state.video.result && state.video.result.project_path ? state.video.result : null);
+    if (project) {
+      $('videoProjectMeta').textContent = 'Проект: ' + (project.project_id || state.video.project_id || 'создан');
+      const renderState = project.render_state || {};
+      const plan = project.render_plan || {};
+      const progress = renderState.progress;
+      const percent = Number.isFinite(Number(progress)) ? Math.max(0, Math.min(100, Number(progress))) : (project.rendered ? 100 : 0);
+      $('videoProgressBar').style.width = percent + '%';
+      $('videoProjectDetails').textContent =
+        'Папка: ' + (project.project_path || '—') + '\n' +
+        'Состояние: ' + (renderState.status || state.video.status || '—') + '\n' +
+        'Этапы: ' + JSON.stringify(renderState.stages || {}, null, 2) + '\n' +
+        'Сегменты: ' + JSON.stringify(plan.executions || {}, null, 2) +
+        (project.render_progress_error ? '\nОшибка журнала: ' + project.render_progress_error : '');
+      $('videoOutputPath').textContent = project.video_path || '';
+    } else if (state.video.result) {
+      $('videoProjectDetails').textContent = JSON.stringify(state.video.result, null, 2);
+    }
+    if (state.video.status === 'failed') $('videoProjectDetails').textContent = state.video.message || 'Ошибка Video Agent.';
+  }
+
   function connectBridge() {
     if (!window.qt || !qt.webChannelTransport || typeof QWebChannel === 'undefined') {
       showToast('Связь с ядром Олега не установлена', 'Перезапусти приложение.');
@@ -1339,6 +1397,7 @@
       state.bridge = channel.objects.bridge;
       const bridge = state.bridge;
       bridge.developerStateChanged.connect(payload => { try { renderDeveloperState(JSON.parse(payload)); } catch (_) {} });
+      bridge.videoAgentStateChanged.connect(payload => { try { renderVideoAgentState(JSON.parse(payload)); } catch (_) {} });
       bridge.messageAdded.connect((role, content) => {
         if (role === 'user') $('welcomeBlock').hidden = true;
         renderMessage(role, content);
@@ -1403,6 +1462,12 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
+    $('videoRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoAgent());
+    $('videoCreateBtn')?.addEventListener('click', () => state.bridge?.createVideoProject(
+      $('videoTitle').value, $('videoNarration').value, $('videoAspect').value,
+      $('videoDuration').value, $('videoResolution').value, $('videoFps').value, $('videoQuality').value
+    ));
+    $('videoRenderBtn')?.addEventListener('click', () => state.bridge?.renderVideoProject($('videoRenderQuality').value));
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
