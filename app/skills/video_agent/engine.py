@@ -451,7 +451,7 @@ export default k => {
 
         try:
             scenario = validate_scenario_payload(scenario_payload)
-        except (TypeError, ValueError, KeyError) as exc:
+        except (TypeError, ValueError, KeyError, AttributeError) as exc:
             raise VideoEngineError(f"Раскадровка не прошла проверку: {exc}") from exc
         duration = int(round(scenario.duration_seconds))
         narration = "\n".join(scene.narration for scene in scenario.scenes)
