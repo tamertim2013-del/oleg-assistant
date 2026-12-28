@@ -1,0 +1,19 @@
+{
+  "name": "google_workspace",
+  "version": "1.0.0",
+  "description": "Google Calendar and Gmail integration with separate OAuth scopes and approval-gated writes.",
+  "entrypoint": "app.core.google_workspace.GoogleWorkspaceAuth",
+  "tools": [
+    "google_workspace_status",
+    "google_workspace_connect",
+    "google_calendar_list_events",
+    "google_calendar_create_event",
+    "gmail_search_messages",
+    "gmail_create_draft"
+  ],
+  "permissions": [
+    "network",
+    "external_side_effect"
+  ],
+  "enabled": true
+}
