@@ -30,13 +30,13 @@ $codecDeclaration = @'
           ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
           : ["-c:v", "mpeg4", "-q:v", "3"];
 '@
-if ($filmSource.Contains($codecDeclaration.Trim()) -and $filmSource.Contains($newEncoderArgs)) {
+if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs)) {
     Write-Host "Explainer-video encoder compatibility patch already applied."
 }
 elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
     $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
     $filmSource = $filmSource.Replace('    const ff = spawn("ffmpeg",', $codecDeclaration + '    const ff = spawn("ffmpeg",')
-    [System.IO.File]::WriteAllText($filmScript, $filmSource, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Applied Windows LGPL FFmpeg encoder compatibility patch."
 }
 else {
