@@ -200,14 +200,18 @@ private fun OlegCompanionApp() {
                     }) { Text("Новый +") }
                     TextButton(onClick = {
                         scope.launch {
-                            runCatching {
+                            val remoteRevoke = runCatching {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
-                                prefs.edit().remove("access_token").apply()
-                                token = ""
-                                conversations = emptyList()
-                                messages = emptyList()
-                                status = "Доступ этого телефона отозван."
-                            }.onFailure { status = it.message ?: "Ошибка" }
+                            }
+                            prefs.edit().remove("access_token").apply()
+                            token = ""
+                            conversations = emptyList()
+                            messages = emptyList()
+                            status = if (remoteRevoke.isSuccess) {
+                                "Доступ этого телефона отозван."
+                            } else {
+                                "Локальный токен удалён. Если сервер доступен, отзови устройство в панели Олега."
+                            }
                         }
                     }) { Text("Отключить") }
                 }
