@@ -98,6 +98,8 @@ def main() -> int:
         raise SystemExit(f"Unexpected video resolution: {result.get('resolution')!r}")
     if not 4.5 <= float(result.get("duration_seconds") or 0) <= 5.5:
         raise SystemExit(f"Unexpected video duration: {result.get('duration_seconds')!r}")
+    if str(result.get("video_codec") or "").lower() not in {"h264", "avc1"}:
+        raise SystemExit("Unexpected video codec: " + repr(result.get("video_codec")))
     if result.get("audio"):
         raise SystemExit("Silent smoke fixture unexpectedly contains an audio stream.")
 
@@ -109,6 +111,7 @@ def main() -> int:
         "poster_path": str(poster_path) if poster_path and poster_path.is_file() else None,
         "duration_seconds": result["duration_seconds"],
         "resolution": result["resolution"],
+        "video_codec": result["video_codec"],
         "encoder": status["video_encoder"],
         "quality": result["quality"],
         "quality_check_passed": result["quality_check_passed"],
