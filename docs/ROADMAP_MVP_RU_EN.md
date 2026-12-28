@@ -659,3 +659,18 @@ The delivery strategy is now organized around short vertical slices and one Core
 - All dependencies are re-read at the launch boundary; a missing or non-`completed` prerequisite blocks the launch. A task that has not started remains `waiting_dependency`.
 - This closes the gap between a separate readiness check and persisting `running`: normal prerequisite state changes cannot interleave between those operations.
 - Added a regression test that simulates prerequisite cancellation after an earlier readiness observation. The test is authored, not executed.
+
+
+### Atomic DAG mutation guard / Атомарная защита изменения DAG
+
+**RU**
+- Добавление зависимости теперь сериализовано с запуском задачи через `BEGIN IMMEDIATE`. Если задача уже перешла в `running` или другое недопустимое состояние, ребро не добавляется.
+- Проверка существования prerequisite, запрета зависимости от отменённой задачи и обнаружение цикла выполняются внутри той же транзакции. Проверка цикла реализована рекурсивным CTE по сохранённому графу.
+- После добавления связи статус задачи пересчитывается по полному набору зависимостей: `waiting_dependency` при незавершённых prerequisite и `scheduled`, если все зависимости уже завершены.
+- Добавлены тесты запрета позднего изменения DAG и транзакционного обнаружения цикла. Тесты написаны, но не запускались.
+
+**EN**
+- Dependency insertion is now serialized against task launch using `BEGIN IMMEDIATE`. If a task has already entered `running` or another disallowed state, the edge is rejected.
+- Prerequisite existence, cancelled-prerequisite rejection, and cycle detection are checked inside the same transaction. Cycle detection uses a recursive CTE over the persisted graph.
+- After an edge is inserted, task status is recalculated against the full dependency set: `waiting_dependency` when prerequisites remain incomplete, or `scheduled` when all are complete.
+- Added tests for rejecting late DAG mutation and transactional cycle detection. Tests are authored, not executed.
