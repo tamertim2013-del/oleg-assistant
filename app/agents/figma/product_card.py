@@ -41,7 +41,7 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
     title, headline, brand = escape(spec.product_name), escape(spec.headline), escape(spec.brand_name)
     benefit_nodes = []
     for index, benefit in enumerate(spec.benefits):
-        y = 1030 + index * 62
+        y = 1100 + index * 58
         benefit_nodes.append(
             f'<circle cx="105" cy="{y - 12}" r="10" fill="{spec.accent_color}"/>'
             f'<text x="135" y="{y}" class="benefit">{escape(benefit)}</text>'
@@ -52,10 +52,10 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
   <rect width="100%" height="100%" fill="{spec.background_color}"/>
   <rect x="0" y="0" width="{spec.width}" height="18" fill="{spec.accent_color}"/>
   {brand_node}
-  <text x="88" y="145" class="headline">{headline}</text>
+  <text x="88" y="145" class="headline" textLength="900" lengthAdjust="spacingAndGlyphs">{headline}</text>
   <g clip-path="url(#photo)"><image x="70" y="155" width="940" height="760" preserveAspectRatio="xMidYMid meet" xlink:href="{image_name}"/></g>
   <rect x="70" y="940" width="940" height="3" fill="{spec.accent_color}"/>
-  <text x="88" y="1005" class="product">{title}</text>
+  <text x="88" y="1005" class="product" textLength="900" lengthAdjust="spacingAndGlyphs">{title}</text>
   {"".join(benefit_nodes)}
   <style>
     .brand {{ font: 700 28px Arial, sans-serif; fill: #252525; letter-spacing: 2px; }}
