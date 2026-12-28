@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -399,12 +401,19 @@ class SkillRegistry:
         entries = list(target.iterdir())
         if len(entries) != 1 or entries[0] != manifest:
             raise SkillRegistryError("Skill содержит дополнительные файлы; автоматическое удаление запрещено.")
-        # Disable before touching disk; retain an explicit false value so a legacy
-        # skill_enabled setting cannot reactivate a later reinstall with this slug.
+        # Close the execution gate, then atomically move the directory outside
+        # the discovery root before deleting it. A failed cleanup must never leave
+        # a partially deleted extension discoverable or executable.
         self.settings_store.set_setting(f"extension_enabled:{name}", "0")
-        manifest.unlink()
-        target.rmdir()
+        quarantine = target.parent.parent / f".oleg-uninstall-{target.parent.name}-{name}-{uuid.uuid4().hex}"
+        target.rename(quarantine)
         self.refresh()
+        try:
+            shutil.rmtree(quarantine)
+        except OSError as exc:
+            raise SkillRegistryError(
+                "Skill отключён и изолирован вне каталога discovery, но очистка временного каталога не завершилась."
+            ) from exc
         return {"success": True, "name": name, "removed": name not in self._extensions}
 
     def install_plugin(self, raw: Any) -> dict[str, Any]:
@@ -527,8 +536,15 @@ class SkillRegistry:
         entries = list(target.iterdir())
         if len(entries) != 1 or entries[0] != manifest:
             raise SkillRegistryError("Plugin содержит дополнительные файлы; автоматическое удаление запрещено.")
+        # Keep uninstall fail-closed even if filesystem cleanup is interrupted.
         self.settings_store.set_setting(f"extension_enabled:{name}", "0")
-        manifest.unlink()
-        target.rmdir()
+        quarantine = target.parent.parent / f".oleg-uninstall-{target.parent.name}-{name}-{uuid.uuid4().hex}"
+        target.rename(quarantine)
         self.refresh()
+        try:
+            shutil.rmtree(quarantine)
+        except OSError as exc:
+            raise SkillRegistryError(
+                "Plugin отключён и изолирован вне каталога discovery, но очистка временного каталога не завершилась."
+            ) from exc
         return {"success": True, "name": name, "removed": name not in self._extensions}
