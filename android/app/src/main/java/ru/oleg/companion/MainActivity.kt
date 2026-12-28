@@ -82,7 +82,7 @@ private fun OlegCompanionApp() {
     var pendingRequestId by remember { mutableStateOf(prefs.getString("pending_request_id", null)) }
     var pendingRequestText by remember { mutableStateOf(prefs.getString("pending_request_text", null)) }
     var pendingConversationId by remember { mutableStateOf(prefs.getString("pending_conversation_id", null)) }
-    var requiresNewRequestAfterInterruption by remember { mutableStateOf(false) }
+    var requiresNewRequestAfterInterruption by remember { mutableStateOf(prefs.getBoolean("requires_new_request_after_interruption", false)) }
     var draft by remember { mutableStateOf(pendingRequestText ?: (prefs.getString("interrupted_draft", "") ?: "")) }
     var busy by remember { mutableStateOf(false) }
     var speakReplies by remember { mutableStateOf(false) }
@@ -118,6 +118,7 @@ private fun OlegCompanionApp() {
             .putString("pending_request_text", text)
             .putString("pending_conversation_id", conversationId)
             .remove("interrupted_draft")
+            .putBoolean("requires_new_request_after_interruption", false)
             .commit()
     }
 
@@ -314,7 +315,8 @@ private fun OlegCompanionApp() {
                             val remoteRevoke = runCatching {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
                             }
-                            prefs.edit().remove("access_token").remove("interrupted_draft").apply()
+                            prefs.edit().remove("access_token").remove("interrupted_draft")
+                                .remove("requires_new_request_after_interruption").apply()
                             clearPendingRequest()
                             draft = ""
                             requiresNewRequestAfterInterruption = false
@@ -426,10 +428,19 @@ private fun OlegCompanionApp() {
                                     // The server quarantined an uncertain execution.
                                     // A deliberate retry must use a fresh request identity.
                                     clearPendingRequest()
-                                    prefs.edit().putString("interrupted_draft", outgoing).commit()
+                                    val draftSaved = withContext(Dispatchers.IO) {
+                                        prefs.edit()
+                                            .putString("interrupted_draft", outgoing)
+                                            .putBoolean("requires_new_request_after_interruption", true)
+                                            .commit()
+                                    }
                                     requiresNewRequestAfterInterruption = true
                                     draft = outgoing
-                                    status = "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Текст сохранён на телефоне. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
+                                    status = if (draftSaved) {
+                                        "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Текст сохранён на телефоне. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
+                                    } else {
+                                        "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога и сохрани текст вручную перед повторной отправкой."
+                                    }
                                 } else {
                                     status = e.message ?: "Ошибка отправки"
                                     draft = outgoing
