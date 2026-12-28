@@ -216,6 +216,42 @@ class VideoProbe:
     audio_streams: int
 
 
+def _probe_with_pyav(path: Path) -> VideoProbe:
+    """Fallback metadata reader for environments without a standalone ffprobe binary."""
+    try:
+        import av
+    except ImportError as exc:
+        raise RenderCommandError(
+            "ffprobe is unavailable; install the 'video_render' extra for the local PyAV fallback"
+        ) from exc
+    try:
+        with av.open(str(path)) as container:
+            video_stream = next(stream for stream in container.streams if stream.type == "video")
+            duration = (
+                float(container.duration) / float(av.time_base)
+                if container.duration is not None
+                else 0.0
+            )
+            if duration <= 0:
+                durations = [
+                    float(stream.duration * stream.time_base)
+                    for stream in container.streams
+                    if stream.duration is not None and stream.time_base is not None
+                ]
+                duration = max(durations, default=0.0)
+            if duration <= 0:
+                raise ValueError("video duration is unavailable")
+            return VideoProbe(
+                duration_seconds=duration,
+                width=int(video_stream.codec_context.width),
+                height=int(video_stream.codec_context.height),
+                video_codec=str(video_stream.codec_context.name or ""),
+                audio_streams=sum(stream.type == "audio" for stream in container.streams),
+            )
+    except Exception as exc:
+        raise RenderCommandError(f"PyAV could not inspect rendered video: {exc}") from exc
+
+
 def probe_video_file(
     video_path: Path,
     *,
@@ -227,6 +263,8 @@ def probe_video_file(
     path = Path(video_path)
     if not path.is_file() or path.stat().st_size <= 0:
         raise FileNotFoundError(f"video output is missing or empty: {path}")
+    if ffprobe_command == "ffprobe" and shutil.which(ffprobe_command) is None:
+        return _probe_with_pyav(path)
     command = [
         ffprobe_command,
         "-v",
