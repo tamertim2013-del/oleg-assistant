@@ -815,26 +815,72 @@ def test_nonterminal_or_failed_results_are_not_cached(
     tmp_path, first_result, second_result,
 ):
     _db, tools = make_tools(tmp_path)
-    class FakeEngineManager:
+
+    class FakeDeveloper:
         def __init__(self):
             self.results = [first_result, second_result]
             self.calls = 0
 
-        def snapshot(self):
+        def list_files(self, path, max_entries):
             self.calls += 1
             return self.results.pop(0)
 
+    developer = FakeDeveloper()
+    tools.developer = developer
+    kwargs = {"correlation_id": "gateway-nonterminal-cache", "call_index": 1}
+
+    first = tools.execute("list_workspace_files", {"path": "."}, **kwargs)
+    second = tools.execute("list_workspace_files", {"path": "."}, **kwargs)
+
+    assert first == first_result
+    assert second == second_result
+    assert developer.calls == 2
+
+
+def test_live_engine_status_is_refreshed_for_repeated_call_identity(tmp_path):
+    _db, tools = make_tools(tmp_path)
+
+    class FakeEngineManager:
+        def __init__(self):
+            self.calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return {"snapshot_number": self.calls}
+
     manager = FakeEngineManager()
     tools.engine_manager = manager
-    kwargs = {"correlation_id": "gateway-nonterminal-cache", "call_index": 1}
+    kwargs = {"correlation_id": "gateway-live-status", "call_index": 1}
 
     first = tools.execute("desktop_agent_status", {}, **kwargs)
     second = tools.execute("desktop_agent_status", {}, **kwargs)
 
-    assert first == {"engines": first_result}
-    assert second == {"engines": second_result}
+    assert first == {"engines": {"snapshot_number": 1}}
+    assert second == {"engines": {"snapshot_number": 2}}
     assert manager.calls == 2
 
+
+def test_failed_result_does_not_evict_completed_cache_entries(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    retained = "oldest-completed-call"
+    tools._completed_calls = {retained: {"success": True}}
+    tools._completed_calls.update({
+        f"completed-{index}": {"success": True}
+        for index in range(255)
+    })
+    tools.developer = type(
+        "FakeDeveloper", (),
+        {"list_files": lambda self, path, max_entries: {"success": False}},
+    )()
+
+    result = tools.execute(
+        "list_workspace_files", {"path": "."},
+        correlation_id="gateway-no-eviction-on-failure", call_index=1,
+    )
+
+    assert result == {"success": False}
+    assert retained in tools._completed_calls
+    assert len(tools._completed_calls) == 256
 
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     db, tools = make_tools(tmp_path)
