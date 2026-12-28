@@ -129,7 +129,7 @@ Windows UI / Web UI / Android Companion / Voice UI
 | Phase | Scope | Acceptance gate |
 |---|---|---|
 | 0. Baseline | This ADR, dependency map, current contracts and duplicate-foundation inventory. | Architecture decision reviewed; no runtime behavior changed. |
-| 1. Composition root | Initial extraction implemented in Draft PR #24: `app/bootstrap/runtime.py` exposes a two-stage foundation/completion factory; MainWindow builds the foundation, initializes local voice services, then completes the agent graph. | Focused tests authored but not run; startup/shutdown behavior and Windows smoke test still require verification. |
+| 1. Composition root | Initial extraction implemented in Draft PR #24: `app/bootstrap/runtime.py` exposes a two-stage foundation/completion factory; MainWindow builds the foundation, initializes local voice services, then completes the agent graph. | Focused wiring, startup-order and partial-start rollback tests authored but not run; startup/shutdown behavior and Windows smoke test still require verification. |
 | 2. Capability modules | Split ToolRegistry registration into finance, memory, desktop, browser, Google, creative and system modules. | One executor and SecurityManager remain authoritative; registry parity tests. |
 | 3. Canonical contracts | Select one event model; define typed command/result, worker manifest, health and error contracts. | Contract tests; compatibility/version policy documented. |
 | 4. Repository ports | Introduce repositories for conversations, tasks, finance, memory and audit while retaining SQLite. | Migration and transaction tests; no data loss; legacy DB compatibility. |
