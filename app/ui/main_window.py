@@ -441,6 +441,7 @@ class MainWindow(QMainWindow):
         self.video_agent_worker: VideoAgentWorker | None = None
         self.video_agent_busy = False
         self.video_agent_project_id = ""
+        self.video_agent_runtime: dict = {}
         self.video_agent_state: dict = {"status": "idle", "message": "Проверь готовность локального видеоконтура."}
         self.video_agent_poll_timer = QTimer(self)
         self.video_agent_poll_timer.setInterval(1500)
@@ -915,6 +916,7 @@ class MainWindow(QMainWindow):
             **self.video_agent_state,
             "busy": self.video_agent_busy,
             "project_id": self.video_agent_project_id,
+            "runtime": self.video_agent_runtime or self.video_agent_state.get("runtime", {}),
         }
         self.web_bridge.videoAgentStateChanged.emit(json.dumps(payload, ensure_ascii=False, default=str))
 
@@ -937,7 +939,7 @@ class MainWindow(QMainWindow):
 
     def create_video_project_from_ui(
         self, title: str, narration: str, aspect_ratio: str, duration: str,
-        resolution: str, fps: str, quality: str,
+        resolution: str, fps: str, quality: str, style: str,
     ) -> None:
         try:
             payload = {
@@ -948,6 +950,7 @@ class MainWindow(QMainWindow):
                 "resolution": str(resolution or "1080p"),
                 "fps": int(fps),
                 "quality": str(quality or "high"),
+                "style": str(style or "modern editorial").strip()[:120],
             }
             if not payload["title"]:
                 raise ValueError("Укажи название видеопроекта.")
@@ -961,6 +964,17 @@ class MainWindow(QMainWindow):
     def render_video_project_from_ui(self, quality: str) -> None:
         if not self.video_agent_project_id:
             self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
+            return
+        try:
+            project = self.video_agent_engine.inspect_project(self.video_agent_project_id)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось прочитать проект", str(exc))
+            return
+        if not self.video_agent_runtime.get("ready_for_silent_video"):
+            self.web_bridge.toastRequested.emit("Видеоконтур не готов", "Сначала проверь runtime и устрани блокирующие компоненты.")
+            return
+        if project.get("narration_lines", 0) and not self.video_agent_runtime.get("ready_for_narrated_video"):
+            self.web_bridge.toastRequested.emit("Озвучка не готова", "Для проекта с диктором нужны доступные Piper и Whisper. Удали текст озвучки или настрой голосовой runtime.")
             return
         self.video_agent_poll_timer.start()
         self._start_video_agent_worker("render", {
@@ -977,6 +991,7 @@ class MainWindow(QMainWindow):
         if result.get("project_id"):
             self.video_agent_project_id = str(result["project_id"])
         if result.get("checks") is not None:
+            self.video_agent_runtime = result
             self.video_agent_state = {
                 "status": "ready" if result.get("ready_for_silent_video") else "blocked",
                 "message": result.get("message") or "Проверка локального видеоконтура завершена.",
