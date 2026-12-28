@@ -170,3 +170,103 @@ def create_gmail_draft(credentials: Any, to: str, subject: str, body: str, *,
     result = response.json()
     return {"draft_id": str(result.get("id", "")),
             "message_id": str((result.get("message") or {}).get("id", "")), "status": "draft"}
+
+
+class GoogleWorkspaceAuth:
+    """Separate OAuth grant for Gmail and Calendar; never reuses a Sheets-only token."""
+
+    def __init__(self, data_dir):
+        from pathlib import Path
+        self.data_dir = Path(data_dir)
+        self.config_file = self.data_dir / "google_sheets_config.json"
+        self.token_file = self.data_dir / "google_workspace_token.json"
+
+    def _client_file(self):
+        import json
+        import os
+        from pathlib import Path
+
+        configured = os.environ.get("OLEG_GOOGLE_OAUTH_CLIENT_FILE", "").strip()
+        if not configured and self.config_file.is_file():
+            try:
+                configured = str(json.loads(self.config_file.read_text(encoding="utf-8")).get("client_file", ""))
+            except (OSError, ValueError, TypeError):
+                configured = ""
+        path = Path(configured).expanduser() if configured else None
+        if path is None or not path.is_file():
+            raise GoogleWorkspaceError(
+                "Не найден OAuth Client JSON. Сначала подключите Google Sheets в разделе «Финансы» "
+                "или задайте OLEG_GOOGLE_OAUTH_CLIENT_FILE."
+            )
+        return path
+
+    def status(self) -> dict[str, Any]:
+        import json
+        if not self.token_file.is_file():
+            return {"connected": False, "reason": "OAuth ещё не выполнен."}
+        try:
+            token_data = json.loads(self.token_file.read_text(encoding="utf-8"))
+            granted = set(token_data.get("scopes") or [])
+            missing = sorted(set(GOOGLE_WORKSPACE_SCOPES) - granted)
+            if missing:
+                return {"connected": False, "reason": "Токену не хватает разрешений Gmail/Calendar.",
+                        "reconnect_required": True}
+            from google.oauth2.credentials import Credentials
+            credentials = Credentials.from_authorized_user_file(str(self.token_file), list(GOOGLE_WORKSPACE_SCOPES))
+            return {"connected": bool(credentials.valid), "expired": bool(credentials.expired),
+                    "reconnect_required": False}
+        except Exception:
+            return {"connected": False, "reason": "Не удалось прочитать OAuth-токен.",
+                    "reconnect_required": True}
+
+    def connect(self) -> dict[str, Any]:
+        import os
+        from google_auth_oauthlib.flow import InstalledAppFlow
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        client_file = self._client_file()
+        flow = InstalledAppFlow.from_client_secrets_file(str(client_file), list(GOOGLE_WORKSPACE_SCOPES))
+        credentials = flow.run_local_server(port=0, open_browser=True)
+        required = set(GOOGLE_WORKSPACE_SCOPES)
+        granted = set(getattr(credentials, "granted_scopes", None) or getattr(credentials, "scopes", None) or [])
+        if granted and not required.issubset(granted):
+            raise GoogleWorkspaceError("Google выдал неполный набор разрешений. Повторите подключение и подтвердите все запрошенные scopes.")
+        temporary = self.token_file.with_suffix(".tmp")
+        temporary.write_text(credentials.to_json(), encoding="utf-8")
+        if os.name != "nt":
+            try:
+                temporary.chmod(0o600)
+            except OSError:
+                pass
+        os.replace(temporary, self.token_file)
+        return {"connected": True, "token_file": str(self.token_file), "scopes": sorted(required)}
+
+    def credentials(self):
+        import json
+        if not self.token_file.is_file():
+            raise GoogleWorkspaceError("Google Workspace не подключён. Выполните google_workspace_connect.")
+        try:
+            token_data = json.loads(self.token_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise GoogleWorkspaceError("OAuth-токен Google Workspace повреждён; переподключите аккаунт.") from exc
+        granted = set(token_data.get("scopes") or [])
+        if not set(GOOGLE_WORKSPACE_SCOPES).issubset(granted):
+            raise GoogleWorkspaceError(
+                "Текущий OAuth-токен не содержит разрешения Gmail/Calendar. Выполните google_workspace_connect."
+            )
+        try:
+            from google.auth.transport.requests import Request
+            from google.oauth2.credentials import Credentials
+            credentials = Credentials.from_authorized_user_file(
+                str(self.token_file), list(GOOGLE_WORKSPACE_SCOPES))
+            if credentials.expired and credentials.refresh_token:
+                credentials.refresh(Request())
+                temporary = self.token_file.with_suffix(".tmp")
+                temporary.write_text(credentials.to_json(), encoding="utf-8")
+                temporary.replace(self.token_file)
+            if not credentials.valid:
+                raise GoogleWorkspaceError("OAuth-токен Google Workspace недействителен; переподключите аккаунт.")
+            return credentials
+        except GoogleWorkspaceError:
+            raise
+        except Exception as exc:
+            raise GoogleWorkspaceError(f"Не удалось обновить OAuth-токен Google Workspace: {exc}") from exc
