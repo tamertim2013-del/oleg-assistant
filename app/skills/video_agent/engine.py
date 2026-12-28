@@ -823,6 +823,62 @@ export default k => {
         if not video_stream or not math.isfinite(actual_duration) or actual_duration <= 0:
             checkpoint.mark("output_probe", "failed", error="ffprobe did not report a video stream and finite positive duration.")
             raise VideoEngineError("ffprobe не подтвердил видеопоток или конечную положительную длительность MP4.")
+
+        codec_name = video_stream.get("codec_name")
+        try:
+            width = int(video_stream.get("width"))
+            height = int(video_stream.get("height"))
+        except (TypeError, ValueError, OverflowError):
+            width = height = 0
+        frame_rate = video_stream.get("avg_frame_rate")
+        try:
+            numerator, denominator = str(frame_rate).split("/", 1)
+            rate_value = float(numerator) / float(denominator)
+        except (AttributeError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+            rate_value = 0.0
+        try:
+            reported_size = int(fmt.get("size"))
+            actual_size = video_path.stat().st_size
+        except (OSError, TypeError, ValueError, OverflowError):
+            reported_size = actual_size = 0
+        if (
+            not isinstance(codec_name, str) or not codec_name.strip()
+            or width <= 0 or height <= 0
+            or not math.isfinite(rate_value) or rate_value <= 0
+            or reported_size <= 0 or actual_size <= 0 or reported_size != actual_size
+        ):
+            checkpoint.mark(
+                "output_probe", "failed",
+                error="ffprobe returned invalid codec, dimensions, frame rate, or file size.",
+            )
+            raise VideoEngineError("Метаданные MP4 содержат некорректный кодек, размер кадра, FPS или размер файла.")
+
+        audio_requested = has_narration or bool(score.get("cues"))
+        if audio_requested and not audio_stream:
+            checkpoint.mark("output_probe", "failed", error="The project requested audio but ffprobe found no audio stream.")
+            raise VideoEngineError("Проект запрашивал звук, но в итоговом MP4 отсутствует аудиодорожка.")
+
+        if has_narration and generate_voice:
+            voice_path = project / "audio" / "voice.wav"
+            words_path = project / "audio" / "words.json"
+            srt_path = project / f"{project.name}.srt"
+            if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path, srt_path)):
+                checkpoint.mark("output_probe", "failed", error="Narrated render is missing voice WAV, word metadata, or SRT.")
+                raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или SRT-субтитры.")
+            try:
+                words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
+                words_duration = float(words_metadata.get("duration") or 0)
+                words_list = words_metadata.get("words")
+            except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError, OverflowError):
+                words_duration, words_list = 0.0, None
+            if (
+                not isinstance(words_metadata, dict)
+                or not isinstance(words_list, list) or not words_list
+                or not math.isfinite(words_duration) or words_duration <= 0
+            ):
+                checkpoint.mark("output_probe", "failed", error="Narration word-alignment metadata is invalid or empty.")
+                raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны или пусты.")
+
         try:
             fps = int(score.get("fps", 30))
         except (TypeError, ValueError, OverflowError):
@@ -833,8 +889,9 @@ export default k => {
             checkpoint.mark("output_probe", "failed", error=f"Output duration {actual_duration:.3f}s does not match project timeline {expected_duration:.3f}s.")
             raise VideoEngineError("Длительность итогового MP4 не совпадает с таймлайном проекта.")
         checkpoint.mark("output_probe", "completed", duration_seconds=actual_duration,
-                        file_size_bytes=int(fmt.get("size") or video_path.stat().st_size),
-                        video_codec=video_stream.get("codec_name"), audio=bool(audio_stream))
+                        file_size_bytes=actual_size,
+                        video_codec=codec_name, resolution=f"{width}x{height}",
+                        fps=frame_rate, audio=bool(audio_stream))
         return {
             "success": True,
             "project_id": project.name,
@@ -845,10 +902,10 @@ export default k => {
             "srt_path": str(project / f"{project.name}.srt") if (project / f"{project.name}.srt").is_file() else None,
             "poster_path": str(poster) if poster.is_file() else None,
             "duration_seconds": float(fmt.get("duration") or 0),
-            "file_size_bytes": int(fmt.get("size") or video_path.stat().st_size),
-            "resolution": f"{video_stream.get('width', 0)}x{video_stream.get('height', 0)}" if video_stream else None,
-            "fps": video_stream.get("avg_frame_rate"),
-            "video_codec": video_stream.get("codec_name"),
+            "file_size_bytes": actual_size,
+            "resolution": f"{width}x{height}",
+            "fps": frame_rate,
+            "video_codec": codec_name,
             "output_profile": score.get("oleg_output"),
             "quality_preset": quality_preset,
             "quality_preset_applied": self._encoder_patch_is_applied(),
