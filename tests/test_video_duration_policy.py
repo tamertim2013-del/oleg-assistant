@@ -1,0 +1,32 @@
+import pytest
+
+from app.agents.video.duration_policy import (
+    MAX_VIDEO_DURATION_SECONDS,
+    MIN_VIDEO_DURATION_SECONDS,
+    build_render_segments,
+    validate_video_duration,
+)
+
+
+def test_supported_video_duration_starts_at_five_seconds_and_reaches_one_hour():
+    assert validate_video_duration(MIN_VIDEO_DURATION_SECONDS) == 5
+    assert validate_video_duration(MAX_VIDEO_DURATION_SECONDS) == 3600
+
+
+@pytest.mark.parametrize("duration", [0, 4.99, 3600.01, 7200])
+def test_video_duration_outside_supported_range_is_rejected(duration):
+    with pytest.raises(ValueError, match="between 5 and 3600"):
+        validate_video_duration(duration)
+
+
+def test_long_video_is_split_into_five_minute_render_chunks():
+    segments = build_render_segments(901)
+    assert [segment.duration_seconds for segment in segments] == [300, 300, 300, 1]
+    assert segments[0].start_seconds == 0
+    assert segments[-1].end_seconds == 901
+    assert sum(segment.duration_seconds for segment in segments) == 901
+
+
+def test_render_segment_size_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        build_render_segments(30, segment_seconds=0)
