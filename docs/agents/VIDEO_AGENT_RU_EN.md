@@ -179,3 +179,24 @@ Initial presets:
 - lightweight: 16:9, 720p, 25 FPS.
 
 Only batch planning is implemented: it creates independent project configurations without mutating the source project. It does not render media, generate additional images or reflow scene composition for portrait/square frames yet. Layout-aware reflow, per-job rendering, queue/recovery, FFmpeg muxing and final file validation remain future work. The planner does not mean MP4 outputs are already being produced.
+
+
+## Компилятор визуального стиля и адаптивная композиция (исходники добавлены)
+
+Добавлен модуль app/agents/video/visual_rendering.py: реестр шести визуальных направлений преобразует выбранный visual_style_id в параметры графического рендеринга — фон/текстуру, палитру, типографику, панели подписей, выравнивание и характер графических акцентов. Неизвестный стиль отклоняется до генерации исходника.
+
+render_remotion_source() теперь внедряет эти параметры в Remotion TSX. Для холста 16:9, 9:16 и 1:1 рассчитываются безопасные поля, размеры заголовков и субтитров, ориентация и правила размещения. Вертикальная версия использует центрированную вертикальную композицию; горизонтальная сохраняет более широкий текстовый блок; квадратная получает собственные размеры и безопасные поля. Для Motion Design и Isometric добавлены отдельные процедурные графические слои.
+
+**Граница реализации:** это первый слой style-aware motion-graphics шаблонов. Он меняет типографику, фон, графические элементы и композицию, но не превращает сам по себе текстовую сцену в фотореалистичную съёмку или полноценную 3D-сцену. Для этого нужны реальные визуальные ассеты, генератор изображений/видео, композитинг и отдельные анимированные сценовые компоненты. Проверка сгенерированного TSX реальным Remotion build и визуальная проверка MP4 ещё не выполнены.
+
+Добавлены тесты на различия шести стилевых конфигураций, вычисление безопасных полей для разных ориентаций, наличие адаптивных параметров в TSX и отказ от неизвестного style ID. Тесты написаны, но не запускались.
+
+## Visual style compiler and adaptive composition (source added)
+
+Added app/agents/video/visual_rendering.py. A six-style registry converts the selected visual_style_id into rendering tokens for background/texture, palette, typography, caption panels, alignment and graphic accents. Unknown styles are rejected before source generation.
+
+render_remotion_source() now injects those tokens into the Remotion TSX. For 16:9, 9:16 and 1:1 canvases it calculates safe margins, title/caption sizes, orientation and placement rules. Portrait output uses a centered vertical composition; landscape keeps a wider text block; square output gets its own sizing and safe areas. Motion Design and Isometric receive additional procedural graphic layers.
+
+**Implementation boundary:** this is the first style-aware motion-graphics template layer. It changes typography, backgrounds, graphic elements and composition, but does not by itself turn a text scene into photorealistic footage or a fully modeled 3D scene. Those require real visual assets, image/video generation, compositing and dedicated animated scene components. A real Remotion build and visual MP4 inspection have not yet been run.
+
+Tests were added for six distinct style configurations, orientation-aware safe areas, adaptive TSX output and rejection of unknown style IDs. Tests are authored, not executed.
