@@ -66,3 +66,18 @@ def test_voiceover_rejects_unsupported_audio_extension(tmp_path: Path):
 
     with pytest.raises(ValueError, match="unsupported voiceover format"):
         generate_voiceover_assets(project(), BadFormat(), tmp_path / "project")
+
+
+def test_generated_voiceover_is_copied_into_remotion_public_assets(tmp_path: Path):
+    from app.agents.video.production import write_video_project
+
+    project_value = project()
+    assets = generate_voiceover_assets(project_value, FakeVoice(), tmp_path / "voice")
+    audio_by_scene = {1: assets["scene_001"], 2: assets["scene_002"]}
+    files = write_video_project(project_value, tmp_path / "render-project", audio_by_scene)
+    source = files["source"].read_text(encoding="utf-8")
+    assert "Audio" in source
+    assert 'audio/scene_001.wav' in source
+    assert files["audio_001"].is_file()
+    assert files["audio_002"].is_file()
+    assert files["audio_001"].parent.name == "audio"
