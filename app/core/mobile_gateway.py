@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import secrets
 import socket
 import ssl
@@ -301,7 +300,109 @@ class MobileGateway:
             raise MobileGatewayError(f"Не удалось загрузить TLS-сертификат: {exc}") from exc
         return context
 
-    def pairing_payload(self, base_url: str, certificate_path: str | Path) -> dict[str, str]:
+
+    @staticmethod
+    def generate_tls_identity(data_dir: str | Path, hostnames: list[str] | None = None) -> tuple[Path, Path]:
+        """Create a long-lived local self-signed identity; clients pin its certificate hash."""
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import ec
+            from cryptography.x509.oid import NameOID
+        except ImportError as exc:
+            raise MobileGatewayError("Для создания локального TLS-сертификата установи cryptography.") from exc
+
+        directory = Path(data_dir) / "mobile_gateway"
+        directory.mkdir(parents=True, exist_ok=True)
+        certificate_path = directory / "server-cert.pem"
+        private_key_path = directory / "server-key.pem"
+        if certificate_path.is_file() and private_key_path.is_file():
+            return certificate_path, private_key_path
+
+        names = list(dict.fromkeys(["localhost", *(hostnames or [])]))
+        sans = []
+        for name in names:
+            try:
+                sans.append(x509.IPAddress(ipaddress.ip_address(name)))
+            except ValueError:
+                sans.append(x509.DNSName(name))
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = issuer = x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, "Oleg Mobile Gateway"),
+        ])
+        now = datetime.now(timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5))
+            .not_valid_after(now + timedelta(days=825))
+            .add_extension(x509.SubjectAlternativeName(sans), critical=False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(key, hashes.SHA256())
+        )
+        private_key_path.write_bytes(key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ))
+        certificate_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        try:
+            private_key_path.chmod(0o600)
+        except OSError:
+            pass
+        return certificate_path, private_key_path
+
+    @staticmethod
+    def detect_lan_addresses() -> list[str]:
+        addresses: set[str] = set()
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))
+            address = probe.getsockname()[0]
+            if address and not address.startswith("127."):
+                addresses.add(address)
+        except OSError:
+            pass
+        finally:
+            probe.close()
+        return sorted(addresses)
+
+    def start_server(
+        self, host: str, port: int, certificate_path: str | Path, private_key_path: str | Path,
+    ) -> None:
+        try:
+            import uvicorn
+        except ImportError as exc:
+            raise MobileGatewayError("Установи мобильные зависимости: pip install -e '.[mobile]'.") from exc
+        if not host or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise ValueError("Некорректный адрес или порт мобильного шлюза.")
+        if getattr(self, "_server_thread", None) and self._server_thread.is_alive():
+            raise MobileGatewayError("Мобильный шлюз уже запущен.")
+        self.create_tls_context(certificate_path, private_key_path)
+        config = uvicorn.Config(
+            self.create_app(), host=host, port=port,
+            ssl_certfile=str(certificate_path), ssl_keyfile=str(private_key_path),
+            log_level="warning", access_log=False, server_header=False,
+        )
+        self._server = uvicorn.Server(config)
+        self._server_thread = threading.Thread(
+            target=self._server.run, name="OlegMobileGateway", daemon=True,
+        )
+        self._server_thread.start()
+
+    def stop_server(self, timeout: float = 5.0) -> None:
+        server = getattr(self, "_server", None)
+        thread = getattr(self, "_server_thread", None)
+        if server is not None:
+            server.should_exit = True
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(0.1, min(float(timeout), 15.0)))
+        self._server = None
+        self._server_thread = None
+\n    def pairing_payload(self, base_url: str, certificate_path: str | Path) -> dict[str, str]:
         if not base_url.startswith("https://"):
             raise MobileGatewayError("Сопряжение разрешено только по HTTPS.")
         issued = self.issue_pairing_code()
