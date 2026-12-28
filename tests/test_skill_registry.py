@@ -270,7 +270,7 @@ def test_plugin_rejects_executable_entrypoint_unknown_fields_and_reserved_tools(
     skills = tmp_path / "skills"
     skills.mkdir()
     registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
-    registry.set_available_tools({"sample_plugin_run", "list_skills"})
+    registry.set_available_tools({"sample_plugin_run", "list_skills", "create_agent_plan"})
 
     with pytest.raises(SkillRegistryError, match="исполняемый код запрещён"):
         registry.install_plugin(plugin(entrypoint="app.plugins.sample.run"))
@@ -278,6 +278,8 @@ def test_plugin_rejects_executable_entrypoint_unknown_fields_and_reserved_tools(
         registry.install_plugin(plugin(post_install="python setup.py"))
     with pytest.raises(SkillRegistryError, match="системными инструментами"):
         registry.install_plugin(plugin(tools=["list_skills"]))
+    with pytest.raises(SkillRegistryError, match="системными инструментами"):
+        registry.install_plugin(plugin(tools=["create_agent_plan"]))
 
 
 def test_plugin_enablement_survives_registry_restart(tmp_path):
