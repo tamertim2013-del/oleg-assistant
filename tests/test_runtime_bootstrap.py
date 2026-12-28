@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import app.bootstrap.runtime as runtime
@@ -9,16 +8,12 @@ import app.bootstrap.runtime as runtime
 def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     data_dir = tmp_path / "data"
     install_dir = tmp_path / "install"
-    calls = []
-
     class FakeDatabase:
         def __init__(self, path):
             self.path = path
             self.settings = {"ollama_model": "qwen2.5:3b"}
-            calls.append(("database", path))
 
         def save_event(self, event):
-            calls.append(("save_event", event))
 
         def ensure_conversation(self):
             return "conversation-123"
@@ -28,7 +23,6 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
 
         def set_setting(self, key, value):
             self.settings[key] = value
-            calls.append(("setting", key, value))
 
     class FakeEventBus:
         def __init__(self):
