@@ -228,3 +228,49 @@ def test_reappearing_projected_source_clears_stale_state(tmp_path):
     assert restored_id == projected["id"]
     restored = next(node for node in db.list_knowledge_nodes() if node["id"] == projected["id"])
     assert restored["metadata"] == {"updated_at": "2026-12-27T20:00:00+00:00"}
+
+
+
+def test_document_mentions_exclude_financial_archived_and_stale_nodes(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    public_id = db.upsert_knowledge_node("project", "Public Atlas project")
+    finance_id = db.upsert_knowledge_node(
+        "project", "Private finance balance 987654",
+        source_type="finance", source_id="private-finance",
+    )
+    archived_id = db.create_memory(
+        "Archived strategic plan", "Confidential archived project details", category="projects"
+    )
+    db.archive_memory(archived_id)
+    db.create_note("Deleted temporary record", "This source will be removed")
+    stale_note_id = db.list_notes()[0]["id"]
+    db.save_rag_document(
+        doc_id="privacy-doc", path="/library/privacy.md", title="Privacy document",
+        sha256="privacy-hash", indexed_at="2026-12-28T10:00:00+00:00",
+        chunks=[{
+            "chunk_id": "privacy-chunk", "ordinal": 0,
+            "text": (
+                "Public Atlas project references Private finance balance 987654, "
+                "Archived strategic plan, and Deleted temporary record."
+            ),
+            "vector": b"", "model": "test", "dim": 0,
+        }],
+    )
+    graph = KnowledgeGraphManager(db)
+    graph.sync_sources()
+    stale_node = next(
+        node for node in db.list_knowledge_nodes()
+        if node["source_type"] == "note" and node["source_id"] == stale_note_id
+    )
+    db.delete_note(stale_note_id)
+    graph.sync_sources()
+
+    created = graph.propose_document_mentions()
+    suggestions = db.list_knowledge_edge_suggestions()
+
+    assert created == 1
+    assert len(suggestions) == 1
+    assert suggestions[0]["target_id"] == public_id
+    assert suggestions[0]["target_id"] != finance_id
+    assert suggestions[0]["target_id"] != stale_node["id"]
+    assert suggestions[0]["target_title"] == "Public Atlas project"
