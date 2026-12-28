@@ -1241,6 +1241,7 @@ class Database:
 
     def find_approval_by_hash(
         self, arguments_hash: str, statuses: tuple[str, ...], tool_name: str | None = None,
+        correlation_id: str | None = None,
     ) -> dict[str, Any] | None:
         if not statuses:
             return None
@@ -1250,6 +1251,9 @@ class Database:
         if tool_name is not None:
             query += " AND tool_name=?"
             params += (tool_name,)
+        if correlation_id is not None:
+            query += " AND correlation_id=?"
+            params += (correlation_id,)
         query += " ORDER BY created_at DESC LIMIT 1"
         with self.connection() as conn:
             row = conn.execute(query, params).fetchone()
