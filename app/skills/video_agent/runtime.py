@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,7 @@ class VideoAgentEngine:
                 "video.runtime_preflight", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
                 "video.styles.list", "video.styles.get", "video.styles.install", "video.styles.remove",
+                "video.output.configure",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
@@ -84,6 +86,11 @@ class VideoAgentEngine:
         selected_style = None
         if style_id is not None:
             pack = self.style_registry.get_pack(str(style_id), style_version)
+            requested_ratio = kwargs.get("aspect_ratio", "9:16")
+            if requested_ratio not in pack.supported_aspect_ratios:
+                raise VideoEngineError(
+                    f"Стиль {pack.style_id} не поддерживает формат {requested_ratio}."
+                )
             kwargs["style"] = (
                 f"{pack.style.rendering_direction}; {pack.style.prompt_suffix}"
             )
@@ -107,7 +114,42 @@ class VideoAgentEngine:
                 f"- Prompt direction: {selected_style['prompt_suffix']}\n"
             )
             project_doc.write_text(content, encoding="utf-8")
+            score_path = project_path / "score.json"
+            score = json.loads(score_path.read_text(encoding="utf-8"))
+            score["oleg_style"] = {
+                "style_id": selected_style["style_id"],
+                "version": selected_style["version"],
+            }
+            temporary = score_path.with_name("score.json.tmp")
+            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(score_path)
         return result
+
+    def configure_output_settings(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
+        project = self.renderer._project_path(project_id)
+        score_path = project / "score.json"
+        if not score_path.is_file() or score_path.is_symlink():
+            raise VideoEngineError("score.json проекта недоступен.")
+        score = json.loads(score_path.read_text(encoding="utf-8"))
+        selected = score.get("oleg_style")
+        if isinstance(selected, dict):
+            pack = self.style_registry.get_pack(selected.get("style_id", ""), selected.get("version"))
+            requested_ratio = kwargs.get("aspect_ratio", "9:16")
+            requested_resolution = kwargs.get("resolution", "1080p")
+            requested_fps = kwargs.get("fps", 30)
+            if requested_ratio not in pack.supported_aspect_ratios:
+                raise VideoEngineError(
+                    f"Выбранный стиль {pack.style_id} не поддерживает формат {requested_ratio}."
+                )
+            if requested_resolution not in pack.supported_resolutions:
+                raise VideoEngineError(
+                    f"Выбранный стиль {pack.style_id} не поддерживает разрешение {requested_resolution}."
+                )
+            if requested_fps not in pack.supported_fps:
+                raise VideoEngineError(
+                    f"Выбранный стиль {pack.style_id} не поддерживает {requested_fps} FPS."
+                )
+        return self.renderer.configure_output_settings(project_id, **kwargs)
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
