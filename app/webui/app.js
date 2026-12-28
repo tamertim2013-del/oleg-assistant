@@ -1414,6 +1414,33 @@
     $('speechStopBtn').addEventListener('click', () => state.bridge?.stopSpeech());
     $('inspectorRefresh').addEventListener('click', () => state.bridge?.refreshState());
     $('settingsBtn').addEventListener('click', () => setPage('security'));
+    $('mobileGatewayStart')?.addEventListener('click', () => {
+      const raw = state.bridge?.startMobileGateway();
+      if (!raw) return;
+      let payload = {};
+      try { payload = JSON.parse(raw); } catch (_) {}
+      if (payload.error) {
+        $('mobileGatewayStatus').textContent = payload.error;
+        return;
+      }
+      $('mobileGatewayStatus').textContent = 'Шлюз запущен · ' + (payload.lan_addresses || payload.base_url);
+      $('mobileGatewayPairing').hidden = false;
+      $('mobileGatewayPairing').textContent =
+        'Адрес: ' + payload.base_url + '\\n' +
+        'SHA-256 сертификата: ' + payload.certificate_sha256 + '\\n' +
+        'Одноразовый код: ' + payload.pairing_code + '\\n' +
+        'Истекает: ' + payload.expires_at + '\\n\\n' +
+        (payload.security_note || '');
+      $('mobileGatewayStart').disabled = true;
+      $('mobileGatewayStop').disabled = false;
+    });
+    $('mobileGatewayStop')?.addEventListener('click', () => {
+      state.bridge?.stopMobileGateway();
+      $('mobileGatewayStatus').textContent = 'Шлюз остановлен.';
+      $('mobileGatewayPairing').hidden = true;
+      $('mobileGatewayStart').disabled = false;
+      $('mobileGatewayStop').disabled = true;
+    });
     $('quickToolsBtn').addEventListener('click', () => showToast('Быстрые действия', 'Напиши Олегу, какое действие нужно выполнить.'));
     document.addEventListener('keydown', event => {
       if (event.ctrlKey && event.key.toLowerCase() === 'n') { event.preventDefault(); state.bridge?.newChat(); }
