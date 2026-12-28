@@ -215,7 +215,7 @@ def test_figma_tools_have_explicit_security_policies(tmp_path):
     assert expected <= names
     assert names <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["figma_get_document_summary"]["risk"] == "safe"
-    assert SecurityManager.TOOL_POLICIES["figma_create_frame"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["figma_create_frame"]["risk"] == "dangerous"
 
 
 def test_file_tools_are_registered_with_security_policies(tmp_path):
@@ -536,3 +536,29 @@ def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path)
     )
     assert result["status"] == "approval_required"
     assert result["success"] is False
+
+
+
+def test_figma_canvas_dimensions_are_bounded_and_finite():
+    from app.core.tool_registry import ToolRegistry, ToolExecutionError
+
+    assert ToolRegistry._validate_canvas_size(1920, 1080) == (1920.0, 1080.0)
+    for width, height in [(0, 100), (10001, 100), (float("inf"), 100), (True, 100)]:
+        with pytest.raises(ToolExecutionError):
+            ToolRegistry._validate_canvas_size(width, height)
+
+
+def test_figma_font_size_is_bounded_and_finite():
+    from app.core.tool_registry import ToolRegistry, ToolExecutionError
+
+    assert ToolRegistry._validate_font_size(24) == 24.0
+    for value in [0, 513, float("nan"), True]:
+        with pytest.raises(ToolExecutionError):
+            ToolRegistry._validate_font_size(value)
+
+
+def test_figma_document_mutations_require_one_time_approval_policy():
+    from app.core.security import SecurityManager
+
+    for name in ("figma_create_frame", "figma_create_text", "figma_create_rectangle"):
+        assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
