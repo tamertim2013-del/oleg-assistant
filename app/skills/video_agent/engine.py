@@ -476,6 +476,10 @@ export default k => {
             segment_id = f"{quality}-{segment.index:04d}"
             video_path = output_dir / f"{segment_id}.mp4"
             metadata_path = output_dir / f"{segment_id}.json"
+            # Never turn an unsafe cache path into a cache miss: the renderer
+            # must not be allowed to write through a pre-existing symlink.
+            if video_path.is_symlink() or metadata_path.is_symlink():
+                raise VideoEngineError(f"Путь артефакта сегмента {segment.index} является символической ссылкой.")
             fingerprint = build_segment_fingerprint(
                 project_digest=source_digest, renderer_revision=renderer_revision,
                 segment_index=segment.index, start_seconds=segment.start_seconds,
