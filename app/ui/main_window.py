@@ -1444,6 +1444,7 @@ class MainWindow(QMainWindow):
 
     def export_ui_state(self) -> str:
         graph_state = self.knowledge_graph.snapshot()
+        extension_state = self.tool_registry.skill_registry.list_extensions()
         state = {
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
@@ -1468,7 +1469,8 @@ class MainWindow(QMainWindow):
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
             "custom_extensions": self._get_catalog("custom_extensions"),
-            "extensions": self.tool_registry.skill_registry.list_extensions()["extensions"],
+            "extensions": extension_state["extensions"],
+            "extension_discovery_errors": extension_state["discovery_errors"],
             "available_plugin_tools": [
                 item["function"]["name"] for item in self.tool_registry.definitions()
                 if item["function"]["name"] not in {"list_skills", "set_skill_enabled"}
