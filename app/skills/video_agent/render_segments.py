@@ -27,7 +27,13 @@ def project_source_digest(project_dir: str | Path) -> str:
         relative = path.relative_to(root)
         if any(part in _GENERATED_DIRS for part in relative.parts):
             continue
-        if relative.as_posix() in _GENERATED_FILES or path.name.endswith(".tmp"):
+        if (
+            relative.as_posix() in _GENERATED_FILES
+            or path.name.endswith(".tmp")
+            or path.name in {"fx.wav", "mix.m4a"}
+            or path.name == f"{root.name}.mp4"
+            or path.name == f"{root.name}.srt"
+        ):
             continue
         if path.is_symlink():
             raise SegmentArtifactError(f"Project input contains a symbolic link: {relative}")
