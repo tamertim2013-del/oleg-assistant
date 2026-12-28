@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, Sequence
 
+from app.agents.video.duration_policy import validate_video_duration
 from app.agents.video.models import SceneSpec, StoryboardVariant
 
 
@@ -20,8 +21,7 @@ class TopicAnalysis:
         required = ("theme", "objective", "audience", "key_message", "tone", "visual_style")
         if any(not getattr(self, field).strip() for field in required):
             raise ValueError("topic analysis is missing a required field")
-        if not 10 <= self.suggested_duration_seconds <= 3600:
-            raise ValueError("suggested duration must be between 10 and 3600 seconds")
+        validate_video_duration(self.suggested_duration_seconds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +39,7 @@ class ScenarioOption:
             raise ValueError("scenario metadata must not be empty")
         if not self.scenes:
             raise ValueError("scenario must include a complete scene-by-scene storyboard")
+        validate_video_duration(self.duration_seconds)
 
     @property
     def duration_seconds(self) -> float:
