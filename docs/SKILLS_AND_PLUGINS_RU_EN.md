@@ -27,6 +27,7 @@ Skills описывают встроенные возможности Олега
 - В chain arguments запрещены поля с именами, похожими на password/secret/token/API key/cookie; секреты должны оставаться в локальном защищённом хранилище.
 - Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
 - Manifest — только данные. `entrypoint` не импортируется и не исполняется; установка не загружает Python/JS-код и не выполняет post-install scripts.
+- JSON manifests загружаются с отклонением повторяющихся ключей, в том числе во вложенных объектах; неоднозначные конфигурации не принимаются.
 - Удаление и обновление отказываются затрагивать каталоги с дополнительными файлами, которые менеджер не создавал.
 
 ### Границы безопасности
@@ -75,6 +76,7 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - User Skills and Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
 - A disabled extension blocks all its mapped tool calls before Security Manager authorization.
 - Manifests are data only. `entrypoint` is never imported or executed; installation does not load Python/JS code or run post-install scripts.
+- JSON manifests are parsed with duplicate-key rejection, including nested objects; ambiguous configurations are not accepted.
 - Update/uninstall refuse to touch extension directories containing unmanaged extra files.
 
 ### Security boundaries
