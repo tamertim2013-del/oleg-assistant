@@ -23,7 +23,7 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 
 - Resolution presets in the current settings model: 480p, 720p, 1080p, 1440p, 2160p (4K), plus custom dimensions within validated bounds.
 - Frame-rate presets: 24, 25, 30, 50 and 60 FPS; allow other values only when the renderer supports them.
-- Quality presets (Draft / Standard / High / Maximum) are currently validated and persisted as project/export metadata. Mapping them to codec-specific settings, bitrate or rate-control, scaling and render passes remains future work; do not imply that a selected preset changes render quality yet.
+- Quality presets (Draft / Standard / High / Maximum) are validated, persisted in the project profile and passed to the renderer at render time. The pinned Windows-compatible FFmpeg patch maps them to encoder-specific rate/quality controls (Media Foundation quality, x264 CRF, NVENC CQ or MPEG-4 qscale). The effective preset is reported in the render result; actual visual/size trade-offs still require Windows render acceptance.
 - Before rendering, estimate disk space, duration and hardware suitability. Explain when a requested setting falls back; never silently claim a higher resolution/FPS than the output metadata confirms.
 - Final delivery gate: ffprobe metadata, non-empty file, poster, visual QA, and audio-stream validation where audio is requested.
 
@@ -32,7 +32,7 @@ Do not delay the first real MP4 milestone to implement later-stage features.
 - `VideoOutputSettings` validates aspect ratio, resolution, FPS, output container, quality label and custom dimensions.
 - `build_batch_export_plan` carries dimensions, FPS, container and quality into independent project variants without mutating the source project.
 - `VideoEngine.configure_output_settings` now writes the selected pixel dimensions and FPS into the primary explainer-video `score.json`; the pinned upstream renderer explicitly accepts `[width, height]` even-pixel dimensions and FPS. The primary renderer currently accepts MP4 only; WebM/MOV requests fail closed.
-- The selected quality preset is persisted as requested metadata but is not yet mapped to codec/rate-control. The renderer returns the requested profile alongside ffprobe-observed dimensions, FPS and codec. UI wiring, quality-to-encoder mapping and Windows acceptance remain open.
+- The selected quality preset is persisted and passed to the pinned renderer, which maps it to encoder-specific rate/quality controls. The renderer returns the selected preset alongside ffprobe-observed dimensions, FPS and codec. Windows acceptance and empirical calibration remain open.
 
 ## 3. Duration and timeline / Длительность и таймлайн
 
