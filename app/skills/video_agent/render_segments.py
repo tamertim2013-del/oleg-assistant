@@ -158,9 +158,9 @@ def write_segment_metadata(path: str | Path, metadata: dict[str, Any]) -> None:
     temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     payload = {"schema_version": SEGMENT_SCHEMA_VERSION, **metadata}
     try:
-        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, target)
