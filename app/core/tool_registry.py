@@ -209,7 +209,7 @@ class ToolRegistry:
                 "type": "function",
                 "function": {
                     "name": "open_url",
-                    "description": "Open a user-requested HTTP or HTTPS web address in the default browser. Do not use for javascript:, file: or other schemes.",
+                    "description": "Open a user-requested HTTP or HTTPS web address in Oleg’s isolated browser, where each request and redirect is network-validated.",
                     "parameters": {"type": "object", "properties": {
                         "url": {"type": "string", "description": "HTTP or HTTPS URL"}},
                         "required": ["url"]},
@@ -991,7 +991,7 @@ class ToolRegistry:
                                              correlation_id=correlation_id))
         elif name == "open_url":
             url = self._require_text(arguments.get("url"), "url", 2048)
-            result = self.windows.open_url(url)
+            result = self.automation.browser.open(url)
             self.event_bus.publish(AppEvent("windows.url_opened", "tool:open_url", result,
                                              correlation_id=correlation_id))
         elif name == "list_windows":
