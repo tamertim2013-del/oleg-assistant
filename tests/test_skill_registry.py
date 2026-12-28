@@ -140,6 +140,20 @@ def test_plugin_install_rejects_invalid_permission_and_empty_tools(tmp_path):
         registry.install_plugin(plugin(tools=[]))
 
 
+def test_plugin_rejects_executable_entrypoint_unknown_fields_and_reserved_tools(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
+    registry.set_available_tools({"sample_plugin_run", "list_skills"})
+
+    with pytest.raises(SkillRegistryError, match="исполняемый код запрещён"):
+        registry.install_plugin(plugin(entrypoint="app.plugins.sample.run"))
+    with pytest.raises(SkillRegistryError, match="неизвестные поля"):
+        registry.install_plugin(plugin(post_install="python setup.py"))
+    with pytest.raises(SkillRegistryError, match="системными инструментами"):
+        registry.install_plugin(plugin(tools=["list_skills"]))
+
+
 def test_plugin_enablement_survives_registry_restart(tmp_path):
     skills = tmp_path / "skills"
     skills.mkdir()
