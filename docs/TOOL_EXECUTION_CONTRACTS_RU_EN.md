@@ -181,6 +181,7 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - отсутствие явной политики остаётся default-deny;
 - ожидающее подтверждение опасное действие не вызывает адаптер;
 - одноразовое подтверждение допускает ровно один фактический вызов; повтор с той же идентичностью снова требует подтверждения, поскольку authorization выполняется до cache lookup;
+- подтверждение привязано к исходному `correlation_id`; идентичный инструмент и аргументы из другого запуска агента не могут использовать чужое подтверждение;
 - исключение dispatch не создаёт запись в completed-call cache;
 - замена `ToolRegistry.security` после создания ToolRegistry влияет на фактическую авторизацию;
 - замена `ToolRegistry.event_bus` после создания ToolRegistry влияет на публикацию события approval;
@@ -194,6 +195,7 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - a missing explicit policy remains default-deny;
 - a dangerous call awaiting approval never invokes its adapter;
 - a one-time approval permits exactly one dispatch; repeating the same call identity requires fresh approval because authorization precedes cache lookup;
+- approval is scoped to its originating `correlation_id`; an identical tool/argument request from another agent run cannot consume it;
 - a dispatch exception does not populate the completed-call cache;
 - replacing `ToolRegistry.security` after construction changes the authorization dependency used by execution;
 - replacing `ToolRegistry.event_bus` after construction changes where approval events are published;
