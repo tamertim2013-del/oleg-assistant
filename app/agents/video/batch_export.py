@@ -71,6 +71,8 @@ def build_batch_export_plan(
             width=settings.width,
             height=settings.height,
             output_resolution=settings.resolution.value,
+            output_container=settings.container.value,
+            quality_preset=settings.quality_preset.value,
         )
         jobs.append(BatchExportJob(
             profile=profile,
