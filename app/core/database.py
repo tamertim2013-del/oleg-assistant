@@ -1225,6 +1225,12 @@ class Database:
         """Atomically reuse a pending approval or create exactly one for this scope."""
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """UPDATE approval_requests SET status='expired',resolved_at=?
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=?
+                     AND status='pending' AND expires_at<=?""",
+                (created_at, arguments_hash, tool_name, correlation_id, created_at),
+            )
             row = conn.execute(
                 """SELECT * FROM approval_requests
                    WHERE arguments_hash=? AND tool_name=? AND correlation_id=? AND status='pending'
