@@ -114,6 +114,25 @@ if ($Target -eq "Repo") {
     if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";') -and $filmSource.Contains("const qualityLevels = {") -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
         Write-Host "Explainer-video encoder compatibility patch already applied."
     }
+    elseif (
+        $filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and
+        $filmSource.Contains("...codecArgs") -and
+        $filmSource.Contains("...filterArgs") -and
+        !$filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";')
+    ) {
+        # Upgrade the previously patched renderer in place; keep repeated provisioning idempotent.
+        $legacyStart = '        const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";'
+        $legacyEnd = '              : ["-c:v", "mpeg4", "-q:v", "3"];'
+        $startIndex = $filmSource.IndexOf($legacyStart)
+        $endIndex = if ($startIndex -ge 0) { $filmSource.IndexOf($legacyEnd, $startIndex) } else { -1 }
+        if ($startIndex -lt 0 -or $endIndex -lt $startIndex) {
+            throw "Existing encoder patch is recognized but its declaration cannot be safely upgraded."
+        }
+        $endIndex += $legacyEnd.Length
+        $filmSource = $filmSource.Remove($startIndex, $endIndex - $startIndex).Insert($startIndex, $codecDeclaration.TrimEnd())
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Upgraded the existing encoder patch with quality-preset controls."
+    }
     elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
         $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
         $filmSource = $filmSource.Replace($oldFilterArgs, $newFilterArgs)
