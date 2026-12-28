@@ -61,6 +61,7 @@ class MobileGateway:
                     conversation_id TEXT NOT NULL,
                     request_hash TEXT NOT NULL DEFAULT '',
                     response TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (device_id, request_id),
                     FOREIGN KEY(device_id) REFERENCES mobile_devices(id) ON DELETE CASCADE
@@ -69,6 +70,10 @@ class MobileGateway:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(mobile_request_dedup)")}
             if "request_hash" not in columns:
                 conn.execute("ALTER TABLE mobile_request_dedup ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
+            if "status" not in columns:
+                conn.execute(
+                    "ALTER TABLE mobile_request_dedup ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
+                )
 
     @staticmethod
     def _now() -> datetime:
@@ -290,7 +295,7 @@ class MobileGateway:
                         raise HTTPException(status_code=404, detail="Диалог не найден.")
                     with gateway.db.connection() as conn:
                         prior = conn.execute(
-                            "SELECT conversation_id,request_hash,response FROM mobile_request_dedup "
+                            "SELECT conversation_id,request_hash,response,status FROM mobile_request_dedup "
                             "WHERE device_id=? AND request_id=?",
                             (device["id"], payload.request_id),
                         ).fetchone()
@@ -301,11 +306,32 @@ class MobileGateway:
                         if (str(prior["conversation_id"]) != payload.conversation_id
                                 or str(prior["request_hash"]) != request_hash):
                             raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
-                        return {"conversation_id": payload.conversation_id,
-                                "response": str(prior["response"]), "replayed": True}
+                        if str(prior["status"]) == "completed":
+                            return {"conversation_id": payload.conversation_id,
+                                    "response": str(prior["response"]), "replayed": True}
+                    else:
+                        # Commit the idempotency identity and user message together.
+                        # If the process stops while the model is running, a retry
+                        # resumes this request without appending the user message twice.
+                        now = gateway.db.now()
+                        with gateway.db.connection() as conn:
+                            conn.execute(
+                                "INSERT INTO mobile_request_dedup"
+                                "(device_id,request_id,conversation_id,request_hash,response,status,created_at) "
+                                "VALUES(?,?,?,?,?,?,?)",
+                                (device["id"], payload.request_id, payload.conversation_id,
+                                 request_hash, "", "processing", now),
+                            )
+                            conn.execute(
+                                "INSERT INTO messages VALUES(?,?,?,?,?)",
+                                (str(uuid4()), payload.conversation_id, "user", text, now),
+                            )
+                            conn.execute(
+                                "UPDATE conversations SET updated_at=? WHERE id=?",
+                                (now, payload.conversation_id),
+                            )
+                        gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
 
-                    gateway.db.add_message(payload.conversation_id, "user", text)
-                    gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
                     history = gateway.db.get_messages(payload.conversation_id, limit=8)
                     system_prompt = gateway.agent_runtime.build_system_prompt(text)
                     answer = gateway.agent_runtime.run(
@@ -313,14 +339,22 @@ class MobileGateway:
                         [{"role": "system", "content": system_prompt}] + history,
                         conversation_id=payload.conversation_id,
                     )
-                    gateway.db.add_message(payload.conversation_id, "assistant", answer)
+                    # Assistant output and the completed dedup record are one
+                    # transaction: a crash cannot persist only one of them.
+                    now = gateway.db.now()
                     with gateway.db.connection() as conn:
                         conn.execute(
-                            "INSERT INTO mobile_request_dedup"
-                            "(device_id,request_id,conversation_id,request_hash,response,created_at) "
-                            "VALUES(?,?,?,?,?,?)",
-                            (device["id"], payload.request_id, payload.conversation_id,
-                             request_hash, answer, gateway._now().isoformat()),
+                            "INSERT INTO messages VALUES(?,?,?,?,?)",
+                            (str(uuid4()), payload.conversation_id, "assistant", answer, now),
+                        )
+                        conn.execute(
+                            "UPDATE conversations SET updated_at=? WHERE id=?",
+                            (now, payload.conversation_id),
+                        )
+                        conn.execute(
+                            "UPDATE mobile_request_dedup SET response=?,status='completed' "
+                            "WHERE device_id=? AND request_id=? AND status='processing'",
+                            (answer, device["id"], payload.request_id),
                         )
                     return {"conversation_id": payload.conversation_id,
                             "response": answer, "replayed": False}
