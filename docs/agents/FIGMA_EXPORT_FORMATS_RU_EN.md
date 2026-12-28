@@ -4,7 +4,7 @@
 
 После утверждения дизайна Figma Agent открывает модальное окно **«Формат результата»**. Пользователь выбирает один вариант:
 
-- **Проект Figma** — редактируемый файл/фреймы с именованными слоями, группами, текстом, изображениями, масками и поддерживаемыми эффектами.
+- **Проект Figma** — редактируемый файл/фреймы с именованными слоями, группами, текстом, изображениями, масками и всеми применёнными эффектами.
 - **JPEG** — готовое растровое изображение; слои объединены, прозрачность не сохраняется.
 - **PNG** — готовое растровое изображение с поддержкой прозрачности; слои объединены.
 - **PSD — многослойный** — документ Photoshop с раздельными именованными слоями и группами, масками, прозрачностью и всеми применёнными эффектами. Эффекты переносятся нативно, где возможно; в остальных случаях — отдельными визуально точными слоями-оверлеями с отчётом, без сведения всего документа.
@@ -17,7 +17,7 @@
 
 After design approval, the Figma Agent opens the **“Output format”** modal. The user chooses one option:
 
-- **Figma project** — editable file/frames with named layers, groups, text, images, masks and supported effects.
+- **Figma project** — editable file/frames with named layers, groups, text, images, masks and all applied effects.
 - **JPEG** — flattened raster image; transparency is not preserved.
 - **PNG** — flattened raster image with transparency support.
 - **Layered PSD** — Photoshop document with separate named layers and groups, masks, transparency and all applied effects. Effects should remain native where possible; otherwise, preserve their appearance in separate, visually faithful overlay layers with a report, without flattening the whole document.
