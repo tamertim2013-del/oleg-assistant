@@ -581,3 +581,10 @@ The delivery strategy is now organized around short vertical slices and one Core
 - **RU:** Дополнительно закрыт сценарий, когда Task Engine успевает записать `scheduled` и `next_retry_at`, но публикация события повтора завершается ошибкой до возврата из `execute_plan`. Dispatcher сохраняет `retry_wait`, если контрольная точка однозначно `failed` и нет неоднозначных `running/interrupted` шагов. Добавлен регрессионный тест.
 - **EN:** Covered the case where Task Engine commits `scheduled` and `next_retry_at`, but retry event delivery fails before `execute_plan` returns. Dispatcher preserves `retry_wait` when the step checkpoint is definitively failed and no ambiguous running/interrupted checkpoint exists. Added a regression test.
 - **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 23 Dispatcher = 92 test functions. Authored, not executed.
+
+
+### Retry recovery after transient dispatcher read failure / Восстановление повтора после временного сбоя чтения Dispatcher
+
+- **RU:** Закрыт сценарий, когда Task Engine уже сохранил `scheduled` + `next_retry_at`, но временный сбой чтения БД не позволил Dispatcher записать `retry_wait`. При следующем проходе Dispatcher восстанавливает `retry_wait` только если checkpoint содержит явный `failed` и все сохранённые шаги имеют только `completed/failed`; `running/interrupted` и ошибки чтения checkpoint остаются в fail-closed карантине. Добавлен регрессионный тест восстановления и успешного запуска после истечения срока.
+- **EN:** Covered the case where Task Engine durably stored `scheduled` + `next_retry_at`, but a transient DB read failure prevented Dispatcher from recording `retry_wait`. On a later pass, Dispatcher restores `retry_wait` only when a checkpoint explicitly records `failed` and all persisted step states are limited to `completed/failed`; `running/interrupted` or checkpoint-read errors remain fail-closed. Added a regression test for recovery and execution after the deadline.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 24 Dispatcher = 93 test functions. Authored, not executed.
