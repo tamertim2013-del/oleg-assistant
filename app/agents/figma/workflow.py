@@ -37,3 +37,22 @@ def create_product_card_from_photo(
     else:
         files["svg"] = render_product_card_svg(spec, svg_path)
     return analysis, spec, files
+
+
+def create_product_card_with_local_ollama(
+    image_path: Path,
+    model: str,
+    output_dir: Path,
+    *,
+    export_png: bool = False,
+    client: object | None = None,
+) -> tuple[ProductPhotoAnalysis, ProductCardSpec, dict[str, Path]]:
+    """Convenience photo-only workflow using a local Ollama vision model."""
+    from app.agents.figma.ollama_vision import OllamaProductPhotoAnalyzer
+
+    return create_product_card_from_photo(
+        image_path,
+        OllamaProductPhotoAnalyzer(model, client=client),
+        output_dir,
+        export_png=export_png,
+    )
