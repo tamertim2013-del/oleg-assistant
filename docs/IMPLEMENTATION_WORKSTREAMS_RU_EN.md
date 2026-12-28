@@ -100,3 +100,12 @@ Parallel development is useful, but these current PRs are not all independently 
 - **Sequencing / Порядок:** architecture review → composition root → modular tool registration → canonical contracts → repository ports → worker gateway → measured worker extraction.
 - **Safety / Безопасность:** no broad refactor, no parallel policy authorities, no direct worker access to Core database, and no PR merge without user approval.
 - **Verification / Проверка:** each phase requires focused tests and a Windows acceptance gate; static inspection is not runtime verification.
+
+
+### A0.1 — Composition Root extraction / Выделение Composition Root
+
+- **Code / Код:** Draft PR #24 adds `app/bootstrap/runtime.py` and `RuntimeServices`; `MainWindow` now delegates construction of Database, EventBus, EngineManager, domain services, ToolRegistry, dispatcher, AgentRuntime and MobileGateway to `create_runtime_services()`.
+- **Compatibility / Совместимость:** the existing service instances and UI-facing attributes are preserved on MainWindow; the dispatcher start and existing engine registration remain in the composition factory.
+- **Tests / Тесты:** `tests/test_runtime_bootstrap.py` adds focused wiring and model-setting migration tests. Authored, not executed.
+- **Gate / Контрольная точка:** review diff, run focused pytest + full suite on a working runner, then Windows startup/chat/task/voice/mobile-gateway/shutdown smoke tests. No runtime acceptance is claimed yet.
+- **Next / Далее:** inspect the new composition boundary for rollback/partial-start handling, then split ToolRegistry registration by domain behind the same SecurityManager gate.
