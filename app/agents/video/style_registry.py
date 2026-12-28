@@ -121,11 +121,15 @@ def validate_style_manifest(data: Mapping[str, Any], *, pack_root: Path | None =
             raise StylePackError("preview path must stay inside the style-pack directory")
         if pack_root is not None:
             root = pack_root.resolve()
-            candidate = (root / preview_path).resolve()
+            lexical_candidate = root / preview_path
+            current = root
+            for part in preview_path.parts:
+                current = current / part
+                if current.is_symlink():
+                    raise StylePackError("preview asset cannot be a symbolic link")
+            candidate = lexical_candidate.resolve()
             if not candidate.is_relative_to(root) or not candidate.is_file():
                 raise StylePackError("preview asset must exist inside the style-pack directory")
-            if candidate.is_symlink():
-                raise StylePackError("preview asset cannot be a symbolic link")
 
     ratios = string_list("supported_aspect_ratios", maximum=16, item_limit=16) or tuple(x.value for x in AspectRatio)
     allowed_ratios = {x.value for x in AspectRatio}
@@ -142,7 +146,7 @@ def validate_style_manifest(data: Mapping[str, Any], *, pack_root: Path | None =
         raise StylePackError("supported_fps values must be unique")
 
     resource = data.get("resource_estimate", "standard")
-    if resource not in {"low", "standard", "high", "very_high"}:
+    if not isinstance(resource, str) or resource not in {"low", "standard", "high", "very_high"}:
         raise StylePackError("resource_estimate must be low, standard, high or very_high")
 
     style = VisualStylePreset(
@@ -238,8 +242,11 @@ class StylePackRegistry:
         return self.get_pack(style_id, version).style
 
     def install_pack(self, source_dir: Path) -> StylePack:
-        source = Path(source_dir).expanduser().resolve()
-        if not source.is_dir() or source.is_symlink():
+        raw_source = Path(source_dir).expanduser()
+        if raw_source.is_symlink():
+            raise StylePackError("source must not be a symbolic link")
+        source = raw_source.resolve()
+        if not source.is_dir():
             raise StylePackError("source must be a real style-pack directory")
         for item in source.rglob("*"):
             if item.is_symlink():
@@ -265,7 +272,7 @@ class StylePackRegistry:
         staging = Path(tempfile.mkdtemp(prefix=".style-install-", dir=self.install_root))
         try:
             shutil.copytree(source, staging / "pack", dirs_exist_ok=True)
-            staged_pack = validate_style_manifest(
+            validate_style_manifest(
                 json.loads((staging / "pack" / "manifest.json").read_text(encoding="utf-8")),
                 pack_root=staging / "pack",
             )
