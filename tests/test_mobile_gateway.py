@@ -309,7 +309,7 @@ def test_mobile_and_desktop_share_process_conversation_lock(tmp_path):
     assert gateway._conversation_lock("conversation-1").acquire(blocking=False) is False
     desktop_lock.release()
 
-def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_path):
+def test_mobile_interrupted_request_is_not_replayed_after_failure_or_restart(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
@@ -321,9 +321,10 @@ def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_
             self.calls += 1
             if self.calls == 1:
                 raise RuntimeError("temporary model failure")
-            return "Ответ после повтора"
+            return "Ответ после явного нового запроса"
 
-    db = Database(tmp_path / "oleg.sqlite3")
+    db_path = tmp_path / "oleg.sqlite3"
+    db = Database(db_path)
     runtime = FailOnceRuntime()
     gateway = MobileGateway(db, runtime, "test-model")
     client = TestClient(gateway.create_app(), raise_server_exceptions=False)
@@ -333,32 +334,60 @@ def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_
     }).json()["access_token"]
     headers = {"Authorization": "Bearer " + token}
     conversation = client.post(
-        "/v1/conversations", headers=headers, json={"title": "Retry recovery"}
+        "/v1/conversations", headers=headers, json={"title": "Safe recovery"}
     ).json()
     payload = {
         "conversation_id": conversation["id"],
-        "request_id": "retry-after-runtime-error-01",
-        "text": "Повтори безопасно",
+        "request_id": "interrupted-request-0001",
+        "text": "Запрос с неопределённым результатом",
     }
 
     failed = client.post("/v1/messages", headers=headers, json=payload)
     assert failed.status_code == 500
     assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user"]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM mobile_request_dedup WHERE request_id=?",
+            (payload["request_id"],),
+        ).fetchone()
+    assert row["status"] == "interrupted"
 
-    # Simulate a Windows Gateway process restart: reopen the same SQLite
-    # database and construct a fresh gateway/runtime while retaining the
-    # Android client's durable request identity and bearer token.
-    db = Database(tmp_path / "oleg.sqlite3")
+    # Simulate a hard process stop before the exception handler could persist
+    # its outcome: a fresh Gateway must quarantine any leftover processing row.
+    with db.connection() as conn:
+        conn.execute(
+            "UPDATE mobile_request_dedup SET status='processing' WHERE request_id=?",
+            (payload["request_id"],),
+        )
+    db = Database(db_path)
     gateway = MobileGateway(db, runtime, "test-model")
     client = TestClient(gateway.create_app(), raise_server_exceptions=False)
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM mobile_request_dedup WHERE request_id=?",
+            (payload["request_id"],),
+        ).fetchone()
+    assert row["status"] == "interrupted"
 
-    retried = client.post("/v1/messages", headers=headers, json=payload)
-    assert retried.status_code == 200
-    assert retried.json()["response"] == "Ответ после повтора"
+    # The same request identity is rejected; it must never replay uncertain tools.
+    blocked_retry = client.post("/v1/messages", headers=headers, json=payload)
+    assert blocked_retry.status_code == 409
+    assert runtime.calls == 1
+    assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user"]
+
+    # A deliberate new submission gets a new identity and can proceed.
+    explicit_retry = dict(payload)
+    explicit_retry["request_id"] = "explicit-new-request-0002"
+    explicit_retry["text"] = "Я проверил историю и явно повторяю запрос"
+    succeeded = client.post("/v1/messages", headers=headers, json=explicit_retry)
+    assert succeeded.status_code == 200
+    assert succeeded.json()["response"] == "Ответ после явного нового запроса"
     assert runtime.calls == 2
-    assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user", "assistant"]
+    assert [m["role"] for m in db.get_messages(conversation["id"])] == [
+        "user", "user", "assistant"
+    ]
 
-    replayed = client.post("/v1/messages", headers=headers, json=payload)
+    replayed = client.post("/v1/messages", headers=headers, json=explicit_retry)
     assert replayed.status_code == 200
     assert replayed.json()["replayed"] is True
     assert runtime.calls == 2
