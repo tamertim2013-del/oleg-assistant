@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+from typing import Any
 from dataclasses import replace
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def create_product_card_with_local_ollama(
     output_dir: Path,
     *,
     export_png: bool = False,
-    client: object | None = None,
+    client: Any | None = None,
 ) -> tuple[ProductPhotoAnalysis, ProductCardSpec, dict[str, Path]]:
     """Convenience photo-only workflow using a local Ollama vision model."""
     from app.agents.figma.ollama_vision import OllamaProductPhotoAnalyzer
