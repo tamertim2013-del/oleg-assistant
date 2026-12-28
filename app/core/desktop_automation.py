@@ -11,7 +11,7 @@ import threading
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunsplit
 
 
 class DesktopAutomationError(ValueError):
@@ -59,6 +59,7 @@ class BrowserSession:
             "user_data_dir": str(user_data_dir),
             "headless": False,
             "accept_downloads": False,
+            "service_workers": "block",
             "viewport": {"width": 1440, "height": 900},
             "args": ["--disable-features=Translate", "--no-default-browser-check"],
         }
@@ -104,6 +105,8 @@ class BrowserSession:
                         playwright, user_data_dir=self.profile_dir,
                     )
                     context.route("**/*", self._guard_route)
+                    if hasattr(context, "route_web_socket"):
+                        context.route_web_socket("**/*", self._guard_websocket)
                     context.set_default_timeout(8000)
                     pages = context.pages
                     page = pages[0] if pages else context.new_page()
@@ -238,6 +241,24 @@ class BrowserSession:
             route.abort("blockedbyclient")
             return
         route.continue_()
+
+    def _guard_websocket(self, route: Any) -> None:
+        """Apply the same destination policy to WebSocket handshakes."""
+        try:
+            parsed = urlparse(route.url)
+            if parsed.scheme.casefold() not in {"ws", "wss"} or not parsed.hostname:
+                raise DesktopAutomationError("Недопустимый WebSocket URL.")
+            http_scheme = "https" if parsed.scheme.casefold() == "wss" else "http"
+            http_url = urlunsplit((http_scheme, parsed.netloc, parsed.path, parsed.query, ""))
+            self._validate_http_url(
+                http_url,
+                allowed_local_origin=self._allowed_local_origin,
+                require_local_origin=True,
+            )
+        except Exception:
+            route.close(code=1008, reason="Blocked by Oleg network policy")
+            return
+        route.connect_to_server()
 
     @staticmethod
     def _inspect_page(page: Any) -> dict[str, Any]:
