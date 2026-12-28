@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -393,7 +394,7 @@ export default k => {
         from app.agents.video.duration_policy import build_render_segments
         from app.skills.video_agent.render_segments import (
             SegmentArtifactError, build_segment_fingerprint, project_source_digest,
-            read_segment_metadata, validate_segment_probe, write_concat_manifest, write_segment_metadata,
+            read_segment_metadata, renderer_source_digest, validate_segment_probe, write_concat_manifest, write_segment_metadata,
         )
 
         size = score.get("size")
@@ -427,10 +428,17 @@ export default k => {
         ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15)
         if node_identity["returncode"] != 0 or ffmpeg_identity["returncode"] != 0:
             raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
+        try:
+            renderer_digest = renderer_source_digest(
+                self.film_dir, ("film.mjs", "host.mjs", "score.mjs", "worker.mjs", "canvas.mjs")
+            )
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось подтвердить исходники видеорендерера: {exc}") from exc
         renderer_revision = (
             "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
-            + "|" + node_identity["output"].splitlines()[0]
-            + "|" + ffmpeg_identity["output"].splitlines()[0]
+            + "|" + renderer_digest
+            + "|" + node_identity["output"].strip()
+            + "|" + ffmpeg_identity["output"]
         )
         try:
             source_digest = project_source_digest(project)
