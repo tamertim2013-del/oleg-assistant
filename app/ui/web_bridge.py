@@ -230,6 +230,18 @@ class OlegWebBridge(QObject):
         self.main_window.delete_catalog_item(catalog, item_id)
 
     @Slot(str)
+    def installSkill(self, manifest_json: str) -> None:
+        self.main_window.install_skill_from_ui(str(manifest_json or ""))
+
+    @Slot(str, str)
+    def updateSkill(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_skill_from_ui(str(name or ""), str(manifest_json or ""))
+
+    @Slot(str)
+    def uninstallSkill(self, name: str) -> None:
+        self.main_window.uninstall_skill_from_ui(str(name or ""))
+
+    @Slot(str)
     def installPlugin(self, manifest_json: str) -> None:
         self.main_window.install_plugin_from_ui(str(manifest_json or ""))
 
