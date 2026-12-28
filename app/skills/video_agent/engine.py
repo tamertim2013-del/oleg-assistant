@@ -17,6 +17,32 @@ class VideoEngineError(RuntimeError):
     """A recoverable video project, voice or rendering error."""
 
 
+def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
+    """Return validated even-pixel output dimensions from a renderer score."""
+    size = score.get("size")
+    presets = {
+        "9:16": (1080, 1920), "4:5": (1080, 1350),
+        "1:1": (1080, 1080), "16:9": (1920, 1080),
+    }
+    if isinstance(size, str):
+        dimensions = presets.get(size)
+        if dimensions is None:
+            raise ValueError("Unknown aspect-ratio preset.")
+        return dimensions
+    if not isinstance(size, list) or len(size) != 2:
+        raise ValueError("Output size must be a supported ratio or a two-item pixel-size list.")
+    width, height = size
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value % 2 for value in (width, height)):
+        raise ValueError("Output dimensions must be positive even integers.")
+    return width, height
+
+
+def _score_has_sound_cues(score: dict[str, Any]) -> bool:
+    cues = score.get("cues")
+    return isinstance(cues, list) and any(
+        isinstance(cue, dict) and bool(cue.get("sound")) for cue in cues
+    )
+
 class VideoEngine:
     FORMATS = {"9:16", "4:5", "1:1", "16:9", "3:2", "2:3", "4:3", "3:4"}
 
@@ -408,18 +434,10 @@ export default k => {
             read_segment_metadata, renderer_source_digest, update_render_plan, validate_segment_probe, write_concat_manifest, write_segment_metadata,
         )
 
-        size = score.get("size")
-        if isinstance(size, (list, tuple)) and len(size) == 2:
-            width, height = int(size[0]), int(size[1])
-        else:
-            dimensions = {
-                "9:16": (1080, 1920), "4:5": (1080, 1350),
-                "1:1": (1080, 1080), "16:9": (1920, 1080),
-            }
-            try:
-                width, height = dimensions[str(size)]
-            except KeyError as exc:
-                raise VideoEngineError("Не удалось определить размеры сегмента из score.json.") from exc
+        try:
+            width, height = _score_dimensions(score)
+        except ValueError as exc:
+            raise VideoEngineError(f"Некорректные размеры сегмента в score.json: {exc}") from exc
         fps = score.get("fps", 30)
         if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
             raise VideoEngineError("FPS в score.json должен быть положительным целым числом.")
@@ -668,6 +686,7 @@ export default k => {
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
         score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         has_narration = bool(score.get("lines"))
+        has_sound_cues = _score_has_sound_cues(score)
         output_profile = score.get("oleg_output") or {}
         quality_preset = output_profile.get("quality_preset", "high")
         if quality_preset not in {"draft", "standard", "high", "maximum"}:
@@ -769,12 +788,8 @@ export default k => {
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
             no_narration = not score.get("lines")
-            no_sound_cues = not any(
-                isinstance(cue, dict) and cue.get("sound")
-                for cue in (score.get("cues") or [])
-            )
             silent_without_audio = (
-                no_narration and no_sound_cues
+                no_narration and not has_sound_cues
                 and "0 sounds" in mix_output
                 and "true peak -Infinity" in mix_output
             )
@@ -794,7 +809,7 @@ export default k => {
         if not video_path.is_file() or video_path.stat().st_size < 2048:
             checkpoint.mark("audio_mix", "failed", error="Final MP4 is missing or smaller than 2 KB.")
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
-        checkpoint.mark("audio_mix", "completed", audio_requested=has_narration or bool(score.get("cues")))
+        checkpoint.mark("audio_mix", "completed", audio_requested=has_narration or has_sound_cues)
         checkpoint.mark("output_probe", "running")
         poster = project / "poster.jpg"
         poster_result = self._run([
@@ -838,8 +853,9 @@ export default k => {
         try:
             width = int(video_stream.get("width"))
             height = int(video_stream.get("height"))
+            expected_width, expected_height = _score_dimensions(score)
         except (TypeError, ValueError, OverflowError):
-            width = height = 0
+            width = height = expected_width = expected_height = 0
         frame_rate = video_stream.get("avg_frame_rate")
         try:
             numerator, denominator = str(frame_rate).split("/", 1)
@@ -860,6 +876,7 @@ export default k => {
         if (
             not isinstance(codec_name, str) or not codec_name.strip()
             or width <= 0 or height <= 0
+            or width != expected_width or height != expected_height
             or not math.isfinite(rate_value) or rate_value <= 0
             or abs(rate_value - expected_fps) > 0.01
             or reported_size <= 0 or actual_size <= 0 or reported_size != actual_size
@@ -870,10 +887,6 @@ export default k => {
             )
             raise VideoEngineError("Метаданные MP4 содержат некорректный кодек, размер кадра, FPS или размер файла.")
 
-        cues = score.get("cues") or []
-        has_sound_cues = isinstance(cues, list) and any(
-            isinstance(cue, dict) and cue.get("sound") for cue in cues
-        )
         audio_requested = has_narration or has_sound_cues
         if audio_requested and not audio_stream:
             checkpoint.mark("output_probe", "failed", error="The project requested audio but ffprobe found no audio stream.")
