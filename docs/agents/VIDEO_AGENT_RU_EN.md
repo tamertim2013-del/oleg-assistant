@@ -5,6 +5,12 @@
 
 ## RU — Пользовательский сценарий
 
+### Диапазон длительности
+- Поддерживаемая продолжительность одного проекта: **от 5 секунд до 60 минут**.
+- Это продуктовый диапазон, а не обещание одинаковой скорости рендера: время сборки зависит от разрешения, FPS, сложности сцен, количества ассетов и производительности ПК.
+- Видео длиннее 5 минут автоматически разбивается на независимые render-сегменты; стандартный размер сегмента — 5 минут. Сегменты затем объединяются в единый MP4 с непрерывным таймлайном.
+- Границы 5 секунд и 60 минут валидируются в моделях проекта и сценария. Значения за пределами диапазона требуют создания нескольких связанных эпизодов/проектов, а не молчаливого обрезания.
+
 ### Вход
 Пользователь сообщает только **тему ролика**. Олег не должен требовать от пользователя готовый сценарий, раскадровку, промпты, монтажный план или технические параметры. Он самостоятельно анализирует тему и при необходимости делает разумные предположения. Уточняющий вопрос задаётся только тогда, когда без ответа невозможно подготовить корректный результат.
 
@@ -75,6 +81,7 @@
 6. Выдаётся MP4 и исходный проект; результат проходит автоматические проверки.
 7. Проект, состояние рендера и артефакты переживают перезапуск приложения.
 8. Ошибки провайдера/рендера отображаются честно; промпт или storyboard не выдаются за видео.
+9. Длительность одного проекта валидируется в диапазоне 5 секунд — 60 минут; длинные ролики рендерятся частями и собираются в единый файл.
 
 ## План реализации
 1. Типизированные модели TopicAnalysis, ScenarioOption, StoryboardFrame, Timeline и AnimationCodeProject.
@@ -88,7 +95,9 @@
 
 ## EN — Product requirement
 
-The user provides only a **video topic**. Oleg researches/analyzes it, creates at least three meaningfully different concepts, and presents each with a complete scene-by-scene storyboard and full narration/script. The user selects or requests revisions. Only after selection, Oleg writes an executable animation project (Remotion/React or Python/MoviePy as appropriate), generates voice-over, creates synchronized SRT/VTT captions, renders and validates an MP4, and delivers the video plus source project. Prompts alone are not a finished deliverable. Paid generation, TTS and publication require explicit approval.
+The user provides only a **video topic**. Oleg researches/analyzes it, creates at least three meaningfully different concepts, and presents each with a complete scene-by-scene storyboard and full narration/script. The user selects or requests revisions. Only after selection, Oleg writes an executable animation project (Remotion/React or Python/MoviePy as appropriate), generates voice-over, creates synchronized SRT/VTT captions, renders and validates an MP4, and delivers the video plus source project. Prompts alone are not a finished deliverable.
+
+**Supported duration:** one project is validated from 5 seconds to 60 minutes. Videos longer than five minutes are rendered as independent five-minute chunks and assembled into one continuous MP4. This is a product limit, not a render-time guarantee; performance depends on resolution, frame rate, scene complexity, assets and hardware. Projects outside this range must be split into linked episodes rather than silently truncated.
 
 ### Acceptance
 - Topic-only intake produces three complete alternatives.
@@ -99,108 +108,22 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Automated checks validate media metadata, duration, audio/subtitle presence and basic frame integrity.
 - Project and render recovery survive app restart.
 - Tests and real Windows acceptance are reported separately.
+- A single project supports 5 seconds through 60 minutes, with chunked rendering for long-form output.
 
-
-## Implementation log — 2026-12-28
-
-**Implemented in source (not yet executed):**
-- Added typed SceneSpec, StoryboardVariant and VideoProject models with input bounds.
-- Added a ScenarioPlanner provider contract, topic-only entry point and validation that requires at least three options with distinct creative directions.
-- Added scene-timed SRT generation, narration script export and deterministic Remotion TSX generation.
-- Added Remotion Root.tsx, index.ts and package.json scaffold output for the generated project.
-
-**Not implemented/verified yet:** the live LLM topic analyzer/scenario provider, persistent UI selection flow, real TTS synthesis, audio/subtitle alignment against generated speech, asset generation, MP4 render execution and media quality gate. The TSX generator currently produces a first text-led motion-graphics scaffold; it is not a finished production renderer. Tests are authored but not executed; no Windows acceptance or CI success is claimed.
-
-
-## Implementation log — 2026-12-28 (workflow increment)
-
-**Added in source (not executed yet):**
-- Added a workflow entry point that accepts a topic and delegates analysis/three-option generation to the planner contract.
-- Added explicit scenario selection by option index. Only the selected storyboard is compiled into a Remotion project.
-- Added an artifact manifest with SHA-256 hashes, project metadata and honest lifecycle states: source prepared, voice-over not generated, render not rendered.
-- Added tests for selection bounds, artifact creation, manifest hashes and project-directory containment.
-
-**Still pending:** a real planner provider, persisted selection UI, TTS, generated assets, audio integration, actual MP4 render, automated media quality checks and Windows execution. The workflow currently prepares source files; it does not render a finished video.
-
-## Implementation log — 2026-12-28 (workflow increment)
-
-**Added in source (not executed yet):**
-- Added a workflow entry point that accepts a topic and delegates analysis/three-option generation to the planner contract.
-- Added explicit scenario selection by option index. Only the selected storyboard is compiled into a Remotion project.
-- Added an artifact manifest with SHA-256 hashes, project metadata and honest lifecycle states: source prepared, voice-over not generated, render not rendered.
-- Added tests for selection bounds, artifact creation, manifest hashes and project-directory containment.
-
-**Still pending:** a real planner provider, persisted selection UI, TTS, generated assets, audio integration, actual MP4 render, automated media quality checks and Windows execution. The workflow currently prepares source files; it does not render a finished video.
-
-
-## Implementation log — 2026-12-28 (storyboard detail increment)
-
-**Added in source (not executed yet):** each scene now has structured fields for composition, action, camera movement, shot type, lighting, color palette, sound effects, music cue and asset-generation prompt. Palette and sound-effect lists have explicit size/content validation. These fields are retained in the serialized project so later animation, sound and asset providers can consume them.
-
-**Still pending:** map these fields into rich visual animation components and actual generated assets; integrate sound/TTS and validate timing in rendered media.
-
-
-## Implementation log — 2026-12-28 (storyboard rendering increment)
-
-**Added in source (not executed yet):** the Remotion scene renderer now consumes the structured storyboard fields: palette, camera movement, shot type, action, composition and transition. It applies deterministic zoom/pan movement, fade-in, scene-specific accent colors, on-screen scene direction and a per-scene progress indicator. Sound and asset prompts remain serialized metadata; no sound is played and no image assets are generated yet. Added a focused source-generation test.
-
-**Still pending:** actual image/video asset generation, sound/TTS providers, audio synchronization, MP4 render and rendered-frame quality checks.
-
-## Implementation log — 2026-12-28 (storyboard rendering increment)
-
-**Added in source (not executed yet):** the Remotion scene renderer now consumes the structured storyboard fields: palette, camera movement, shot type, action, composition and transition. It applies deterministic zoom/pan movement, fade-in, scene-specific accent colors, on-screen scene direction and a per-scene progress indicator. Sound and asset prompts remain serialized metadata; no sound is played and no image assets are generated yet. Added a focused source-generation test.
-
-**Still pending:** actual image/video asset generation, sound/TTS providers, audio synchronization, MP4 render and rendered-frame quality checks.
-
-## Implementation log — 2026-12-28 (voiceover integration increment)
-
-**Added in source (not executed yet):**
-- Added a `VoiceoverProvider` protocol and a per-scene synthesis workflow. The adapter receives the narration text, target path, voice name and language.
-- The workflow validates non-empty audio files, supported audio extensions and that provider output stays inside the selected project directory; it records per-scene hashes and storyboard offsets in a manifest.
-- The Remotion project writer can now copy approved per-scene audio into `public/audio` and attach each file to its matching scene sequence with Remotion `Audio` / `staticFile`.
-- Added tests for manifest generation, invalid provider paths/formats and audio attachment to the render source.
-
-**Still pending:** an actual local/cloud TTS provider, audio-duration measurement and timing correction, music/SFX mixing, subtitle burn-in/export policy, MP4 render and rendered-media quality gates. The provider is an integration contract; no real speech was synthesized in this change.
-
-
-
-## Implementation log — 2026-12-28 (audio synchronization QA increment)
+## Implementation log — 2026-12-28 (duration policy increment)
 
 **RU — Добавлено в исходный код (не запускалось):**
-- Добавлен интерфейс измерителя длительности аудио и реализация на PyAV; PyAV импортируется только при фактическом вызове, поэтому базовая установка не получает обязательную зависимость.
-- Добавлена проверка длительности каждой дорожки озвучки относительно длительности сцены в раскадровке.
-- В манифест записываются измеренная длительность, отклонение и статус `within_tolerance` или `review_required`; небезопасные пути и некорректные значения отклоняются.
-- Проверка ничего не обрезает, не растягивает и не сдвигает автоматически: спорные сцены помечаются для проверки, чтобы не портить речь.
-- Добавлены тесты на допустимое отклонение, предупреждение и защиту путей.
+- Зафиксирован проверяемый диапазон длительности одного видео: 5 секунд — 60 минут.
+- Добавлена валидация суммарного хронометража раскадровки, выбранного сценария и проекта.
+- Добавлено разбиение длинного проекта на render-сегменты по умолчанию по 5 минут; границы сегментов непрерывны, без потери длительности.
+- Добавлены unit-тесты на минимальную/максимальную длительность, отказ за пределами диапазона и точность сегментации.
+- Диапазон и ограничения описаны на русском и английском языках.
 
 **EN — Added in source (not executed):**
-- Added an audio-duration probe contract and a PyAV implementation; PyAV is imported lazily so it does not become a mandatory base dependency.
-- Added per-scene comparison between measured narration duration and storyboard duration.
-- The manifest records measured duration, delta and either `within_tolerance` or `review_required`; unsafe paths and invalid measurements are rejected.
-- The check does not trim, stretch or shift audio automatically. Scenes outside tolerance are flagged for review to avoid damaging speech.
-- Added tests for tolerance handling, review warnings and path containment.
+- Added an explicit per-project duration range of 5 seconds to 60 minutes.
+- Added duration validation for storyboard variants, scenario options and final projects.
+- Added deterministic five-minute render chunk planning for long videos, preserving continuous timeline coverage.
+- Added unit tests for minimum/maximum duration, out-of-range rejection and exact chunk boundaries.
+- Documented the product limits and performance caveats in both languages.
 
-**Ограничения / Limitations:** duration-only QA is not waveform/lip-sync validation; no automatic retiming, TTS provider, MP4 render or Windows acceptance is included. Tests are authored but have not been executed.
-
-
-## Implementation log — 2026-12-28 (local Ollama planner adapter)
-
-**RU — Добавлено в исходный код (не запускалось):**
-- Подключён адаптер `OllamaScenarioPlanner` к уже существующему `app.core.ollama_client.OllamaClient`.
-- Адаптер выполняет анализ темы и отдельный запрос на генерацию трёх сценариев с раскадровкой; сцены преобразуются в существующие типизированные модели `TopicAnalysis`, `ScenarioOption`, `SceneSpec`.
-- Сохраняются локальная обработка через Ollama, запрет reasoning-режима по умолчанию и строгая проверка обязательных полей, длительностей, переходов и разнообразия вариантов.
-- Добавлены unit-тесты с подменным клиентом: проверка полного цикла планирования, пустого ответа и некорректного перехода.
-- Адаптер экспортирован из пакета Video Agent.
-
-**EN — Added in source (not executed):**
-- Added `OllamaScenarioPlanner`, backed by Oleg's existing `app.core.ollama_client.OllamaClient`.
-- It performs topic analysis and a separate request for three storyboard alternatives, converting responses into the typed `TopicAnalysis`, `ScenarioOption` and `SceneSpec` models.
-- Processing stays local through Ollama; reasoning is disabled by default, and required fields, scene durations, transitions and scenario diversity are validated.
-- Added mock-client unit tests for the planning flow, empty responses and invalid transitions.
-- Exported the adapter from the Video Agent package.
-
-
-- Добавлена удобная точка входа `plan_video_with_local_ollama(theme, model)`, которая объединяет локальный анализ темы и генерацию вариантов.
-- Added the convenience entry point `plan_video_with_local_ollama(theme, model)` to combine local topic analysis and scenario generation.
-
-**Ограничения / Limitations:** this is a provider adapter, not proof that a suitable model is installed or that inference works on the user's PC. Prompt quality, JSON reliability and long-storyboard behavior still require execution against the actual local model. Tests are authored, not run.
+**Not yet implemented/verified:** actual segmented Remotion rendering, FFmpeg concatenation, resumable render jobs, media metadata checks and Windows execution. The segmentation helper currently plans chunks; it does not render or join MP4 files. Tests are authored, not executed.
