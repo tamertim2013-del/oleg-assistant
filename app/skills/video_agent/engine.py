@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,58 @@ def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
 def _score_captions_enabled(score: dict[str, Any]) -> bool:
     return score.get("captions") is not False
 
+
+
+def _clear_stale_subtitle_artifact(project: Path) -> None:
+    """Remove only this project's generated SRT when captions are disabled."""
+    subtitle = project / f"{project.name}.srt"
+    if subtitle.is_symlink():
+        raise VideoEngineError("Файл субтитров не может быть символической ссылкой.")
+    if not subtitle.exists():
+        return
+    if not subtitle.is_file():
+        raise VideoEngineError("Путь выходных субтитров должен быть обычным файлом.")
+    try:
+        subtitle.unlink()
+    except OSError as exc:
+        raise VideoEngineError(f"Не удалось удалить устаревший SRT: {exc}") from exc
+
+
+def _validate_narration_artifacts(voice_path: Path, words_path: Path) -> dict[str, Any]:
+    """Validate the real WAV container and ensure word timestamps fit its timeline."""
+    if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path)):
+        raise VideoEngineError("Озвученный ролик не содержит корректные WAV и метаданные синхронизации.")
+    try:
+        with wave.open(str(voice_path), "rb") as reader:
+            channels = reader.getnchannels()
+            sample_width = reader.getsampwidth()
+            sample_rate = reader.getframerate()
+            frame_count = reader.getnframes()
+            wav_duration = frame_count / sample_rate if sample_rate > 0 else 0.0
+    except (OSError, EOFError, wave.Error) as exc:
+        raise VideoEngineError(f"Файл дикторской речи не является корректным WAV: {exc}") from exc
+    if channels != 1 or sample_width != 2 or sample_rate != 22050 or frame_count <= 0 or not math.isfinite(wav_duration):
+        raise VideoEngineError("WAV дикторской речи должен быть непустым mono PCM 16-bit / 22050 Hz.")
+    try:
+        metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
+        duration = float(metadata.get("duration") or 0)
+        words = metadata.get("words")
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны.") from exc
+    tolerance = max(0.01, 1.0 / sample_rate)
+    if not isinstance(metadata, dict) or not isinstance(words, list) or not words or not math.isfinite(duration) or duration <= 0 or abs(duration - wav_duration) > tolerance:
+        raise VideoEngineError("Длительность WAV не совпадает с метаданными синхронизации.")
+    previous_end = 0.0
+    for index, word in enumerate(words, start=1):
+        if not isinstance(word, dict) or not isinstance(word.get("w"), str) or not word["w"].strip():
+            raise VideoEngineError(f"Некорректное слово в метаданных синхронизации: позиция {index}.")
+        start, end = word.get("start"), word.get("end")
+        if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+            or not math.isfinite(float(start)) or not math.isfinite(float(end))
+            or start < 0 or end <= start or start < previous_end - 0.02 or end > wav_duration + tolerance):
+            raise VideoEngineError(f"Временные метки слова {index} выходят за границы WAV или нарушают порядок.")
+        previous_end = float(end)
+    return metadata
 
 def _score_has_sound_cues(score: dict[str, Any]) -> bool:
     cues = score.get("cues")
@@ -733,6 +786,8 @@ export default k => {
             except Exception as exc:
                 checkpoint.mark("voice", "failed", error=str(exc))
                 raise VideoEngineError("Не удалось очистить устаревшие артефакты озвучки: " + str(exc)) from exc
+        if not has_narration or not _score_captions_enabled(score):
+            _clear_stale_subtitle_artifact(project)
         checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         expected_duration = float(score.get("duration") or 0)
         if expected_duration <= 0:
@@ -925,20 +980,11 @@ export default k => {
             if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in narration_artifacts):
                 checkpoint.mark("output_probe", "failed", error="Narrated render is missing required voice, word metadata, or requested subtitles.")
                 raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или запрошенные SRT-субтитры.")
-            words_metadata: Any = {}
             try:
-                words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
-                words_duration = float(words_metadata.get("duration") or 0)
-                words_list = words_metadata.get("words")
-            except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError, OverflowError):
-                words_duration, words_list = 0.0, None
-            if (
-                not isinstance(words_metadata, dict)
-                or not isinstance(words_list, list) or not words_list
-                or not math.isfinite(words_duration) or words_duration <= 0
-            ):
-                checkpoint.mark("output_probe", "failed", error="Narration word-alignment metadata is invalid or empty.")
-                raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны или пусты.")
+                words_metadata = _validate_narration_artifacts(voice_path, words_path)
+            except VideoEngineError as exc:
+                checkpoint.mark("output_probe", "failed", error=str(exc))
+                raise
 
         fps = expected_fps
         if abs(actual_duration - expected_duration) > max(0.1, 1.0 / fps + 0.02):
