@@ -122,6 +122,12 @@ class RenderCheckpointStore:
             state["last_error"] = str(details.get("error", "render stage failed"))[:2000]
             state["finished_at"] = self._now()
         elif stage == RENDER_STAGES[-1] and status == "completed":
-            state["status"] = "completed"
+            # A completed output probe must not erase an earlier failed stage
+            # (for example, a requested final render rejected by visual QA).
+            has_failed_stage = any(
+                item.get("status") == "failed"
+                for item in state["stages"].values()
+            )
+            state["status"] = "failed" if has_failed_stage else "completed"
             state["finished_at"] = self._now()
         return self._write(state)
