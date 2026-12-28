@@ -64,6 +64,21 @@ def test_skill_registry_persists_enablement_and_maps_tool_access(tmp_path):
     assert settings.values["extension_enabled:sample"] == "0"
 
 
+def test_legacy_skill_enablement_setting_remains_compatible(tmp_path):
+    root = tmp_path / "skills"
+    folder = root / "sample"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps(manifest()), encoding="utf-8")
+    settings = Settings()
+    settings.values["skill_enabled:sample"] = "0"
+    registry = SkillRegistry(root, settings)
+
+    assert registry.is_enabled("sample") is False
+    registry.set_enabled("sample", True)
+    assert registry.is_enabled("sample") is True
+    assert settings.values["extension_enabled:sample"] == "1"
+
+
 def test_skill_registry_rejects_unknown_permissions_and_mismatched_names(tmp_path):
     root = tmp_path / "skills"
     folder = root / "sample"
