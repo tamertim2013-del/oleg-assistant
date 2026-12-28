@@ -52,6 +52,7 @@ def prepare_selected_video(
         width=width,
         height=height,
         visual_style_id=visual_style_id,
+        output_resolution=output_settings.resolution.value if output_settings is not None else "custom",
     )
     files = write_video_project(project, output_dir)
     manifest = build_artifact_manifest(project, files, output_dir)
@@ -96,6 +97,7 @@ def build_artifact_manifest(
         "width": project.width,
         "height": project.height,
         "visual_style_id": project.visual_style_id,
+        "output_resolution": project.output_resolution,
         "aspect_ratio": _aspect_ratio(project.width, project.height),
         "render_segments": [
             {
