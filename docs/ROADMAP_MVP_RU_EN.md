@@ -379,3 +379,11 @@ See [KNOWLEDGE_GRAPH_RU_EN.md](KNOWLEDGE_GRAPH_RU_EN.md) for provenance and safe
 - 🟢 Архивная память остаётся доступной для управления и истории графа, но не попадает в контекст новых ответов.
 - 🟢 Финансовые, архивные и устаревшие узлы исключаются из prompt локального семантического извлечения до отправки данных в Ollama.
 - 🟡 Добавлены регрессионные тесты всех трёх границ; CI для нового head и ручная приёмка ещё не подтверждены.
+
+## 2026-12-28 — Integration audit / Аудит интеграции
+
+- 🟡 Static compatibility review completed for recovery UI, WebBridge/Qt signal contracts, EventBus retry semantics, and test module setup. No blocker found in the reviewed paths; execution evidence is still missing.
+- 🟡 GitHub Actions remains blocked before job steps on both Linux and Windows runners (latest known run #231). No tests or build ran; see issue #20.
+
+- 🟡 Завершён статический аудит совместимости UI восстановления, контрактов WebBridge/Qt-сигналов, повторной доставки EventBus и инициализации тестов. На проверенных участках блокирующих проблем не найдено; подтверждения выполнения пока нет.
+- 🟡 GitHub Actions по-прежнему останавливается до шагов заданий на Linux- и Windows-runner (последний известный запуск #231). Тесты и сборка не выполнялись; см. issue #20.
