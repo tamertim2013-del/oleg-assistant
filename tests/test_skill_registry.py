@@ -479,3 +479,30 @@ def test_skill_registry_rejects_oversized_manifest_before_loading(tmp_path):
     result = registry.list_skills()
     assert result["count"] == 0
     assert any("не должен превышать 32 КБ" in error for error in result["discovery_errors"])
+
+
+
+def test_discovered_user_extensions_ignore_manifest_enabled_true(tmp_path):
+    skills = tmp_path / "builtin"
+    skills.mkdir()
+    user_skills = tmp_path / "user_skills"
+    user_skill_dir = user_skills / "manual_skill"
+    user_skill_dir.mkdir(parents=True)
+    (user_skill_dir / "manifest.json").write_text(
+        json.dumps(manifest("manual_skill", enabled=True)), encoding="utf-8"
+    )
+    plugins = tmp_path / "plugins"
+    plugin_dir = plugins / "manual_plugin"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "manifest.json").write_text(
+        json.dumps(plugin("manual_plugin", enabled=True)), encoding="utf-8"
+    )
+
+    registry = SkillRegistry(
+        skills, Settings(), plugins_dir=plugins, user_skills_dir=user_skills,
+    )
+    registry.set_available_tools({"sample_run", "sample_plugin_run"})
+
+    assert registry.is_enabled("manual_skill") is False
+    assert registry.is_enabled("manual_plugin") is False
+    assert registry.list_extensions()["count"] == 2
