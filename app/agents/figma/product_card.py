@@ -76,23 +76,7 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
 
 
 def render_product_card_png(spec: ProductCardSpec, output_path: Path) -> Path:
-    """Rasterize the editable SVG to PNG using the application's Qt runtime."""
-    from PySide6.QtGui import QImage, QPainter
-    from PySide6.QtSvg import QSvgRenderer
+    """Compatibility wrapper for the dedicated raster export adapter."""
+    from app.agents.figma.raster_export import render_product_card_png as render_png
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    svg_path = output_path.with_suffix(".svg")
-    render_product_card_svg(spec, svg_path)
-    renderer = QSvgRenderer(str(svg_path))
-    if not renderer.isValid():
-        raise ValueError("Generated product-card SVG is invalid")
-    image = QImage(spec.width, spec.height, QImage.Format_ARGB32)
-    image.fill(0xFFFFFFFF)
-    painter = QPainter(image)
-    try:
-        renderer.render(painter)
-    finally:
-        painter.end()
-    if not image.save(str(output_path), "PNG"):
-        raise OSError(f"Could not write product-card PNG: {output_path}")
-    return output_path
+    return render_png(spec, output_path)
