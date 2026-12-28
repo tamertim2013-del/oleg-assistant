@@ -356,7 +356,8 @@ class MobileGateway:
                 } | {
                     str(value) for value in san_ext.get_values_for_type(x509.IPAddress)
                 }
-                if expected_names.issubset(existing_names):
+                if (expected_names.issubset(existing_names)
+                        and existing.not_valid_after > datetime.utcnow()):
                     return certificate_path, private_key_path
             except (ValueError, x509.ExtensionNotFound, OSError):
                 pass
@@ -407,7 +408,7 @@ class MobileGateway:
                 parsed = ipaddress.ip_address(address)
                 if parsed.version == 4 and parsed.is_private and not parsed.is_loopback and not parsed.is_link_local:
                     addresses.add(address)
-        except OSError:
+        except (OSError, ValueError):
             pass
         finally:
             probe.close()
