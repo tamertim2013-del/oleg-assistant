@@ -92,4 +92,6 @@ def create_topic_scenario_plan(theme: str, planner: ScenarioPlanner) -> TopicSce
         raise ValueError("planner analysis theme does not match the user's topic")
     options = tuple(planner.generate_scenarios(analysis))
     validate_scenario_options(options)
-    return TopicScenarioPlan(analysis=analysis, options=options)
+    # The first UI contract deliberately presents three alternatives, even if a provider
+    # returns extra valid candidates. Never silently accept fewer than three.
+    return TopicScenarioPlan(analysis=analysis, options=options[:3])
