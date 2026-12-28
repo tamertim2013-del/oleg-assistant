@@ -263,3 +263,24 @@ Tests were added for six distinct style configurations, orientation-aware safe a
 - Added tests for persistence, ordering, retry, interrupted-job recovery and path traversal.
 
 **Boundary:** this is a single-process queue; locking is process-local. A worker loop still needs to connect the queue to the renderer. Startup integration, UI, per-segment progress and Windows acceptance remain outstanding. Tests are authored, not executed.
+
+
+## Queue-to-render worker / Связка очереди с видеорендером
+
+**RU — Код добавлен, выполнение не подтверждено:**
+- Добавлен `run_next_render_job()`: worker забирает одну задачу из очереди, запускает Remotion/FFmpeg pipeline, затем проверяет MP4 через ffprobe.
+- Задача получает статус completed только после проверки размеров кадра и длительности с допустимым отклонением.
+- Любая ошибка сохраняется в failed с диагностическим сообщением; повторный запуск выполняется явно через retry.
+- Пустая очередь не запускает процессы и возвращает отсутствие задачи.
+- Добавлены тесты успешного завершения, несовпадения разрешения, ошибки рендера и пустой очереди.
+
+**Граница:** worker вызывается явно и обрабатывает одну задачу за вызов; фоновый цикл, планировщик запуска при старте Windows, прогресс в UI и проверка визуального качества ещё не реализованы. Тесты написаны, но не запускались.
+
+**EN — Source added; execution not verified:**
+- Added `run_next_render_job()`: claims one queued job, runs the Remotion/FFmpeg pipeline and probes the MP4 with ffprobe.
+- A job becomes completed only after frame dimensions and duration pass validation within a configurable tolerance.
+- Failures are persisted as failed with diagnostics; retry remains an explicit operation.
+- An empty queue does not launch processes.
+- Added tests for successful completion, wrong dimensions, render exceptions and empty queues.
+
+**Boundary:** the worker is explicitly invoked and handles one job per call; background polling, Windows startup scheduling, UI progress and visual-quality inspection remain unimplemented. Tests are authored, not executed.
