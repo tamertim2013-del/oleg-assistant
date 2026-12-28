@@ -26,14 +26,19 @@ class SkillRegistry:
     ) -> None:
         self.skills_dir = Path(skills_dir).expanduser().resolve()
         self.plugins_dir = (
-            Path(plugins_dir).expanduser().resolve()
-            if plugins_dir is not None else self.skills_dir.parent / "plugins"
+            Path(plugins_dir).expanduser().absolute()
+            if plugins_dir is not None else (self.skills_dir.parent / "plugins").absolute()
         )
         self.settings_store = settings_store
         self._extensions: dict[str, dict[str, Any]] = {}
         self._origins: dict[str, Path] = {}
         self._tool_map: dict[str, str] = {}
         self._errors: list[str] = []
+        self._available_tools: set[str] | None = None
+        self.refresh()
+
+    def set_available_tools(self, names: set[str] | list[str] | tuple[str, ...]) -> None:
+        self._available_tools = set(names)
         self.refresh()
 
     def _roots(self) -> tuple[tuple[Path, str, bool], ...]:
@@ -48,6 +53,9 @@ class SkillRegistry:
         self._tool_map.clear()
         self._errors.clear()
         for root, default_kind, builtin in self._roots():
+            if default_kind == "plugin" and root.is_symlink():
+                self._errors.append("Каталог plugins не может быть символической ссылкой.")
+                continue
             if not root.is_dir():
                 if default_kind == "skill":
                     self._errors.append("Каталог skills не найден.")
@@ -69,6 +77,10 @@ class SkillRegistry:
                     name = extension["name"]
                     if name in self._extensions:
                         raise SkillRegistryError(f"Расширение с таким именем уже зарегистрировано: {name}")
+                    if self._available_tools is not None:
+                        unknown = [tool for tool in extension["tools"] if tool not in self._available_tools]
+                        if unknown:
+                            raise SkillRegistryError("Plugin ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
                     duplicates = [tool for tool in extension["tools"] if tool in self._tool_map]
                     if duplicates:
                         raise SkillRegistryError(
@@ -118,6 +130,8 @@ class SkillRegistry:
             not isinstance(provider, str) or not provider.strip() or len(provider) > 120
         ):
             raise SkillRegistryError("Для plugin требуется непустое поле provider длиной до 120 символов.")
+        if kind == "plugin" and not tools:
+            raise SkillRegistryError("Plugin должен быть привязан хотя бы к одному зарегистрированному инструменту.")
         return {
             "name": name, "kind": kind, "version": version.strip(),
             "description": description.strip(), "entrypoint": entrypoint.strip(),
@@ -188,6 +202,10 @@ class SkillRegistry:
         manifest["kind"] = "plugin"
         manifest["enabled"] = False
         validated = self._validate_manifest(manifest, name, "plugin")
+        if self._available_tools is not None:
+            unknown = [tool for tool in validated["tools"] if tool not in self._available_tools]
+            if unknown:
+                raise SkillRegistryError("Plugin ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
         duplicates = [tool for tool in validated["tools"] if tool in self._tool_map]
         if duplicates:
             raise SkillRegistryError("Инструменты уже принадлежат другим расширениям: " + ", ".join(duplicates))
