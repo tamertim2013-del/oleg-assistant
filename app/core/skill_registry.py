@@ -130,7 +130,7 @@ class SkillRegistry:
         if not isinstance(raw, dict):
             raise SkillRegistryError("Manifest должен быть JSON-объектом.")
         try:
-            serialized = json.dumps(raw, ensure_ascii=False)
+            serialized = json.dumps(raw, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise SkillRegistryError("Manifest должен быть JSON-совместимым.") from exc
         if len(serialized.encode("utf-8")) > 32_000:
@@ -186,7 +186,7 @@ class SkillRegistry:
             if not isinstance(label, str) or len(label) > 200:
                 raise SkillRegistryError(f"Шаг {index}: label должен быть строкой до 200 символов.")
             try:
-                json.dumps(arguments, ensure_ascii=False)
+                json.dumps(arguments, ensure_ascii=False, allow_nan=False)
             except (TypeError, ValueError) as exc:
                 raise SkillRegistryError(f"Шаг {index}: arguments должен быть JSON-совместимым.") from exc
             normalized_steps.append({"tool": tool, "arguments": dict(arguments), "label": label})
