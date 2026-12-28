@@ -1,11 +1,11 @@
 # Video Agent — Creative Controls & Motion Reference Roadmap / Управление видео и перенос движений
 
-**Status / Статус:** partially implemented / частично реализовано. The output-profile data model and batch-export planning slice are implemented on the PR branch; the primary local renderer, UI, codec capability negotiation and real export validation are not yet wired to every setting. This document distinguishes code that exists from planned work.
+**Status / Статус:** partially implemented / частично реализовано. The output-profile model, primary renderer dimensions/FPS wiring, codec-specific quality-preset mapping and batch-export planning slice are implemented on the PR branch. UI wiring, codec capability negotiation and real Windows export acceptance remain open. This document distinguishes code that exists from planned work.
 
 ## Product sequence / Очерёдность
 
 1. **Reliable local render / Надёжный локальный рендер.** First prove the existing integrated VideoEngine can produce a real MP4 on supported Windows systems. Keep the renderer, visual QA, poster and metadata checks as the first delivery gate.
-2. **Project controls / Параметры проекта.** Implemented backend slice: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions, batch-export project variants, and a primary VideoEngine method that applies pixel dimensions and FPS. MP4 is the only accepted container. Remaining: UI wiring, quality-to-encoder mapping, codec negotiation and Windows render acceptance.
+2. **Project controls / Параметры проекта.** Implemented backend slice: validated aspect-ratio/resolution/FPS/container/quality settings, custom dimensions, batch-export project variants, primary VideoEngine dimensions/FPS wiring, and encoder-specific quality-preset mapping. MP4 is the only accepted container. Remaining: UI wiring, codec negotiation and Windows render acceptance.
 3. **Style library / Библиотека стилей.** Initial backend registry is implemented: built-in presets plus versioned declarative JSON packs, previews and compatibility metadata. UI browsing/selection and provider capability negotiation remain open.
 4. **Reference analysis / Анализ референсов.** Extract motion and camera information from user-supplied videos.
 5. **Motion transfer / Перенос движений.** Retarget approved motion data to a selected character/scene, preview it, then render.
