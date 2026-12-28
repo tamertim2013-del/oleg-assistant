@@ -162,3 +162,22 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 
 **Still pending:** an actual local/cloud TTS provider, audio-duration measurement and timing correction, music/SFX mixing, subtitle burn-in/export policy, MP4 render and rendered-media quality gates. The provider is an integration contract; no real speech was synthesized in this change.
 
+
+
+## Implementation log — 2026-12-28 (audio synchronization QA increment)
+
+**RU — Добавлено в исходный код (не запускалось):**
+- Добавлен интерфейс измерителя длительности аудио и реализация на PyAV; PyAV импортируется только при фактическом вызове, поэтому базовая установка не получает обязательную зависимость.
+- Добавлена проверка длительности каждой дорожки озвучки относительно длительности сцены в раскадровке.
+- В манифест записываются измеренная длительность, отклонение и статус `within_tolerance` или `review_required`; небезопасные пути и некорректные значения отклоняются.
+- Проверка ничего не обрезает, не растягивает и не сдвигает автоматически: спорные сцены помечаются для проверки, чтобы не портить речь.
+- Добавлены тесты на допустимое отклонение, предупреждение и защиту путей.
+
+**EN — Added in source (not executed):**
+- Added an audio-duration probe contract and a PyAV implementation; PyAV is imported lazily so it does not become a mandatory base dependency.
+- Added per-scene comparison between measured narration duration and storyboard duration.
+- The manifest records measured duration, delta and either `within_tolerance` or `review_required`; unsafe paths and invalid measurements are rejected.
+- The check does not trim, stretch or shift audio automatically. Scenes outside tolerance are flagged for review to avoid damaging speech.
+- Added tests for tolerance handling, review warnings and path containment.
+
+**Ограничения / Limitations:** duration-only QA is not waveform/lip-sync validation; no automatic retiming, TTS provider, MP4 render or Windows acceptance is included. Tests are authored but have not been executed.
