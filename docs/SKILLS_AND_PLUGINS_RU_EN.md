@@ -21,6 +21,7 @@ Skills описывают встроенные возможности Олега
 - Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым.
 - Обновление manifest пользовательского Skill или Plugin; после обновления расширение снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
 - Удаление пользовательских Skills и Plugins. Встроенные Skills удалить нельзя.
+- Для пользовательских Skills — декларативные последовательные цепочки до 20 шагов. Каждый шаг вызывает только зарегистрированный Core tool; запуск создаёт Agent Plan и использует существующие checkpoints, cancellation, recovery и Security Manager.
 - Обновление каталога и обработка ошибок обнаружения.
 - Пользовательские Skills и Plugins могут ссылаться только на инструменты из текущего Core allow-list. Один инструмент может принадлежать только одному расширению.
 - Отключённое расширение блокирует все принадлежащие ему tool calls до Security Manager.
@@ -40,7 +41,7 @@ Skills описывают встроенные возможности Олега
 - Загрузка и выполнение стороннего Python/JavaScript-кода.
 - Marketplace, подписи издателей и автоматические сетевые обновления каталога.
 - Изолированные процессы/контейнеры для сторонних workers.
-- UI-конструктор сложных многошаговых skill chains. Для задач с зависимостями уже используется Agent Task/Plan engine; отдельное связывание таких планов с версиями Skills — следующий этап.
+- Визуальный DAG-конструктор, ветвления, передача результатов между шагами и параллельное выполнение. Текущая цепочка последовательная, с заранее заданными JSON arguments; сложные планы по-прежнему создаются через Agent Task/Plan.
 - Реальные сторонние интеграции, для которых ещё нет Core tool adapter: сначала требуется адаптер/worker и тесты, затем skill/plugin manifest может объявить его инструменты.
 
 ### Проверки и приёмка
@@ -68,6 +69,7 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - Install user Skills and Plugins from JSON manifests through the UI; every new extension starts disabled.
 - Update user Skill or Plugin manifests; after update the extension is disabled again so the user can re-review tools and permissions.
 - Uninstall user-installed Skills and Plugins; built-in Skills cannot be removed.
+- User Skills support declarative sequential chains of up to 20 steps. Each step invokes a registered Core tool; execution creates an Agent Plan and reuses existing checkpoints, cancellation, recovery and Security Manager.
 - Refresh the catalog and surface discovery errors.
 - User Skills and Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
 - A disabled extension blocks all its mapped tool calls before Security Manager authorization.
@@ -87,9 +89,9 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - Downloading or executing third-party Python/JavaScript code.
 - Marketplace, publisher signatures and automatic network catalog updates.
 - Isolated processes/containers for third-party workers.
-- A visual builder for complex multi-step skill chains. Agent Task/Plan already handles dependent task steps; binding reusable plans to versioned Skills is a follow-up.
+- A visual DAG builder, branching, passing step outputs between steps and parallel execution. Current skill chains are sequential with predefined JSON arguments; complex plans remain available through Agent Task/Plan.
 - External integrations without a Core tool adapter. An adapter/worker and tests must exist before a Skill or Plugin manifest can expose its tools.
 
 ### Verification and acceptance
 
-The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, unmanaged-file protection and user-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
+The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, bounded skill-chain validation, unmanaged-file protection and user-root symlinks. Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
