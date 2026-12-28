@@ -168,6 +168,62 @@ class AgentTaskDispatcher:
 
         blocked_events: list[tuple[str, list[int]]] = []
 
+        # Recover the narrow crash window where the dispatcher persisted
+        # "running" but the worker had not yet transitioned the task to running.
+        # Such a task has no in-flight side effect unless a running/interrupted
+        # step checkpoint proves otherwise.
+        for candidate in self.db.list_agent_tasks():
+            if candidate["status"] == "running":
+                continue
+            candidate_id = candidate["id"]
+            candidate_payload = self.db.get_agent_task_payload(candidate_id)
+            if candidate_payload.get("dispatcher_state") != "running":
+                continue
+            with self._lock:
+                active_future = self._futures.get(candidate_id)
+                if active_future is not None and not active_future.done():
+                    continue
+                current = self.db.get_agent_task(candidate_id)
+                payload = self.db.get_agent_task_payload(candidate_id)
+                if (
+                    not current or current["status"] == "running"
+                    or payload.get("dispatcher_state") != "running"
+                ):
+                    continue
+                if current["status"] == "waiting_approval":
+                    payload["dispatcher_state"] = "waiting_approval"
+                elif current["status"] in {"created", "scheduled"}:
+                    try:
+                        plan = self.orchestrator._get_plan_checkpoint(candidate_id)
+                        checkpoints = [
+                            self.orchestrator._get_step_checkpoint(candidate_id, index)
+                            for index, _step in enumerate(plan["steps"], start=1)
+                        ]
+                        states = [item.get("status") for item in checkpoints if item]
+                    except Exception:
+                        states = ["interrupted"]
+                    if any(state in {"running", "interrupted"} for state in states):
+                        # Corrupt/inconsistent durable state is quarantined, never replayed.
+                        payload["dispatcher_state"] = "interrupted"
+                        payload["dispatcher_recovery_error"] = (
+                            "A running dispatcher marker had an ambiguous step checkpoint."
+                        )
+                    elif (
+                        current["status"] == "scheduled"
+                        and current.get("next_retry_at")
+                        and "failed" in states
+                    ):
+                        payload["dispatcher_state"] = "retry_wait"
+                    else:
+                        # No tool step could have started before TaskEngine marked
+                        # the task running, so this is a safe queue recovery.
+                        payload["dispatcher_state"] = "queued"
+                else:
+                    # Preserve non-runnable states; never infer permission to execute.
+                    payload["dispatcher_state"] = "interrupted"
+                payload["dispatcher_recovered_at"] = self._now()
+                self._save_payload(candidate_id, payload)
+
         # Reconcile durable waiting_resource checkpoints before taking the
         # dispatcher lock. Orchestrator reconciliation acquires its execution
         # lock; keeping that call outside _lock avoids lock inversion with the
