@@ -12,6 +12,7 @@ def test_product_card_svg_is_editable_and_escapes_user_text(tmp_path: Path):
         benefits=("Нержавеющая сталь", "Удобная крышка"),
         brand_name="Мастерская",
     )
+    spec.image_path.write_bytes(b"test-image-placeholder")
     output = render_product_card_svg(spec, tmp_path / "card.svg")
     content = output.read_text(encoding="utf-8")
     assert "<svg " in content
