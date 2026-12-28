@@ -114,3 +114,28 @@ def test_calendar_rejects_string_attendees_and_invalid_calendar_id():
             object(), "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z",
             calendar_id="bad\ncalendar",
         )
+
+
+def test_workspace_oauth_is_separate_and_requires_all_granted_scopes(tmp_path):
+    import json
+    from app.core.google_workspace import GoogleWorkspaceAuth, GOOGLE_WORKSPACE_SCOPES
+
+    auth = GoogleWorkspaceAuth(tmp_path)
+    assert auth.status()["connected"] is False
+    auth.token_file.write_text(json.dumps({"scopes": ["https://www.googleapis.com/auth/spreadsheets"]}), encoding="utf-8")
+    assert auth.status()["reconnect_required"] is True
+    with pytest.raises(GoogleWorkspaceError, match="не содержит разрешения"):
+        auth.credentials()
+    assert len(GOOGLE_WORKSPACE_SCOPES) == 3
+
+
+def test_workspace_oauth_finds_existing_desktop_client_json_from_sheets_config(tmp_path):
+    import json
+    from app.core.google_workspace import GoogleWorkspaceAuth
+
+    client_file = tmp_path / "oauth-client.json"
+    client_file.write_text("{}", encoding="utf-8")
+    (tmp_path / "google_sheets_config.json").write_text(
+        json.dumps({"client_file": str(client_file)}), encoding="utf-8")
+    auth = GoogleWorkspaceAuth(tmp_path)
+    assert auth._client_file() == client_file
