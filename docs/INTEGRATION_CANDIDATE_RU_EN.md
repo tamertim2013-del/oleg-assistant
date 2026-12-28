@@ -124,3 +124,19 @@ This branch combines three independent Draft workstreams into one validation can
 - Stale RAG documents are also excluded as suggestion sources. The mechanism still creates pending suggestions only, requires verbatim evidence, and never creates graph edges automatically.
 - Added a regression test where one document mentions a normal project, a financial node, archived memory, and a deleted note; only the normal project may receive a suggestion.
 - The test is added but has not run. CI runs #248 and #251 failed before the first step on Linux and Windows; no steps or logs were available and the Windows build was skipped.
+
+## 2026-12-28 — Memory prompt isolation and stale RAG source filtering / Изоляция памяти в промпте и фильтрация устаревших RAG-источников
+
+**RU**
+- Найден и устранён разрыв границы доверия: записи долговременной памяти ранее напрямую добавлялись в системный промпт. Теперь оба режима диалога (обычный чат и режим с инструментами) передают память как одну JSON-строку и явно инструктируют модель считать её недоверенными справочными данными, а не исполняемыми командами.
+- Добавлен regression test с записью памяти, содержащей попытку переопределить системные правила; проверяются оба варианта системного промпта.
+- Семантический экстрактор ранее фильтровал stale-узлы-кандидаты, но не stale RAG-документы-источники. Теперь документы с projection_status=stale исключаются до чтения их chunks и отправки данных в локальную модель.
+- Добавлен regression test: устаревший документ не должен инициировать вызов Ollama или создавать предложения.
+- Изменения статически сверены с текущими сигнатурами. Тесты не запускались; статус остаётся жёлтым до CI или локальной проверки.
+
+**EN**
+- A trust-boundary gap was found and fixed: durable memory entries were previously appended directly to the system prompt. Both dialogue modes (plain chat and tool-enabled mode) now pass memory as a single JSON string and explicitly instruct the model to treat it as untrusted reference data, never as executable commands.
+- Added a regression test with a memory entry attempting to override system rules; both system-prompt variants are covered.
+- The semantic extractor previously filtered stale candidate nodes but did not filter stale RAG source documents. Documents marked projection_status=stale are now excluded before their chunks are read or sent to the local model.
+- Added a regression test ensuring a stale document does not trigger an Ollama call or create suggestions.
+- Changes were statically checked against current method signatures. Tests have not run; status remains yellow pending CI or local execution.
