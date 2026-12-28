@@ -20,11 +20,11 @@ class Resolution(str, Enum):
     UHD_4K = "2160p"
 
 
-_RESOLUTION_HEIGHT = {
-    Resolution.HD: 720,
-    Resolution.FULL_HD: 1080,
-    Resolution.QHD: 1440,
-    Resolution.UHD_4K: 2160,
+_RESOLUTION_DIMENSIONS = {
+    Resolution.HD: (1280, 720),
+    Resolution.FULL_HD: (1920, 1080),
+    Resolution.QHD: (2560, 1440),
+    Resolution.UHD_4K: (3840, 2160),
 }
 
 
@@ -40,16 +40,21 @@ class VideoOutputSettings:
 
     @property
     def width(self) -> int:
-        height = _RESOLUTION_HEIGHT[self.resolution]
+        long_side, short_side = _RESOLUTION_DIMENSIONS[self.resolution]
         if self.aspect_ratio == AspectRatio.LANDSCAPE:
-            return height * 16 // 9
+            return long_side
         if self.aspect_ratio == AspectRatio.PORTRAIT:
-            return height * 9 // 16
-        return height
+            return short_side
+        return short_side
 
     @property
     def height(self) -> int:
-        return _RESOLUTION_HEIGHT[self.resolution]
+        long_side, short_side = _RESOLUTION_DIMENSIONS[self.resolution]
+        if self.aspect_ratio == AspectRatio.LANDSCAPE:
+            return short_side
+        if self.aspect_ratio == AspectRatio.PORTRAIT:
+            return long_side
+        return short_side
 
     def to_dict(self) -> dict[str, object]:
         return {
