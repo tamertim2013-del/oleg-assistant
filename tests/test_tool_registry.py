@@ -601,3 +601,22 @@ def test_photoshop_tools_are_registered_with_explicit_approval_policies(tmp_path
     assert names <= set(SecurityManager.TOOL_POLICIES)
     for name in expected - {"photoshop_engine_status"}:
         assert SecurityManager.TOOL_POLICIES[name]["risk"] == "dangerous"
+
+
+def test_skill_catalog_tools_are_registered_and_have_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    from app.core.security import SecurityManager
+
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert {"list_skills", "set_skill_enabled"} <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    result = tools.execute("list_skills", {}, correlation_id="skills-list", call_index=1)
+    assert result["count"] >= 4
+
+
+def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    tools.execute("set_skill_enabled", {"name": "photoshop", "enabled": False},
+                  correlation_id="skills-disable", call_index=1)
+    with pytest.raises(ToolExecutionError, match="отключён"):
+        tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
