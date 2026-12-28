@@ -519,3 +519,10 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - Regression coverage added for both recovery decisions. Tests are authored, not executed.
 - **RU:** Если отмена поступила, пока инструмент уже выполнялся, Олег не объявляет внешний вызов отменённым: после возврата инструмента его результат сначала фиксируется в checkpoint как `completed`, затем задача переводится в `cancelled`, а оставшиеся шаги не запускаются. Это правило действует и для последнего шага; добавлен регрессионный тест, выполнение пока не подтверждено.
 - **EN:** If cancellation arrives while a tool is already executing, Oleg does not claim the external call was cancelled: once the tool returns, its result is first persisted as a `completed` checkpoint, then the task is marked `cancelled` and remaining steps are not dispatched. This also applies to the final step; a regression test was added, but has not been executed.
+
+
+### Cancellation/completion race closure / Закрытие гонки отмены и завершения
+
+- **RU:** Закрыта гонка между последней проверкой отмены и фиксацией задачи как completed. Dispatcher теперь сериализует финальный переход состояния и запрос отмены одним lock: если отмена первой получила lock, завершение блокируется; если завершение зафиксировано первым, поздний запрос получает not_cancellable. Orchestrator сохраняет уже завершившийся шаг как completed, но переводит сам план в cancelled, если отмена выиграла на границе финализации.
+- **EN:** Closed the race between the final cancellation check and committing a task as completed. The dispatcher now serializes finalization and cancellation through one lock: if cancellation wins the lock, completion is blocked; if completion commits first, a later request returns not_cancellable. The orchestrator preserves an already-finished step as completed while marking the plan cancelled when cancellation wins at the finalization boundary.
+- Added a deterministic regression test that injects cancellation exactly at the completion gate. Code and test are committed to PR #28; tests remain authored, not executed.
