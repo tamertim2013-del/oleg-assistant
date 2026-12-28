@@ -11,6 +11,11 @@ _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,95}$")
 _ALLOWED_PERMISSIONS = {
     "read_local", "write_workspace", "network", "desktop_control", "external_side_effect",
 }
+_RESERVED_PLUGIN_TOOLS = {"list_skills", "set_skill_enabled"}
+_ALLOWED_MANIFEST_FIELDS = {
+    "kind", "name", "version", "description", "provider", "entrypoint",
+    "tools", "permissions", "enabled",
+}
 
 
 class SkillRegistryError(ValueError):
@@ -99,6 +104,9 @@ class SkillRegistry:
     def _validate_manifest(raw: Any, directory_name: str, default_kind: str) -> dict[str, Any]:
         if not isinstance(raw, dict):
             raise SkillRegistryError("Manifest должен быть JSON-объектом.")
+        unknown_fields = set(raw) - _ALLOWED_MANIFEST_FIELDS
+        if unknown_fields:
+            raise SkillRegistryError("Manifest содержит неизвестные поля: " + ", ".join(sorted(unknown_fields)))
         name = raw.get("name")
         if not isinstance(name, str) or not _EXTENSION_NAME.fullmatch(name) or name != directory_name:
             raise SkillRegistryError("Имя расширения должно совпадать с именем каталога и соответствовать slug.")
@@ -132,6 +140,11 @@ class SkillRegistry:
             raise SkillRegistryError("Для plugin требуется непустое поле provider длиной до 120 символов.")
         if kind == "plugin" and not tools:
             raise SkillRegistryError("Plugin должен быть привязан хотя бы к одному зарегистрированному инструменту.")
+        if kind == "plugin" and entrypoint.strip() != "declarative":
+            raise SkillRegistryError("Plugin поддерживает только declarative entrypoint; исполняемый код запрещён.")
+        reserved = sorted(set(tools) & _RESERVED_PLUGIN_TOOLS)
+        if kind == "plugin" and reserved:
+            raise SkillRegistryError("Plugin не может владеть системными инструментами управления расширениями: " + ", ".join(reserved))
         return {
             "name": name, "kind": kind, "version": version.strip(),
             "description": description.strip(), "entrypoint": entrypoint.strip(),
