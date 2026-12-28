@@ -209,8 +209,18 @@ class TaskEngine(QObject):
 
     def complete_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
-        self._transition(task, "completed")
-        self._unlock_dependents(task_id)
+        if "completed" not in self.ALLOWED_TRANSITIONS.get(task["status"], set()):
+            raise ValueError(f"Недопустимый переход задачи: {task['status']} → completed.")
+        result, unlocked = self.db.complete_agent_task_and_unlock_dependents(task_id)
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "completed":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть завершена из состояния: {state}.")
+        self._emit("agent_task.completed", {"task_id": task_id, "title": task["title"]})
+        for dependent_id in unlocked:
+            self._emit("agent_task.dependencies_satisfied", {"task_id": dependent_id})
+        self.agent_tasks_changed.emit()
 
     def cancel_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
