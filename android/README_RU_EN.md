@@ -1,5 +1,7 @@
 # Oleg Android Companion / Мобильный клиент Олега
 
+Architecture and API details: [ANDROID_COMPANION_RU_EN.md](../docs/ANDROID_COMPANION_RU_EN.md).
+
 ## RU
 
 Это исходный проект Android Companion (Kotlin + Jetpack Compose), не готовый APK. Минимальная версия включает сопряжение по одноразовому коду, TLS certificate pinning, защищённое хранение токена Android Keystore через EncryptedSharedPreferences, список диалогов, историю и отправку сообщений.
