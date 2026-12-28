@@ -148,6 +148,8 @@ class AgentTaskDispatcher:
     def dispatch_once(self) -> list[str]:
         started: list[str] = []
 
+        blocked_events: list[tuple[str, list[int]]] = []
+
         # Reconcile durable waiting_resource checkpoints before taking the
         # dispatcher lock. Orchestrator reconciliation acquires its execution
         # lock; keeping that call outside _lock avoids lock inversion with the
@@ -193,14 +195,20 @@ class AgentTaskDispatcher:
                 if ambiguous_steps:
                     payload["dispatcher_state"] = "interrupted"
                     self._save_payload(candidate_id, payload)
-                    self.orchestrator._emit(
-                        "agent_dispatcher.blocked_ambiguous_step", candidate_id,
-                        {"steps": ambiguous_steps}, "high",
-                    )
+                    blocked_events.append((candidate_id, ambiguous_steps))
                 elif candidate_state == "running":
                     # No in-flight or ambiguous step remains; safe to requeue.
                     payload["dispatcher_state"] = "queued"
                     self._save_payload(candidate_id, payload)
+
+        for blocked_task_id, blocked_steps in blocked_events:
+            try:
+                self.orchestrator._emit(
+                    "agent_dispatcher.blocked_ambiguous_step", blocked_task_id,
+                    {"steps": blocked_steps}, "high",
+                )
+            except Exception:
+                pass
 
         with self._lock:
             if not self._accepting:
