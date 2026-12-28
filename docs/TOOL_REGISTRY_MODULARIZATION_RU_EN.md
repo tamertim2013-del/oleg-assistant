@@ -5,6 +5,8 @@
 **Source / Источник:** `app/core/tool_registry.py` at the audited branch head  
 **Status / Статус:** Static inventory and migration proposal; no ToolRegistry runtime code changed.
 
+> **Execution contract / Контракт выполнения:** The detailed bilingual proposal for `ToolCall`, `ToolContext`, `ToolHandler`, domain ports, gateway ownership, error semantics and security-preserving migration is in [TOOL_EXECUTION_CONTRACTS_RU_EN.md](TOOL_EXECUTION_CONTRACTS_RU_EN.md). Это проект контракта, а не реализованный runtime API.
+
 ## 1. Findings / Выводы аудита
 
 **RU.** `ToolRegistry` — это не просто каталог инструментов. Сейчас в одном классе объединены создание провайдеров, 72 JSON-схемы, skill gating, авторизация, подтверждение пользователя, идемпотентность, выполнение 72 инструментов, аудит и остановка ресурсов. Файл содержит примерно 1,230 строк и 76 KB. Это реальная точка связности, но её нельзя дробить так, чтобы потерять единую точку контроля безопасности.
