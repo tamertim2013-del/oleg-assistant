@@ -1,0 +1,60 @@
+# Android Companion architecture and API / Архитектура и API Android Companion
+
+**Status / Статус:** Draft implementation in PR #22. Source code exists; backend tests, Android build, Windows LAN/TLS and physical-device acceptance have not been run.
+
+## RU — архитектура
+
+Android Companion is a native Kotlin + Jetpack Compose client. It does not connect to Ollama directly and does not receive a general-purpose tool API. All requests go through an opt-in HTTPS gateway hosted by the Windows Oleg process and then through the existing AgentRuntime/ToolRegistry/SecurityManager path.
+
+### Network and pairing
+
+- Gateway listens only on the discovered private IPv4 interface, TCP port 8765. It does not bind to 0.0.0.0.
+- TLS uses a locally generated P-256 self-signed certificate. SAN includes localhost and the selected LAN IP. The app pins SHA-256 of the full DER leaf certificate and also retains normal hostname verification.
+- The private key stays in %LOCALAPPDATA%\OlegAssistant\mobile_gateway\server-key.pem. The app never receives it.
+- Pairing code is 8 digits, single-use, expires after 5 minutes, and allows at most 5 failed attempts per source IP. The desktop panel can issue a fresh code without restarting the server.
+- Pairing returns a random per-device bearer token. SQLite stores only SHA-256(token), never the raw token. Tokens can be revoked from the phone or from the desktop paired-device list.
+- The Android app stores the token, URL and certificate fingerprint using AndroidX EncryptedSharedPreferences backed by Android Keystore.
+- Windows Firewall rules are not modified automatically. If required, allow TCP/8765 only on the Private network profile. Never port-forward this service to the public internet.
+
+### API contract
+
+All routes except status and pair require Authorization: Bearer <device-token>. Production server transport is HTTPS only.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | /v1/status | Minimal service status |
+| POST | /v1/pair | Consume one-time code and register this device |
+| GET | /v1/devices | List active paired devices |
+| DELETE | /v1/devices/me | Revoke the current device token |
+| GET | /v1/conversations | List recent conversations |
+| POST | /v1/conversations | Create a conversation |
+| GET | /v1/conversations/{id}/messages | Read conversation history |
+| POST | /v1/messages | Send a message through AgentRuntime |
+
+POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. Concurrent requests for one conversation are rejected with HTTP 409.
+
+### Security boundaries
+
+- No arbitrary tool invocation endpoint.
+- No filesystem, shell, browser-control or desktop-control endpoint.
+- No mobile endpoint to approve dangerous actions.
+- Dangerous actions remain behind the existing desktop SecurityManager approval flow.
+- No message bodies or tokens are written to gateway logs by application code.
+- Pairing and token checks are performed server-side; token hashes are compared with constant-time comparison.
+- Device revocation is immediate for subsequent authenticated requests.
+
+### Implemented vs remaining
+
+**Implemented in source:** backend gateway, TLS identity generation, LAN binding, one-time pairing, device token lifecycle, conversation/chat endpoints, request idempotency, desktop start/stop/pairing panel, paired-device inventory/revocation, Android Compose chat UI, TLS pinning and encrypted token storage.
+
+**Not implemented or not verified:** QR scanner, voice capture/playback, push notifications, offline queue, file synchronization, multi-network interface selection, backend pytest, Android Gradle build, Windows firewall/TLS acceptance and real device pairing.
+
+## EN — architecture
+
+The native Kotlin/Jetpack Compose client communicates only with an opt-in HTTPS gateway hosted by the Windows desktop app. The gateway binds to a discovered private IPv4 interface and routes chat through the existing AgentRuntime, ToolRegistry and SecurityManager. It exposes no arbitrary tool, shell, filesystem or approval API.
+
+Pairing uses a single-use 8-digit code (5-minute TTL, five failed attempts per source IP), a P-256 self-signed TLS certificate pinned by SHA-256 DER fingerprint, and a random per-device bearer token whose SHA-256 hash alone is stored in SQLite. Android stores credentials with Android Keystore-backed encrypted preferences. Desktop UI supports device inventory and revocation.
+
+The API supports pairing, device listing/revocation, conversations, history and chat. Message request IDs are bound to payload hashes for safe retries. Sensitive actions remain subject to desktop approval.
+
+QR, voice, push, offline queue, file sync, backend tests, Android build and real-device acceptance remain outstanding.
