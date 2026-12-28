@@ -75,3 +75,12 @@
 ## 6. Status / Статус
 
 Requirements are now specified in detail in the Video Agent and Figma Agent documents. No production code, provider integration, executed tests or Windows acceptance is claimed by this requirements update.
+
+
+## Implementation progress — 2026-12-28
+
+The first source foundation is now present on the Draft branch:
+- Video: typed project/storyboard contracts, three-option validation contract, SRT and narration-script output, generated Remotion source/scaffold.
+- Product cards: editable SVG composition and a QtSvg PNG export path.
+
+This is an initial implementation slice, not the end-to-end user journeys. No LLM planner, photo vision provider, live Figma adapter, TTS, final MP4 render, or Windows UI wiring is claimed. Regression tests have been added but not executed. Continue with provider adapters and durable project orchestration before declaring either agent usable.
