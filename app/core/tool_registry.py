@@ -780,7 +780,12 @@ class ToolRegistry:
 
         skill_name = self.skill_registry.skill_for_tool(name)
         if skill_name and not self.skill_registry.is_enabled(skill_name):
-            raise ToolExecutionError(f"Skill «{skill_name}» отключён в каталоге навыков.")
+            reason = f"Skill «{skill_name}» отключён в каталоге навыков."
+            self.security.record_audit(
+                "tool_invocation", name, "sensitive", "denied", reason,
+                correlation_id, {"skill": skill_name},
+            )
+            raise ToolExecutionError(reason)
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
         if authorization.status == "denied":
             raise ToolExecutionError(authorization.reason)
