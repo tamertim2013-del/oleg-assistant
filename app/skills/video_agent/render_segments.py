@@ -18,6 +18,27 @@ class SegmentArtifactError(ValueError):
     """A segment artifact or its metadata is missing, stale or invalid."""
 
 
+
+def renderer_source_digest(renderer_dir: str | Path, source_files: tuple[str, ...]) -> str:
+    """Hash the exact pinned renderer sources that can affect rendered frames."""
+    root = Path(renderer_dir).expanduser().resolve()
+    if root.is_symlink() or not root.is_dir():
+        raise SegmentArtifactError("Renderer source directory is unavailable or unsafe.")
+    digest = hashlib.sha256()
+    for name in source_files:
+        if not isinstance(name, str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
+            raise SegmentArtifactError("Renderer source names must be safe relative paths.")
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            raise SegmentArtifactError(f"Renderer source is missing or unsafe: {name}")
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\\0")
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        digest.update(b"\\0")
+    return digest.hexdigest()
+
 def project_source_digest(project_dir: str | Path) -> str:
     """Hash project inputs deterministically, excluding generated render outputs."""
     root = Path(project_dir).expanduser().resolve()
