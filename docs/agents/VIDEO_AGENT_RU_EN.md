@@ -127,3 +127,30 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Documented the product limits and performance caveats in both languages.
 
 **Not yet implemented/verified:** actual segmented Remotion rendering, FFmpeg concatenation, resumable render jobs, media metadata checks and Windows execution. The segmentation helper currently plans chunks; it does not render or join MP4 files. Tests are authored, not executed.
+
+## Этап 3. Выбор визуального стиля и формата (обязательный этап)
+
+После выбора сценария, но до финального производства, Олег показывает несколько визуальных направлений. Для каждого стиля он генерирует набор из 2–3 тестовых кадров по одним и тем же репрезентативным сценам выбранной раскадровки (обычно начало, середина, финал). Сюжет, персонажи, костюмы, локация, действие и композиция фиксируются; меняется только визуальный язык. Это позволяет сравнивать стили честно. Пользователь выбирает стиль, просит другой набор или корректирует его. Тестовые изображения не считаются готовыми ассетами финального ролика без отдельной проверки качества и согласования.
+
+Базовая библиотека стилей: кинематографичный 3D, стилизованный 3D-мультфильм, рисованная 2D-анимация, фотореализм, изометрическая 3D-графика, Motion Design. Олег может предлагать дополнительные стили по теме.
+
+### Формат вывода
+До финального рендера Олег уточняет или предлагает выбрать:
+- соотношение сторон: горизонтальное 16:9, вертикальное 9:16 или квадратное 1:1;
+- качество/разрешение: HD 720p, Full HD 1080p, QHD 1440p или UHD 4K;
+- частоту кадров: 24/25/30/50/60 FPS (разумное значение по умолчанию — 30 FPS).
+
+Размер кадра вычисляется из выбранного разрешения и соотношения сторон. Например, Full HD: 1920×1080, 1080×1920 или 1080×1080. Олег предупреждает, что 4K и высокий FPS увеличивают время рендера и требования к памяти/диску. Если пользователь не хочет разбираться, Олег предлагает оптимальный пресет под назначение ролика, но не запускает финальный рендер до подтверждения параметров.
+
+## Stage 3. Visual style and output format selection (required)
+
+After the user selects a scenario and before final production, Oleg presents several visual directions. For each style it generates 2–3 test frames from the same representative storyboard scenes (typically opening, middle and ending). Story, characters, wardrobe, location, action and composition remain fixed; only the visual language changes. The user selects a style, requests another set or asks for refinements. Preview images are not treated as final production assets without a separate quality check and approval.
+
+Default style library: cinematic 3D, stylized 3D animation, hand-drawn 2D, photorealistic, isometric 3D and motion design. Oleg may suggest additional styles based on the topic.
+
+Before final rendering, Oleg asks for or proposes:
+- aspect ratio: landscape 16:9, portrait 9:16 or square 1:1;
+- resolution: HD 720p, Full HD 1080p, QHD 1440p or UHD 4K;
+- frame rate: 24/25/30/50/60 FPS (30 FPS default).
+
+Dimensions are derived from resolution and aspect ratio. Full HD examples: 1920×1080, 1080×1920 and 1080×1080. Oleg explains that 4K and higher frame rates increase render time and memory/storage requirements. A sensible preset may be suggested for users who do not want to choose technical details, but final rendering waits for confirmation.
