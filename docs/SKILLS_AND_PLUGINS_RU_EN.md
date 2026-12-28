@@ -99,3 +99,10 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 ### Verification and acceptance
 
 The PR adds tests for discovery, unknown permissions, tool ownership conflicts, user Skill and Plugin install/update/uninstall, default-disabled behavior, allow-list validation, persisted enablement, strict declarative manifests, bounded skill-chain validation, unmanaged-file protection and user-root symlinks. Five UI integration tests cover cancellation races (a plan completing during cancel does not block mutation; a genuinely active uncancelled plan does), fail-closed disable behavior when cancellation fails, and skill launch (the UI creates a versioned Agent Plan with extension metadata; a disabled skill is rejected before plan creation). Tests are authored but have not run in the current environment. Pytest, Windows UI and target-build manual acceptance remain required.
+
+
+## Discovery enablement invariant / Инвариант включения при обнаружении
+
+**RU:** Поле `enabled` в пользовательском manifest не является разрешением на запуск. При каждом discovery реестр принудительно задаёт пользовательским Skills и Plugins `default_enabled=false`; включение возможно только отдельным локальным toggle после установки. Это также защищает от ручного копирования manifest в пользовательские каталоги.
+
+**EN:** The `enabled` field in a user manifest is not execution authorization. On every discovery, the registry forces user Skills and Plugins to `default_enabled=false`; enabling requires the separate local toggle after installation. This also protects against manually copied manifests in user directories.
