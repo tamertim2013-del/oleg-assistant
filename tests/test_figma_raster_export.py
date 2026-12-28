@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from PySide6.QtGui import QImage
 
 from app.agents.figma.export_result import export_selected_product_card
 from app.agents.figma.export_selection import ExportSelection, ProductCardExportFormat
@@ -30,6 +31,26 @@ def test_selected_png_export_creates_png_without_svg_intermediate(card_spec, tmp
     assert not output.with_suffix(".svg").exists()
 
 
+def test_png_can_preserve_transparent_canvas(card_spec, tmp_path):
+    output = tmp_path / "transparent.png"
+    selection = ExportSelection(
+        ProductCardExportFormat.PNG, transparent_background=True
+    )
+    export_selected_product_card(card_spec, output, selection)
+    rendered = QImage(str(output))
+    assert not rendered.isNull()
+    assert rendered.pixelColor(0, 0).alpha() == 0
+
+
+def test_default_png_keeps_solid_background(card_spec, tmp_path):
+    output = tmp_path / "opaque.png"
+    export_selected_product_card(
+        card_spec, output, ExportSelection(ProductCardExportFormat.PNG)
+    )
+    rendered = QImage(str(output))
+    assert rendered.pixelColor(0, 0).alpha() == 255
+
+
 def test_selected_jpeg_export_creates_jpeg(card_spec, tmp_path):
     output = tmp_path / "result.jpg"
     result = export_selected_product_card(
@@ -48,6 +69,11 @@ def test_raster_export_rejects_mismatched_extension(card_spec, tmp_path, export_
         export_selected_product_card(
             card_spec, tmp_path / ("wrong" + suffix), ExportSelection(export_format)
         )
+
+
+def test_jpeg_rejects_transparent_background_selection():
+    with pytest.raises(ValueError, match="only for PNG"):
+        ExportSelection(ProductCardExportFormat.JPEG, transparent_background=True)
 
 
 @pytest.mark.parametrize("export_format", [ProductCardExportFormat.FIGMA, ProductCardExportFormat.PSD])
