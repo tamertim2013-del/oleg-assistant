@@ -1471,7 +1471,8 @@ class MainWindow(QMainWindow):
             "extensions": self.tool_registry.skill_registry.list_extensions()["extensions"],
             "available_plugin_tools": [
                 item["function"]["name"] for item in self.tool_registry.definitions()
-                if self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
+                if item["function"]["name"] not in {"list_skills", "set_skill_enabled"}
+                and self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
             ],
         }
         return json.dumps(state, ensure_ascii=False, default=str)
