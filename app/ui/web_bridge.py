@@ -233,6 +233,10 @@ class OlegWebBridge(QObject):
     def installPlugin(self, manifest_json: str) -> None:
         self.main_window.install_plugin_from_ui(str(manifest_json or ""))
 
+    @Slot(str, str)
+    def updatePlugin(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_plugin_from_ui(str(name or ""), str(manifest_json or ""))
+
     @Slot(str, bool)
     def setExtensionEnabled(self, name: str, enabled: bool) -> None:
         self.main_window.set_extension_enabled_from_ui(str(name or ""), bool(enabled))
