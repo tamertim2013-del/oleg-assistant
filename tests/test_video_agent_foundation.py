@@ -33,7 +33,7 @@ def test_remotion_source_serializes_storyboard_as_data_not_executable_input():
     source = render_remotion_source(sample_project())
     assert "export const Video" in source
     assert "<Sequence" in source
-    assert "<Audio" in source
+    assert "TTS audio track is attached" in source
     assert "Строительная площадка" in source
 
 
