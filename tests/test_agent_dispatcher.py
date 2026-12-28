@@ -307,3 +307,46 @@ def test_dispatcher_rejects_restart_until_old_poll_thread_exits(tmp_path):
     assert result["status"] == "completed"
     assert len(tools.calls) == 1
     assert dispatcher.stop(timeout=1) is True
+
+
+
+def test_completion_wins_lock_before_late_cancel_request(tmp_path):
+    from concurrent.futures import Future
+
+    db, tasks, _tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Завершение перед поздней отменой")
+    tasks.start_agent_task(task_id)
+
+    dispatcher = orchestrator.dispatcher
+    future = Future()
+    assert future.set_running_or_notify_cancel()
+    cancel_event = threading.Event()
+    with dispatcher._lock:
+        dispatcher._futures[task_id] = future
+        dispatcher._cancel_events[task_id] = cancel_event
+
+        cancel_started = threading.Event()
+        cancel_result = {}
+
+        def request_cancel():
+            cancel_started.set()
+            cancel_result.update(dispatcher.cancel(task_id))
+
+        worker = threading.Thread(target=request_cancel)
+        worker.start()
+        assert cancel_started.wait(2)
+
+        # The cancel thread is blocked on the same lock. Completion therefore
+        # commits first and the later cancellation must be rejected.
+        assert dispatcher.complete_if_not_cancelled(task_id, cancel_event) is True
+
+    worker.join(2)
+    assert not worker.is_alive()
+    assert cancel_result["status"] == "not_cancellable"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert not cancel_event.is_set()
+    future.set_result({"status": "completed", "task_id": task_id})
+    with dispatcher._lock:
+        dispatcher._futures.pop(task_id, None)
+        dispatcher._cancel_events.pop(task_id, None)
+    dispatcher.stop()
