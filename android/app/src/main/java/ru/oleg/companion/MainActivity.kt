@@ -224,15 +224,11 @@ private fun OlegCompanionApp() {
         if (token.isNotBlank()) {
             runCatching {
                 refreshConversations()
-                val retryConversation = pendingConversationId
-                if (retryConversation != null) {
-                    if (conversations.any { it.id == retryConversation }) {
-                        selectedConversation = retryConversation
-                    } else {
-                        clearPendingRequest()
-                        draft = ""
-                        status = "Не удалось восстановить отправку: исходный диалог больше не найден."
-                    }
+                // The conversations endpoint returns only the latest 50 items.
+                // Keep the durable retry identity even when its conversation is
+                // outside that list; the direct history/send endpoint can resolve it.
+                pendingConversationId?.let { retryConversation ->
+                    selectedConversation = retryConversation
                 }
             }.onFailure { status = "Нет соединения: ${it.message}" }
         }
