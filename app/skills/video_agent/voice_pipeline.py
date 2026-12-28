@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import uuid
 import wave
 from io import BytesIO
 from pathlib import Path
@@ -57,7 +58,6 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
     lead = _seconds(score.get("lead"), "lead", default=0.12)
     tail = _seconds(score.get("tail"), "tail", default=0.6)
     normalized_lines: list[tuple[str, float]] = []
-    estimated_duration = lead + tail
     for line_index, line in enumerate(lines):
         if not isinstance(line, dict):
             raise VoicePipelineError(f"Строка {line_index + 1} должна быть JSON-объектом.")
@@ -66,9 +66,6 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
             raise VoicePipelineError(f"Текст строки {line_index + 1} должен содержать от 1 до 2000 символов.")
         gap = _seconds(line.get("gap"), f"gap строки {line_index + 1}", default=0.2)
         normalized_lines.append((text.strip(), gap))
-        estimated_duration += gap + 30.0
-    if estimated_duration > 3600.0:
-        raise VoicePipelineError("Сценарий превышает допустимую длительность озвучки 60 минут.")
 
     voice_path = models_dir / "piper" / "ru_RU-dmitri-medium.onnx"
     if not voice_path.is_file() or not voice_path.with_suffix(".onnx.json").is_file():
@@ -128,7 +125,7 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
         if channels != 1 or width != 2 or rate != sample_rate or not frames:
             raise VoicePipelineError(f"Piper вернул неподдерживаемый или пустой WAV: {channels} канал(а), {width * 8} бит, {rate} Гц.")
 
-        line_path = audio_dir / f".align-{line_index:03d}-{hashlib.sha1(frames[:64]).hexdigest()[:10]}.wav"
+        line_path = audio_dir / f".align-{line_index:03d}-{uuid.uuid4().hex}.wav"
         try:
             with wave.open(str(line_path), "wb") as writer:
                 writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(sample_rate); writer.writeframes(frames)
@@ -168,9 +165,12 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
                 "start": round(offset + start, 3),
                 "end": round(offset + end, 3),
             })
+        gap_frames = int(gap * sample_rate)
+        next_cursor = frame_cursor + len(frames) // 2 + gap_frames + int(tail * sample_rate)
+        if next_cursor > 3600 * sample_rate:
+            raise VoicePipelineError("Сгенерированная озвучка превышает допустимую длительность 60 минут.")
         pcm_parts.append(frames)
         frame_cursor += len(frames) // 2
-        gap_frames = int(gap * sample_rate)
         pcm_parts.append(b"\x00\x00" * gap_frames)
         frame_cursor += gap_frames
 
