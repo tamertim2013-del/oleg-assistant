@@ -601,8 +601,48 @@
     builtins.forEach(([title, desc]) => { const card = el('div', 'tool-card'); card.appendChild(el('strong', '', title)); card.appendChild(el('p', '', desc)); card.appendChild(el('small','catalog-note','Встроенный · системный')); grid.appendChild(card); });
     (state.customTools || []).forEach(item => grid.appendChild(catalogCard(item,'tools')));
     const ext = $('extensionsList'); ext.replaceChildren();
+    const extensions = state.extensions || [];
+    extensions.forEach(item => {
+      const kind = item.kind === 'plugin' ? 'Плагин' : 'Навык';
+      const provider = item.provider ? ' · ' + item.provider : '';
+      const card = makeDataCard(item.name, item.description,
+        kind + ' · v' + item.version + provider + (item.origin === 'builtin' ? ' · встроенный' : ' · установленный'),
+        item.enabled ? 'Включено' : 'Отключено', item.enabled ? 'success' : 'warning');
+      const permissions = (item.permissions || []).join(', ') || 'Нет дополнительных декларативных разрешений';
+      card.appendChild(el('div', 'data-meta', 'Инструменты: ' + ((item.tools || []).join(', ') || 'не привязаны')));
+      card.appendChild(el('div', 'data-meta', 'Запрошенные capabilities: ' + permissions));
+      const actions = el('div', 'card-actions');
+      const toggle = el('button', 'mini-action', item.enabled ? 'Отключить' : 'Включить');
+      toggle.addEventListener('click', () => state.bridge?.setExtensionEnabled(item.name, !item.enabled));
+      actions.appendChild(toggle);
+      if (item.kind === 'plugin' && item.origin !== 'builtin') {
+        const remove = el('button', 'mini-action danger', 'Удалить');
+        remove.addEventListener('click', () => {
+          if (confirm('Удалить декларативный plugin «' + item.name + '»?')) state.bridge?.uninstallPlugin(item.name);
+        });
+        actions.appendChild(remove);
+      }
+      card.appendChild(actions);
+      ext.appendChild(card);
+    });
     (state.customExtensions || []).forEach(item => ext.appendChild(catalogCard(item,'extensions')));
-    if (!ext.childElementCount) ext.appendChild(emptyCard('Пользовательских расширений пока нет','Добавь описание скилла или плагина. Установка и запуск кода пока не выполняются из этого каталога.'));
+    if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный plugin, чтобы привязать существующие инструменты.'));
+  }
+
+  function installPluginFromPrompt() {
+    const name = (prompt('Уникальный ID plugin (латиница, например my_workspace):', '') || '').trim().toLowerCase();
+    if (!name) return;
+    const provider = (prompt('Провайдер или система:', '') || '').trim();
+    if (!provider) return;
+    const description = (prompt('Что делает plugin:', '') || '').trim();
+    if (!description) return;
+    const toolsRaw = (prompt('Имена уже зарегистрированных инструментов через запятую:', '') || '').trim();
+    const tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    const permissionsRaw = (prompt('Capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', 'network') || '').trim();
+    const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    const manifest = { kind: 'plugin', name, version: '1.0.0', description, provider,
+      entrypoint: 'declarative', tools, permissions, enabled: false };
+    state.bridge?.installPlugin(JSON.stringify(manifest));
   }
   function catalogCard(item, kind) {
     const card = makeDataCard(item.title, item.description, kind === 'tools' ? 'Пользовательский инструмент' : 'Запись каталога расширений', 'Настраиваемый');
@@ -1365,7 +1405,9 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
-    $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));
+    $('createExtensionBtn')?.addEventListener('click', installPluginFromPrompt);
+    $('installPluginBtn')?.addEventListener('click', installPluginFromPrompt);
+    $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
     $('developerChooseBtn')?.addEventListener('click', () => state.bridge?.chooseDeveloperWorkspace());
     $('developerRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshDeveloperWorkspace());
     $('developerApproveBtn')?.addEventListener('click', () => state.bridge?.approveDeveloperAction(true));
