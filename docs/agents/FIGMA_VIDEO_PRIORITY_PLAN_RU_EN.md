@@ -1,78 +1,77 @@
-# Figma + Video Agent — план приоритетной разработки / Priority Delivery Plan
+# Figma + Video Agents — приоритетный план / Priority Plan
 
-**Decision date / Дата решения:** 2026-12-28  
-**Priority / Приоритет:** Figma Agent and Video Agent are promoted to the first product capabilities after Core execution/security stabilization.
+**Дата:** 2026-12-28  
+**Приоритет:** два обязательных пользовательских результата, а не просто интеграции.
 
-## 1. Product decision / Продуктовое решение
+## 1. Зафиксированные минимальные сценарии / Minimum user journeys
 
-**RU:** Figma Agent и Video Agent не откладываются на неопределённый этап «после MVP». Они становятся первыми пользовательскими агентами, которые строятся поверх общего Core. При этом безопасность, единый execution gateway, task recovery и Windows shell остаются фундаментом: параллельная реализация агентов не должна создавать второй механизм выполнения.
-
-**EN:** Figma Agent and Video Agent are no longer deferred to an undefined post-MVP phase. They become the first user-facing agents built on the shared Core. Security, the unified execution gateway, task recovery and the Windows shell remain foundational; parallel agent work must not create a second execution mechanism.
-
-## 2. Parallel workstreams / Параллельные потоки
-
-| Stream | First deliverable | Depends on |
+| Agent | User input | Oleg must deliver |
 |---|---|---|
-| Core foundation | Stable tool execution, approvals, task persistence/recovery | Existing Core work |
-| Figma Agent | Read-only connection, file metadata, screenshot, then approved frame edits | Core tool contracts; Figma connection |
-| Video Agent | Durable project/scene model, storyboard, prompt compiler, fake provider | Core tool contracts; local persistence |
-| Windows UX | Agent selection, project/task progress, review and approval surfaces | Shared UI shell |
+| Video Agent | Только тема ролика | Анализ темы, минимум 3 разных сценария с полной раскадровкой на выбор; после выбора — исполняемый код анимации, озвучка, синхронные субтитры, MP4 и исходный проект |
+| Figma Agent | Фотография товара | Анализ товара и фото, самостоятельно спроектированная карточка в стиле marketplace infographic, PNG/JPG и редактируемый Figma frame/layers при доступном подключении |
 
-## 3. Critical path / Критический путь
+**RU:** Пользователь не обязан быть сценаристом, режиссёром или дизайнером. Олег берёт на себя весь производственный цикл. Вопросы задаются только при нехватке действительно необходимых данных.  
+**EN:** The user is not expected to act as a screenwriter, director or designer. Oleg owns the full production workflow and asks questions only when essential information is missing.
 
-1. Freeze the shared agent invocation contract: AgentRequest, AgentPlan, AgentStep, AgentResult, cancellation and recovery.
-2. Build Video Agent's local project/storyboard pipeline and fake provider. This work can proceed without a connected generation provider.
-3. Build Figma read-only adapter and metadata/screenshot flow. Do not mutate a user's file until exact target resolution and approval are in place.
-4. Add one real provider integration to each agent, with capability discovery and explicit connection status.
-5. Add Windows UI workflows and evidence-based acceptance tests.
-6. Expand provider coverage only after the first vertical slice works.
+## 2. Приоритет реализации / Implementation priority
 
-## 4. Definition of done / Критерии завершения
+### Stream A — Video Agent
+1. Typed data models: TopicAnalysis, ScenarioOption, StoryboardFrame, Timeline, AnimationCodeProject.
+2. Scenario generation: at least three differentiated concepts, full scripts and frame-level storyboards.
+3. User choice/revision UI and durable project state.
+4. Storyboard-to-code compiler (Remotion/React first for timeline-based motion graphics; Python/MoviePy for procedural compositions).
+5. Local deterministic render pipeline using FFmpeg; test video without paid external provider.
+6. TTS adapter, voice-over generation, SRT/VTT captions and timing alignment.
+7. Media quality gate, MP4 export, source package and restart recovery.
+8. Optional visual-generation provider adapters for scenes that need photorealistic or complex footage.
 
-A feature is not marked complete merely because its design document or tool schema exists. Track separately:
-- **Specified:** contract and behavior documented.
-- **Implemented:** code and adapter exist.
-- **Unit verified:** tests executed and passed.
-- **Integration verified:** real provider tested.
-- **Windows accepted:** complete flow manually verified in the Windows build.
+### Stream B — Figma/Product Card Agent
+1. Product photo intake, validation and local asset storage.
+2. Product visual analysis with evidence/uncertainty; no invented attributes.
+3. Autonomous card concept and composition engine.
+4. Local layered renderer and PNG/JPG export — this is the first deliverable and does not wait for Figma OAuth.
+5. Figma adapter to create an editable file/frame/layers and export a screenshot.
+6. Quality gate for dimensions, safe areas, legibility, contrast, clipping and unsupported claims.
+7. Marketplace-specific dimensions/templates based on verified current platform requirements.
 
-## 5. Risk controls / Контроль рисков
+### Shared foundation
+- Use the existing Core Execution Gateway, ToolRegistry, Security Manager, Task Engine, Dispatcher and recovery. No duplicate execution system.
+- Persist project state, steps, artifacts, provenance and revisions.
+- Use fake providers for deterministic tests before live integrations.
+- Paid generation/TTS and external sharing require explicit approval.
+- Keep API credentials in protected local storage; never commit them.
+- Clearly separate specified, implemented, unit-tested, provider-integrated and Windows-accepted statuses.
 
-- No credentials in Git, manifests, prompts or logs.
-- Paid video generation requires explicit approval before submission.
-- Destructive Figma operations require explicit approval.
-- No silent retries when provider submission outcome is ambiguous.
-- Every operation produces auditable correlation IDs and evidence.
-- Keep provider-specific behavior behind adapters; missing capabilities are reported, not simulated.
-- Do not rebase or merge the existing Draft PR stack without explicit authorization.
+## 3. Milestones and acceptance
 
-## 6. Roadmap status / Статусы дорожной карты
-
-| Area | Status |
+| Milestone | Definition of done |
 |---|---|
-| Core execution/security foundation | In progress; tests and Windows verification pending |
-| Figma Agent specification | Documented in this branch |
-| Figma read-only adapter | Not yet implemented |
-| Figma write operations | Not yet implemented |
-| Video Agent specification | Documented in this branch |
-| Video project/storyboard pipeline | Not yet implemented |
-| Video fake provider and recovery | Not yet implemented |
-| Real video provider | Not yet integrated/verified |
-| Windows agent UX and acceptance | Pending |
+| V1 — storyboard | Topic-only request produces 3 complete scenarios with frame-by-frame storyboard; user can select/revise |
+| V2 — code render | Selected scenario produces executable animation source and a locally rendered MP4 |
+| V3 — voice/captions | Voice-over and synchronized SRT/VTT are included and checked |
+| F1 — product card | One photo produces a polished PNG/JPG card without a user-written prompt |
+| F2 — editable Figma | Connected Figma receives a layered editable frame and export screenshot |
+| Windows acceptance | Both end-to-end flows work in packaged Windows build and recover after restart |
 
-## 7. First implementation batch / Первый пакет реализации
+## 4. Dependencies and execution order
 
-- Add shared agent request/result contracts without duplicating Task Engine or Dispatcher.
-- Implement VideoProject and SceneSpec persistence with schema/versioning.
-- Implement storyboard generation as a local deterministic stage, with LLM output validated into typed data.
-- Implement a fake VideoProvider and durable job state machine.
-- Implement Figma provider capability discovery and read-only metadata/screenshot operations.
-- Add tests for cancellation, restart recovery, duplicate submission prevention, stale Figma node IDs and approval gates.
+1. Reuse shared task/agent contracts and durable task recovery.
+2. Implement Figma local renderer and Video local render path early; both can progress without external provider credentials.
+3. Add provider adapters only behind explicit capability discovery.
+4. Connect Figma and real TTS/visual providers after deterministic local paths work.
+5. Build the Windows UI around two simple inputs: topic and product photo.
+6. Test from input to deliverable, including interrupted tasks and recovery.
 
----
+## 5. Scope controls
 
-## Итог / Outcome
+- Do not require Figma to be connected just to export a product card.
+- Do not require a paid video-generation provider for the first code-driven animated video.
+- Do not run paid generation/TTS until user approval.
+- Do not invent product facts or video facts.
+- Do not claim a finished video when only prompts/storyboards exist.
+- Do not claim an editable Figma file when only a flattened PNG exists.
+- Do not merge or rebase the Draft PR stack without explicit user approval.
 
-**RU:** С этого решения приоритет разработки — не «сначала все второстепенные интеграции, а потом агенты», а два видимых пользовательских результата: работа с макетами в Figma и производство видео. Сначала безопасные вертикальные срезы, затем расширение возможностей.
+## 6. Status / Статус
 
-**EN:** From this decision onward, development prioritizes two visible user outcomes—working with Figma designs and producing videos—instead of postponing both behind unrelated integrations. Deliver safe vertical slices first, then expand capabilities.
+Requirements are now specified in detail in the Video Agent and Figma Agent documents. No production code, provider integration, executed tests or Windows acceptance is claimed by this requirements update.
