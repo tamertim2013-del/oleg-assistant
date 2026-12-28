@@ -35,6 +35,8 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
     The source photograph is referenced by basename; callers should copy the
     original photo beside the SVG. Claims are explicit inputs, never invented.
     """
+    if not spec.image_path.is_file():
+        raise FileNotFoundError(f"Product photo does not exist: {spec.image_path}")
     image_name = escape(spec.image_path.name, quote=True)
     title, headline, brand = escape(spec.product_name), escape(spec.headline), escape(spec.brand_name)
     benefit_nodes = []
@@ -64,4 +66,28 @@ def render_product_card_svg(spec: ProductCardSpec, output_path: Path) -> Path:
 </svg>'''
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(svg, encoding="utf-8")
+    return output_path
+
+
+
+def render_product_card_png(spec: ProductCardSpec, output_path: Path) -> Path:
+    """Rasterize the editable SVG to PNG using the application's Qt runtime."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path = output_path.with_suffix(".svg")
+    render_product_card_svg(spec, svg_path)
+    renderer = QSvgRenderer(str(svg_path))
+    if not renderer.isValid():
+        raise ValueError("Generated product-card SVG is invalid")
+    image = QImage(spec.width, spec.height, QImage.Format_ARGB32)
+    image.fill(0xFFFFFFFF)
+    painter = QPainter(image)
+    try:
+        renderer.render(painter)
+    finally:
+        painter.end()
+    if not image.save(str(output_path), "PNG"):
+        raise OSError(f"Could not write product-card PNG: {output_path}")
     return output_path
