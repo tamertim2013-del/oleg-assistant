@@ -345,6 +345,13 @@ def test_mobile_retry_after_runtime_failure_does_not_duplicate_user_message(tmp_
     assert failed.status_code == 500
     assert [m["role"] for m in db.get_messages(conversation["id"])] == ["user"]
 
+    # Simulate a Windows Gateway process restart: reopen the same SQLite
+    # database and construct a fresh gateway/runtime while retaining the
+    # Android client's durable request identity and bearer token.
+    db = Database(tmp_path / "oleg.sqlite3")
+    gateway = MobileGateway(db, runtime, "test-model")
+    client = TestClient(gateway.create_app(), raise_server_exceptions=False)
+
     retried = client.post("/v1/messages", headers=headers, json=payload)
     assert retried.status_code == 200
     assert retried.json()["response"] == "Ответ после повтора"
