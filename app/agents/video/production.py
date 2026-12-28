@@ -69,7 +69,7 @@ const scenes: SceneData[] = {data};
 const totalFrames = scenes.reduce((sum, scene) => sum + scene.durationFrames, 0);
 const fallbackPalette = ["#101827", "#4f8cff", "#ffffff"];
 
-const Scene: React.FC<{ scene: SceneData }> = ({ scene }) => {{
+const Scene: React.FC<{{ scene: SceneData }}> = ({{ scene }}) => {{
   const frame = useCurrentFrame();
   const progress = interpolate(frame, [0, Math.max(1, scene.durationFrames - 1)], [0, 1], {{ extrapolateRight: "clamp" }});
   const palette = scene.palette.length ? scene.palette : fallbackPalette;
