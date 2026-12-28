@@ -1431,7 +1431,8 @@
         'Одноразовый код: ' + payload.pairing_code + '\\n' +
         'Истекает: ' + payload.expires_at + '\\n\\n' +
         (payload.security_note || '');
-      $('mobileGatewayStart').disabled = true;
+      $('mobileGatewayStart').disabled = false;
+      $('mobileGatewayStart').textContent = 'Выдать новый код';
       $('mobileGatewayStop').disabled = false;
     });
     $('mobileGatewayStop')?.addEventListener('click', () => {
@@ -1439,6 +1440,7 @@
       $('mobileGatewayStatus').textContent = 'Шлюз остановлен.';
       $('mobileGatewayPairing').hidden = true;
       $('mobileGatewayStart').disabled = false;
+      $('mobileGatewayStart').textContent = 'Запустить шлюз и получить код';
       $('mobileGatewayStop').disabled = true;
     });
     $('quickToolsBtn').addEventListener('click', () => showToast('Быстрые действия', 'Напиши Олегу, какое действие нужно выполнить.'));
