@@ -179,3 +179,13 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - The `output_probe` stage is now explicitly marked `running` before poster extraction and ffprobe validation.
 - A render is considered complete only when FFmpeg creates a poster of at least 128 bytes and ffprobe returns a valid structure, a video stream, and a finite positive duration. Malformed structures and non-numeric/infinite durations are rejected.
 - Added regression coverage for fail-safe handling of final-artifact validation. Tests are authored but not executed.
+
+
+### Защита каталога checkpoint от symlink / Checkpoint project-directory symlink protection
+- Проверка symlink теперь выполняется до разрешения пути через `resolve()`, чтобы исходная ссылка на каталог не скрывалась нормализацией пути.
+- Добавлен тест, который ожидает отказ при передаче symlink на каталог проекта. На платформах без поддержки directory symlinks тест пропускается.
+- Тест написан, но не исполнялся.
+
+- Symlink detection now runs before path resolution so a project-directory link cannot be hidden by path normalization.
+- Added a test that expects rejection of a symlink pointing to a project directory. The test skips on platforms without directory-symlink support.
+- The test is authored but not executed.
