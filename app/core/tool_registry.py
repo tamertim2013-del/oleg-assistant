@@ -21,6 +21,7 @@ from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
 from app.skills.video_agent.engine import VideoEngineError
 from app.skills.figma.engine import FigmaEngine, FigmaEngineError
+from app.skills.photoshop.engine import PhotoshopEngine, PhotoshopEngineError
 if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
 
@@ -52,6 +53,7 @@ class ToolRegistry:
         if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
             self.video_engine.set_workspace_dir(self.security.workspace_dir)
         self.figma = FigmaEngine()
+        self.photoshop = PhotoshopEngine(self.security.workspace_dir)
         self.google_workspace_auth = GoogleWorkspaceAuth(get_data_dir())
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
@@ -633,6 +635,37 @@ class ToolRegistry:
                     "required": ["to", "subject", "body"], "additionalProperties": False},
             }},
         ])
+
+        self._schemas.extend([
+            {"type": "function", "function": {
+                "name": "photoshop_engine_status",
+                "description": "Check whether Adobe Photoshop COM automation is available and inspect the active document.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_create_document",
+                "description": "Create a blank RGB Photoshop document with bounded dimensions. Requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 12000},
+                    "height": {"type": "number", "minimum": 1, "maximum": 12000},
+                    "resolution": {"type": "number", "minimum": 72, "maximum": 600, "default": 300}},
+                    "required": ["name", "width", "height"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_add_text_layer",
+                "description": "Add a bounded text layer to the active Photoshop document. Requires one-time user approval.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "text": {"type": "string"},
+                    "font_size": {"type": "number", "minimum": 1, "maximum": 512}},
+                    "required": ["name", "text"], "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "photoshop_save_document",
+                "description": "Save the active Photoshop document as a new PSD inside Oleg's workspace. Existing files are never overwritten. Requires one-time approval.",
+                "parameters": {"type": "object", "properties": {"destination": {"type": "string"}},
+                    "required": ["destination"], "additionalProperties": False},
+            }},
+        ])
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
@@ -1049,6 +1082,21 @@ class ToolRegistry:
                 credentials, self._require_text(arguments.get("to"), "to", 320),
                 self._require_text(arguments.get("subject"), "subject", 200),
                 self._require_text(arguments.get("body"), "body", 100000))
+
+        elif name == "photoshop_engine_status":
+            result = self.photoshop.status()
+        elif name == "photoshop_create_document":
+            result = self.photoshop.create_document(
+                self._require_text(arguments.get("name"), "name", 120),
+                arguments.get("width"), arguments.get("height"), arguments.get("resolution", 300))
+        elif name == "photoshop_add_text_layer":
+            result = self.photoshop.add_text_layer(
+                self._require_text(arguments.get("name"), "name", 120),
+                self._require_text(arguments.get("text"), "text", 10000),
+                arguments.get("font_size", 24))
+        elif name == "photoshop_save_document":
+            result = self.photoshop.save_document(
+                self._require_text(arguments.get("destination"), "destination", 2000))
         elif name == "create_agent_plan":
             title = self._require_text(arguments.get("title"), "title", 200)
             goal = self._require_text(arguments.get("goal"), "goal", 4000)
