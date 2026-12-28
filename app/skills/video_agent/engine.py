@@ -253,7 +253,7 @@ export default k => {
         }
         temporary = score_path.with_name("score.json.tmp")
         try:
-            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(score_path)
         except OSError as exc:
             temporary.unlink(missing_ok=True)
