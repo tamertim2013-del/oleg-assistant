@@ -416,7 +416,7 @@ private fun OlegCompanionApp() {
                                 requiresNewRequestAfterInterruption = false
                                 status = speechWarning ?: "Ответ получен."
                             } catch (e: Exception) {
-                                if (e is ApiException && e.statusCode == 409) {
+                                if (e is ApiException && e.statusCode == 409 && e.message.orEmpty().contains("Предыдущий запуск")) {
                                     // The server quarantined an uncertain execution.
                                     // A deliberate retry must use a fresh request identity.
                                     clearPendingRequest()
