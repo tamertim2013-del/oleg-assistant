@@ -117,7 +117,7 @@ No new public error envelope is introduced in this phase.
 
 ## 6. Idempotency and side effects / Идемпотентность и побочные эффекты
 
-- Keep the current fingerprint inputs (correlation ID, tool name, canonical arguments) unchanged during the first extraction.
+- Preserve the corrected fingerprint inputs (`correlation_id`, `call_index`, tool name, canonical arguments) during extraction. `call_index` must be a non-negative integer (booleans are invalid). Same call identity is idempotent; distinct indexes in one correlation scope are distinct invocations.
 - Keep the current cache ownership and bounded-cache behavior in the gateway initially. Do not move cache state into individual handlers.
 - For durable/external side effects, use domain-specific idempotency keys and provider idempotency where supported. The in-memory duplicate-call cache is not a substitute for durable idempotency across process restarts.
 - Do not automatically retry create/send/publish/write operations unless the operation has a verified idempotency strategy.
@@ -147,7 +147,7 @@ Before any runtime extraction, add tests proving:
 - Dangerous tools with pending, rejected, expired, mismatched or absent approvals never reach a handler.
 - A valid one-time approval is consumed once and cannot authorize a second call.
 - Approval-required responses do not dispatch handlers.
-- Duplicate completed calls preserve the current fingerprint and return the cached result without repeating side effects.
+- Duplicate completed calls with the same correlation ID, call index, tool name and canonical arguments return the cached result; a different call index remains a distinct invocation.
 - Handler exceptions do not produce a success cache entry.
 - Every schema has exactly one handler; no handler is exposed without a schema.
 - Domain schema order and complete JSON schema content match the canonical fixture.
@@ -185,7 +185,8 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - замена `ToolRegistry.security` после создания ToolRegistry влияет на фактическую авторизацию;
 - замена `ToolRegistry.event_bus` после создания ToolRegistry влияет на публикацию события approval;
 - замена `_schemas` после создания ToolRegistry меняет активный allow-list;
-- замена `_completed_calls` после создания ToolRegistry влияет на результат idempotency lookup.
+- замена `_completed_calls` после создания ToolRegistry влияет на результат idempotency lookup;
+- одинаковые аргументы с одинаковым `call_index` дают replay из cache, а разные `call_index` в одном `correlation_id` выполняются как отдельные вызовы; отрицательные, нецелые и boolean индексы отклоняются.
 Существующий тест отключённого Skill также проверяет, что используется актуальная ссылка `skill_registry`, а не снимок из конструктора.
 
 **EN.** Before extracting the Core Execution Gateway, regression tests characterize the current `ToolRegistry.execute()` behavior:
@@ -197,7 +198,8 @@ Static inspection only. No local tests, CI runs, Windows runtime checks or manua
 - replacing `ToolRegistry.security` after construction changes the authorization dependency used by execution;
 - replacing `ToolRegistry.event_bus` after construction changes where approval events are published;
 - replacing `_schemas` after construction changes the active allow-list;
-- replacing `_completed_calls` after construction changes the idempotency lookup result.
+- replacing `_completed_calls` after construction changes the idempotency lookup result;
+- identical arguments with the same `call_index` replay from cache, while different indexes under one `correlation_id` remain distinct invocations; negative, non-integer and boolean indexes are rejected.
 The existing disabled-Skill test also verifies that the live `skill_registry` reference is observed rather than a constructor-time snapshot.
 
 These tests protect the dependency seam required by the future gateway extraction. They are authored but not executed. This is a security-baseline step, not the gateway extraction itself; runtime implementation and public API remain unchanged.
@@ -207,7 +209,7 @@ These tests protect the dependency seam required by the future gateway extractio
 The current source layout supports a narrow extraction without moving domain operations in the same change:
 
 1. Keep the existing public ToolRegistry.execute(name, arguments, *, correlation_id, call_index) signature unchanged.
-2. Move the current pre-dispatch sequence into CoreToolExecutionGateway: dictionary validation, schema allow-list, Skill ownership/enabled check, SecurityManager authorization, approval-required event/result, canonical fingerprint and completed-call lookup.
+2. Move the current pre-dispatch sequence into CoreToolExecutionGateway: dictionary validation, schema allow-list, Skill ownership/enabled check, SecurityManager authorization, approval-required event/result, canonical fingerprint (`correlation_id:call_index:name:canonical_json(arguments)`) and completed-call lookup.
 3. Extract the existing long name-based operation body into ToolRegistry._dispatch_authorized(name, arguments, correlation_id, call_index, call_fingerprint). It remains a compatibility dispatcher in this step; no domain handler classes are introduced yet.
 4. After the callback returns, the gateway preserves the current result-status classification, final security audit payload, bounded 256-entry cache and returned dictionary.
 5. Keep exception semantics unchanged: if the dispatch callback raises, do not create a completed-call cache entry; do not silently turn the exception into a success-shaped result.
@@ -215,7 +217,7 @@ The current source layout supports a narrow extraction without moving domain ope
 **RU — важные детали совместимости:**
 - `ToolRegistry.execute()` остаётся публичной точкой входа для AgentRuntime и TaskOrchestrator.
 - Gateway должен получать актуальные ссылки на `skill_registry`, `security`, `event_bus`, schemas и `_completed_calls`; тесты и bootstrap сейчас могут подменять эти зависимости после создания ToolRegistry. Нельзя захватить устаревшие ссылки при инициализации.
-- `call_fingerprint` рассчитывается строго по текущей формуле: SHA-256 от `correlation_id:name:canonical_json(arguments)`.
+- `call_fingerprint` рассчитывается строго по формуле: SHA-256 от `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` — неотрицательное целое; `bool` отклоняется. Одинаковый индекс при том же correlation ID означает повтор того же вызова, другой индекс — самостоятельный вызов.
 - Проверка approval выполняется до fingerprint/cache lookup — даже повторный опасный вызов без нового действующего подтверждения не должен обходить gate через кэш.
 - Финальный audit/cache выполняется только после успешного возврата dispatch callback, как в текущей реализации.
 - `shutdown()` и владение automation/Figma остаются у ToolRegistry на этом этапе.
@@ -223,7 +225,7 @@ The current source layout supports a narrow extraction without moving domain ope
 **EN — compatibility constraints:**
 - `ToolRegistry.execute()` remains the public entry point used by AgentRuntime and TaskOrchestrator.
 - The gateway must observe the current `skill_registry`, `security`, `event_bus`, schemas and `_completed_calls` references. Bootstrap and tests may replace these dependencies after ToolRegistry construction; capturing stale references is unsafe.
-- Preserve the exact fingerprint formula: SHA-256 of `correlation_id:name:canonical_json(arguments)`.
+- Preserve the exact fingerprint formula: SHA-256 of `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` is a non-negative integer; booleans are rejected. The same index under the same correlation ID identifies a replay; a different index identifies a distinct call.
 - Approval must remain before fingerprint/cache lookup, so a cached result cannot bypass a required fresh approval for a later dangerous invocation.
 - Final audit/cache happens only after the dispatch callback returns successfully, matching current behavior.
 - ToolRegistry retains automation/Figma shutdown ownership in this step.
