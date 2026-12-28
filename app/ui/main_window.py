@@ -1597,6 +1597,7 @@ class MainWindow(QMainWindow):
 
     def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
         try:
+            self._cancel_extension_plans(name)
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
             manifest = json.loads(manifest_json)
@@ -1611,6 +1612,7 @@ class MainWindow(QMainWindow):
 
     def uninstall_skill_from_ui(self, name: str) -> None:
         try:
+            self._cancel_extension_plans(name)
             result = self.tool_registry.skill_registry.uninstall_skill(name)
             if not result.get("removed"):
                 raise ValueError("Skill остался в каталоге после удаления.")
@@ -1635,6 +1637,7 @@ class MainWindow(QMainWindow):
 
     def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
         try:
+            self._cancel_extension_plans(name)
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
             manifest = json.loads(manifest_json)
@@ -1667,6 +1670,9 @@ class MainWindow(QMainWindow):
                 steps=steps,
                 priority="normal",
             )
+            self.db.merge_agent_task_payload(task_id, {
+                "skill_extension": name, "skill_version": extension["version"],
+            })
             queued = self.agent_orchestrator.dispatcher.enqueue(task_id)
             self.web_bridge.toastRequested.emit(
                 "Цепочка skill добавлена в очередь",
@@ -1676,8 +1682,24 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Не удалось запустить skill", str(exc))
         self._refresh_workspace_data()
 
+    def _cancel_extension_plans(self, name: str) -> None:
+        active_states = {"created", "scheduled", "running", "waiting_resource", "waiting_approval"}
+        for task in self.db.list_agent_tasks():
+            if task.get("status") not in active_states:
+                continue
+            payload = self.db.get_agent_task_payload(task["id"])
+            if payload.get("skill_extension") != name:
+                continue
+            result = self.agent_orchestrator.dispatcher.cancel(task["id"])
+            if result.get("status") not in {"cancelled", "cancellation_requested"}:
+                raise RuntimeError(
+                    f"Не удалось безопасно остановить цепочку {name}: {result.get('status', 'unknown')}"
+                )
+
     def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
         try:
+            if not enabled:
+                self._cancel_extension_plans(name)
             result = self.tool_registry.skill_registry.set_enabled(name, enabled)
             self.web_bridge.toastRequested.emit(
                 "Расширение включено" if enabled else "Расширение отключено",
@@ -1689,6 +1711,7 @@ class MainWindow(QMainWindow):
 
     def uninstall_plugin_from_ui(self, name: str) -> None:
         try:
+            self._cancel_extension_plans(name)
             result = self.tool_registry.skill_registry.uninstall_plugin(name)
             if not result.get("removed"):
                 raise ValueError("Plugin остался в каталоге после удаления.")
