@@ -128,3 +128,12 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Draft rendering remains available when visual QA is not passed, with the QA report preserved for iteration.
 - Regression coverage: `tests/test_video_agent_final_render_contract.py` checks final rejection, draft allowance and successful final acceptance. The tests are authored; execution is not yet verified.
 - Запрос `quality="final"` теперь завершается ошибкой, если движок понизил качество до draft или визуальный QA не вернул явный успех. Черновой рендер при провале QA по-прежнему разрешён, но не маскируется под финальный.
+
+
+## Render execution journal / Журнал этапов рендеринга
+
+- The integrated renderer now writes an atomic `render_state.json` inside each project. It records attempt number, requested quality, timestamps and stage status for local voice, timeline, draft render, visual QA, final picture, audio mix and ffprobe output validation.
+- Checkpoint writes use a unique temporary file, flush/fsync and atomic replacement. Corrupt or unsupported checkpoint data is not silently overwritten.
+- The journal is an execution audit trail, **not yet a resumable segment renderer**: each new render attempt starts the pipeline again. It does not claim that completed stages are skipped or that a one-hour project can resume from a segment. Segment execution, artifact validation per segment and final assembly remain future work.
+- Model-free regression coverage: `tests/test_video_render_checkpoint.py` checks atomic persistence, attempts, stage transitions, failure recording and corrupt-state rejection. Tests are authored, not executed.
+- Видеодвижок теперь сохраняет атомарный `render_state.json`: номер попытки, качество и состояние каждого этапа — озвучка, таймлайн, черновик, QA, финальная картинка, микширование и проверка ffprobe. Это журнал выполнения, а не готовое возобновление с сегмента: повторный запуск пока начинает конвейер заново.
