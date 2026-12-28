@@ -71,7 +71,7 @@ def test_storyboard_module_contains_validated_content_not_executable_model_code(
     module = build_storyboard_animatic_module(scenario)
     marker = "const STORYBOARD = "
     payload_start = module.index(marker) + len(marker)
-    payload_end = module.index(";\\n\\nexport default", payload_start)
+    payload_end = module.index(";\n\nexport default", payload_start)
     embedded = json.loads(module[payload_start:payload_end])
     assert embedded["scenes"][0]["title"] == '"); process.exit(1); //'
     assert "export default k =>" in module
