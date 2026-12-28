@@ -179,6 +179,35 @@ def test_invalid_extension_update_does_not_cancel_active_plan(method_name, manif
         ("update_plugin_from_ui", '{"name":"safe","name":"shadow"}', "update_plugin"),
     ],
 )
+@pytest.mark.parametrize(
+    ("method_name", "manifest_json"),
+    [
+        ("update_skill_from_ui", json.dumps({"name": "safe", "description": "я" * 11_000}, ensure_ascii=False)),
+        ("update_plugin_from_ui", json.dumps({"name": "safe", "description": "я" * 11_000}, ensure_ascii=False)),
+    ],
+)
+def test_oversized_utf8_manifest_update_does_not_cancel_active_plan(method_name, manifest_json):
+    assert len(manifest_json) < 32_000
+    assert len(manifest_json.encode("utf-8")) > 32_000
+    calls = {"cancel": [], "update": []}
+    registry = SimpleNamespace(
+        parse_manifest_json=SkillRegistry.parse_manifest_json,
+        update_skill=lambda name, manifest: calls["update"].append(("skill", name, manifest)),
+        update_plugin=lambda name, manifest: calls["update"].append(("plugin", name, manifest)),
+    )
+    window = SimpleNamespace(
+        tool_registry=SimpleNamespace(skill_registry=registry),
+        web_bridge=SimpleNamespace(toastRequested=FakeSignal()),
+    )
+    window._cancel_extension_plans = lambda name: calls["cancel"].append(name)
+    window._refresh_workspace_data = lambda: None
+
+    MainWindow.__dict__[method_name](window, "sample_extension", manifest_json)
+
+    assert calls["cancel"] == []
+    assert calls["update"] == []
+
+
 def test_ui_rejects_duplicate_manifest_keys_before_extension_lifecycle(
     method_name, manifest_json, lifecycle_method,
 ):
