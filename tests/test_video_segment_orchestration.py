@@ -75,3 +75,9 @@ def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_p
     assert third["rendered_segments"] == 1
     assert third["reused_segments"] == 1
     assert rendered_ids == ["draft-0001", "draft-0002", "draft-0001"]
+
+    (fonts / "font.woff2").write_bytes(b"changed renderer font")
+    fourth = engine._render_segment_set(project, score, quality="draft", render_env={})
+    assert fourth["rendered_segments"] == 2
+    assert fourth["reused_segments"] == 0
+    assert rendered_ids[-2:] == ["draft-0001", "draft-0002"]
