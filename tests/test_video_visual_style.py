@@ -171,3 +171,14 @@ def test_output_settings_support_validated_custom_dimensions():
 def test_output_settings_reject_incomplete_or_incompatible_custom_dimensions(kwargs):
     with pytest.raises(ValueError):
         VideoOutputSettings(**kwargs)
+
+
+def test_builtin_style_library_covers_major_visual_families():
+    style_ids = {style.style_id for style in DEFAULT_VISUAL_STYLES}
+    assert {
+        "cinematic_3d", "photoreal", "anime_original", "documentary",
+        "paper_cutout", "clay_stop_motion", "miniature_world", "whiteboard",
+    }.issubset(style_ids)
+    boards = build_all_style_preview_boards(storyboard())
+    assert len(boards) == len(style_ids)
+    assert all(board.frames and board.style.style_id in style_ids for board in boards)
