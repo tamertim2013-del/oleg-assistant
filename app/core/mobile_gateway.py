@@ -38,8 +38,6 @@ class MobileGateway:
         self._pairing_expires_at: datetime | None = None
         self._pairing_attempts: dict[str, int] = {}
         self._pairing_lock = threading.Lock()
-        self._conversation_locks: dict[str, threading.Lock] = {}
-        self._conversation_locks_guard = threading.Lock()
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -160,8 +158,7 @@ class MobileGateway:
         raise PermissionError("Устройство не авторизовано или доступ отозван.")
 
     def _conversation_lock(self, conversation_id: str) -> threading.Lock:
-        with self._conversation_locks_guard:
-            return self._conversation_locks.setdefault(conversation_id, threading.Lock())
+        return self.db.conversation_lock(conversation_id)
 
     def _conversation_exists(self, conversation_id: str) -> bool:
         with self.db.connection() as conn:
