@@ -135,3 +135,14 @@ def test_render_project_preflight_error_does_not_fail_previous_attempt(tmp_path,
     assert state["status"] == "running"
     assert state["stages"]["output_probe"]["status"] == "completed"
     assert state["attempt"] == 1
+
+
+
+def test_checkpoint_output_probe_stage_can_be_failed_after_running(tmp_path):
+    store = RenderCheckpointStore(tmp_path)
+    store.start("final")
+    store.mark("output_probe", "running")
+    failed = store.fail("poster extraction failed")
+    assert failed["status"] == "failed"
+    assert failed["stages"]["output_probe"]["status"] == "failed"
+    assert "poster extraction failed" in failed["stages"]["output_probe"]["error"]
