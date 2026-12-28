@@ -15,7 +15,7 @@ def make_option(title, direction):
         premise=f"Concept {title}",
         creative_direction=direction,
         audience="General",
-        scenes=(SceneSpec("Opening", "A city skyline", "The story begins.", 4),),
+        scenes=(SceneSpec("Opening", "A city skyline", "The story begins.", 5),),
     )
 
 
