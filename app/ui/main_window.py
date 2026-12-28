@@ -1597,10 +1597,12 @@ class MainWindow(QMainWindow):
 
     def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
         try:
-            self._cancel_extension_plans(name)
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest skill превышает 32 КБ.")
             manifest = json.loads(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest skill должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
             result = self.tool_registry.skill_registry.update_skill(name, manifest)
             self.web_bridge.toastRequested.emit(
                 "Skill обновлён",
@@ -1637,10 +1639,12 @@ class MainWindow(QMainWindow):
 
     def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
         try:
-            self._cancel_extension_plans(name)
             if len(manifest_json) > 32_000:
                 raise ValueError("Manifest plugin превышает 32 КБ.")
             manifest = json.loads(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest plugin должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
             result = self.tool_registry.skill_registry.update_plugin(name, manifest)
             self.web_bridge.toastRequested.emit(
                 "Plugin обновлён",
