@@ -41,6 +41,9 @@ def test_selected_storyboard_compiles_to_source_and_manifest(tmp_path: Path):
     assert manifest["voiceover_status"] == "not_generated"
     assert manifest["render_status"] == "not_rendered"
     assert len(manifest["artifacts"]["source"]["sha256"]) == 64
+    assert manifest["render_segments"] == [
+        {"index": 1, "start_seconds": 0.0, "end_seconds": 5.0, "duration_seconds": 5.0}
+    ]
 
 
 def test_selection_rejects_missing_option_and_boolean(tmp_path: Path):
