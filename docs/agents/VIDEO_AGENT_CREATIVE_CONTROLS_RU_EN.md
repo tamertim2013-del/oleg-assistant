@@ -202,3 +202,10 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Completing output_probe no longer clears a failure from an earlier stage. For example, when final rendering is stopped by failed visual QA, the overall checkpoint remains failed even if a draft MP4 is assembled and probed successfully.
 - Static inspection found a literal \\n sequence embedded in the checkpoint test import line; it has been corrected to a real line break. This removes a syntax blocker but is not evidence that tests have run.
 - All new tests are authored but not executed. CI and Windows acceptance remain unverified.
+
+### Проверка symlink до разрешения пути / Symlink checks before path resolution
+- `_project_path()` теперь проверяет каждый компонент пути внутри `workspace/videos` до вызова `resolve()`. Это закрывает обход, при котором нормализация скрывала прямую symlink проекта или symlink родительского каталога.
+- Добавлены два регрессионных теста: прямая ссылка на проект и ссылка на родительский каталог. Тесты написаны, но не исполнялись.
+
+- `_project_path()` now checks every path component below `workspace/videos` before calling `resolve()`. This closes the bypass where normalization hid a project symlink or a symlinked parent directory.
+- Added regression tests for a direct project symlink and a symlinked parent directory. Tests are authored but not executed.
