@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import math
 import operator
 from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
@@ -384,7 +385,7 @@ class ToolRegistry:
                     "name": "figma_create_frame",
                     "description": "Create a named frame in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"}}, "required": ["name", "width", "height"]},
+                        "name": {"type": "string"}, "width": {"type": "number", "minimum": 1, "maximum": 10000}, "height": {"type": "number", "minimum": 1, "maximum": 10000}}, "required": ["name", "width", "height"]},
                 },
             },
             {
@@ -393,7 +394,7 @@ class ToolRegistry:
                     "name": "figma_create_text",
                     "description": "Create a text node in the current Figma page through the Oleg plugin. This changes the open Figma document.",
                     "parameters": {"type": "object", "properties": {
-                        "name": {"type": "string"}, "text": {"type": "string"}, "fontSize": {"type": "number"}}, "required": ["name", "text", "fontSize"]},
+                        "name": {"type": "string"}, "text": {"type": "string"}, "fontSize": {"type": "number", "minimum": 1, "maximum": 512}}, "required": ["name", "text", "fontSize"]},
                 },
             },
             {
@@ -600,6 +601,22 @@ class ToolRegistry:
         if len(value) > maximum:
             raise ToolExecutionError(f"Поле «{field}» слишком длинное (максимум {maximum} символов).")
         return value
+
+    @staticmethod
+    def _validate_canvas_size(width: Any, height: Any) -> tuple[float, float]:
+        values = (width, height)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(float(value)) or not 1 <= float(value) <= 10000
+               for value in values):
+            raise ToolExecutionError("Размеры объектов Figma должны быть конечными числами от 1 до 10000 px.")
+        return float(width), float(height)
+
+    @staticmethod
+    def _validate_font_size(value: Any) -> float:
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(float(value)) or not 1 <= float(value) <= 512):
+            raise ToolExecutionError("Размер шрифта Figma должен быть конечным числом от 1 до 512 px.")
+        return float(value)
 
     @staticmethod
     def _safe_calculate(expression: str) -> int | float:
@@ -937,22 +954,18 @@ class ToolRegistry:
             result = self.figma.plugin_command("get_document_summary", {})
         elif name == "figma_create_frame":
             name_value = self._require_text(arguments.get("name"), "name", 120)
-            width, height = arguments.get("width"), arguments.get("height")
-            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
-                raise ToolExecutionError("Размеры фрейма должны быть числами.")
+            width, height = self._validate_canvas_size(arguments.get("width"), arguments.get("height"))
             result = self.figma.plugin_command("create_frame", {"name": name_value, "width": width, "height": height})
         elif name == "figma_create_text":
             name_value = self._require_text(arguments.get("name"), "name", 120)
             text_value = self._require_text(arguments.get("text"), "text", 4000)
             font_size = arguments.get("fontSize", 24)
-            if not isinstance(font_size, (int, float)):
-                raise ToolExecutionError("Размер шрифта должен быть числом.")
+            font_size = self._validate_font_size(font_size)
             result = self.figma.plugin_command("create_text", {"name": name_value, "text": text_value, "fontSize": font_size})
         elif name == "figma_create_rectangle":
             name_value = self._require_text(arguments.get("name"), "name", 120)
             width, height, color = arguments.get("width"), arguments.get("height"), arguments.get("color")
-            if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
-                raise ToolExecutionError("Размеры прямоугольника должны быть числами.")
+            width, height = self._validate_canvas_size(width, height)
             if not isinstance(color, dict) or any(not isinstance(color.get(k), (int, float)) for k in ("r", "g", "b")):
                 raise ToolExecutionError("Цвет должен содержать числовые каналы r, g, b от 0 до 1.")
             if any(not 0 <= float(color[k]) <= 1 for k in ("r", "g", "b")):
