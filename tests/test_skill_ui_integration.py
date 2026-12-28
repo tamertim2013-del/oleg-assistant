@@ -141,3 +141,29 @@ def test_disable_extension_is_not_applied_when_active_plan_cannot_be_cancelled()
     MainWindow.set_extension_enabled_from_ui(window, "sample_skill", False)
 
     assert calls["set_enabled"] == []
+
+
+@pytest.mark.parametrize(
+    ("method_name", "manifest_json"),
+    [
+        ("update_skill_from_ui", "{not-json"),
+        ("update_plugin_from_ui", "[]"),
+    ],
+)
+def test_invalid_extension_update_does_not_cancel_active_plan(method_name, manifest_json):
+    calls = {"cancel": [], "update": []}
+    registry = SimpleNamespace(
+        update_skill=lambda name, manifest: calls["update"].append(("skill", name, manifest)),
+        update_plugin=lambda name, manifest: calls["update"].append(("plugin", name, manifest)),
+    )
+    window = SimpleNamespace(
+        tool_registry=SimpleNamespace(skill_registry=registry),
+        web_bridge=SimpleNamespace(toastRequested=FakeSignal()),
+    )
+    window._cancel_extension_plans = lambda name: calls["cancel"].append(name)
+    window._refresh_workspace_data = lambda: None
+
+    getattr(MainWindow, method_name)(window, "sample_extension", manifest_json)
+
+    assert calls["cancel"] == []
+    assert calls["update"] == []
