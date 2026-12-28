@@ -11,8 +11,8 @@ class FakeVideoEngine:
         self.calls.append(("status",))
         return {"ready_for_silent_video": True, "checks": {"ffmpeg_runtime": True}}
 
-    def create_project(self, title, *, narration, aspect_ratio, target_duration):
-        self.calls.append(("create_project", title, narration, aspect_ratio, target_duration))
+    def create_project(self, title, *, narration, aspect_ratio, target_duration, style):
+        self.calls.append(("create_project", title, narration, aspect_ratio, target_duration, style))
         return {"success": True, "project_id": "sample-project", "project_path": "/workspace/videos/sample-project"}
 
     def configure_output_settings(self, project_id, **settings):
@@ -52,10 +52,11 @@ def test_video_agent_worker_creates_project_and_applies_export_settings():
         "resolution": "1080p",
         "fps": 50,
         "quality": "maximum",
+        "style": "cinematic documentary",
     }))
     assert result["project_id"] == "sample-project"
     assert result["output_settings"] == {"fps": 50, "quality_preset": "maximum"}
-    assert engine.calls[0] == ("create_project", "Sample", "Hello", "4:5", 45)
+    assert engine.calls[0] == ("create_project", "Sample", "Hello", "4:5", 45, "cinematic documentary")
     assert engine.calls[1][0:2] == ("configure_output_settings", "sample-project")
 
 
