@@ -392,7 +392,7 @@ export default k => {
         """Render or safely reuse independently encoded absolute-time segments."""
         from app.agents.video.duration_policy import build_render_segments
         from app.skills.video_agent.render_segments import (
-            SegmentArtifactError, build_segment_fingerprint, project_source_digest,
+            SegmentArtifactError, build_segment_fingerprint, file_sha256, project_source_digest,
             read_segment_metadata, renderer_source_digest, validate_segment_probe, write_concat_manifest, write_segment_metadata,
         )
 
@@ -492,6 +492,8 @@ export default k => {
                 )
                 if saved.get("file_size_bytes") != video_path.stat().st_size:
                     raise SegmentArtifactError("Cached segment file size changed.")
+                if saved.get("sha256") != file_sha256(video_path):
+                    raise SegmentArtifactError("Cached segment content hash changed.")
                 reused += 1
                 was_reused = True
             except (SegmentArtifactError, OSError, json.JSONDecodeError, TypeError, ValueError):
@@ -525,8 +527,10 @@ export default k => {
                     )
                 except (SegmentArtifactError, json.JSONDecodeError) as exc:
                     raise VideoEngineError(f"Сегмент {segment.index} не прошёл проверку: {exc}") from exc
+                artifact_sha256 = file_sha256(video_path)
                 write_segment_metadata(metadata_path, {
                     "fingerprint": fingerprint, "status": "completed",
+                    "sha256": artifact_sha256,
                     "segment_index": segment.index, "start_seconds": segment.start_seconds,
                     "end_seconds": segment.end_seconds, "file_name": video_path.name,
                     "file_size_bytes": video_path.stat().st_size, "media": media,
