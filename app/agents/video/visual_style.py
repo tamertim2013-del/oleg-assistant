@@ -12,16 +12,38 @@ class AspectRatio(str, Enum):
     LANDSCAPE = "16:9"
     PORTRAIT = "9:16"
     SQUARE = "1:1"
+    PORTRAIT_4_5 = "4:5"
+    LANDSCAPE_3_2 = "3:2"
+    PORTRAIT_2_3 = "2:3"
+    LANDSCAPE_4_3 = "4:3"
+    PORTRAIT_3_4 = "3:4"
+    CUSTOM = "custom"
 
 
 class Resolution(str, Enum):
+    SD = "480p"
     HD = "720p"
     FULL_HD = "1080p"
     QHD = "1440p"
     UHD_4K = "2160p"
+    CUSTOM = "custom"
+
+
+class VideoContainer(str, Enum):
+    MP4 = "mp4"
+    WEBM = "webm"
+    MOV = "mov"
+
+
+class QualityPreset(str, Enum):
+    DRAFT = "draft"
+    STANDARD = "standard"
+    HIGH = "high"
+    MAXIMUM = "maximum"
 
 
 _RESOLUTION_DIMENSIONS = {
+    Resolution.SD: (854, 480),
     Resolution.HD: (1280, 720),
     Resolution.FULL_HD: (1920, 1080),
     Resolution.QHD: (2560, 1440),
@@ -31,39 +53,71 @@ _RESOLUTION_DIMENSIONS = {
 
 @dataclass(frozen=True, slots=True)
 class VideoOutputSettings:
+    """Validated, serializable output profile shared by preview and export flows."""
+
     aspect_ratio: AspectRatio = AspectRatio.LANDSCAPE
     resolution: Resolution = Resolution.FULL_HD
     fps: int = 30
+    container: VideoContainer = VideoContainer.MP4
+    quality_preset: QualityPreset = QualityPreset.HIGH
+    custom_width: int | None = None
+    custom_height: int | None = None
 
     def __post_init__(self) -> None:
         if self.fps not in {24, 25, 30, 50, 60}:
             raise ValueError("fps must be one of 24, 25, 30, 50, 60")
+        if (self.custom_width is None) != (self.custom_height is None):
+            raise ValueError("custom_width and custom_height must be provided together")
+        if self.custom_width is not None:
+            for name, value in (("custom_width", self.custom_width), ("custom_height", self.custom_height)):
+                if isinstance(value, bool) or not isinstance(value, int) or value < 320 or value > 7680 or value % 2:
+                    raise ValueError(f"{name} must be an even integer between 320 and 7680")
+        if self.aspect_ratio == AspectRatio.CUSTOM and self.custom_width is None:
+            raise ValueError("custom aspect ratio requires custom_width and custom_height")
+        if self.resolution == Resolution.CUSTOM and self.custom_width is None:
+            raise ValueError("custom resolution requires custom_width and custom_height")
+        if self.custom_width is not None and self.aspect_ratio != AspectRatio.CUSTOM:
+            expected = self._ratio_value(self.aspect_ratio)
+            actual = self.custom_width / self.custom_height
+            if abs(actual - expected) > 0.015:
+                raise ValueError("custom dimensions do not match the selected aspect_ratio")
+
+    @staticmethod
+    def _ratio_value(ratio: AspectRatio) -> float:
+        if ratio == AspectRatio.CUSTOM:
+            raise ValueError("custom aspect ratio has no fixed numeric ratio")
+        width, height = (int(part) for part in ratio.value.split(":"))
+        return width / height
 
     @property
     def width(self) -> int:
+        if self.custom_width is not None:
+            return self.custom_width
         long_side, short_side = _RESOLUTION_DIMENSIONS[self.resolution]
-        if self.aspect_ratio == AspectRatio.LANDSCAPE:
-            return long_side
-        if self.aspect_ratio == AspectRatio.PORTRAIT:
+        if self.aspect_ratio == AspectRatio.SQUARE:
             return short_side
-        return short_side
+        ratio = self._ratio_value(self.aspect_ratio)
+        return long_side if ratio >= 1 else round(long_side * ratio / 2) * 2
 
     @property
     def height(self) -> int:
+        if self.custom_height is not None:
+            return self.custom_height
         long_side, short_side = _RESOLUTION_DIMENSIONS[self.resolution]
-        if self.aspect_ratio == AspectRatio.LANDSCAPE:
+        if self.aspect_ratio == AspectRatio.SQUARE:
             return short_side
-        if self.aspect_ratio == AspectRatio.PORTRAIT:
-            return long_side
-        return short_side
+        ratio = self._ratio_value(self.aspect_ratio)
+        return round(long_side / ratio / 2) * 2 if ratio >= 1 else long_side
 
     def to_dict(self) -> dict[str, object]:
         return {
+            "container": self.container.value,
             "aspect_ratio": self.aspect_ratio.value,
             "resolution": self.resolution.value,
             "width": self.width,
             "height": self.height,
             "fps": self.fps,
+            "quality_preset": self.quality_preset.value,
         }
 
 
