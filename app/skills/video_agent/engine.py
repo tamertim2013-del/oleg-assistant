@@ -723,6 +723,16 @@ export default k => {
             if voice["returncode"] != 0:
                 checkpoint.mark("voice", "failed", error=voice["output"][-2000:])
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+        elif not has_narration:
+            # A project may have had narration in an earlier revision. Remove its
+            # generated artifacts before the silent render so stale speech/timing
+            # cannot leak into the final mix or determine the timeline.
+            from app.skills.video_agent.voice_pipeline import _clear_stale_voice_artifacts
+            try:
+                _clear_stale_voice_artifacts(project)
+            except Exception as exc:
+                checkpoint.mark("voice", "failed", error=str(exc))
+                raise VideoEngineError("Не удалось очистить устаревшие артефакты озвучки: " + str(exc)) from exc
         checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         expected_duration = float(score.get("duration") or 0)
         if expected_duration <= 0:
