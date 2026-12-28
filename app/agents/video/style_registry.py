@@ -16,7 +16,7 @@ from app.agents.video.visual_style import (
 )
 
 _STYLE_ID = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
-_VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$")
+_VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
 _ALLOWED_KEYS = {
     "schema_version", "style_id", "version", "category", "tags",
     "name_ru", "name_en", "description_ru", "description_en",
