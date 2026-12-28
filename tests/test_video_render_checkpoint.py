@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from app.skills.video_agent.render_checkpoint import (
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError\nfrom app.skills.video_agent.render_checkpoint import (
     RENDER_STAGES,
     RenderCheckpointError,
     RenderCheckpointStore,
@@ -75,3 +75,41 @@ def test_checkpoint_writer_cleans_temp_after_unexpected_error(tmp_path, monkeypa
         store.start("draft")
     assert not (tmp_path / "render_state.json").exists()
     assert not list(tmp_path.glob("*.tmp"))
+
+
+
+def test_checkpoint_fail_closes_attempt_and_running_stage(tmp_path):
+    store = RenderCheckpointStore(tmp_path)
+    store.start("final")
+    store.mark("voice", "completed")
+    store.mark("timeline", "running")
+    failed = store.fail("timeline calculation raised unexpectedly")
+    assert failed["status"] == "failed"
+    assert failed["last_error"] == "timeline calculation raised unexpectedly"
+    assert failed["stages"]["timeline"]["status"] == "failed"
+    assert failed["stages"]["timeline"]["error"] == "timeline calculation raised unexpectedly"
+    assert failed["stages"]["voice"]["status"] == "completed"
+    assert failed["finished_at"]
+
+
+def test_render_project_wrapper_records_uncaught_pipeline_failure(tmp_path, monkeypatch):
+    engine = VideoEngine.__new__(VideoEngine)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(engine, "_project_path", lambda project_id: project)
+
+    def fail_attempt(project_id, *, quality, generate_voice):
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        store = RenderCheckpointStore(project)
+        store.start(quality)
+        store.mark("voice", "completed")
+        store.mark("timeline", "running")
+        raise VideoEngineError("unexpected timeline exception")
+
+    monkeypatch.setattr(engine, "_render_project_attempt", fail_attempt)
+    with pytest.raises(VideoEngineError, match="unexpected timeline exception"):
+        engine.render_project("project", quality="final")
+    state = RenderCheckpointStore(project).snapshot()
+    assert state["status"] == "failed"
+    assert state["stages"]["timeline"]["status"] == "failed"
+    assert state["last_error"] == "unexpected timeline exception"
