@@ -95,15 +95,23 @@ if ($Target -eq "Repo") {
         const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
         const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";
         const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];
+        const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";
+        const qualityLevels = {
+          draft: { mf: "60", x264: "28", nvenc: "30", mpeg4: "8" },
+          standard: { mf: "75", x264: "23", nvenc: "25", mpeg4: "5" },
+          high: { mf: "85", x264: "18", nvenc: "20", mpeg4: "3" },
+          maximum: { mf: "95", x264: "14", nvenc: "16", mpeg4: "1" }
+        };
+        const quality = qualityLevels[qualityPreset] || qualityLevels.high;
         const codecArgs = encoder === "h264_mf"
-          ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85"]
+          ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", quality.mf]
           : encoder === "libx264"
-            ? ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"]
+            ? ["-c:v", "libx264", "-preset", "medium", "-crf", quality.x264, "-maxrate", "30M", "-bufsize", "60M"]
             : encoder === "h264_nvenc"
-              ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
-              : ["-c:v", "mpeg4", "-q:v", "3"];
+              ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", quality.nvenc]
+              : ["-c:v", "mpeg4", "-q:v", quality.mpeg4];
     '@
-    if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
+    if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";') -and $filmSource.Contains("const qualityLevels = {") -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
         Write-Host "Explainer-video encoder compatibility patch already applied."
     }
     elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
@@ -125,6 +133,8 @@ else {
         'const codecArgs = encoder === "h264_mf"',
         'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";',
         'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];',
+        'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";',
+        "const qualityLevels = {",
         "...codecArgs",
         "...filterArgs"
     )
