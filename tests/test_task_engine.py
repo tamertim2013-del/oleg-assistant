@@ -599,6 +599,29 @@ def test_task_completion_atomically_releases_only_fully_satisfied_dependents(tmp
     assert db.get_agent_task(child)["status"] == "scheduled"
 
 
+def test_prerequisite_cancellation_is_serialized_with_dag_references(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    prerequisite = engine.create_agent_task("Общая prerequisite", idempotency_key="cancel-guard-parent")
+    dependent = engine.create_agent_task(
+        "Зависимая задача",
+        dependencies=[prerequisite],
+        idempotency_key="cancel-guard-child",
+    )
+
+    with pytest.raises(ValueError, match="сначала завершите или отмените"):
+        engine.cancel_agent_task(prerequisite)
+    assert db.get_agent_task(prerequisite)["status"] == "created"
+
+    unreferenced = engine.create_agent_task("Независимая задача", idempotency_key="cancel-guard-free")
+    engine.cancel_agent_task(unreferenced)
+    with pytest.raises(ValueError, match="отменённой задачи"):
+        engine.add_task_dependency(dependent, unreferenced)
+    assert unreferenced not in db.get_task_dependencies(dependent)
+    assert db.get_agent_task(unreferenced)["status"] == "cancelled"
+
+
 def test_dependency_cannot_be_added_after_task_starts(tmp_path, qt_app):
     db = Database(tmp_path / "oleg.sqlite3")
     engine = TaskEngine(db, EventBus())
