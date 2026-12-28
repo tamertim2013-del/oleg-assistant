@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path\nfrom typing import Protocol, Sequence
+from pathlib import Path
+from typing import Protocol, Sequence
 
 from app.agents.video.models import StoryboardVariant
 
