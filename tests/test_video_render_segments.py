@@ -106,7 +106,8 @@ def test_concat_manifest_is_atomic_and_escapes_special_path_characters(tmp_path)
     write_concat_manifest(manifest, [segment])
 
     contents = manifest.read_text(encoding="utf-8")
-    assert contents == f"file '{segment.resolve().as_posix().replace(chr(39), chr(92) + chr(39))}'\\n"
+    expected_path = segment.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))
+    assert contents == f"file '{expected_path}'\n"
     assert not list(manifest.parent.glob("*.tmp"))
 
 
