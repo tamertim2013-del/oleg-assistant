@@ -806,3 +806,51 @@ def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
     )
     assert second_pending["status"] == "approval_required"
     assert len(called) == 1
+
+def test_execution_uses_live_security_reference_after_registry_construction(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    authorization_calls = []
+
+    class ReplacementSecurity:
+        def authorize_tool(self, name, arguments, correlation_id):
+            authorization_calls.append((name, correlation_id))
+            return SimpleNamespace(status="denied", reason="replacement security denied")
+
+    # The execution gateway must resolve the current security dependency at call
+    # time; capturing the constructor-time object would bypass this replacement.
+    tools.security = ReplacementSecurity()
+    with pytest.raises(ToolExecutionError, match="replacement security denied"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-security", call_index=1,
+        )
+
+    assert authorization_calls == [("calculate", "gateway-live-security")]
+    assert dispatched == []
+
+
+def test_execution_publishes_approval_through_live_event_bus_reference(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    published = []
+
+    class ReplacementEventBus:
+        def publish(self, event):
+            published.append(event)
+
+    # Replacing the bus after ToolRegistry construction must be observed by the
+    # approval path; the future gateway must not retain a stale bus reference.
+    tools.event_bus = ReplacementEventBus()
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-live-event-bus", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert len(published) == 1
+    assert published[0].event_type == "security.approval_required"
+
