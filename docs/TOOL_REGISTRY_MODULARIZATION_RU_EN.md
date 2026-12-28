@@ -113,6 +113,7 @@ A domain handler receives only the dependencies it needs. Do not pass the entire
 - Runtime changes: **none in this audit**.
 - Canonical schema baseline: `tests/fixtures/tool_registry_schemas.json` captures all 72 complete function definitions in their current order, including descriptions, parameters, required fields, enums and additional-properties rules.
 - Regression test: `test_tool_registry_definitions_match_canonical_schema_baseline` compares `ToolRegistry.definitions()` with that exact baseline and checks the 72-name uniqueness/order invariants.
+- Dispatch coverage test: `test_every_registered_tool_has_an_explicit_dispatch_branch` parses the `ToolRegistry.execute()` AST and verifies that every schema name has an explicit equality or grouped-membership dispatch branch, with no orphan handlers.
 - Tests: **authored but not run**; runtime parity, handler parity and security regression suites remain required before extraction.
 - Security: the central execution pipeline was inspected; this document does not claim a complete security audit of every tool handler.
 
