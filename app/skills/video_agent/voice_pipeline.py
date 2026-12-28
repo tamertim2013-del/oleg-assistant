@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import wave
 from io import BytesIO
@@ -18,6 +19,17 @@ def _norm(value: str) -> str:
     return re.sub(r"[^\w]+", "", str(value).casefold(), flags=re.UNICODE)
 
 
+def _seconds(value: Any, label: str, *, default: float, maximum: float = 10.0) -> float:
+    if value is None:
+        value = default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise VoicePipelineError(f"{label} должен быть числом.")
+    result = float(value)
+    if not math.isfinite(result) or result < 0 or result > maximum:
+        raise VoicePipelineError(f"{label} должен находиться в диапазоне от 0 до {maximum:g} секунд.")
+    return result
+
+
 def _snapshot(models_dir: Path) -> Path:
     root = models_dir / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
     snapshots = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True) if root.is_dir() else []
@@ -30,10 +42,33 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
     score_path = project / "score.json"
     if not score_path.is_file():
         raise VoicePipelineError("В проекте отсутствует score.json.")
-    score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+    try:
+        score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise VoicePipelineError(f"Не удалось прочитать score.json: {exc}") from exc
+    if not isinstance(score, dict):
+        raise VoicePipelineError("score.json должен содержать JSON-объект.")
     lines = score.get("lines") or []
+    if not isinstance(lines, list) or len(lines) > 1000:
+        raise VoicePipelineError("lines должен быть списком не более чем из 1000 строк.")
     if not lines:
         return {"success": True, "voice": None, "words": 0, "message": "В сценарии нет озвучиваемых строк."}
+
+    lead = _seconds(score.get("lead"), "lead", default=0.12)
+    tail = _seconds(score.get("tail"), "tail", default=0.6)
+    normalized_lines: list[tuple[str, float]] = []
+    estimated_duration = lead + tail
+    for line_index, line in enumerate(lines):
+        if not isinstance(line, dict):
+            raise VoicePipelineError(f"Строка {line_index + 1} должна быть JSON-объектом.")
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+            raise VoicePipelineError(f"Текст строки {line_index + 1} должен содержать от 1 до 2000 символов.")
+        gap = _seconds(line.get("gap"), f"gap строки {line_index + 1}", default=0.2)
+        normalized_lines.append((text.strip(), gap))
+        estimated_duration += gap + 30.0
+    if estimated_duration > 3600.0:
+        raise VoicePipelineError("Сценарий превышает допустимую длительность озвучки 60 минут.")
 
     voice_path = models_dir / "piper" / "ru_RU-dmitri-medium.onnx"
     if not voice_path.is_file() or not voice_path.with_suffix(".onnx.json").is_file():
@@ -56,19 +91,28 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
     sample_rate = 22050
     pcm_parts: list[bytes] = []
     words: list[dict[str, Any]] = []
-    frame_cursor = int(float(score.get("lead", 0.12)) * sample_rate)
+    frame_cursor = int(lead * sample_rate)
     pcm_parts.append(b"\x00\x00" * frame_cursor)
 
-    for line_index, line in enumerate(lines):
-        text = str(line.get("text") or "").strip()
+    audio_dir = project / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    for line_index, (text, gap) in enumerate(normalized_lines):
         expected = [part for part in text.split() if _norm(part)]
         if not expected:
             raise VoicePipelineError(f"Строка {line_index + 1} не содержит слов.")
         spoken_text = text
-        for pair in score.get("say") or []:
-            if not isinstance(pair, list) or len(pair) != 2:
-                raise VoicePipelineError("Каждое правило say должно быть парой [регулярное выражение, замена].")
-            spoken_text = re.sub(str(pair[0]), str(pair[1]), spoken_text)
+        rules = score.get("say") or []
+        if not isinstance(rules, list) or len(rules) > 100:
+            raise VoicePipelineError("say должен быть списком не более чем из 100 правил.")
+        for pair in rules:
+            if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(item, str) for item in pair):
+                raise VoicePipelineError("Каждое правило say должно быть парой строк [регулярное выражение, замена].")
+            if not pair[0] or len(pair[0]) > 256 or len(pair[1]) > 256:
+                raise VoicePipelineError("Правило say содержит пустой или слишком длинный шаблон/замену.")
+            try:
+                spoken_text = re.sub(pair[0], pair[1], spoken_text)
+            except re.error as exc:
+                raise VoicePipelineError(f"Некорректное регулярное выражение say: {exc}") from exc
         spoken_expected = [part for part in spoken_text.split() if _norm(part)]
         if len(spoken_expected) != len(expected):
             raise VoicePipelineError(f"Правило say в строке {line_index + 1} изменило число слов. Для Piper/Whisper допускаются только замены один-к-одному.")
@@ -81,12 +125,10 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
         buffer.seek(0)
         with wave.open(buffer, "rb") as reader:
             channels, width, rate, frames = reader.getnchannels(), reader.getsampwidth(), reader.getframerate(), reader.readframes(reader.getnframes())
-        if channels != 1 or width != 2 or rate != sample_rate:
-            raise VoicePipelineError(f"Piper вернул неподдерживаемый WAV: {channels} канал(а), {width * 8} бит, {rate} Гц.")
+        if channels != 1 or width != 2 or rate != sample_rate or not frames:
+            raise VoicePipelineError(f"Piper вернул неподдерживаемый или пустой WAV: {channels} канал(а), {width * 8} бит, {rate} Гц.")
 
-        audio_dir = project / "audio"
-        audio_dir.mkdir(parents=True, exist_ok=True)
-        line_path = audio_dir / f".align-{line_index:03d}.wav"
+        line_path = audio_dir / f".align-{line_index:03d}-{hashlib.sha1(frames[:64]).hexdigest()[:10]}.wav"
         try:
             with wave.open(str(line_path), "wb") as writer:
                 writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(sample_rate); writer.writeframes(frames)
@@ -110,21 +152,29 @@ def build_voice(project: Path, models_dir: Path) -> dict[str, Any]:
             )
 
         offset = frame_cursor / sample_rate
+        line_duration = len(frames) / (sample_rate * 2)
+        previous_end = 0.0
         for original, aligned_word in zip(expected, aligned):
+            try:
+                start, end = float(aligned_word.start), float(aligned_word.end)
+            except (TypeError, ValueError, AttributeError) as exc:
+                raise VoicePipelineError(f"Whisper вернул некорректные временные метки в строке {line_index + 1}.") from exc
+            if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or start < previous_end - 0.02 or end > line_duration + 0.25:
+                raise VoicePipelineError(f"Whisper вернул недопустимые или несогласованные временные метки в строке {line_index + 1}.")
+            previous_end = end
             words.append({
                 "w": original,
                 "line": line_index,
-                "start": round(offset + float(aligned_word.start), 3),
-                "end": round(offset + float(aligned_word.end), 3),
+                "start": round(offset + start, 3),
+                "end": round(offset + end, 3),
             })
         pcm_parts.append(frames)
         frame_cursor += len(frames) // 2
-        gap = max(0.0, float(line.get("gap", 0.2)))
         gap_frames = int(gap * sample_rate)
         pcm_parts.append(b"\x00\x00" * gap_frames)
         frame_cursor += gap_frames
 
-    tail_frames = int(max(0.0, float(score.get("tail", 0.6))) * sample_rate)
+    tail_frames = int(tail * sample_rate)
     pcm_parts.append(b"\x00\x00" * tail_frames)
     frame_cursor += tail_frames
     audio_path = project / "audio" / "voice.wav"
