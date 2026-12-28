@@ -1217,6 +1217,72 @@ class Database:
             items.append(item)
         return items
 
+    def get_or_create_pending_approval_request(
+        self, *, request_id: str, created_at: str, expires_at: str, tool_name: str,
+        arguments_hash: str, arguments_preview: dict[str, Any], risk_level: str,
+        requested_by: str = "agent", reason: str = "", correlation_id: str = "",
+    ) -> dict[str, Any]:
+        """Atomically reuse a pending approval or create exactly one for this scope."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT * FROM approval_requests
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=? AND status='pending'
+                   ORDER BY created_at DESC LIMIT 1""",
+                (arguments_hash, tool_name, correlation_id),
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    """INSERT INTO approval_requests
+                       (id,created_at,expires_at,tool_name,arguments_hash,arguments_preview_json,
+                        risk_level,status,requested_by,reason,correlation_id)
+                       VALUES(?,?,?,?,?,?,?,'pending',?,?,?)""",
+                    (request_id, created_at, expires_at, tool_name, arguments_hash,
+                     json.dumps(arguments_preview, ensure_ascii=False), risk_level, requested_by,
+                     reason, correlation_id),
+                )
+                row = conn.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
+        item = dict(row)
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
+    def consume_approved_approval_request(
+        self, *, arguments_hash: str, tool_name: str, correlation_id: str, now: str,
+    ) -> dict[str, Any] | None:
+        """Consume every duplicate approved grant in one scope as one authorization."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                """SELECT * FROM approval_requests
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=? AND status='approved'
+                   ORDER BY created_at DESC""",
+                (arguments_hash, tool_name, correlation_id),
+            ).fetchall()
+            valid = []
+            for row in rows:
+                try:
+                    is_valid = datetime.fromisoformat(row["expires_at"]) > datetime.fromisoformat(now)
+                except (TypeError, ValueError):
+                    is_valid = False
+                conn.execute(
+                    """UPDATE approval_requests SET status=?,resolved_at=?
+                       WHERE id=? AND status='approved'""",
+                    ("consumed" if is_valid else "expired", now, row["id"]),
+                )
+                if is_valid:
+                    valid.append(row)
+        if not valid:
+            return None
+        item = dict(valid[0])
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
     def create_approval_request(
         self, *, request_id: str, created_at: str, expires_at: str, tool_name: str,
         arguments_hash: str, arguments_preview: dict[str, Any], risk_level: str,
