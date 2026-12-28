@@ -48,6 +48,8 @@ class UIAXEngine:
         return next((path for path in candidates if path.is_file()), None)
 
     def _build_client(self) -> McpStdioClient:
+        if getattr(sys, "frozen", False) and self.sidecar_executable is None:
+            raise UIAXEngineError("UIA-X sidecar is missing from this packaged build. Run scripts/setup_uiax.ps1 before packaging.")
         env = os.environ.copy()
         env["UIAX_AUTH"] = "none"
         env["UIAX_BACKEND"] = "real"
