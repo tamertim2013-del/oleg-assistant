@@ -23,9 +23,9 @@ Static inspection of `app/core/tool_registry.py` and `app/core/security.py` show
 3. Resolve the owning skill; a disabled skill is denied and audited.
 4. Call `SecurityManager.authorize_tool()`. Missing policy is default-deny. Dangerous calls require a matching, unexpired, one-time approval; the approval is consumed during authorization.
 5. If approval is required, publish `security.approval_required` and return without dispatching the tool body.
-6. Build a deterministic call fingerprint from correlation ID, tool name and canonical arguments; return a cached result for a duplicate completed call.
+6. Build a deterministic call fingerprint from correlation ID, call index, tool name and canonical arguments; return a cached result for a duplicate completed, replay-safe call. Live observations (current time and engine status) bypass the result cache.
 7. Execute the explicit tool dispatch branch.
-8. Record the final execution audit decision and cache the result, with a bounded in-memory cache.
+8. Record the final execution audit decision; cache only terminal successful, replay-safe results in the bounded in-memory cache. Failed/transient outcomes and live observations neither enter the cache nor evict prior successful entries.
 
 **RU.** Этот порядок — compatibility invariant на время миграции. Нельзя перемещать доменный handler перед skill/policy/approval gates, считать approval доказательством авторизации вне Core или кэшировать результат до завершения фактического handler. Любое изменение порядка — отдельное security-reviewed изменение с тестами.
 
@@ -119,6 +119,8 @@ No new public error envelope is introduced in this phase.
 
 - Preserve the corrected fingerprint inputs (`correlation_id`, `call_index`, tool name, canonical arguments) during extraction. `call_index` must be a non-negative integer (booleans are invalid). Same call identity is idempotent; distinct indexes in one correlation scope are distinct invocations.
 - Keep the current cache ownership and bounded-cache behavior in the gateway initially. Do not move cache state into individual handlers.
+- Cache only terminal successful outcomes for replay-safe operations. Live observations such as `get_current_datetime`, `desktop_agent_status` and `video_engine_status` must be refreshed on each invocation even when the call identity repeats.
+- A failed/transient or non-cacheable invocation must not evict an existing completed entry; apply the 256-entry eviction only when inserting a new cacheable success.
 - For durable/external side effects, use domain-specific idempotency keys and provider idempotency where supported. The in-memory duplicate-call cache is not a substitute for durable idempotency across process restarts.
 - Do not automatically retry create/send/publish/write operations unless the operation has a verified idempotency strategy.
 - Approval consumption remains centralized and one-time. The approval gate must not be bypassed by a direct handler call.
@@ -149,6 +151,8 @@ Before any runtime extraction, add tests proving:
 - Approval-required responses do not dispatch handlers.
 - Duplicate completed calls with the same correlation ID, call index, tool name and canonical arguments return the cached result; a different call index remains a distinct invocation.
 - Handler exceptions do not produce a success cache entry.
+- Repeated live clock/engine-status calls return refreshed observations rather than stale cached values.
+- Failed/transient results do not evict previously completed cache entries.
 - Every schema has exactly one handler; no handler is exposed without a schema.
 - Domain schema order and complete JSON schema content match the canonical fixture.
 - Audit redaction and correlation IDs remain intact.
@@ -221,7 +225,7 @@ The current source layout supports a narrow extraction without moving domain ope
 - Gateway должен получать актуальные ссылки на `skill_registry`, `security`, `event_bus`, schemas и `_completed_calls`; тесты и bootstrap сейчас могут подменять эти зависимости после создания ToolRegistry. Нельзя захватить устаревшие ссылки при инициализации.
 - `call_fingerprint` рассчитывается строго по формуле: SHA-256 от `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` — неотрицательное целое; `bool` отклоняется. Одинаковый индекс при том же correlation ID означает повтор того же вызова, другой индекс — самостоятельный вызов.
 - Проверка approval выполняется до fingerprint/cache lookup — даже повторный опасный вызов без нового действующего подтверждения не должен обходить gate через кэш.
-- Финальный audit выполняется после возврата dispatch callback. В кэш попадают только терминальные успешные результаты (`audit_decision == completed`); `success=false` и временные статусы `paused`, `waiting_resource`, `waiting_approval`, `approval_required` не кэшируются, чтобы тот же вызов можно было повторить после устранения причины ожидания.
+- Финальный audit выполняется после возврата dispatch callback. В кэш попадают только терминальные успешные результаты (`audit_decision == completed`) для операций, безопасных для replay. `get_current_datetime`, `desktop_agent_status` и `video_engine_status` не кэшируются, поскольку должны отражать актуальное состояние. `success=false` и временные статусы `paused`, `waiting_resource`, `waiting_approval`, `approval_required` не кэшируются; неуспешные и некэшируемые вызовы не вытесняют старые успешные записи.
 - `shutdown()` и владение automation/Figma остаются у ToolRegistry на этом этапе.
 
 **EN — compatibility constraints:**
@@ -229,7 +233,7 @@ The current source layout supports a narrow extraction without moving domain ope
 - The gateway must observe the current `skill_registry`, `security`, `event_bus`, schemas and `_completed_calls` references. Bootstrap and tests may replace these dependencies after ToolRegistry construction; capturing stale references is unsafe.
 - Preserve the exact fingerprint formula: SHA-256 of `correlation_id:call_index:name:canonical_json(arguments)`. `call_index` is a non-negative integer; booleans are rejected. The same index under the same correlation ID identifies a replay; a different index identifies a distinct call.
 - Approval must remain before fingerprint/cache lookup, so a cached result cannot bypass a required fresh approval for a later dangerous invocation.
-- Final audit happens after the dispatch callback returns. Cache only terminal successful outcomes (`audit_decision == completed`); do not cache `success=false` or transient statuses such as `paused`, `waiting_resource`, `waiting_approval` or `approval_required`, so the same call identity can be retried after the condition changes.
+- Final audit happens after the dispatch callback returns. Cache only terminal successful outcomes (`audit_decision == completed`) for replay-safe operations. `get_current_datetime`, `desktop_agent_status` and `video_engine_status` bypass the cache so each call reflects live state. Do not cache `success=false` or transient statuses such as `paused`, `waiting_resource`, `waiting_approval` or `approval_required`; failed and non-cacheable calls must not evict existing successful entries.
 - ToolRegistry retains automation/Figma shutdown ownership in this step.
 
 **Exit gate / Критерий выхода:** baseline tests in PR #28 must execute successfully on a supported runner or the target Windows environment before runtime extraction. Then implement the gateway seam as a separate Draft PR stacked on this baseline, with parity tests for all existing schema names and the full dispatch branch inventory. No domain handlers move in C2.
