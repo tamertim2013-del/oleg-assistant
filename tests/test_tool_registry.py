@@ -47,7 +47,8 @@ def make_tools(tmp_path):
     return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
 
 
-def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path):
+def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: tmp_path / "app_data")
     db, tools = make_tools(tmp_path)
     tools.skill_registry.install_plugin({
         "name": "notes_plugin",
