@@ -8,6 +8,40 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+
+# Patch the pinned upstream renderer to use the verified LGPL Windows encoder.
+# The upstream CLI hard-codes libx264 (GPL) while this bundle intentionally ships
+# h264_mf (LGPL-compatible). Keep the upstream submodule untouched in Git history;
+# apply this deterministic, idempotent compatibility patch before packaging.
+$filmScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\film.mjs"
+if (!(Test-Path -LiteralPath $filmScript)) {
+    throw "Pinned explainer-video film.mjs is missing. Run git submodule update --init --recursive first."
+}
+$filmSource = [System.IO.File]::ReadAllText($filmScript)
+$oldEncoderArgs = '"-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"'
+$newEncoderArgs = '...codecArgs'
+$codecDeclaration = @'
+    const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
+    const codecArgs = encoder === "h264_mf"
+      ? ["-c:v", "h264_mf", "-b:v", "12M"]
+      : encoder === "libx264"
+        ? ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"]
+        : encoder === "h264_nvenc"
+          ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
+          : ["-c:v", "mpeg4", "-q:v", "3"];
+'@
+if ($filmSource.Contains($codecDeclaration.Trim()) -and $filmSource.Contains($newEncoderArgs)) {
+    Write-Host "Explainer-video encoder compatibility patch already applied."
+}
+elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
+    $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
+    $filmSource = $filmSource.Replace('    const ff = spawn("ffmpeg",', $codecDeclaration + '    const ff = spawn("ffmpeg",')
+    [System.IO.File]::WriteAllText($filmScript, $filmSource, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "Applied Windows LGPL FFmpeg encoder compatibility patch."
+}
+else {
+    throw "Unexpected explainer-video renderer source. Refusing to apply an unverified patch."
+}
 $targetRoot = if ($Target -eq "Repo") {
     $repoRoot
 } else {
