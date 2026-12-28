@@ -17,7 +17,7 @@ class VideoEngineError(RuntimeError):
 
 
 class VideoEngine:
-    FORMATS = {"9:16", "4:5", "1:1", "16:9"}
+    FORMATS = {"9:16", "4:5", "1:1", "16:9", "3:2", "2:3", "4:3", "3:4"}
 
     def __init__(
         self, workspace_dir: Path, data_dir: Path, project_root: Path | None = None,
@@ -189,6 +189,82 @@ export default k => {
         }
 
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
+
+    def configure_output_settings(
+        self,
+        project_id: str,
+        *,
+        aspect_ratio: str = "16:9",
+        resolution: str = "1080p",
+        fps: int = 30,
+        output_container: str = "mp4",
+        quality_preset: str = "high",
+        custom_width: int | None = None,
+        custom_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply dimensions and frame rate to the primary explainer-video score.
+
+        The pinned renderer accepts explicit even-pixel dimensions and FPS in score.json.
+        It currently writes MP4 only. Quality is stored as a requested preset, but the
+        upstream renderer does not yet expose per-preset codec/rate-control settings.
+        """
+        from app.agents.video.visual_style import (
+            AspectRatio, QualityPreset, Resolution, VideoContainer, VideoOutputSettings,
+        )
+
+        try:
+            settings = VideoOutputSettings(
+                aspect_ratio=AspectRatio(aspect_ratio),
+                resolution=Resolution(resolution),
+                fps=fps,
+                container=VideoContainer(output_container),
+                quality_preset=QualityPreset(quality_preset),
+                custom_width=custom_width,
+                custom_height=custom_height,
+            )
+        except (TypeError, ValueError) as exc:
+            raise VideoEngineError(f"Некорректные параметры экспорта: {exc}") from exc
+        if settings.container.value != "mp4":
+            raise VideoEngineError(
+                "Основной VideoEngine пока создаёт только MP4. WebM и MOV появятся после "
+                "добавления и проверки соответствующих кодеков и контейнеров."
+            )
+
+        project = self._project_path(project_id)
+        score_path = project / "score.json"
+        if not project.is_dir() or not score_path.is_file():
+            raise VideoEngineError("Видеопроект или score.json не найден.")
+        if score_path.is_symlink():
+            raise VideoEngineError("score.json не может быть символической ссылкой.")
+        try:
+            score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoEngineError("Не удалось прочитать корректный score.json.") from exc
+        if not isinstance(score, dict):
+            raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
+
+        profile = settings.to_dict()
+        score["size"] = [settings.width, settings.height]
+        score["fps"] = settings.fps
+        score["oleg_output"] = {
+            **profile,
+            "container_applied": "mp4",
+            "quality_preset_applied": False,
+        }
+        temporary = score_path.with_name("score.json.tmp")
+        try:
+            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.replace(score_path)
+        except OSError as exc:
+            temporary.unlink(missing_ok=True)
+            raise VideoEngineError(f"Не удалось сохранить настройки экспорта: {exc}") from exc
+        return {
+            "success": True,
+            "project_id": project.name,
+            "output_settings": score["oleg_output"],
+            "applied_to_renderer": ["dimensions", "fps", "mp4_container"],
+            "pending_renderer_controls": ["quality_preset"],
+        }
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         if file_name not in self.PROJECT_FILE_ALLOWLIST:
