@@ -255,10 +255,10 @@ class TaskEngine(QObject):
             delay_seconds = min(3600, 2 ** (task["retry_count"] + 1) * 15)
             next_retry = (datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)).isoformat()
             next_status = "scheduled"
-        self.db.update_agent_task(
-            task_id, next_status, error_message=error_message,
-            next_retry_at=next_retry, increment_retry=True,
-        )
+        if not self.db.fail_running_agent_task(
+            task_id, next_status, error_message, next_retry,
+        ):
+            raise ValueError("Задача больше не находится в состоянии running; результат ошибки не применён.")
         self._emit("agent_task.failed" if next_status == "failed" else "agent_task.retry_scheduled",
                    {"task_id": task_id, "error": error_message, "next_retry_at": next_retry}, "high")
         self.agent_tasks_changed.emit()
