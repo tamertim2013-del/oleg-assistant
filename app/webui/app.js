@@ -1448,6 +1448,7 @@
       $('videoProjectDetails').textContent =
         'Папка: ' + (project.project_path || '—') + '\n' +
         'Состояние: ' + (renderState.status || state.video.status || '—') + '\n' +
+        'Раскадровка: ' + (project.storyboard && project.storyboard.title ? project.storyboard.title + ' · ' + project.storyboard.scene_count + ' сцен' : 'не выбрана') + '\\n' +
         'Этапы: ' + JSON.stringify(renderState.stages || {}, null, 2) + '\n' +
         'Сегменты: ' + JSON.stringify(plan.executions || {}, null, 2) +
         (project.render_progress_error ? '\nОшибка журнала: ' + project.render_progress_error : '');
