@@ -26,7 +26,9 @@ class FakePiperVoice:
 
 class FakeWhisperModel:
     token_sets: list[list[str]] = []
+    prompt_token_sets: list[list[str]] | None = None
     timestamp_sets: list[list[tuple[float, float]]] | None = None
+    last_initial_prompt: str | None = None
 
     def __init__(self, model_path: str, *, device: str, compute_type: str):
         assert Path(model_path).is_dir()
@@ -38,9 +40,16 @@ class FakeWhisperModel:
         assert Path(audio_path).is_file()
         assert kwargs["language"] == "ru"
         assert kwargs["word_timestamps"] is True
-        tokens = self.token_sets[self.call_index]
-        self.call_index += 1
-        times = self.timestamp_sets[self.call_index - 1] if self.timestamp_sets is not None else None
+        prompted = "initial_prompt" in kwargs
+        line_index = self.call_index - 1 if prompted else self.call_index
+        self.last_initial_prompt = kwargs.get("initial_prompt")
+        if prompted and self.prompt_token_sets is not None:
+            tokens = self.prompt_token_sets[line_index]
+        else:
+            tokens = self.token_sets[line_index]
+        if not prompted:
+            self.call_index += 1
+        times = self.timestamp_sets[line_index] if self.timestamp_sets is not None else None
         words = [
             SimpleNamespace(
                 word=token,
@@ -105,6 +114,29 @@ def test_build_voice_creates_word_aligned_audio_and_metadata(tmp_path: Path, fak
     with wave.open(result["audio_path"], "rb") as reader:
         assert reader.getframerate() == 22050
         assert reader.getnchannels() == 1
+
+
+def test_build_voice_retries_whisper_with_script_context_for_short_word(tmp_path: Path, fake_voice_runtime: Path):
+    phrase = "Привет! Сегодня мы проверяем синхронизацию русской речи в видео."
+    FakeWhisperModel.token_sets = [[
+        "Привет!", "Сегодня", "мы", "проверяем", "синхронизацию", "русской", "речи", "видео."
+    ]]
+    FakeWhisperModel.prompt_token_sets = [[
+        "Привет!", "Сегодня", "мы", "проверяем", "синхронизацию", "русской", "речи", "в", "видео."
+    ]]
+    FakeWhisperModel.timestamp_sets = [[(i * 0.05, (i + 1) * 0.05) for i in range(9)]]
+    project = make_project(tmp_path, lines=[{"text": phrase, "gap": 0}], say=[])
+
+    try:
+        result = build_voice(project, fake_voice_runtime)
+        assert result["success"] is True
+        assert result["words"] == 9
+        assert FakeWhisperModel.last_initial_prompt == phrase
+        metadata = json.loads((project / "audio" / "words.json").read_text(encoding="utf-8"))
+        assert [word["w"] for word in metadata["words"]] == phrase.split()
+    finally:
+        FakeWhisperModel.prompt_token_sets = None
+        FakeWhisperModel.timestamp_sets = None
 
 
 def test_build_voice_rejects_whisper_word_mismatch(tmp_path: Path, fake_voice_runtime: Path):
