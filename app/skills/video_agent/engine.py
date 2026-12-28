@@ -625,16 +625,22 @@ export default k => {
     def render_project(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
         """Run one render attempt and persist a terminal failure for every uncaught error."""
         project = None
+        checkpoint = None
+        initial_attempt = None
         try:
             project = self._project_path(project_id)
+            from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+            checkpoint = RenderCheckpointStore(project)
+            initial_attempt = int(checkpoint.snapshot().get("attempt", 0))
             return self._render_project_attempt(
                 project_id, quality=quality, generate_voice=generate_voice,
             )
         except Exception as exc:
-            if project is not None:
+            if checkpoint is not None and initial_attempt is not None:
                 try:
-                    from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
-                    RenderCheckpointStore(project).fail(str(exc))
+                    current_attempt = int(checkpoint.snapshot().get("attempt", 0))
+                    if current_attempt > initial_attempt:
+                        checkpoint.fail(str(exc))
                 except Exception:
                     # Preserve the original render exception if the journal itself is unavailable.
                     pass
