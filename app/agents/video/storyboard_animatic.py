@@ -12,6 +12,25 @@ def validate_scenario_payload(payload: Mapping[str, Any]) -> ScenarioOption:
     """Convert untrusted planner JSON into validated typed scene data."""
     if not isinstance(payload, Mapping):
         raise ValueError("scenario must be a JSON object")
+    try:
+        encoded_size = len(json.dumps(payload, ensure_ascii=True).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("scenario must contain JSON-compatible values") from exc
+    if encoded_size > 200_000:
+        raise ValueError("scenario payload must not exceed 200 KB")
+
+    def scenario_text(key: str, limit: int, *, required: bool = True) -> str:
+        value = payload.get(key, "")
+        if not isinstance(value, str) or (required and not value.strip()) or len(value) > limit:
+            raise ValueError(f"{key} must be a string of at most {limit} characters")
+        return value.strip()
+
+    scenario_text("title", 160)
+    scenario_text("premise", 1500)
+    scenario_text("creative_direction", 1000)
+    scenario_text("audience", 500)
+    scenario_text("music_direction", 500, required=False)
+    scenario_text("sound_design", 500, required=False)
     raw_scenes = payload.get("scenes")
     if not isinstance(raw_scenes, list) or not 3 <= len(raw_scenes) <= 120:
         raise ValueError("scenario must contain between 3 and 120 storyboard scenes")
@@ -23,6 +42,17 @@ def validate_scenario_payload(payload: Mapping[str, Any]) -> ScenarioOption:
         unknown = set(raw) - allowed_scene_fields
         if unknown:
             raise ValueError("unsupported storyboard scene fields: " + ", ".join(sorted(unknown)))
+        limits = {
+            "title": 160, "visual_description": 1800, "narration": 1800,
+            "on_screen_text": 240, "motion": 120, "transition": 24,
+            "asset_name": 160, "composition": 400, "action": 500,
+            "camera": 300, "shot_type": 120, "lighting": 240,
+            "music_cue": 240, "asset_prompt": 800,
+        }
+        for field, limit in limits.items():
+            value = raw.get(field, "")
+            if not isinstance(value, str) or len(value) > limit:
+                raise ValueError(f"scene {field} must be a string of at most {limit} characters")
         values = dict(raw)
         values["color_palette"] = tuple(values.get("color_palette") or ())
         values["sound_effects"] = tuple(values.get("sound_effects") or ())
