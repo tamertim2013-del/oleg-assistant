@@ -175,3 +175,19 @@ def test_output_probe_completion_does_not_clear_earlier_failed_stage(tmp_path):
     assert completed["stages"]["output_probe"]["status"] == "completed"
     assert completed["last_error"] == "Visual QA did not pass."
 
+
+def test_checkpoint_fail_is_idempotent_and_preserves_first_error(tmp_path):
+    store = RenderCheckpointStore(tmp_path)
+    store.start("final")
+    store.mark("voice", "completed")
+    store.mark("timeline", "running")
+    first = store.fail("original timeline failure")
+    second = store.fail("secondary wrapper failure")
+
+    assert second["status"] == "failed"
+    assert second["last_error"] == "original timeline failure"
+    assert second["finished_at"] == first["finished_at"]
+    assert second["stages"]["voice"]["status"] == "completed"
+    assert second["stages"]["timeline"]["status"] == "failed"
+    assert second["stages"]["timeline"]["error"] == "original timeline failure"
+
