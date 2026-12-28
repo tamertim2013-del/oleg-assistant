@@ -17,7 +17,7 @@ Skills описывают встроенные возможности Олега
 
 - Обнаружение и валидация встроенных Skills, пользовательских Skills и Plugins.
 - Список, версия, описание, provider, список связанных инструментов, декларативные permissions, источник и состояние включения.
-- Включение/отключение встроенных Skills и установленных Plugins с сохранением состояния в SQLite settings.
+- Включение/отключение встроенных и пользовательских Skills, а также Plugins с сохранением состояния в SQLite settings.
 - Установка пользовательских Skills и Plugins из JSON manifest через UI; новое расширение всегда устанавливается отключённым.
 - Обновление manifest пользовательского Skill или Plugin; после обновления расширение снова отключается, чтобы пользователь повторно проверил набор инструментов и разрешений.
 - Удаление пользовательских Skills и Plugins. Встроенные Skills удалить нельзя.
@@ -65,9 +65,9 @@ User manifest v1 schema: `docs/architecture/user-extension-manifest-v1.schema.js
 - Discovery and validation of built-in Skills, user-installed Skills and Plugins.
 - Listing version, description, provider, mapped tools, declared permissions, origin and enabled state.
 - Enable/disable built-in Skills and installed Plugins with state persisted in SQLite settings.
-- Install a plugin from a JSON manifest through the UI; every new plugin starts disabled.
-- Update an installed plugin manifest; after update it is disabled again so the user can re-review tools and permissions.
-- Uninstall user-installed plugins; built-in extensions cannot be removed.
+- Install user Skills and Plugins from JSON manifests through the UI; every new extension starts disabled.
+- Update user Skill or Plugin manifests; after update the extension is disabled again so the user can re-review tools and permissions.
+- Uninstall user-installed Skills and Plugins; built-in Skills cannot be removed.
 - Refresh the catalog and surface discovery errors.
 - User Skills and Plugins may reference only tools in the current Core allow-list. A tool can have only one extension owner.
 - A disabled extension blocks all its mapped tool calls before Security Manager authorization.
