@@ -668,3 +668,47 @@ def test_failed_update_rollback_reports_error_and_keeps_extension_disabled(tmp_p
     assert registry.is_enabled(name) is False
     saved = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
     assert saved["version"] == "2.0.0"
+
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkeypatch, extension_kind):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    if extension_kind == "skill":
+        registry.set_available_tools({"sample_run"})
+        name = "sample"
+        root = skills
+        install = lambda: registry.install_skill(manifest(name))
+    else:
+        registry.set_available_tools({"sample_plugin_run"})
+        name = "sample_plugin"
+        root = plugins
+        install = lambda: registry.install_plugin(plugin(name))
+
+    original_refresh = registry.refresh
+    refresh_calls = 0
+
+    def fail_after_manifest_once():
+        nonlocal refresh_calls
+        refresh_calls += 1
+        if refresh_calls == 1:
+            raise RuntimeError("simulated post-install validation failure")
+        return original_refresh()
+
+    monkeypatch.setattr(registry, "refresh", fail_after_manifest_once)
+    monkeypatch.setattr(
+        "app.core.skill_registry.shutil.rmtree",
+        lambda path: (_ for _ in ()).throw(PermissionError("simulated cleanup failure")),
+    )
+
+    with pytest.raises(SkillRegistryError, match="изолирован вне discovery root"):
+        install()
+
+    assert settings.get_setting(f"extension_enabled:{name}") == "0"
+    assert not (root / name).exists()
+    assert registry.list_extensions()["count"] == 0
+    quarantined = list(tmp_path.glob(f".oleg-install-failed-{root.name}-{name}-*"))
+    assert len(quarantined) == 1
+    assert (quarantined[0] / "manifest.json").is_file()
