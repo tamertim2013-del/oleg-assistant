@@ -20,7 +20,7 @@ Set-Location D:\OpenAI\oleg_release_candidate
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -e ".[dev,voice,automation]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,voice,automation,build]"
 .\.venv\Scripts\python.exe -m compileall -q app tests
 .\.venv\Scripts\python.exe -m pytest -q
 node --check app/webui/app.js
