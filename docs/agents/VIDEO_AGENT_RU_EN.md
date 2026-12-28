@@ -199,4 +199,8 @@ The user provides only a **video topic**. Oleg researches/analyzes it, creates a
 - Added mock-client unit tests for the planning flow, empty responses and invalid transitions.
 - Exported the adapter from the Video Agent package.
 
+
+- Добавлена удобная точка входа `plan_video_with_local_ollama(theme, model)`, которая объединяет локальный анализ темы и генерацию вариантов.
+- Added the convenience entry point `plan_video_with_local_ollama(theme, model)` to combine local topic analysis and scenario generation.
+
 **Ограничения / Limitations:** this is a provider adapter, not proof that a suitable model is installed or that inference works on the user's PC. Prompt quality, JSON reliability and long-storyboard behavior still require execution against the actual local model. Tests are authored, not run.
