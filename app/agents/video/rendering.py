@@ -133,7 +133,12 @@ def render_remotion_project(
 
     # Generated projects are portable: install their declared dependencies on first render.
     # npm writes a lockfile beside package.json so subsequent builds are reproducible.
-    if install_dependencies:
+    remotion_bins = root / "node_modules" / ".bin"
+    remotion_installed = any(
+        (remotion_bins / name).is_file()
+        for name in ("remotion", "remotion.cmd")
+    )
+    if install_dependencies and not remotion_installed:
         _run(
             [npm_command, "install", "--no-audit", "--no-fund"],
             cwd=root,
@@ -142,7 +147,7 @@ def render_remotion_project(
         )
     if ensure_browser:
         _run(
-            [remotion_command, "remotion", "browser", "ensure"],
+            [remotion_command, "--no-install", "remotion", "browser", "ensure"],
             cwd=root,
             timeout_seconds=timeout_seconds,
             runner=runner,
@@ -154,6 +159,7 @@ def render_remotion_project(
         segment_path = work_root / f"segment_{segment.index:04d}.mp4"
         command = [
             remotion_command,
+            "--no-install",
             "remotion",
             "render",
             "index.ts",
