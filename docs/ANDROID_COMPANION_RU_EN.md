@@ -33,11 +33,11 @@ All routes except status and pair require Authorization: Bearer <device-token>. 
 
 POST /v1/messages accepts a conversation ID, a unique request ID and text up to 12,000 characters. The request ID is bound to a hash of the exact conversation/text payload. A matching retry returns the prior answer; reuse with a different payload returns HTTP 409. The Android client persists the request ID, original conversation ID and exact text in Android's encrypted preferences before sending. After an uncertain network result or app process restart, the same request identity is restored and reused; editing the message clears the pending identity and creates a new request. Concurrent requests from one paired device are serialized with HTTP 409 while a request is in flight, so the `(device_id, request_id)` idempotency key cannot race across two different conversations. A process-wide per-conversation lock is also shared by the desktop UI and mobile gateway, preventing simultaneous chat runs against the same history.
 
-### Security boundaries
+### Security boundaries / Границы безопасности
 
-All successfully paired devices are trusted clients of the same local Oleg owner. They share the owner's conversation list and can read any existing conversation history; per-device/per-conversation ACLs are not implemented. Revoke a device immediately if it is lost or no longer trusted.
+- **RU:** Все сопряжённые устройства считаются доверенными клиентами одного локального владельца Олега. Они используют общий список диалогов и могут читать историю любого существующего диалога. Разграничения доступа по устройствам или отдельным диалогам пока нет. Потерянное или больше не доверенное устройство необходимо отозвать.
+- **EN:** All paired devices are trusted clients of the same local Oleg owner. They share the conversation list and can read any existing conversation history. Per-device or per-conversation access controls are not implemented yet. Revoke any lost or no-longer-trusted device.
 
-- All successfully paired devices are treated as trusted clients of the same local Oleg owner. They share the owner's conversation list and can read the history of any existing conversation; there is currently no per-device or per-conversation access-control list. Revoke a device immediately if it is lost or no longer trusted.
 - No arbitrary tool invocation endpoint.
 - No filesystem, shell, browser-control or desktop-control endpoint.
 - No mobile endpoint to approve dangerous actions.
