@@ -853,7 +853,11 @@ export default k => {
             )
             raise VideoEngineError("Метаданные MP4 содержат некорректный кодек, размер кадра, FPS или размер файла.")
 
-        audio_requested = has_narration or bool(score.get("cues"))
+        cues = score.get("cues") or []
+        has_sound_cues = isinstance(cues, list) and any(
+            isinstance(cue, dict) and cue.get("sound") for cue in cues
+        )
+        audio_requested = has_narration or has_sound_cues
         if audio_requested and not audio_stream:
             checkpoint.mark("output_probe", "failed", error="The project requested audio but ffprobe found no audio stream.")
             raise VideoEngineError("Проект запрашивал звук, но в итоговом MP4 отсутствует аудиодорожка.")
@@ -865,6 +869,7 @@ export default k => {
             if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path, srt_path)):
                 checkpoint.mark("output_probe", "failed", error="Narrated render is missing voice WAV, word metadata, or SRT.")
                 raise VideoEngineError("Озвученный ролик не содержит WAV, метаданные синхронизации или SRT-субтитры.")
+            words_metadata: Any = {}
             try:
                 words_metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
                 words_duration = float(words_metadata.get("duration") or 0)
