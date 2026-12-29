@@ -73,3 +73,9 @@ def test_video_worker_is_built_before_core_and_staged_into_core_bundle() -> None
     bundle_path = Path(worker["bundle_into_core"])
     assert not bundle_path.is_absolute()
     assert ".." not in bundle_path.parts
+
+
+def test_core_spec_collects_the_worker_bundle_from_registry_target() -> None:
+    core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "tools" / "video-agent-worker"' in core_spec
+    assert '("tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
