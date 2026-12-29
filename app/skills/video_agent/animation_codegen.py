@@ -332,11 +332,97 @@ export default s => {{
 }};
 '''
 
+    @staticmethod
+    def _music_source(plan: dict[str, Any]) -> tuple[str, bool]:
+        mood = str(plan.get("music_mood", "calm")).casefold()
+        if mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+            raise VideoAnimationCodeError(f"Unsupported music mood: {mood}.")
+        if mood == "off":
+            return "// Original music bed disabled by the selected storyboard.\nexport default s => {};\n", False
+
+        moods = {
+            "calm": {"bpm": 70, "chords": [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 53]], "level": -25},
+            "bright": {"bpm": 84, "chords": [[53, 57, 60, 64], [57, 60, 64, 67], [50, 53, 57, 60], [46, 50, 53, 57]], "level": -23},
+            "pulse": {"bpm": 96, "chords": [[50, 53, 57, 60], [46, 50, 53, 57], [43, 46, 50, 53], [45, 48, 52, 55]], "level": -22},
+            "cinematic": {"bpm": 76, "chords": [[50, 53, 57, 60], [46, 50, 53, 57], [41, 45, 48, 52], [48, 52, 55, 59]], "level": -24},
+        }
+        selected = moods[mood]
+        duration = float(plan["duration_seconds"])
+        voice_windows = [
+            [float(scene["start_seconds"]), float(scene["end_seconds"])]
+            for scene in plan.get("scenes", [])
+            if str(scene.get("narration", "")).strip()
+        ]
+        payload = json.dumps({
+            "duration": duration,
+            "bpm": selected["bpm"],
+            "chords": selected["chords"],
+            "voice_windows": voice_windows,
+            "level": selected["level"],
+        }, separators=(",", ":"), allow_nan=False)
+        source = f'''// Original deterministic procedural music bed. Mood: {mood}. No samples or downloads.
+const MUSIC = {payload};
+const hz = midi => 440 * Math.pow(2, (midi - 69) / 12);
+const clamp = value => Math.max(0, Math.min(1, value));
+const smooth = value => {{ const x = clamp(value); return x * x * (3 - 2 * x); }};
+
+function duckAt(t) {{
+  let voice = 0;
+  for (const [start, end] of MUSIC.voice_windows) {{
+    const attack = smooth((t - (start - 0.22)) / 0.22);
+    const release = 1 - smooth((t - end) / 0.34);
+    voice = Math.max(voice, attack * release);
+  }}
+  return 1 - 0.48 * voice;
+}}
+
+function musicSample(t) {{
+  const beat = 60 / MUSIC.bpm;
+  const chordSpan = beat * 8;
+  const chordIndex = Math.floor(t / chordSpan) % MUSIC.chords.length;
+  const chord = MUSIC.chords[chordIndex];
+  let pad = 0;
+  for (let i = 0; i < chord.length; i++) {{
+    const frequency = hz(chord[i] + 12);
+    const detune = i % 2 ? 1.0017 : 0.9983;
+    pad += Math.sin(2 * Math.PI * frequency * detune * t + i * 0.31) * (i === 0 ? 0.34 : 0.23);
+  }}
+  const root = chord[0] - 12;
+  const bassPulse = 0.5 + 0.5 * Math.cos(2 * Math.PI * t / (beat * 2));
+  const bass = Math.sin(2 * Math.PI * hz(root) * t) * (0.12 + bassPulse * 0.08);
+  const step = Math.floor(t / (beat * 2));
+  const motif = chord[1 + (step % (chord.length - 1))] + 24;
+  const localBeat = (t % (beat * 2));
+  const pluck = Math.sin(2 * Math.PI * hz(motif) * t) * Math.exp(-localBeat / 0.38) * 0.11;
+  const fadeIn = smooth(t / 1.25);
+  const fadeOut = smooth((MUSIC.duration - t) / 2.0);
+  return (pad * 0.17 + bass + pluck) * fadeIn * fadeOut * duckAt(t);
+}}
+
+export default s => {{
+  const bed = s.make(MUSIC.duration, musicSample);
+  const softened = s.filter(bed, "low", 5200, 0.7);
+  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "0", MUSIC.level);
+}};
+'''
+        return source, True
+
     def generate(self, project_id: str) -> dict[str, Any]:
         project, plan = self._load_plan(project_id)
         film = self._film_source(plan)
         sound_events = self._sound_events(plan)
         sound = self._sound_source(plan)
+        music, music_enabled = self._music_source(plan)
+        if music_enabled:
+            sound = sound.replace(
+                'export default s => {{\n  for (const event of EVENTS) {{',
+                'export default s => {{\n  const bed = s.make(MUSIC.duration, musicSample);\n  const softened = s.filter(bed, "low", 5200, 0.7);\n  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "0", MUSIC.level);\n  for (const event of EVENTS) {{'
+            ) if False else sound
+            music_body = music.split("export default s => {{", 1)[1].rsplit("}};", 1)[0]
+            sound = sound.replace(
+                "export default s => {{\n  for (const event of EVENTS) {{",
+                "export default s => {{" + music_body + "\n  for (const event of EVENTS) {{"
+            )
         targets = (project / "film.mjs", project / "sound.mjs")
         for target in targets:
             if target.is_symlink() or (target.exists() and not target.is_file()):
@@ -381,5 +467,7 @@ export default s => {{
             "generator": "deterministic-canvas-v1",
             "sound_design": "procedural_synthesis" if sound_events else "silent_by_request",
             "sound_cues": len(sound_events),
+            "music_mood": plan.get("music_mood", "calm"),
+            "music_bed": music_enabled,
             "next": "Inspect the generated film.mjs, run a draft render, review the frames and refine the scene code before final-render approval.",
         }
