@@ -79,7 +79,7 @@ def render_remotion_project(
     width: int,
     height: int,
     segment_seconds: int = 300,
-    remotion_command: str = "npx",
+    remotion_command: str | Sequence[str] = "npx",
     ffmpeg_command: str = "ffmpeg",
     timeout_seconds: int = 60 * 60,
     runner: CommandRunner = subprocess.run,
@@ -122,7 +122,7 @@ def render_remotion_project(
         last_frame = min(duration_frames - 1, round(segment.end_seconds * fps) - 1)
         segment_path = work_root / f"segment_{segment.index:04d}.mp4"
         command = [
-            remotion_command,
+            *(list(remotion_command) if isinstance(remotion_command, (list, tuple)) else [remotion_command]),
             "remotion",
             "render",
             "index.ts",
