@@ -38,6 +38,7 @@ def _option(scenario_id: str, title: str, first_visual: str) -> dict:
         "audience": "Build verification",
         "narration": "",
         "visual_direction": "Minimal motion design for runtime verification.",
+        "music_mood": "pulse",
         "scenes": scenes,
     }
 
