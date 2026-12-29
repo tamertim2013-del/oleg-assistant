@@ -314,6 +314,8 @@ def test_first_render_runtime_readiness_executes_all_runtime_probes(tmp_path):
     assert all(status["checks"].values())
     assert len(commands) == 6
     assert all(command for command in commands)
+    assert "PiperVoice" in commands[-1][-1]
+    assert "PiperVoice.load" in commands[-1][-1]
 
 
 def test_first_render_runtime_readiness_fails_closed_on_unexecutable_binary(tmp_path):
