@@ -18,6 +18,8 @@ $script:PythonPath = $null
 $script:RuntimeProvisioningStatus = "not-run"
 $script:DeskDiveProvisioningStatus = "not-run"
 $script:UIAXProvisioningStatus = "not-run"
+$script:VideoAgentSmokeStatus = "not-run"
+$script:VideoAgentSmokeReport = $null
 $script:SourceBranch = $null
 $script:SourceCommit = $null
 
@@ -420,6 +422,318 @@ function New-CandidateManifest {
     return $candidatePath
 }
 
+
+function Invoke-VideoRuntimeProvisioning {
+    param([string]$Root)
+    if ($SkipVideoRuntimeProvisioning) {
+        $script:RuntimeProvisioningStatus = "skipped-by-user"
+        Write-Host "Video runtime provisioning skipped by explicit user request." -ForegroundColor Yellow
+        return
+    }
+
+    $bundleScript = Join-Path $Root "scripts\provision_video_bundle.ps1"
+    $voiceSetupScript = Join-Path $Root "scripts\setup_video_runtime.ps1"
+    foreach ($path in @($bundleScript, $voiceSetupScript)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required Video Agent runtime provisioning script is missing: $path"
+        }
+    }
+
+    Write-Step "Provisioning pinned Node.js, LGPL FFmpeg and Canvas runtime"
+    & $bundleScript -Target Repo
+    Assert-NativeSuccess "Video runtime bundle provisioning"
+
+    $voicePython = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\tools") "video-python\Scripts\python.exe"
+    if (Test-Path -LiteralPath $voicePython -PathType Leaf) {
+        & $voicePython -c "import av, faster_whisper, piper_tts; assert av.__version__ == '18.0.0', av.__version__; print('VIDEO_VOICE_RUNTIME_OK', av.__version__, faster_whisper.__version__)" 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "An existing Video Agent voice runtime is incompatible. It was preserved; inspect it before replacing it."
+        }
+    } else {
+        Write-Step "Provisioning isolated Video Agent voice runtime"
+        & $voiceSetupScript
+        Assert-NativeSuccess "Video Agent voice runtime provisioning"
+    }
+
+    $required = @(
+        (Join-Path $Root "tools\node26\node.exe"),
+        (Join-Path $Root "tools\ffmpeg\bin\ffmpeg.exe"),
+        (Join-Path $Root "tools\ffmpeg\bin\ffprobe.exe"),
+        (Join-Path $Root "tools\video-node-cache\canvas\package.json"),
+        (Join-Path $Root "tools\VIDEO_RUNTIME_MANIFEST_RU_EN.txt"),
+        $voicePython
+    )
+    foreach ($path in $required) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Video runtime provisioning did not produce a required file: $path"
+        }
+    }
+    $script:RuntimeProvisioningStatus = "passed"
+    Write-Host "Video runtime provisioning completed and required assets are present." -ForegroundColor Green
+}
+
+function Invoke-DeskDiveProvisioning {
+    param([string]$Root)
+    $version = "0.5.2"
+    $archiveName = "deskdive-x86_64-pc-windows-msvc.zip"
+    $archiveUrl = "https://github.com/lymvista/DeskDive/releases/download/v$version/$archiveName"
+    $expectedSha256 = "87f4403df4c82e10c890abe1c32ebd64fa3e3fb4b57b97002eb52a923bbed8b1"
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $tempRoot = Join-Path $env:TEMP ("OlegDeskDive-" + $stamp)
+    $toolsRoot = Join-Path $Root "tools"
+    $extractRoot = Join-Path $tempRoot "extract"
+    $stageRoot = Join-Path $toolsRoot ("deskdive.stage-" + $stamp)
+    $destination = Join-Path $toolsRoot "deskdive"
+    $backup = "$destination.backup-$stamp"
+    New-Item -ItemType Directory -Force -Path $tempRoot, $toolsRoot, $stageRoot | Out-Null
+    try {
+        $archivePath = Join-Path $tempRoot $archiveName
+        Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+        $actualSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualSha256 -ne $expectedSha256) {
+            throw "DeskDive archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+        }
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+        $sourceExe = Get-ChildItem -LiteralPath $extractRoot -Filter "deskdive.exe" -File -Recurse |
+            Select-Object -First 1
+        if ($null -eq $sourceExe) { throw "Pinned DeskDive archive does not contain deskdive.exe." }
+        $stagedExe = Join-Path $stageRoot "deskdive.exe"
+        Copy-Item -LiteralPath $sourceExe.FullName -Destination $stagedExe -Force
+        @"
+DeskDive Windows runtime
+Version: $version
+Archive: $archiveUrl
+Archive SHA-256: $expectedSha256
+License: MIT OR Apache-2.0
+Upstream: https://github.com/lymvista/DeskDive
+"@ | Set-Content -LiteralPath (Join-Path $stageRoot "NOTICE_RU_EN.txt") -Encoding UTF8
+
+        $smokeScript = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
+        if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
+            throw "DeskDive MCP smoke script is missing: $smokeScript"
+        }
+        $previousExecutable = $env:OLEG_DESKDIVE_EXECUTABLE
+        try {
+            $env:OLEG_DESKDIVE_EXECUTABLE = $stagedExe
+            Push-Location $Root
+            try {
+                & $script:PythonPath $smokeScript 2>&1 | Out-Host
+                Assert-NativeSuccess "DeskDive staged MCP handshake"
+            }
+            finally { Pop-Location }
+        }
+        finally {
+            if ($null -eq $previousExecutable) {
+                Remove-Item Env:OLEG_DESKDIVE_EXECUTABLE -ErrorAction SilentlyContinue
+            } else {
+                $env:OLEG_DESKDIVE_EXECUTABLE = $previousExecutable
+            }
+        }
+
+        $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
+        if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to replace a reparse-point DeskDive runtime directory: $destination"
+        }
+        if (Test-Path -LiteralPath $backup) { throw "DeskDive backup already exists; refusing to overwrite it: $backup" }
+        $hadPrevious = Test-Path -LiteralPath $destination
+        if ($hadPrevious) { Move-Item -LiteralPath $destination -Destination $backup | Out-Null }
+        try {
+            Move-Item -LiteralPath $stageRoot -Destination $destination | Out-Null
+        }
+        catch {
+            if ($hadPrevious -and (Test-Path -LiteralPath $backup)) {
+                Move-Item -LiteralPath $backup -Destination $destination | Out-Null
+            }
+            throw
+        }
+        if ($hadPrevious -and (Test-Path -LiteralPath $backup)) {
+            Remove-Item -LiteralPath $backup -Recurse -Force
+        }
+        $script:DeskDiveProvisioningStatus = "passed"
+        Write-Host "Pinned DeskDive runtime installed and MCP handshake verified." -ForegroundColor Green
+    }
+    finally {
+        if (Test-Path -LiteralPath $stageRoot) {
+            Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Invoke-UIAXProvisioning {
+    param([string]$Root)
+    $setupScript = Join-Path $Root "scripts\setup_uiax.ps1"
+    $smokeScript = Join-Path $Root "scripts\smoke_uiax_mcp.py"
+    foreach ($path in @($setupScript, $smokeScript)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required UIA-X provisioning file is missing: $path"
+        }
+    }
+    $destination = Join-Path $Root "tools\uiax"
+    $backup = $destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
+    if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to replace a reparse-point UIA-X runtime directory: $destination"
+    }
+    $hadPrevious = Test-Path -LiteralPath $destination
+    if ($hadPrevious) { Move-Item -LiteralPath $destination -Destination $backup | Out-Null }
+    try {
+        Write-Step "Building UIA-X MCP sidecar in the isolated build workspace"
+        & $setupScript -PythonPath $script:PythonPath -TargetRoot $Root
+        Assert-NativeSuccess "UIA-X runtime provisioning"
+        $executable = Join-Path $destination "uiax-server.exe"
+        if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+            throw "UIA-X provisioning did not produce its MCP executable: $executable"
+        }
+        Push-Location $Root
+        try {
+            & $script:PythonPath $smokeScript --executable $executable 2>&1 | Out-Host
+            Assert-NativeSuccess "UIA-X staged MCP handshake"
+        }
+        finally { Pop-Location }
+        if ($hadPrevious -and (Test-Path -LiteralPath $backup)) {
+            Remove-Item -LiteralPath $backup -Recurse -Force
+        }
+        $script:UIAXProvisioningStatus = "passed"
+        Write-Host "UIA-X MCP sidecar provisioned and verified." -ForegroundColor Green
+    }
+    catch {
+        if (Test-Path -LiteralPath $destination) {
+            Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ($hadPrevious -and (Test-Path -LiteralPath $backup)) {
+            Move-Item -LiteralPath $backup -Destination $destination -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+}
+
+function Invoke-RegisteredRuntimeProvisioning {
+    param([string]$Root)
+    $registry = Get-BuildRegistry -Root $Root
+    $runtimeModules = @($registry.windows_build_order | Where-Object { $_.kind -eq "runtime_bundle" })
+    foreach ($module in $runtimeModules) {
+        switch ([string]$module.handler) {
+            "video" { Invoke-VideoRuntimeProvisioning -Root $Root }
+            "deskdive" { Invoke-DeskDiveProvisioning -Root $Root }
+            "uiax" { Invoke-UIAXProvisioning -Root $Root }
+            default { throw "No runtime provisioner is registered for handler '$($module.handler)'." }
+        }
+    }
+}
+
+function Invoke-PackagedRuntimeVerification {
+    param([string]$Root, [string]$DistRoot)
+    $runtimeAssets = New-Object System.Collections.Generic.List[object]
+    $runtimeDirectories = @(
+        [pscustomobject]@{ Relative = "tools\deskdive"; Required = $true },
+        [pscustomobject]@{ Relative = "tools\uiax"; Required = $true },
+        [pscustomobject]@{ Relative = "tools\node26"; Required = ($script:RuntimeProvisioningStatus -eq "passed") },
+        [pscustomobject]@{ Relative = "tools\ffmpeg"; Required = ($script:RuntimeProvisioningStatus -eq "passed") },
+        [pscustomobject]@{ Relative = "tools\video-node-cache\canvas"; Required = ($script:RuntimeProvisioningStatus -eq "passed") }
+    )
+    foreach ($entry in $runtimeDirectories) {
+        $sourceDirectory = Join-Path $Root $entry.Relative
+        if (-not (Test-Path -LiteralPath $sourceDirectory -PathType Container)) {
+            if ($entry.Required) { throw "Required runtime directory is missing: $sourceDirectory" }
+            continue
+        }
+        $directoryItem = Get-Item -LiteralPath $sourceDirectory -Force
+        if ($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Runtime directory cannot be a reparse point: $sourceDirectory"
+        }
+        $files = @(Get-ChildItem -LiteralPath $sourceDirectory -File -Recurse -Force)
+        if ($files.Count -eq 0 -and $entry.Required) {
+            throw "Required runtime directory is empty: $sourceDirectory"
+        }
+        foreach ($file in $files) {
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Runtime file cannot be a reparse point: $($file.FullName)"
+            }
+            $relativeSource = $file.FullName.Substring($Root.Length).TrimStart([char[]]@([char]92, [char]47))
+            $packageRelative = Join-Path "Олег\_internal" $relativeSource
+            $packagedPath = Join-Path $DistRoot $packageRelative
+            if (-not (Test-Path -LiteralPath $packagedPath -PathType Leaf)) {
+                throw "Packaged runtime asset is missing: $packagedPath"
+            }
+            $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $packagedHash = (Get-FileHash -LiteralPath $packagedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($sourceHash -ne $packagedHash) {
+                throw "Packaged runtime asset hash mismatch: $packagedPath"
+            }
+            $runtimeAssets.Add([ordered]@{
+                path = $packageRelative.Replace("\", "/")
+                size_bytes = $file.Length
+                sha256 = $packagedHash
+            })
+        }
+    }
+
+    if ($script:RuntimeProvisioningStatus -eq "passed") {
+        $manifestSource = Join-Path $Root "tools\VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
+        $manifestPackaged = Join-Path $DistRoot "Олег\_internal\tools\VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
+        if (-not (Test-Path -LiteralPath $manifestSource -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $manifestPackaged -PathType Leaf)) {
+            throw "Video runtime manifest is missing from source or packaged application."
+        }
+        $sourceHash = (Get-FileHash -LiteralPath $manifestSource -Algorithm SHA256).Hash.ToLowerInvariant()
+        $packagedHash = (Get-FileHash -LiteralPath $manifestPackaged -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($sourceHash -ne $packagedHash) { throw "Packaged Video runtime manifest hash mismatch." }
+        $runtimeAssets.Add([ordered]@{
+            path = "Олег/_internal/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
+            size_bytes = (Get-Item -LiteralPath $manifestSource).Length
+            sha256 = $packagedHash
+        })
+        $packagedTools = Join-Path $DistRoot "Олег\_internal\tools"
+        $packagedNode = Join-Path $packagedTools "node26\node.exe"
+        $packagedCanvas = Join-Path $packagedTools "video-node-cache\canvas"
+        Push-Location $packagedCanvas
+        try {
+            & $packagedNode -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
+            Assert-NativeSuccess "Packaged Canvas runtime smoke"
+        }
+        finally { Pop-Location }
+    }
+
+    $packagedUIAX = Join-Path $DistRoot "Олег\_internal\tools\uiax\uiax-server.exe"
+    $uiaxSmoke = Join-Path $Root "scripts\smoke_uiax_mcp.py"
+    if (-not (Test-Path -LiteralPath $packagedUIAX -PathType Leaf)) {
+        throw "Packaged UIA-X sidecar is missing: $packagedUIAX"
+    }
+    Write-Step "Packaged UIA-X MCP smoke test"
+    Push-Location $Root
+    try {
+        & $script:PythonPath $uiaxSmoke --executable $packagedUIAX 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged UIA-X MCP smoke test"
+    }
+    finally { Pop-Location }
+
+    $packagedDeskDive = Join-Path $DistRoot "Олег\_internal\tools\deskdive\deskdive.exe"
+    $deskDiveSmoke = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
+    if (-not (Test-Path -LiteralPath $packagedDeskDive -PathType Leaf)) {
+        throw "Packaged DeskDive runtime is missing: $packagedDeskDive"
+    }
+    $previousExecutable = $env:OLEG_DESKDIVE_EXECUTABLE
+    try {
+        $env:OLEG_DESKDIVE_EXECUTABLE = $packagedDeskDive
+        Push-Location $Root
+        try {
+            & $script:PythonPath $deskDiveSmoke 2>&1 | Out-Host
+            Assert-NativeSuccess "Packaged DeskDive MCP smoke test"
+        }
+        finally { Pop-Location }
+    }
+    finally {
+        if ($null -eq $previousExecutable) {
+            Remove-Item Env:OLEG_DESKDIVE_EXECUTABLE -ErrorAction SilentlyContinue
+        } else {
+            $env:OLEG_DESKDIVE_EXECUTABLE = $previousExecutable
+        }
+    }
+    return $runtimeAssets.ToArray()
+}
 
 function Invoke-VideoAgentRuntimeSmoke {
     param([string]$Root)
