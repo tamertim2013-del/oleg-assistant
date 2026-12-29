@@ -381,7 +381,8 @@ class FirstRenderApplication:
                 project_dir / "package.json",
                 project_dir / "package-lock.json",
                 project_dir / "npm-shrinkwrap.json",
-                project_dir / ".npmrc-empty",
+                project_dir / ".npmrc-user-empty",
+                project_dir / ".npmrc-global-empty",
                 project_dir / "node_modules",
                 project_dir / "node_modules" / "remotion",
                 project_dir / ".npm-cache",
@@ -390,7 +391,8 @@ class FirstRenderApplication:
                 if protected.is_symlink():
                     raise RuntimeError(f"First Render protected path cannot be a symbolic link: {protected}")
             npm_cache = project_dir / ".npm-cache"
-            empty_npm_config = project_dir / ".npmrc-empty"
+            user_npm_config = project_dir / ".npmrc-user-empty"
+            global_npm_config = project_dir / ".npmrc-global-empty"
             temp_dir = project_dir / ".tmp"
             appdata_dir = project_dir / ".appdata"
             localappdata_dir = project_dir / ".localappdata"
@@ -398,9 +400,10 @@ class FirstRenderApplication:
                 if directory.is_symlink():
                     raise RuntimeError(f"First Render runtime directory cannot be a symbolic link: {directory}")
                 directory.mkdir(parents=True, exist_ok=True)
-            if empty_npm_config.is_symlink():
-                raise RuntimeError("First Render npm config path cannot be a symbolic link.")
-            empty_npm_config.touch(exist_ok=True)
+            for npm_config in (user_npm_config, global_npm_config):
+                if npm_config.is_symlink():
+                    raise RuntimeError("First Render npm config paths cannot be symbolic links.")
+                npm_config.touch(exist_ok=True)
             system_root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or ""
             env = {
                 "PATH": str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + os.environ.get("PATH", ""),
@@ -414,8 +417,8 @@ class FirstRenderApplication:
                 "APPDATA": str(appdata_dir),
                 "LOCALAPPDATA": str(localappdata_dir),
                 "npm_config_cache": str(npm_cache),
-                "npm_config_userconfig": str(empty_npm_config),
-                "npm_config_globalconfig": str(empty_npm_config),
+                "npm_config_userconfig": str(user_npm_config),
+                "npm_config_globalconfig": str(global_npm_config),
                 "CI": "1",
             }
             def runner(command, **run_kwargs):
