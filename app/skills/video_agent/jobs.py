@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from uuid import uuid4
 
 from app.skills.video_agent.engine import VideoRenderCancelled
@@ -256,8 +257,8 @@ class VideoRenderJobManager:
                         "updated_at": self._now(),
                     })
                     self._persist(record)
-        deadline = __import__("time").monotonic() + timeout
+        deadline = time.monotonic() + timeout
         for _, thread in active:
-            thread.join(max(0.0, deadline - __import__("time").monotonic()))
+            thread.join(max(0.0, deadline - time.monotonic()))
         pending = [job_id for job_id, thread in active if thread.is_alive()]
         return {"success": not pending, "pending_jobs": pending}
