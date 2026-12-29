@@ -31,6 +31,7 @@ def prepare_selected_video(
     output_settings: VideoOutputSettings | None = None,
     visual_style_id: str = "cinematic_3d",
     voiceover_provider: "VoiceoverProvider | None" = None,
+    voiceover_duration_probe: Any | None = None,
 ) -> tuple[VideoProject, dict[str, Path]]:
     """Compile a selected concept only after a storyboard has been attached."""
     if output_dir is None:
@@ -66,7 +67,12 @@ def prepare_selected_video(
     if voiceover_provider is not None:
         from app.agents.video.voiceover import generate_voiceover_assets
 
-        generated = generate_voiceover_assets(project, voiceover_provider, output_dir / "voiceover_assets")
+        generated = generate_voiceover_assets(
+            project,
+            voiceover_provider,
+            output_dir / "voiceover_assets",
+            duration_probe=voiceover_duration_probe,
+        )
         voiceover_files = {
             index: generated[f"scene_{index:03d}"]
             for index in range(1, len(project.selected_variant.scenes) + 1)
@@ -97,6 +103,7 @@ def prepare_and_enqueue_selected_video(
     visual_style_id: str = "cinematic_3d",
     output_path: Path | str = Path("output/final.mp4"),
     voiceover_provider: "VoiceoverProvider | None" = None,
+    voiceover_duration_probe: Any | None = None,
 ) -> tuple[VideoProject, dict[str, Path], "RenderJob"]:
     """Compile the selected storyboard and enqueue it for the existing render worker.
 
@@ -120,6 +127,7 @@ def prepare_and_enqueue_selected_video(
         output_settings=output_settings,
         visual_style_id=visual_style_id,
         **({"voiceover_provider": voiceover_provider} if voiceover_provider is not None else {}),
+        **({"voiceover_duration_probe": voiceover_duration_probe} if voiceover_duration_probe is not None else {}),
     )
     job = enqueue_video_project_render(
         project,
