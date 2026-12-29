@@ -239,8 +239,7 @@ function Invoke-GitUpdate {
                 Assert-NativeSuccess "Video Agent submodule worktree status"
                 $expected = @(
                     " M skills/make/scripts/film/film.mjs",
-                    " M skills/make/scripts/film/score.mjs",
-                    " M skills/make/scripts/render.mjs"
+                    " M skills/make/scripts/film/score.mjs"
                 ) | Sort-Object
                 $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
                 $allowedSubmodulePatch = (($actual -join "|") -eq ($expected -join "|"))
