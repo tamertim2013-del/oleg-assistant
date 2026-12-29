@@ -216,3 +216,28 @@ def test_first_render_recovers_interrupted_job_before_claiming_next(tmp_path, mo
     status = app.run_next_job()
 
     assert status == "queued"
+
+
+def test_remotion_node_permission_flags_scope_filesystem_and_process_access(tmp_path):
+    from app.agents.video.application import build_node_permission_flags
+
+    project = tmp_path / "project"
+    node = tmp_path / "runtime" / "node26"
+    ffmpeg = tmp_path / "runtime" / "ffmpeg"
+    npm_cache = tmp_path / "npm-cache"
+    temp = tmp_path / "temp"
+    flags = build_node_permission_flags(project, node, ffmpeg, npm_cache, temp)
+
+    assert "--permission" in flags
+    read_flag = next(value for value in flags if value.startswith("--allow-fs-read="))
+    write_flag = next(value for value in flags if value.startswith("--allow-fs-write="))
+    read_paths = read_flag.split("=", 1)[1].split(",")
+    write_paths = write_flag.split("=", 1)[1].split(",")
+    assert str(project.resolve()) in read_paths
+    assert str(node.resolve()) in read_paths
+    assert str(ffmpeg.resolve()) in read_paths
+    assert str(project.resolve()) in write_paths
+    assert str(temp.resolve()) in write_paths
+    assert "--allow-child-process" in flags
+    assert "--allow-worker" in flags
+    assert not any("allow-net" in value for value in flags)
