@@ -195,3 +195,44 @@ def test_ffprobe_audio_duration_reports_process_failure(tmp_path: Path):
             audio,
             runner=lambda command, **kwargs: CompletedProcess(command, 1, "", "bad media"),
         )
+
+
+def test_piper_provider_writes_valid_wav_and_reuses_loaded_voice(tmp_path: Path):
+    import wave
+    from app.agents.video.voiceover import PiperVoiceoverProvider
+
+    model = tmp_path / "ru_RU-dmitri-medium.onnx"
+    model.write_bytes(b"model")
+    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+    loads = []
+
+    class FakePiper:
+        def synthesize_wav(self, text, writer):
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(22050)
+            writer.writeframes(b"\\x00\\x00" * 2205)
+
+    def loader(path):
+        loads.append(path)
+        return FakePiper()
+
+    provider = PiperVoiceoverProvider(model, voice_loader=loader)
+    first = provider.synthesize("Первая фраза", tmp_path / "audio" / "one.wav", voice_name="Dmitri", language="ru")
+    second = provider.synthesize("Вторая фраза", tmp_path / "audio" / "two.wav", voice_name="Dmitri", language="ru")
+
+    assert first.is_file() and second.is_file()
+    assert len(loads) == 1
+    with wave.open(str(first), "rb") as reader:
+        assert reader.getframerate() == 22050
+        assert reader.getnframes() == 2205
+
+
+def test_piper_provider_requires_model_and_config(tmp_path: Path):
+    from app.agents.video.voiceover import PiperVoiceoverProvider
+
+    model = tmp_path / "missing.onnx"
+    provider = PiperVoiceoverProvider(model, voice_loader=lambda path: object())
+    with pytest.raises(FileNotFoundError, match="model is missing"):
+        provider.synthesize("Текст", tmp_path / "audio.wav", voice_name="Dmitri", language="ru")
+
