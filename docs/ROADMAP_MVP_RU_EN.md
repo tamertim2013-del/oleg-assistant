@@ -658,7 +658,7 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 
 ### 2026-12-29 — VideoEngine deduplication and strict output validation / Устранение дублей VideoEngine и строгая проверка MP4
 
-- Removed 12 shadowing duplicate method definitions from VideoEngine; the selected-scenario validator retains its static binding. One canonical method set remains.
+- Removed 13 shadowing duplicate method definitions from VideoEngine; the selected-scenario validator retains its static binding. One canonical method set remains.
 - Preserved progress/cancellation and scenario checks while restoring quality-preset validation, render-plan failure states, poster integrity checks and strict ffprobe verification of codec, resolution, FPS, duration and exact file size.
 - Added AST regression tests against duplicate methods and tests for MP4 metadata mismatch/tampering. These tests are authored but not executed.
 - Implementation estimate: engine consolidation 75%; verified acceptance for this slice remains 0%.
