@@ -296,6 +296,12 @@ def test_queue_rejects_malformed_persisted_job_contract(tmp_path, mutate, messag
         store.get("video-001")
 
 
+def test_queue_rejects_non_string_status_filter(tmp_path):
+    store = RenderJobStore(tmp_path / "queue")
+    with pytest.raises(ValueError, match="unknown render status"):
+        store.list_jobs(status=[])
+
+
 def test_queue_accepts_valid_legacy_job_record_without_verification(tmp_path):
     queue_dir = tmp_path / "queue"
     payload = _valid_job_payload(tmp_path)
