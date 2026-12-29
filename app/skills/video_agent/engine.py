@@ -109,8 +109,10 @@ class VideoEngine:
         package_path = project / "scenarios.json"
         if package_path.is_symlink():
             raise VideoEngineError("scenarios.json не может быть символической ссылкой.")
-        if not package_path.is_file():
+        if not package_path.exists():
             return  # Backward compatibility for projects created before scenario workflow.
+        if not package_path.is_file():
+            raise VideoEngineError("scenarios.json должен быть обычным файлом сценарного пакета.")
         selected_path = project / "selected_scenario.json"
         storyboard_path = project / "storyboard.json"
         markdown_path = project / "storyboard.md"
