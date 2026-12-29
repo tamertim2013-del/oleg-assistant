@@ -856,6 +856,8 @@ function Invoke-VideoAgentAcceptance {
     $python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
     if (-not $python) { $python = Get-Python312 }
     $python = (Resolve-Path -LiteralPath $python).Path
+    & $python -c "import sys, pytest; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'; print('PYTEST_RUNTIME_OK', sys.version.split()[0])" 2>&1 | Out-Host
+    Assert-NativeSuccess "First Render Python 3.12 + pytest environment check"
 
     $report = [ordered]@{
         schema_version = 1
@@ -910,14 +912,14 @@ function Invoke-VideoAgentAcceptance {
         # First Render has no dependency on the legacy explainer-video submodule,
         # Canvas or Whisper. Reuse the pinned Node/FFmpeg bundle and Piper model only.
         $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
-        $voicePython = Join-Path $dataDir "tools\\video-python\\Scripts\\python.exe"
+        $voicePython = Join-Path $dataDir "tools\video-python\\Scripts\\python.exe"
         $requiredRuntime = @(
-            (Join-Path $Root "tools\\node26\\node.exe"),
-            (Join-Path $Root "tools\\ffmpeg\\bin\\ffmpeg.exe"),
-            (Join-Path $Root "tools\\ffmpeg\\bin\\ffprobe.exe"),
+            (Join-Path $Root "tools\node26\\node.exe"),
+            (Join-Path $Root "tools\ffmpeg\\bin\\ffmpeg.exe"),
+            (Join-Path $Root "tools\ffmpeg\\bin\\ffprobe.exe"),
             $voicePython,
-            (Join-Path $dataDir "models\\piper\\ru_RU-dmitri-medium.onnx"),
-            (Join-Path $dataDir "models\\piper\\ru_RU-dmitri-medium.onnx.json")
+            (Join-Path $dataDir "models\piper\\ru_RU-dmitri-medium.onnx"),
+            (Join-Path $dataDir "models\piper\\ru_RU-dmitri-medium.onnx.json")
         )
         $missingRuntime = @($requiredRuntime | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
         if ($missingRuntime.Count -gt 0) {
