@@ -119,6 +119,21 @@ def test_generator_rejects_tampered_animation_plan(tmp_path):
         generator.generate(created["project_id"])
 
 
+def test_generator_rejects_tampered_sound_cues(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    project = Path(created["project_path"])
+    score_path = project / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["cues"][0]["sound"] = "different sound"
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    validation = scenarios.validate(created["project_id"])
+    assert validation["ready"] is False
+    assert validation["checks"]["sound_cues_match_plan"] is False
+    with pytest.raises(VideoAnimationCodeError, match="storyboard validation"):
+        generator.generate(created["project_id"])
+
+
 def test_generator_does_not_replace_symlinked_animation_files(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
     project = Path(created["project_path"])
