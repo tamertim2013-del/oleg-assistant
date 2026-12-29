@@ -118,3 +118,14 @@ def test_video_renderer_terminates_active_subprocess_on_cancel(tmp_path: Path) -
             )
     finally:
         timer.cancel()
+
+
+def test_render_manager_rejects_concurrent_jobs_for_shared_renderer(tmp_path: Path) -> None:
+    renderer = _FakeRenderer()
+    manager = VideoRenderJobManager(renderer, tmp_path)
+    submitted = manager.submit("project-active")
+    assert renderer.started.wait(1)
+    with pytest.raises(RuntimeError, match="engine is busy"):
+        manager.submit("project-second")
+    renderer.release.set()
+    assert _wait_for(manager, submitted["job_id"], {"completed"})["status"] == "completed"
