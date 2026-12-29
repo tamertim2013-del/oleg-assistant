@@ -363,3 +363,10 @@ These are Git-tree and static-structure checks only. They do not execute Python 
 - PR #43 (Video Agent real-render) remains a divergent branch with mergeable=false; its segmented renderer, checkpoint/cache and Windows Media Foundation changes require a separate file-by-file migration review.
 
 Verification status: committed implementation and static assertions only. PowerShell parsing, pytest execution, PyInstaller, deploy/rollback on Windows and installed-app acceptance remain unverified while the Windows PC is offline and CI jobs fail before step execution.
+
+
+### CI follow-up for unified build PR #61 / Повторная проверка CI для PR #61
+
+- Run 52471853241 (Oleg Windows CI) completed with failure, but both test jobs (test-windows, validate-source-linux) contain empty step arrays and the build job was skipped.
+- No test command, PowerShell parser, PyInstaller or runtime action was executed. Treat this as the same GitHub Actions runner/billing infrastructure blocker observed on the prior migration head, not as a code-level test failure.
+- PR #61 remains Draft and mergeable. Windows acceptance remains 0%.
