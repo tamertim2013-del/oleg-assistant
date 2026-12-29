@@ -34,6 +34,7 @@ def test_topic_only_planning_returns_three_distinct_storyboards():
     plan = create_topic_scenario_plan("AI in construction", FakePlanner())
     assert len(plan.options) == 3
     assert all(option.scenes for option in plan.options)
+    assert plan.options[0].to_storyboard_variant().music_mood == "off"
 
 
 def test_planner_rejects_duplicate_creative_directions():
