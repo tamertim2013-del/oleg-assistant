@@ -14,40 +14,62 @@ def setup_job(tmp_path: Path):
     return store, project
 
 
-def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
-    store, project = setup_job(tmp_path)
+def fake_render(path, output, **kwargs):
+    return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
+                        kwargs["width"], kwargs["height"])
 
-    def render(path, output, **kwargs):
-        return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
-                            kwargs["width"], kwargs["height"])
+
+def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
+    store, _ = setup_job(tmp_path)
 
     def probe(path):
         return VideoProbe(10.0, 1920, 1080, "h264", 1)
 
-    result = run_next_render_job(store, render=render, probe=probe)
+    result = run_next_render_job(store, render=fake_render, probe=probe)
     assert result.succeeded
     assert result.job.status == "completed"
     assert result.probe.video_codec == "h264"
 
 
 def test_worker_marks_wrong_dimensions_as_failed(tmp_path):
-    store, project = setup_job(tmp_path)
-
-    def render(path, output, **kwargs):
-        return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
-                            kwargs["width"], kwargs["height"])
+    store, _ = setup_job(tmp_path)
 
     def probe(path):
         return VideoProbe(10.0, 1280, 720, "h264", 1)
 
-    result = run_next_render_job(store, render=render, probe=probe)
+    result = run_next_render_job(store, render=fake_render, probe=probe)
     assert not result.succeeded
     assert result.job.status == "failed"
     assert "dimensions mismatch" in result.job.error
 
 
+def test_worker_rejects_output_without_audio_by_default(tmp_path):
+    store, _ = setup_job(tmp_path)
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 0)
+
+    result = run_next_render_job(store, render=fake_render, probe=probe)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "missing the required narration/audio stream" in result.job.error
+
+
+def test_worker_allows_explicit_silent_render(tmp_path):
+    store, _ = setup_job(tmp_path)
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 0)
+
+    result = run_next_render_job(
+        store, render=fake_render, probe=probe, require_audio_stream=False
+    )
+    assert result.succeeded
+    assert result.job.status == "completed"
+
+
 def test_worker_persists_render_exceptions_for_retry(tmp_path):
-    store, project = setup_job(tmp_path)
+    store, _ = setup_job(tmp_path)
 
     def render(path, output, **kwargs):
         raise RuntimeError("Remotion is not installed")
