@@ -374,3 +374,26 @@ Verification status: committed implementation and static assertions only. PowerS
 
 Для обновления исходной ветки, полной сборки и установки одним запуском используйте: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Если InstallPath не передан, Update обновляет исходники и создаёт проверяемый build candidate без замены установленного приложения.
 For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Without InstallPath, Update refreshes the source and creates a verifiable build candidate without replacing the installed application.
+
+
+## 13. Selective migration decisions / Решения по выборочной миграции
+
+### RU
+- PR #16: визуальный Knowledge Graph, SQLite-узлы/связи и semantic suggestions уже представлены в текущей линии (UI, bridge, graph manager, extractor и тесты). Не переносить ветку целиком: её база старше и файлы расходятся с текущей реализацией.
+- PR #18: task DAG state guardrails, recovery marker, deferred scheduler start, durable recovery events и timezone-safe retry уже присутствуют в текущем task engine/database в более позднем варианте. Повторный cherry-pick создаст конфликт/регрессию.
+- PR #43: не переносить вслепую. Feature engine отличается от текущего engine по API и lifecycle; в нём отсутствуют несколько текущих методов управления сценарием/процессом, а в current line пока отсутствуют render_checkpoint.py и render_segments.py. Нужна отдельная адаптация renderer к текущему engine и повторная Windows acceptance.
+- PR #50: только GitHub Actions artifact retention; это не блокер единого локального сборщика.
+- PR #51: release candidate manifest validator использует отдельную схему сервисов/контрактов и семи acceptance gates. Текущий Build Manifest имеет другую схему; сначала нужен adapter и реальные evidence для gates, иначе можно ошибочно маркировать кандидат accepted.
+- PR #52: меняет только CI workflow. Не переносить без проверки job semantics; текущие runs всё ещё завершаются с пустыми step arrays.
+- PR #53: отдельный Install-Oleg.ps1 намеренно не добавляется как второй пользовательский entry point. Его цель — покрыта Deploy/Update/Rollback внутри Build-Oleg.ps1.
+- RHVoice follow-up и Android Companion deltas остаются отдельными потоками миграции.
+
+### EN
+- PR #16: the visual Knowledge Graph, SQLite nodes/edges and semantic suggestions are already represented on the current line (UI, bridge, graph manager, extractor and tests). Do not copy the branch wholesale: its base is older and its files diverge from the current implementation.
+- PR #18: task DAG state guardrails, recovery markers, deferred scheduler start, durable recovery events and timezone-safe retries already exist in the current task engine/database in a newer form. Replaying the old patch risks conflicts and regressions.
+- PR #43: do not merge blindly. Its feature engine differs in API and lifecycle; it lacks several current scenario/process-management methods, while the current line lacks render_checkpoint.py and render_segments.py. The renderer must be adapted to the current engine and re-accepted on Windows.
+- PR #50: GitHub Actions artifact retention only; not a blocker for the unified local builder.
+- PR #51: the release-candidate manifest validator uses a separate service/contract schema and seven acceptance gates. The current Build Manifest has a different schema; an adapter and real gate evidence are required before it can be used, otherwise a candidate could be incorrectly marked accepted.
+- PR #52: CI workflow-only changes. Do not port without validating job semantics; current runs still fail with empty step arrays.
+- PR #53: the separate Install-Oleg.ps1 is intentionally not added as a second user-facing entry point. Its purpose is covered by Deploy/Update/Rollback inside Build-Oleg.ps1.
+- RHVoice follow-up and Android Companion deltas remain separate migration streams.
