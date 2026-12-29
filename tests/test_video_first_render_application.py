@@ -217,6 +217,8 @@ def test_first_render_recovers_interrupted_job_before_claiming_next(tmp_path, mo
         lambda store: store.get("interrupted-job").status,
     )
 
+    # Simulate a fresh process: interrupted jobs are recovered once at startup.
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
     status = app.run_next_job()
 
     assert status == "queued"
@@ -309,8 +311,8 @@ def test_first_render_runtime_readiness_executes_all_runtime_probes(tmp_path):
     status = app.runtime_status()
 
     assert status["ready_for_narrated_video"] is True
-    assert status["execution_verified"] is True
-    assert status["verification_scope"] == "executed_binary_version_and_python_import_checks"
+    assert status["execution_verified"] is False
+    assert status["verification_scope"] == "runtime_execution_checks_only"
     assert all(status["checks"].values())
     assert len(commands) == 6
     assert all(command for command in commands)
@@ -397,7 +399,9 @@ def test_first_render_history_survives_application_restart(tmp_path):
     assert restored["count"] == 1
     assert restored["jobs"][0]["job_id"] == "restart-job"
     assert restored["jobs"][0]["status"] == "queued"
-    assert restored["jobs"][0]["output_path"].endswith("output/final.mp4")
+    restored_path = Path(restored["jobs"][0]["output_path"])
+    assert restored_path.is_absolute()
+    assert restored_path.parts[-2:] == ("output", "final.mp4")
 
 
 
