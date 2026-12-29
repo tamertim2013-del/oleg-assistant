@@ -240,3 +240,24 @@ class VideoRenderJobManager:
                 "status": "cancel_requested",
                 "message": "Cancellation requested.",
             }
+
+    def shutdown(self, timeout: float = 8.0) -> dict[str, Any]:
+        timeout = max(0.0, min(float(timeout), 30.0))
+        with self._lock:
+            active = list(self._threads.items())
+            for job_id, event in self._events.items():
+                event.set()
+                record = self._jobs.get(job_id)
+                if record and record.get("status") not in {"completed", "failed", "cancelled", "interrupted"}:
+                    record.update({
+                        "status": "cancel_requested",
+                        "stage": "Worker shutdown requested cancellation",
+                        "message": "Worker is shutting down; render cancellation requested.",
+                        "updated_at": self._now(),
+                    })
+                    self._persist(record)
+        deadline = __import__("time").monotonic() + timeout
+        for _, thread in active:
+            thread.join(max(0.0, deadline - __import__("time").monotonic()))
+        pending = [job_id for job_id, thread in active if thread.is_alive()]
+        return {"success": not pending, "pending_jobs": pending}
