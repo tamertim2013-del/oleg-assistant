@@ -191,7 +191,9 @@
       "source_paths": [
         "app/core/knowledge_graph.py",
         "app/core/task_engine.py",
-        "app/core/memory.py"
+        "app/core/memory.py",
+        "app/core/database.py",
+        "app/core/semantic_knowledge_extractor.py"
       ],
       "depends_on": []
     },
