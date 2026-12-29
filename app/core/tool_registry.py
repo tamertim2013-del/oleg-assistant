@@ -24,6 +24,7 @@ from app.skills import __path__ as skills_package_path
 from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.process_worker import VideoAgentProcessWorker
 from app.skills.video_agent.engine import VideoEngineError
 from app.skills.figma.engine import FigmaEngine, FigmaEngineError
 from app.skills.photoshop.engine import PhotoshopEngine, PhotoshopEngineError
@@ -44,7 +45,7 @@ class ToolRegistry:
         automation: DesktopAutomation | None = None,
         engine_manager: EngineManager | None = None,
         deskdive_engine: DeskDiveEngine | None = None,
-        video_engine: VideoAgentEngine | None = None,
+        video_engine: VideoAgentEngine | VideoAgentProcessWorker | None = None,
     ) -> None:
         self.db = db
         self.task_engine = task_engine
