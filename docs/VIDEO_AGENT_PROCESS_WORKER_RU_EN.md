@@ -1,6 +1,6 @@
 # Video Agent Process Worker — Architecture Decision / Архитектурное решение
 
-**Status / Статус:** approved technical direction for implementation; no process worker code is claimed by this document.
+**Status / Статус:** first process-worker implementation committed; Windows packaged acceptance is pending.
 **Parent / Родительская линия:** `feat/core-worker-gateway-video-agent` (PR #47)
 **Implementation branch / Ветка реализации:** `feat/video-agent-process-worker`
 
@@ -76,4 +76,4 @@ The current PyInstaller `oleg.spec` builds only the GUI application. Ship a dedi
 
 The MCP surface is intentionally small: initialize, tools/list, video.invoke, ping, shutdown and exit. Stdout is JSON-RPC only; diagnostics go to stderr. Long renders must move to a job API (submit/job ID/progress/status/result) rather than blocking Core/UI. Cancellation is cooperative where possible, with process termination as an emergency fallback. EngineManager remains the sole lifecycle supervisor; interrupted jobs after a crash must never be reported as successful.
 
-Acceptance gates are listed above. This document records the implementation direction; it does not claim that process isolation, job progress, cancellation, restart recovery, packaging or Windows E2E have been implemented.
+Acceptance gates are listed above. Implemented in the current feature branch: a restricted MCP stdio worker server, a Core-side EngineManager adapter, source-mode child-process launch, capability allowlist, request/correlation propagation, health probe, stop/restart handling, dedicated PyInstaller spec, and Windows CI packaging/handshake steps. Not yet implemented or accepted: asynchronous job IDs/progress/cancellation, heartbeat beyond MCP ping, Windows restricted-token/job-object sandboxing, crash recovery of interrupted renders, and full packaged MP4 E2E. The worker is a separate process under the same Windows user token; it is not a security sandbox.
