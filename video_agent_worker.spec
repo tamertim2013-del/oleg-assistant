@@ -8,6 +8,7 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(ROOT / "app" / "skills" / "video_agent" / "SKILL.md"), "app/skills/video_agent"),
+        (str(ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"), "app/skills/video_agent"),
     ],
     hiddenimports=[],
     hookspath=[],

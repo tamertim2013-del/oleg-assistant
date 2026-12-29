@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _registry() -> dict:
+    return json.loads((ROOT / "build-modules.json").read_text(encoding="utf-8"))
+
+
+def test_build_registry_declares_existing_python_extras() -> None:
+    registry = _registry()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    declared = project["project"]["optional-dependencies"]
+
+    assert registry["schema_version"] == 1
+    assert registry["product"] == "Oleg"
+    assert registry["python_version"] == "3.12"
+    assert registry["python_extras"]
+    assert set(registry["python_extras"]) <= set(declared)
+
+
+def test_enabled_build_modules_have_unique_safe_ids_and_paths() -> None:
+    modules = [item for item in _registry()["modules"] if item.get("enabled") is True]
+    assert modules
+
+    ids: set[str] = set()
+    executable_paths: set[str] = set()
+    for module in modules:
+        module_id = module["id"]
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", module_id)
+        assert module_id not in ids
+        ids.add(module_id)
+
+        assert module["kind"] == "pyinstaller_spec"
+        for key in ("spec", "expected_executable"):
+            value = Path(module[key])
+            assert not value.is_absolute()
+            assert ".." not in value.parts
+            assert value.parts
+
+        spec_path = ROOT / module["spec"]
+        assert spec_path.is_file()
+        expected = module["expected_executable"].replace("\\", "/")
+        assert expected not in executable_paths
+        executable_paths.add(expected)
+
+        spec_text = spec_path.read_text(encoding="utf-8")
+        declared_name = re.search(r'name\s*=\s*"([^"]+)"', spec_text)
+        assert declared_name is not None
+        assert Path(expected).stem == declared_name.group(1)
+
+
+def test_current_registry_covers_core_and_video_agent_worker() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    assert modules["core"]["expected_executable"] == "Олег/Олег.exe"
+    assert modules["video-agent-worker"]["expected_executable"] == (
+        "video-agent-worker/video-agent-worker.exe"
+    )
+
+
+def test_video_worker_is_built_before_core_and_staged_into_core_bundle() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    worker = modules["video-agent-worker"]
+    core = modules["core"]
+
+    assert worker["build_order"] < core["build_order"]
+    assert worker["bundle_into_core"] == "tools/video-agent-worker"
+    bundle_path = Path(worker["bundle_into_core"])
+    assert not bundle_path.is_absolute()
+    assert ".." not in bundle_path.parts
+
+
+def test_core_spec_collects_the_worker_bundle_from_registry_target() -> None:
+    core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "tools" / "video-agent-worker"' in core_spec
+    assert '("tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
+
+
+def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
+    core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "tools" / "deskdive"' in core_spec
+    assert '(deskdive_runtime / "deskdive.exe").is_file()' in core_spec
+
+
+def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
+    worker_spec = (ROOT / "video_agent_worker.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"' in worker_spec
+    assert '"app/skills/video_agent"' in worker_spec

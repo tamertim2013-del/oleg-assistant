@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "product": "Oleg",
+  "python_version": "3.12",
+  "python_extras": [
+    "build",
+    "voice",
+    "automation",
+    "dev"
+  ],
+  "modules": [
+    {
+      "id": "core",
+      "display_name": "Oleg Core",
+      "kind": "pyinstaller_spec",
+      "enabled": true,
+      "spec": "oleg.spec",
+      "expected_executable": "Олег/Олег.exe",
+      "build_order": 20
+    },
+    {
+      "id": "video-agent-worker",
+      "display_name": "Video Agent Worker",
+      "kind": "pyinstaller_spec",
+      "enabled": true,
+      "spec": "video_agent_worker.spec",
+      "expected_executable": "video-agent-worker/video-agent-worker.exe",
+      "build_order": 10,
+      "bundle_into_core": "tools/video-agent-worker"
+    }
+  ]
+}

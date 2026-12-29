@@ -482,3 +482,93 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
 4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
 
+
+
+---
+
+## 2026-12-29 — Cumulative Windows build and update orchestrator / Единый накопительный сборщик и обновлятор Windows
+
+**Active implementation branch / Активная ветка:** feat/oleg-cumulative-build-orchestrator  
+**Backup / Резервная точка:** backup/pre-oleg-build-orchestrator (snapshot of Video Agent PR #54 HEAD before this work).  
+**Pull requests preserved / Существующие PR сохранены:** #47 and #54 remain Draft and unmerged; no rebase, retarget or merge was performed.
+
+### Architecture decision / Архитектурное решение
+
+**RU:** Пользовательская точка входа должна оставаться одной на всём жизненном цикле Олега. Главный файл Build-Oleg.ps1 постепенно накапливает сборочные этапы ядра и всех подключаемых модулей. Внутренние setup/spec/build-файлы отдельных модулей допустимы, но пользователь не должен запускать их по отдельности. Каждый новый модуль добавляется в главный оркестратор и эту дорожную карту.
+
+**EN:** Keep one user-facing entry point throughout Oleg's lifecycle. The root Build-Oleg.ps1 accumulates build stages for Core and every registered module. Internal setup/spec/build files are allowed, but users should not need to invoke them independently. Every new module must be registered in the orchestrator and this roadmap.
+
+### Current implementation / Текущая реализация
+
+| Status | Work item / Задача | Implementation / Реализация | Verified acceptance / Проверенная приёмка | Comment / Комментарий |
+|---|---|---:|---:|---|
+| 🟡 | Root PowerShell orchestrator / Главный PowerShell-скрипт | 75% | 0% | Build-Oleg.ps1 validates the module registry, provisions Video Agent and DeskDive runtimes, builds Worker before Core, verifies bundled assets and hashes, and runs packaged silent MP4, Worker process-health and DeskDive MCP smoke tests. Build skips pytest; FullBuild/Update are test-gated by default. Static review only; not executed on Windows. |
+| 🟡 | Safe source update / Безопасное обновление исходников | 65% | 0% | Update requires upstream tracking and a clean worktree except the exact known two-file Video Agent encoder patch. It creates a local backup branch and uses fast-forward-only pull; when the pinned submodule changes, only that known patch is reversed before submodule sync and reapplied afterward. No branch switching, rebase or force reset. Git behavior still needs a Windows run. |
+| 🟡 | Core + Video Agent build integration / Сборка ядра и Video Agent | 75% | 0% | Registry orders Worker before Core, stages the Worker folder into ignored tools/video-agent-worker, and oleg.spec collects it into Core. The script checks the embedded Worker and voice_pipeline.py, then launches the packaged Worker and validates health. Actual PyInstaller output/startup are still unverified. |
+| 🟡 | Runtime provisioning orchestration / Оркестрация подготовки runtime | 75% | 0% | Default build initializes/synchronizes the pinned submodule, applies the encoder patch idempotently, verifies/provisions Node.js 26.15.1, LGPL FFmpeg, Canvas, isolated voice runtime and checksum-pinned DeskDive v0.5.2. It then verifies critical packaged asset hashes and runs silent MP4, packaged Worker-health and DeskDive MCP smoke tests. Windows execution remains pending. |
+| 🟡 | Atomic install, upgrade and rollback / Атомарная установка, обновление и откат | 10% | 0% | Intentionally not enabled. Current script creates a build candidate only. Existing Inno Setup metadata still references an older dev version; do not silently install over the user's current application. |
+| 🟡 | Future module registry / Реестр будущих модулей | 70% | 0% | build-modules.json v1 is committed with Core and Video Agent Worker entries. PowerShell validates schema version, unique IDs, supported kind, safe relative paths, declared Python extras and existing spec files; tests/test_build_module_registry.py checks the registry against pyproject/spec files. Future packaging kinds and runtime provisioning handlers remain open. |
+
+### Script entry points / Команды
+
+- .\Build-Oleg.ps1 -Action FullBuild — tests and builds the current checkout without pulling source.
+- .\Build-Oleg.ps1 -Action Update — safely fast-forwards the current clean branch, then tests and builds.
+- .\Build-Oleg.ps1 -Action Prepare — prepares the isolated build environment.
+- .\Build-Oleg.ps1 -Action Verify — checks the latest candidate manifest and executable SHA-256 values.
+
+### Explicit limitations / Явные ограничения
+
+- **Not yet a one-command installed upgrade:** current scope ends with a timestamped build candidate. Activation, installer versioning, user-data migration checks and automatic rollback remain unfinished.
+- **No runtime provisioning in this slice:** external Video Agent runtime downloads are not triggered automatically.
+- **No Windows acceptance claimed:** the new PowerShell script has not been executed on the target PC; no build, tests, GUI launch or render is claimed from this commit.
+- **No changes to existing installation:** the script does not stop Oleg, overwrite the installed application, or delete user data.
+
+### Next gates / Следующие критерии выхода
+
+1. Static PowerShell review and syntax validation using an available PowerShell parser.
+2. Run the new registry tests and the full test suite on an available runner.
+3. First Windows run of Prepare and FullBuild; fix dependency/spec issues.
+4. Build and verify every enabled registry module; run Core and Worker smoke tests.
+5. Consolidate runtime provisioning with pinned versions, checksums, license notices and rollback.
+6. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
+7. Connect every future module through build-modules.json and this same orchestrator; do not create a second user-facing build script.
+
+**Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP remains at the last recorded 42% implementation / 18% verified acceptance until new implementation and evidence justify a change.
+
+
+### 2026-12-29 incremental hardening / Дополнительная доработка
+
+- Draft PR #55 — cumulative Windows build orchestrator: https://github.com/tamertim2013-del/oleg-assistant/pull/55 . Includes build-modules.json v1. The script no longer hardcodes only two PyInstaller invocations: it validates and iterates enabled registry entries, verifies expected executable outputs, and writes module IDs/names into the SHA-256 manifest.
+- Added tests/test_build_module_registry.py to check declared Python extras against pyproject.toml, unique/safe module IDs and paths, existing spec files, PyInstaller executable names and current Core/Video Agent registrations. Tests are authored, not executed.
+- Build is now the packaging-only action; FullBuild and Update run pytest by default (unless -SkipTests is explicitly supplied). This makes the action semantics explicit.
+- The module registry is currently specific to Windows PyInstaller packaging. Android, service/runtime provisioning and future non-PyInstaller packaging kinds require their own explicit handlers before they can be marked supported.
+- No PowerShell parser run, Windows execution, PyInstaller output, CI test result or GUI/Worker/render acceptance is claimed.
+
+
+### 2026-12-29 — Worker/Core packaging dependency and runtime orchestration / Связка Worker/Core и оркестрация runtime
+
+- Static integration review found that Core searches for the packaged Worker at _internal/tools/video-agent-worker/video-agent-worker.exe, while the initial orchestrator built Worker as a sibling folder after Core. This would have produced a candidate whose Core could not locate the Worker.
+- Fixed the dependency order in build-modules.json: Video Agent Worker is built first, staged into tools/video-agent-worker with a timestamped previous-copy backup, then included by oleg.spec in the Core package. The manifest now checks the standalone and embedded Worker executables and SHA-256 values.
+- The default Build/FullBuild/Update path now initializes the pinned explainer-video submodule, applies the checked-in encoder patch idempotently, validates/provisions pinned Node.js/FFmpeg/Canvas, installs the isolated Video Agent voice runtime and runs the silent MP4 smoke test before PyInstaller.
+- Runtime provisioning skips downloads when all pinned assets pass preflight. The explicit -SkipVideoRuntimeProvisioning escape hatch records skipped-by-user in the manifest and must not be used to claim a complete Video Agent package.
+- Runtime and staged Worker replacements retain timestamped backup folders; no current installed Oleg application is overwritten. Update explicitly permits only the known encoder patch inside the pinned submodule and synchronizes a changed submodule revision by reversing/reapplying that patch; unrelated local changes still block updates.
+- Added registry tests for Worker-before-Core ordering and the Core spec's Worker collection path. Tests remain authored, not executed. No PowerShell parser, Windows build, GUI startup, packaged Worker handshake or real end-to-end acceptance is claimed.
+
+
+### 2026-12-29 — DeskDive runtime joins the single build pipeline / DeskDive включён в единый конвейер сборки
+
+- Added a pinned DeskDive v0.5.2 provisioning step to Build-Oleg.ps1 using the same release archive SHA-256 already defined in the Windows CI workflow.
+- The installer stages the executable and a local manifest, retains a timestamped previous runtime on replacement, and avoids downloading again when version, archive hash and executable hash all match.
+- Added scripts/smoke_deskdive_mcp.py: it launches DeskDive through the real DeskDiveEngine adapter, performs MCP initialize and tools/list, and requires desktop_observe, desktop_act and session_stop before the runtime is accepted.
+- The Core PyInstaller spec already collects tools/deskdive when provisioned; added a registry/build test asserting this package hook remains present.
+- Default Build/FullBuild/Update now run both the silent Video Agent MP4 smoke and the DeskDive MCP handshake before PyInstaller. The manifest records separate Video runtime and DeskDive runtime statuses.
+- Tests and smoke scripts are authored but not executed. No DeskDive GUI observation/action, Windows packaging, app launch or user acceptance is claimed.
+
+
+### 2026-12-29 — Packaged-runtime acceptance chain / Цепочка проверки упакованного runtime
+
+- Added post-PyInstaller package checks for Node.js, LGPL FFmpeg/ffprobe/license, Canvas, DeskDive, the pinned explainer-video source, setup assets and runtime licensing/user-handoff documentation. Each critical asset is recorded in build-manifest.json with size and SHA-256; Verify checks these alongside standalone and embedded executables.
+- Added scripts/smoke_video_worker_process.py. It starts the actual packaged Worker through VideoAgentProcessWorker, performs MCP initialize/tools/list/ping through the adapter, requests runtime health, and requires a live process in RUNNING state.
+- The post-package pipeline now runs three separate checks against packaged assets: silent MP4 render using packaged Node/FFmpeg/Canvas, packaged Worker process health, and DeskDive MCP initialize/tools/list.
+- Static review also found voice_pipeline.py was not explicitly collected by video_agent_worker.spec even though the Worker engine references it by runtime file path. Added it to Worker data collection and added a test plus packaged-file hash check.
+- Added x64 Python validation to the main orchestrator. Windows PowerShell parsing and all newly authored tests/smoke checks remain unexecuted; no Windows package or acceptance is claimed.
