@@ -737,7 +737,7 @@ function Invoke-VerifyLatest {
     if (Test-Path -LiteralPath $candidateManifestPath -PathType Leaf) {
         $python = Get-Command python -ErrorAction SilentlyContinue
         if ($null -eq $python) { throw "Python is required to verify candidate-manifest.json." }
-        $validator = Join-Path (Get-RepoRoot) "toolsuild_candidate_manifest.py"
+        $validator = Join-Path (Get-RepoRoot) "tools\build_candidate_manifest.py"
         & $python.Source $validator $candidateManifestPath 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Candidate manifest validation failed." }
     } else {
