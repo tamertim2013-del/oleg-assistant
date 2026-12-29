@@ -10,6 +10,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+# Native tools may write normal diagnostics to stderr; each call is gated by Assert-NativeSuccess.
+$PSNativeCommandUseErrorActionPreference = $false
 $ProgressPreference = "SilentlyContinue"
 $script:ExitCode = 0
 $script:LogPath = $null
@@ -548,7 +550,7 @@ Upstream: https://github.com/lymvista/DeskDive
             throw
         }
         if ($hadPrevious -and (Test-Path -LiteralPath $backup)) {
-            Remove-Item -LiteralPath $backup -Recurse -Force
+            Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
         }
         $script:DeskDiveProvisioningStatus = "passed"
         Write-Host "Pinned DeskDive runtime installed and MCP handshake verified." -ForegroundColor Green
@@ -577,6 +579,9 @@ function Invoke-UIAXProvisioning {
     $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
     if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Refusing to replace a reparse-point UIA-X runtime directory: $destination"
+    }
+    if (Test-Path -LiteralPath $backup) {
+        throw "UIA-X runtime backup already exists; refusing to overwrite it: $backup"
     }
     $hadPrevious = Test-Path -LiteralPath $destination
     if ($hadPrevious) { Move-Item -LiteralPath $destination -Destination $backup | Out-Null }
@@ -645,6 +650,12 @@ function Invoke-PackagedRuntimeVerification {
         if ($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Runtime directory cannot be a reparse point: $sourceDirectory"
         }
+        $nestedDirectories = @(Get-ChildItem -LiteralPath $sourceDirectory -Directory -Recurse -Force)
+        foreach ($nestedDirectory in $nestedDirectories) {
+            if ($nestedDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Runtime subdirectory cannot be a reparse point: $($nestedDirectory.FullName)"
+            }
+        }
         $files = @(Get-ChildItem -LiteralPath $sourceDirectory -File -Recurse -Force)
         if ($files.Count -eq 0 -and $entry.Required) {
             throw "Required runtime directory is empty: $sourceDirectory"
@@ -689,7 +700,20 @@ function Invoke-PackagedRuntimeVerification {
         })
         $packagedTools = Join-Path $DistRoot "Олег\_internal\tools"
         $packagedNode = Join-Path $packagedTools "node26\node.exe"
+        $packagedFfmpeg = Join-Path $packagedTools "ffmpeg\bin\ffmpeg.exe"
+        $packagedFfprobe = Join-Path $packagedTools "ffmpeg\bin\ffprobe.exe"
         $packagedCanvas = Join-Path $packagedTools "video-node-cache\canvas"
+        foreach ($runtimeExecutable in @($packagedNode, $packagedFfmpeg, $packagedFfprobe)) {
+            if (-not (Test-Path -LiteralPath $runtimeExecutable -PathType Leaf)) {
+                throw "Packaged Video Agent executable is missing: $runtimeExecutable"
+            }
+        }
+        & $packagedNode --version 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged Node.js runtime smoke"
+        & $packagedFfmpeg -version 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged FFmpeg runtime smoke"
+        & $packagedFfprobe -version 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged ffprobe runtime smoke"
         Push-Location $packagedCanvas
         try {
             & $packagedNode -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
