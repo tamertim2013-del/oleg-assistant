@@ -63,8 +63,17 @@ def test_first_render_runtime_readiness_does_not_claim_execution_was_verified(tm
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"placeholder")
 
+    model_config = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx.json"
+    model_config.write_text('{"audio":{"sample_rate":22050}}', encoding="utf-8")
+
     renderer = SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin)
-    status = FirstRenderApplication(data_dir, workspace, renderer=renderer).runtime_status()
+
+    def successful_runner(command, **kwargs):
+        return SimpleNamespace(returncode=0, stdout="v-test\\n", stderr="")
+
+    status = FirstRenderApplication(
+        data_dir, workspace, renderer=renderer, runtime_runner=successful_runner
+    ).runtime_status()
 
     assert status["ready_for_narrated_video"] is True
     assert status["verification_scope"] == "runtime_execution_checks_only"
