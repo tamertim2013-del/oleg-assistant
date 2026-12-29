@@ -740,3 +740,24 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 Wire the workflow invocation into the desktop composition root, execute tests, render a real narrated Remotion video and play back the resulting MP4.
 - PR #67 remains Draft. Actions checks for the current head have been created, but Windows/render jobs terminate before publishing steps while other jobs remain queued; no test run is counted as passed.
 - Implementation estimate for this slice: Piper adapter 90%, workflow integration seam 65%, end-to-end core integration 30%; verification 0%.
+
+
+### 2026-12-29 — First Render application and desktop path / Прикладной сервис и desktop-маршрут
+
+#### RU
+- 🟢 Добавлен FirstRenderApplication: persistence сценариев, выбор, storyboard, сохранение ревизии и постановка в существующую durable render queue.
+- 🟢 VideoAgentEngine предоставляет facade API для plan/select/enqueue/status/run.
+- 🟢 Desktop UI использует сохранённый plan_id; выбор варианта запускает storyboard pipeline и ставит озвученный проект в очередь; отдельная кнопка запускает рендер.
+- 🟢 Remotion worker использует bundled Node.js/npm/FFmpeg/FFprobe, устанавливает package dependencies при первом рендере и проверяет MP4 streams.
+- 🟢 Добавлены application facade tests и проверка Node+npx command prefix.
+- 🟡 Проверить фактическую доступность npm CLI в упакованном runtime, выполнить Windows CI, сделать настоящий озвученный MP4 и проверить воспроизведение.
+- PR #67 остаётся Draft до подтверждённого тестового запуска и реального MP4.
+
+#### EN
+- 🟢 Added FirstRenderApplication for scenario persistence, selection, storyboard generation, revision storage and enqueue into the existing durable render queue.
+- 🟢 VideoAgentEngine exposes plan/select/enqueue/status/run facade APIs.
+- 🟢 Desktop UI persists and uses plan_id; selecting a concept generates the storyboard and queues a narrated project; a separate button starts rendering.
+- 🟢 Remotion worker uses bundled Node.js/npm/FFmpeg/FFprobe, installs package dependencies on first render and validates MP4 streams.
+- 🟢 Added application-facade tests and Node+npx command-prefix coverage.
+- 🟡 Verify npm CLI availability in the packaged runtime, execute Windows CI, produce a real narrated MP4 and validate playback.
+- PR #67 remains Draft until tests and a real MP4 are confirmed.
