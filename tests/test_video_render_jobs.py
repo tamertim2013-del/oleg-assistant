@@ -3,9 +3,12 @@ from __future__ import annotations
 import json
 import threading
 import time
+import sys
 from pathlib import Path
 
-from app.skills.video_agent.engine import VideoRenderCancelled
+import pytest
+
+from app.skills.video_agent.engine import VideoEngine, VideoRenderCancelled
 from app.skills.video_agent.jobs import VideoRenderJobManager
 
 
@@ -98,3 +101,20 @@ def test_job_manager_shutdown_requests_cancellation(tmp_path: Path) -> None:
     result = manager.shutdown(timeout=2)
     assert result["success"] is True
     assert manager.status(job_id)["status"] == "completed"
+
+
+def test_video_renderer_terminates_active_subprocess_on_cancel(tmp_path: Path) -> None:
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", project_root=tmp_path, runtime_root=tmp_path)
+    engine.film_dir.mkdir(parents=True)
+    cancel_event = threading.Event()
+    timer = threading.Timer(0.15, cancel_event.set)
+    timer.start()
+    try:
+        with pytest.raises(VideoRenderCancelled):
+            engine._run(
+                [sys.executable, "-c", "import time; time.sleep(10)"],
+                timeout=30,
+                cancel_event=cancel_event,
+            )
+    finally:
+        timer.cancel()
