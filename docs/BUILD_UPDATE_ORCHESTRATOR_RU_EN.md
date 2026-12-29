@@ -61,9 +61,9 @@ The policy is not changed permanently.
 
 ## Update safety / Безопасность обновления
 
-Update does not switch branches. It requires a clean worktree and a configured upstream, creates a local backup branch, fetches remote changes and uses git pull --ff-only. It stops rather than rebasing, force-resetting or overwriting local work.
+Update does not switch branches. It requires a configured upstream and a clean worktree, with one narrow exception: the exact two-file encoder patch applied by this orchestrator inside the pinned explainer-video submodule. That patch is validated before it is allowed; any other local change stops the update. The script creates a local backup branch, fetches remote changes and uses git pull --ff-only. If the pinned submodule revision changed, the script reverses only its own known patch, synchronizes the recorded submodule revision, then reapplies the patch. It never rebases, force-resets or overwrites unrelated local work.
 
-Update не переключает ветки. Требует чистого рабочего дерева и настроенной upstream-ветки, создаёт локальную резервную ветку, получает изменения и выполняет только git pull --ff-only. При локальных изменениях останавливается; rebase, force-reset и перезапись пользовательской работы не выполняются.
+Update не переключает ветки. Требует настроенную upstream-ветку и чистое рабочее дерево; единственное исключение — ровно два изменённых файла закреплённого explainer-video submodule, созданные собственным encoder-патчем оркестратора. Скрипт проверяет, что это именно его патч; любые другие локальные изменения блокируют обновление. Создаётся локальная резервная ветка, выполняется fetch и только git pull --ff-only. Если закреплённая версия submodule изменилась, скрипт откатывает только свой патч, синхронизирует submodule с версией из репозитория и применяет патч заново. Rebase, force-reset и перезапись посторонних изменений запрещены.
 
 Build output is written to a new timestamped directory. The current installed application, %LOCALAPPDATA%\OlegAssistant user data, databases, models and credentials are not replaced. The script does not yet activate/install a new release; installation and rollback activation require a separately verified release installer and Windows acceptance.
 
