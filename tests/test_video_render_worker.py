@@ -476,32 +476,26 @@ def test_application_does_not_reconcile_manifest_for_wrong_render_profile(tmp_pa
 
 
 def test_render_queue_bounds_automatic_attempts_and_keeps_failure_history(tmp_path):
-    store, _ = setup_job(tmp_path)
+    store, project = setup_job(tmp_path)
     store = RenderJobStore(tmp_path / "queue", max_attempts=2)
-    project = tmp_path / "project"
     store.enqueue("bounded-001", project_dir=project, output_path=Path("bounded.mp4"),
                   duration_frames=300, fps=30, width=1920, height=1080)
 
     first = store.claim_next()
     assert first.attempts == 1
-    failed = store.fail(first.job_id, "first renderer failure")
-    assert failed.status == "failed"
-    assert failed.history[-1]["event"] == "attempt_failed"
+    recovered_once = store.recover_interrupted()
+    assert recovered_once[0].status == "queued"
+    assert recovered_once[0].history[-1]["event"] == "interrupted"
 
-    store.retry(failed.job_id)
     second = store.claim_next()
-    assert second.attempts == 1
-    failed_again = store.fail(second.job_id, "second renderer failure")
-    store.retry(failed_again.job_id)
-    third = store.claim_next()
+    assert second.attempts == 2
+    recovered_twice = store.recover_interrupted()
 
-    assert third is None
+    assert recovered_twice[0].status == "failed"
     terminal = store.get("bounded-001")
-    assert terminal.status == "failed"
     assert terminal.attempts == 2
-    assert terminal.history[-1]["event"] == "retry_exhausted"
+    assert terminal.history[-1]["event"] == "interrupted_exhausted"
     assert len(terminal.history) <= 100
-
 
 def test_render_queue_manual_retry_resets_attempt_budget_but_preserves_history(tmp_path):
     store, _ = setup_job(tmp_path)
