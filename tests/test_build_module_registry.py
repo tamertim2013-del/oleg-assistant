@@ -93,6 +93,9 @@ def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
     assert '"app/skills/video_agent"' in worker_spec
     assert '"app/agents/video"' in worker_spec
     assert "collect_submodules(\"app.agents.video\")" in worker_spec
+    assert "function New-CandidateManifest" in script
+    assert "candidate-manifest.json" in script
+    assert "tools\\build_candidate_manifest.py" in script
 
 
 def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
