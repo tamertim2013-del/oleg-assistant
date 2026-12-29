@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.engine import VideoEngineError
 from app.skills.video_agent.scenarios import VideoScenarioError
 
 
@@ -64,7 +65,7 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     with pytest.raises(VideoScenarioError, match="not present"):
         engine.select_scenario(project_id, "not-an-option")
 
-    with pytest.raises(Exception, match="до выбора запрещена"):
+    with pytest.raises(VideoEngineError, match="до выбора запрещена"):
         engine.renderer.write_project_file(project_id, "film.mjs", "export default () => () => {};")
 
     selected = engine.select_scenario(project_id, "story-b")
@@ -95,5 +96,5 @@ def test_render_is_blocked_until_scenario_choice(tmp_path: Path) -> None:
     project_id = engine.create_project("Render gate")["project_id"]
     engine.save_scenarios(project_id, _package())
 
-    with pytest.raises(Exception, match="пользователь ещё не выбрал"):
+    with pytest.raises(VideoEngineError, match="пользователь ещё не выбрал"):
         engine.renderer.render_project(project_id)
