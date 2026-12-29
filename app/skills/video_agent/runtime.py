@@ -39,7 +39,7 @@ class VideoAgentEngine:
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
-                "video.project.inspect", "video.project.list", "video.render",
+                "video.project.inspect", "video.project.list", "video.project.read", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
                 "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
                 "video.animation.generate",
@@ -89,6 +89,9 @@ class VideoAgentEngine:
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
+
+    def read_project_file(self, project_id: str, file_name: str) -> dict[str, Any]:
+        return self.renderer.read_project_file(project_id, file_name)
 
     def render_project(
         self,
@@ -197,6 +200,10 @@ class VideoAgentEngine:
             if set(arguments) != {"project_id"}:
                 raise ValueError("Invalid video.animation.generate arguments.")
             return self.generate_animation_code(arguments["project_id"])
+        if capability == "video.project.read":
+            if set(arguments) != {"project_id", "file_name"}:
+                raise ValueError("Invalid video.project.read arguments.")
+            return self.read_project_file(arguments["project_id"], arguments["file_name"])
         if capability == "video.project.write":
             if set(arguments) != {"project_id", "file_name", "content"}:
                 raise ValueError("Invalid video.project.write arguments.")
