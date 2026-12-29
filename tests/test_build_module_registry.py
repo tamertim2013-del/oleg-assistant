@@ -79,3 +79,9 @@ def test_core_spec_collects_the_worker_bundle_from_registry_target() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "video-agent-worker"' in core_spec
     assert '("tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
+
+
+def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
+    core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "tools" / "deskdive"' in core_spec
+    assert '(deskdive_runtime / "deskdive.exe").is_file()' in core_spec
