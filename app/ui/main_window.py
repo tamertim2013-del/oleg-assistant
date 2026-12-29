@@ -265,8 +265,17 @@ class VideoAgentWorker(QThread):
         try:
             if self.action == "status":
                 runtime = self.engine.status()
-                history = self.engine.list_first_render_jobs(limit=20) if hasattr(self.engine, "list_first_render_jobs") else {"jobs": []}
-                result = {**runtime, "first_render_jobs": history.get("jobs", [])}
+                history_error = None
+                try:
+                    history = self.engine.list_first_render_jobs(limit=20) if hasattr(self.engine, "list_first_render_jobs") else {"jobs": []}
+                    jobs = history.get("jobs", [])
+                except Exception as exc:
+                    # Queue diagnostics must never make the whole Video Agent runtime panel unavailable.
+                    jobs = []
+                    history_error = str(exc)[:500]
+                result = {**runtime, "first_render_jobs": jobs}
+                if history_error:
+                    result["first_render_history_error"] = history_error
             elif self.action == "list_projects":
                 result = self.engine.list_projects()
             elif self.action == "open_project":
