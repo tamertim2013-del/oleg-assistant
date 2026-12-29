@@ -27,6 +27,7 @@ class RenderJob:
     created_at: float
     updated_at: float
     error: str | None = None
+    verification: dict[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "RenderJob":
@@ -124,8 +125,10 @@ class RenderJobStore:
             self._write(claimed)
             return claimed
 
-    def complete(self, job_id: str) -> RenderJob:
-        return self._transition(job_id, "running", "completed", None)
+    def complete(self, job_id: str, *, verification: dict[str, Any] | None = None) -> RenderJob:
+        if verification is not None and not isinstance(verification, dict):
+            raise TypeError("verification must be a dictionary")
+        return self._transition(job_id, "running", "completed", None, verification=verification)
 
     def fail(self, job_id: str, error: str) -> RenderJob:
         return self._transition(job_id, "running", "failed",
@@ -137,7 +140,8 @@ class RenderJobStore:
             if current.status != "failed":
                 raise ValueError("only failed render jobs can be retried")
             retried = RenderJob(**{**asdict(current), "status": "queued",
-                                   "updated_at": time.time(), "error": None})
+                                   "updated_at": time.time(), "error": None,
+                                   "verification": None})
             self._write(retried)
             return retried
 
@@ -152,12 +156,14 @@ class RenderJobStore:
                 recovered.append(queued)
         return tuple(recovered)
 
-    def _transition(self, job_id: str, expected: str, status: str, error: str | None) -> RenderJob:
+    def _transition(self, job_id: str, expected: str, status: str, error: str | None,
+                    *, verification: dict[str, Any] | None = None) -> RenderJob:
         with self._lock:
             current = self._read(job_id)
             if current.status != expected:
                 raise ValueError(f"job {job_id} must be {expected}, not {current.status}")
             updated = RenderJob(**{**asdict(current), "status": status,
-                                   "updated_at": time.time(), "error": error})
+                                   "updated_at": time.time(), "error": error,
+                                   "verification": verification})
             self._write(updated)
             return updated
