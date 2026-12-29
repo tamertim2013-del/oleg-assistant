@@ -90,3 +90,40 @@ def test_queued_project_runs_through_existing_worker_and_ffprobe_gate(tmp_path: 
     assert result.job.job_id == queued.job_id
     assert result.job.status == "completed"
     assert result.probe is not None and result.probe.video_codec == "h264"
+
+
+def test_selected_storyboard_orchestration_compiles_and_enqueues(monkeypatch, tmp_path: Path):
+    from app.agents.video import workflow
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    store = RenderJobStore(tmp_path / "queue")
+    project = make_project()
+    manifest = project_dir / "artifact_manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    files = {"manifest": manifest}
+    calls = []
+
+    def fake_prepare(plan, option_index, output_dir, **kwargs):
+        calls.append((plan, option_index, output_dir, kwargs))
+        return project, files
+
+    monkeypatch.setattr(workflow, "prepare_selected_video", fake_prepare)
+    compiled, artifacts, job = workflow.prepare_and_enqueue_selected_video(
+        object(),
+        project_dir,
+        store,
+        job_id="video-render-005",
+        option_index=1,
+        fps=30,
+        width=1280,
+        height=720,
+    )
+
+    assert compiled is project
+    assert artifacts == files
+    assert calls[0][1] == 1
+    assert calls[0][2] == project_dir
+    assert job.status == "queued"
+    assert job.duration_frames == 300
+    assert store.get(job.job_id) == job
