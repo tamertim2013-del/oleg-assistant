@@ -23,12 +23,12 @@ def test_acceptance_runtime_paths_match_video_engine_data_layout():
     engine = read_repo_file("app/skills/video_agent/engine.py")
     smoke = read_repo_file("scripts/video_agent_first_render_smoke.py")
 
-    assert 'OlegAssistant\\tools\\video-python\\Scripts\\python.exe' in build
-    assert 'OlegAssistant\\models\\piper' in build
+    assert '"tools\\video-python\\Scripts\\python.exe"' in build
+    assert '"models") "piper"' in build
     assert 'self.data_dir / "tools" / "video-python" / "Scripts" / "python.exe"' in engine
     assert 'self.data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"' in engine
     assert 'data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"' in smoke
-    assert 'runtime.video_python' in smoke
+    assert 'voice_python = runtime.video_python' in smoke
 
 
 def test_live_smoke_fails_closed_on_media_and_manifest_acceptance():
@@ -49,5 +49,5 @@ def test_live_smoke_fails_closed_on_media_and_manifest_acceptance():
 def test_ci_compiles_live_smoke_and_runs_acceptance_contract_test():
     workflow = read_repo_file(".github/workflows/video-agent-render-smoke.yml")
     assert 'python -m py_compile scripts/video_agent_first_render_smoke.py' in workflow
-    assert 'tests/test_first_render_acceptance_contract.py' in workflow
-    assert 'tests/test_first_render_acceptance_contract.py' in workflow.split("Run Video Agent contract tests", 1)[1]
+    command = workflow.split("Run Video Agent contract tests", 1)[1]
+    assert 'tests/test_first_render_acceptance_contract.py' in command
