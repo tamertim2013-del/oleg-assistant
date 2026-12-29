@@ -744,14 +744,15 @@ function Invoke-FullBuild {
     $registeredComponents = @(
         foreach ($component in @($registry.modules)) {
             $componentState = "not-selected"
-            if ($component.enabled -ne $true) {
+            if ($component.kind -eq "android_gradle" -and $component.enabled -ne $true) {
+                $componentState = "declared-but-disabled-pending-gradle-target"
+            } elseif ($component.enabled -ne $true) {
                 $componentState = "disabled"
             } else {
                 switch ([string]$component.kind) {
                     "pyinstaller_spec" { $componentState = "built-separately" }
                     "python_package" { $componentState = "installed-in-build-environment" }
                     "in_process" { $componentState = "included-in-core-source" }
-                    "android_gradle" { $componentState = "not-selected-for-windows-build" }
                     "runtime_bundle" {
                         switch ([string]$component.handler) {
                             "video" { $componentState = $script:RuntimeProvisioningStatus }
