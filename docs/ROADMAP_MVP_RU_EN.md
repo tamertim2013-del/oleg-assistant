@@ -1091,3 +1091,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added regression coverage for both recovery of a partial staging file and refusal to remove a hard-linked staging file.
 - 🟡 CI and Windows execution are not yet confirmed for this commit; no real MP4 acceptance is claimed.
 - RU: добавлено восстановление временного файла манифеста после аварийного завершения записи. Обычный временный файл безопасно удаляется, а символические и жёсткие ссылки отклоняются.
+
+
+### Render completion crash-window reconciliation / Согласование завершения рендера после сбоя
+
+- 🟢 Startup recovery now reconciles the narrow crash window where the worker has already atomically persisted a successful acceptance manifest but the queue record is still marked running.
+- 🟢 Reconciliation requires the manifest and final artifact to remain inside the project, the output path to match the queued job, and the current file size and SHA-256 to match both the manifest artifact record and its acceptance record.
+- 🟢 A verified artifact is promoted to durable completed without launching Remotion again, preventing an unnecessary duplicate render after restart.
+- 🟢 Added regression tests for successful reconciliation and rejection of a modified/tampered artifact. Untrusted or incomplete manifests fall back to the existing interrupted-job retry path.
+- 🟡 Tests are authored but have not yet been executed on a functioning runner or target Windows machine. The queue remains explicitly single-process; this change does not claim cross-process locking or lease coordination.
+- RU: при запуске Олег теперь проверяет, не успел ли предыдущий worker сохранить проверенный MP4 и манифест, но завершился до записи статуса completed в очередь. При совпадении пути, размера и SHA-256 задание завершается без повторного рендера. Повреждённый или изменённый артефакт не принимается и отправляется по стандартному пути восстановления.
