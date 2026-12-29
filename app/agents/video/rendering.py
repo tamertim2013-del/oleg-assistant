@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from fractions import Fraction
 from math import isfinite
@@ -72,6 +73,67 @@ def _concat_quote(path: Path) -> str:
     return f"file '{value}'"
 
 
+
+_SRT_TIMESTAMP = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})$")
+
+
+def _srt_milliseconds(value: str) -> int:
+    match = _SRT_TIMESTAMP.fullmatch(value)
+    if match is None:
+        raise RenderCommandError(f"invalid SRT timestamp: {value!r}")
+    hours, minutes, seconds, milliseconds = (int(part) for part in match.groups())
+    return (((hours * 60 + minutes) * 60 + seconds) * 1000) + milliseconds
+
+
+def validate_srt_file(subtitle_path: Path, *, duration_seconds: float) -> int:
+    """Validate generated SRT structure and timeline before spending time rendering.
+
+    Returns the cue count. Rejects malformed, overlapping, empty, oversized,
+    symlinked or out-of-range subtitle files before Remotion/FFmpeg are started.
+    """
+    path = Path(subtitle_path)
+    if path.is_symlink():
+        raise RenderCommandError("subtitle file cannot be a symbolic link")
+    if not path.is_file():
+        raise FileNotFoundError(f"subtitle file does not exist: {path}")
+    size = path.stat().st_size
+    if size <= 0:
+        raise RenderCommandError("subtitle file is empty")
+    if size > 10 * 1024 * 1024:
+        raise RenderCommandError("subtitle file exceeds the 10 MiB safety limit")
+    if not isfinite(duration_seconds) or duration_seconds <= 0:
+        raise ValueError("subtitle timeline duration must be a finite positive number")
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as exc:
+        raise RenderCommandError("subtitle file is not readable UTF-8 text") from exc
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        raise RenderCommandError("subtitle file contains no cues")
+    blocks = re.split(r"\n[ \t]*\n", normalized)
+    previous_end_ms = -1
+    maximum_ms = round((duration_seconds + 0.001) * 1000)
+    for expected_index, block in enumerate(blocks, start=1):
+        lines = block.split("\n")
+        if len(lines) < 3 or lines[0].strip() != str(expected_index):
+            raise RenderCommandError(f"subtitle cue {expected_index} has an invalid index or structure")
+        timing = lines[1].split(" --> ")
+        if len(timing) != 2:
+            raise RenderCommandError(f"subtitle cue {expected_index} has an invalid timing line")
+        start_ms = _srt_milliseconds(timing[0].strip())
+        end_ms = _srt_milliseconds(timing[1].strip())
+        if start_ms >= end_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} has a non-positive duration")
+        if start_ms < previous_end_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} overlaps the previous cue")
+        if end_ms > maximum_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} exceeds the video duration")
+        if not "\n".join(lines[2:]).strip():
+            raise RenderCommandError(f"subtitle cue {expected_index} has empty text")
+        previous_end_ms = end_ms
+    return len(blocks)
+
+
 def render_remotion_project(
     project_dir: Path,
     output_path: Path,
@@ -112,6 +174,9 @@ def render_remotion_project(
         raise ValueError("output_path must name a file inside the project directory")
     destination.parent.mkdir(parents=True, exist_ok=True)
     total_seconds = duration_frames / fps
+    subtitle_file = root / "subtitles.srt"
+    if subtitle_file.exists() or subtitle_file.is_symlink():
+        validate_srt_file(subtitle_file, duration_seconds=total_seconds)
     segments = build_render_segments(total_seconds, segment_seconds)
     work_root = root / ".oleg_render_work"
     if work_root.exists():
@@ -141,7 +206,6 @@ def render_remotion_project(
 
     concat_file = work_root / "segments.txt"
     concat_file.write_text("\n".join(_concat_quote(path) for path in segment_paths) + "\n", encoding="utf-8")
-    subtitle_file = root / "subtitles.srt"
     ffmpeg = [
         ffmpeg_command,
         "-hide_banner",
