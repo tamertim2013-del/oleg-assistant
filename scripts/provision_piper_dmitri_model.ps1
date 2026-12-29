@@ -32,7 +32,7 @@ if ((Test-Path -LiteralPath $modelPath) -or (Test-Path -LiteralPath $configPath)
         if ($null -ne $existingConfig -and $null -ne $existingConfig.audio) {
             $existingSampleRate = [int]$existingConfig.audio.sample_rate
         }
-        if ($existingHash -eq $expectedModelSha256 -and $existingBytes -eq $expectedModelBytes -and $existingConfig -is [System.Management.Automation.PSCustomObject] -and $existingSampleRate -gt 0) {
+        if ($existingHash -eq $expectedModelSha256 -and $existingBytes -eq $expectedModelBytes -and $existingConfig -is [System.Management.Automation.PSCustomObject] -and $existingSampleRate -ge 8000 -and $existingSampleRate -le 192000) {
             $validExisting = $true
         }
     }
