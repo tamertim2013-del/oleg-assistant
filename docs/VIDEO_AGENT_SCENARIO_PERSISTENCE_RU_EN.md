@@ -1,0 +1,65 @@
+# Video Agent Scenario Persistence / Сохранение сценариев Video Agent
+
+## RU
+
+### Назначение
+
+`ScenarioPlanStore` сохраняет результат этапа анализа темы и генерации трёх сценарных концепций как неизменяемые ревизии проекта. Это позволяет продолжить работу после перезапуска приложения и вернуться к ранее сохранённому варианту.
+
+### Формат хранения
+
+Для каждого `project_id` создаётся каталог:
+
+```text
+<root>/<project_id>/
+  head.json
+  revisions/
+    000001.json
+    000002.json
+```
+
+- `head.json` указывает на последнюю записанную ревизию.
+- Каждый revision JSON содержит `schema_version`, `project_id`, номер ревизии и сериализованный `TopicScenarioPlan`.
+- Сохранённые ревизии не перезаписываются.
+- Запись каждого JSON выполняется во временный файл с `fsync` и затем заменяется через `os.replace`.
+- `expected_revision` обеспечивает optimistic concurrency внутри одного экземпляра store: устаревшая запись отклоняется, а не перетирает более новую.
+
+### Использование
+
+```python
+from pathlib import Path
+from app.agents.video import ScenarioPlanStore
+
+store = ScenarioPlanStore(Path("project-data/scenarios"))
+revision = store.save("project-123", plan)
+restored = store.load("project-123")
+previous = store.load("project-123", revision=revision - 1)
+```
+
+### Границы текущей реализации
+
+- Это локальное файловое хранилище, не облачная синхронизация.
+- Блокировка записи действует в пределах одного экземпляра `ScenarioPlanStore`; межпроцессная блокировка и конкурентная запись из нескольких процессов пока не реализованы.
+- Хранилище не шифрует данные.
+- Сохранение/восстановление покрыто тестами, но тесты должны быть запущены в CI и на Windows до объявления slice проверенным.
+- Существующий render queue/worker не заменяется этим хранилищем: persistence сценария и persistence render jobs остаются разными ответственностями.
+
+## EN
+
+### Purpose
+
+`ScenarioPlanStore` stores topic analysis and the three generated scenario concepts as immutable project revisions. It supports restart recovery and loading a previously saved version.
+
+### Storage layout
+
+Each `project_id` gets a directory containing `head.json` and numbered JSON files under `revisions/`. The head points to the latest revision. Revision files are append-only. Each JSON write uses a temporary file, `fsync`, and `os.replace`.
+
+`expected_revision` provides optimistic concurrency within a single store instance and rejects stale writes.
+
+### Current limitations
+
+- Local filesystem only; no cloud synchronization.
+- Locking is per store instance, not cross-process.
+- Data is not encrypted.
+- Tests are authored but must pass in CI and on Windows before this slice is marked verified.
+- Scenario persistence is separate from the existing render-job queue and worker.
