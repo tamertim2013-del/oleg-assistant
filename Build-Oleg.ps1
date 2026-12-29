@@ -1031,7 +1031,7 @@ try {
             }
             Invoke-RegisteredRuntimeProvisioning -Root $buildRoot
             Invoke-FullBuild -Root $buildRoot
-            if ($Action -eq "Deploy") { Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath }
+            if ($Action -eq "Deploy" -or ($Action -eq "Update" -and -not [string]::IsNullOrWhiteSpace($InstallPath))) { Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath }
         }
     }
     Write-Host ""
