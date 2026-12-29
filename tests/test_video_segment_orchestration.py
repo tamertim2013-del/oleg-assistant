@@ -30,7 +30,7 @@ def test_segment_orchestration_resumes_cached_chunks_and_repairs_tampering(tmp_p
 
     rendered_ids = []
 
-    def fake_run(args, timeout=900, env_overrides=None):
+    def fake_run(args, timeout=900, env_overrides=None, cancel_event=None):
         command = [str(value) for value in args]
         if command[0] == str(engine.node) and command[1:] == ["--version"]:
             return {"returncode": 0, "output": "v26.0.0"}
