@@ -15,6 +15,7 @@ $script:LogPath = $null
 $script:BuildRoot = $null
 $script:PythonPath = $null
 $script:RuntimeProvisioningStatus = "not-run"
+$script:DeskDiveProvisioningStatus = "not-run"
 
 function Write-Step {
     param([string]$Message)
@@ -309,6 +310,96 @@ function Invoke-VideoRuntimeProvisioning {
     $script:RuntimeProvisioningStatus = "provisioned-and-smoke-tested"
 }
 
+
+function Invoke-DeskDiveProvisioning {
+    param([string]$Root)
+
+    $version = "v0.5.2"
+    $archiveName = "deskdive-x86_64-pc-windows-msvc.zip"
+    $downloadUrl = "https://github.com/lymvista/DeskDive/releases/download/$version/$archiveName"
+    $expectedArchiveSha256 = "87f4403df4c82e10c890abe1c32ebd64fa3e3fb4b57b97002eb52a923bbed8b1"
+    $toolsRoot = Join-Path $Root "tools"
+    $destination = Join-Path $toolsRoot "deskdive"
+    $executable = Join-Path $destination "deskdive.exe"
+    $manifestPath = Join-Path $destination "deskdive.manifest.json"
+    $ready = $false
+
+    if ((Test-Path -LiteralPath $executable -PathType Leaf) -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        try {
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+            $actualExeHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()
+            $ready = ($manifest.version -eq $version -and
+                $manifest.archive_sha256 -eq $expectedArchiveSha256 -and
+                $manifest.executable_sha256 -eq $actualExeHash)
+        } catch {
+            $ready = $false
+        }
+    }
+
+    if (-not $ready) {
+        $tempRoot = Join-Path $env:TEMP ("OlegDeskDiveSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ"))
+        New-Item -ItemType Directory -Force -Path $tempRoot, $toolsRoot | Out-Null
+        $archivePath = Join-Path $tempRoot $archiveName
+        $extractRoot = Join-Path $tempRoot "extract"
+        Write-Step "Downloading and verifying pinned DeskDive $version runtime"
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath -UseBasicParsing
+        $actualArchiveSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualArchiveSha256 -ne $expectedArchiveSha256) {
+            throw "DeskDive archive SHA-256 mismatch: expected $expectedArchiveSha256, got $actualArchiveSha256"
+        }
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+        $executables = @(Get-ChildItem -LiteralPath $extractRoot -Recurse -File -Filter "deskdive.exe")
+        if ($executables.Count -ne 1 -or $executables[0].Length -le 0) {
+            throw "Expected exactly one non-empty deskdive.exe in the verified release archive."
+        }
+
+        $stage = $destination + ".stage-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+        $backup = $destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        if (Test-Path -LiteralPath $backup) { throw "DeskDive backup path already exists; refusing to overwrite it: $backup" }
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        Copy-Item -LiteralPath $executables[0].FullName -Destination (Join-Path $stage "deskdive.exe") -Force
+        $stagedHash = (Get-FileHash -LiteralPath (Join-Path $stage "deskdive.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+        $metadata = [ordered]@{
+            version = $version
+            download_url = $downloadUrl
+            archive_sha256 = $expectedArchiveSha256
+            executable_sha256 = $stagedHash
+            created_utc = (Get-Date).ToUniversalTime().ToString("o")
+        }
+        $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage "deskdive.manifest.json") -Encoding UTF8
+
+        $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
+        if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to replace a reparse-point DeskDive directory: $destination"
+        }
+        $hadDestination = Test-Path -LiteralPath $destination
+        if ($hadDestination) { Move-Item -LiteralPath $destination -Destination $backup }
+        try {
+            Move-Item -LiteralPath $stage -Destination $destination
+        } catch {
+            if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+            if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
+                Move-Item -LiteralPath $backup -Destination $destination
+            }
+            throw
+        }
+        if ($hadDestination) {
+            Write-Host ("Previous DeskDive runtime retained for rollback at: {0}" -f $backup) -ForegroundColor Yellow
+        }
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force
+    } else {
+        Write-Host "Pinned DeskDive $version already passes manifest and executable SHA-256 checks; download skipped." -ForegroundColor Green
+    }
+
+    $smoke = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
+    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "DeskDive MCP smoke test is missing: $smoke" }
+    Write-Step "Verifying DeskDive MCP initialize and required tool discovery"
+    & $script:PythonPath $smoke 2>&1 | Out-Host
+    Assert-NativeSuccess "DeskDive MCP initialize/tools-list smoke test"
+    $script:DeskDiveProvisioningStatus = "provisioned-and-mcp-smoke-tested"
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -420,6 +511,7 @@ function Invoke-FullBuild {
         python_version = (& $script:PythonPath --version 2>&1 | Out-String).Trim()
         registry_schema_version = $registry.schema_version
         video_runtime_status = $script:RuntimeProvisioningStatus
+        deskdive_runtime_status = $script:DeskDiveProvisioningStatus
         components = @($components.ToArray())
         executables = @($files.ToArray())
         bundled_executables = @($bundledFiles.ToArray())
@@ -492,6 +584,7 @@ try {
                 Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
             }
             Invoke-VideoRuntimeProvisioning -Root $repoRoot
+            Invoke-DeskDiveProvisioning -Root $repoRoot
             Invoke-FullBuild -Root $repoRoot
         }
     }
