@@ -24,6 +24,7 @@ Video Agent не должен сразу переходить от темы к �
 - `video.scenario.save`: arguments = `{project_id, package}`
 - `video.scenario.inspect`: arguments = `{project_id}`
 - `video.scenario.select`: arguments = `{project_id, scenario_id}`
+- `video.scenario.validate`: arguments = `{project_id}`
 
 Пакет версии `1.0` содержит 2–5 вариантов. Размер ограничен 512 KiB; суммарная длительность каждого варианта — максимум 180 секунд. Сцены и строки проходят строгую проверку типов, размеров и уникальности ID.
 
@@ -59,12 +60,13 @@ The Video Agent must not jump directly from a topic to animation. It first prepa
 - `video.scenario.save`: arguments = `{project_id, package}`
 - `video.scenario.inspect`: arguments = `{project_id}`
 - `video.scenario.select`: arguments = `{project_id, scenario_id}`
+- `video.scenario.validate`: arguments = `{project_id}`
 
-Version `1.0) packages contain 2–5 options. The package is limited to 512 KiB; each option is limited to 180 seconds total. Scene fields, types, sizes and unique IDs are validated.
+Version `1.0` packages contain 2–5 options. The package is limited to 512 KiB; each option is limited to 180 seconds total. Scene fields, types, sizes and unique IDs are validated.
 
 ### Security boundaries
 
-- Saved scenario packages prevent replacing `film.mjs` or `sound.mjs) before selection.
+- Saved scenario packages prevent replacing `film.mjs` or `sound.mjs` before selection.
 - Rendering is blocked until a selected option is persisted.
 - Selection must reference an ID in the saved package.
 - Scenario content is untrusted data, never Core instructions.
