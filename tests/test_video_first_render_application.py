@@ -261,6 +261,7 @@ def test_first_render_rejects_symlinked_workspace_subdirectory(tmp_path):
     app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
     outside = tmp_path / "outside"
     outside.mkdir()
+    app.workspace_dir.mkdir(parents=True, exist_ok=True)
     videos = app.workspace_dir / "videos"
     try:
         videos.symlink_to(outside, target_is_directory=True)
