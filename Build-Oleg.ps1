@@ -16,6 +16,7 @@ $script:BuildRoot = $null
 $script:PythonPath = $null
 $script:RuntimeProvisioningStatus = "not-run"
 $script:DeskDiveProvisioningStatus = "not-run"
+$script:UIAXProvisioningStatus = "not-run"
 
 function Write-Step {
     param([string]$Message)
@@ -418,6 +419,39 @@ function Invoke-DeskDiveProvisioning {
 }
 
 
+function Invoke-UIAXProvisioning {
+    param([string]$Root)
+
+    $sidecar = Join-Path $Root "tools\\uiax\\uiax-server.exe"
+    $setup = Join-Path $Root "scripts\\setup_uiax.ps1"
+    $smoke = Join-Path $Root "scripts\\smoke_uiax_mcp.py"
+    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) {
+        throw "UIA-X MCP smoke script is missing: $smoke"
+    }
+
+    if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) {
+            throw "UIA-X provisioner is missing: $setup"
+        }
+        $childShell = Get-CommandPath "pwsh.exe"
+        if (-not $childShell) { $childShell = Get-CommandPath "powershell.exe" }
+        if (-not $childShell) { throw "PowerShell executable was not found for UIA-X setup." }
+
+        Write-Step "Building the pinned UIA-X MCP sidecar"
+        & $childShell -NoProfile -ExecutionPolicy Bypass -File $setup -PythonPath $script:PythonPath -TargetRoot $Root
+        Assert-NativeSuccess "UIA-X sidecar provisioning"
+    }
+
+    if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+        throw "UIA-X sidecar was not produced: $sidecar"
+    }
+
+    Write-Step "Verifying UIA-X MCP initialize and required tool discovery"
+    & $script:PythonPath $smoke --executable $sidecar 2>&1 | Out-Host
+    Assert-NativeSuccess "UIA-X MCP initialize/tools-list smoke test"
+    $script:UIAXProvisioningStatus = "provisioned-and-mcp-smoke-tested"
+}
+
 function Invoke-PackagedRuntimeVerification {
     param([string]$Root, [string]$DistRoot)
 
@@ -426,6 +460,7 @@ function Invoke-PackagedRuntimeVerification {
     $requiredRelative = @(
         "Олег/_internal/tools/deskdive/deskdive.exe",
         "Олег/_internal/tools/deskdive/deskdive.manifest.json",
+        "Олег/_internal/tools/uiax/uiax-server.exe",
         "Олег/_internal/app/skills/video_agent/voice_pipeline.py",
         "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py"
     )
@@ -467,6 +502,7 @@ function Invoke-PackagedRuntimeVerification {
     $smokeWorker = Join-Path $Root "scripts\smoke_video_worker_process.py"
     $smokeDeskDive = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
     if (-not (Test-Path -LiteralPath $smokeDeskDive -PathType Leaf)) { throw "Packaged DeskDive smoke script is missing: $smokeDeskDive" }
+    if (-not (Test-Path -LiteralPath $smokeUIAX -PathType Leaf)) { throw "Packaged UIA-X smoke script is missing: $smokeUIAX" }
     if (-not $SkipVideoRuntimeProvisioning -and -not (Test-Path -LiteralPath $smokeWorker -PathType Leaf)) {
         throw "Packaged Video Agent Worker smoke script is missing: $smokeWorker"
     }
@@ -474,6 +510,7 @@ function Invoke-PackagedRuntimeVerification {
     $oldProjectRoot = $env:OLEG_VIDEO_PROJECT_ROOT
     $oldRuntimeRoot = $env:OLEG_VIDEO_RUNTIME_ROOT
     $oldDeskDiveExe = $env:OLEG_DESKDIVE_EXECUTABLE
+    $oldUIAXBackend = $env:UIAX_BACKEND
     try {
         if (-not $SkipVideoRuntimeProvisioning) {
             $env:OLEG_VIDEO_PROJECT_ROOT = $coreInternal
@@ -495,6 +532,12 @@ function Invoke-PackagedRuntimeVerification {
         Write-Step "Smoke-testing packaged DeskDive MCP initialize and tools/list"
         & $script:PythonPath $smokeDeskDive 2>&1 | Out-Host
         Assert-NativeSuccess "Packaged DeskDive MCP smoke test"
+
+        $env:UIAX_BACKEND = "mock"
+        $packagedUIAX = Join-Path $coreInternal "tools\\uiax\\uiax-server.exe"
+        Write-Step "Smoke-testing packaged UIA-X MCP initialize and required tool discovery"
+        & $script:PythonPath $smokeUIAX --executable $packagedUIAX 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged UIA-X MCP smoke test"
     }
     finally {
         if ($null -eq $oldProjectRoot) { Remove-Item Env:OLEG_VIDEO_PROJECT_ROOT -ErrorAction SilentlyContinue }
@@ -503,6 +546,8 @@ function Invoke-PackagedRuntimeVerification {
         else { $env:OLEG_VIDEO_RUNTIME_ROOT = $oldRuntimeRoot }
         if ($null -eq $oldDeskDiveExe) { Remove-Item Env:OLEG_DESKDIVE_EXECUTABLE -ErrorAction SilentlyContinue }
         else { $env:OLEG_DESKDIVE_EXECUTABLE = $oldDeskDiveExe }
+        if ($null -eq $oldUIAXBackend) { Remove-Item Env:UIAX_BACKEND -ErrorAction SilentlyContinue }
+        else { $env:UIAX_BACKEND = $oldUIAXBackend }
     }
 
     return $runtimeAssets.ToArray()
@@ -696,6 +741,7 @@ try {
             }
             Invoke-VideoRuntimeProvisioning -Root $repoRoot
             Invoke-DeskDiveProvisioning -Root $repoRoot
+            Invoke-UIAXProvisioning -Root $repoRoot
             Invoke-FullBuild -Root $repoRoot
         }
     }
