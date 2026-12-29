@@ -180,3 +180,32 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
         pytest.skip("Symlink creation is not supported on this platform.")
     with pytest.raises(VideoEngineError, match="symbolic links"):
         engine.read_project_file(created["project_id"], "sources.md")
+
+
+def test_silent_storyboard_can_generate_animation_without_voice(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", root)
+    created = engine.create_project("Silent storyboard", narration="", target_duration=2)
+    scenarios = VideoScenarioManager(engine)
+
+    def option(scenario_id: str):
+        scenes = [
+            {"id": f"{scenario_id}-one", "duration_seconds": 1, "narration": "",
+             "visual": "A data chart grows.", "camera": "slow push in",
+             "on_screen_text": "Growth", "sound": "silent"},
+            {"id": f"{scenario_id}-two", "duration_seconds": 1, "narration": "",
+             "visual": "A city appears.", "camera": "zoom out",
+             "on_screen_text": "Result", "sound": "silent"},
+        ]
+        return {"id": scenario_id, "title": scenario_id, "hook": "A silent visual hook",
+                "summary": "A visual-only story.", "audience": "General",
+                "narration": "", "visual_direction": "Motion graphics", "scenes": scenes}
+
+    scenarios.save(created["project_id"], {"version": "1.0", "options": [option("silent-a"), option("silent-b")]})
+    scenarios.select(created["project_id"], "silent-a")
+    assert scenarios.validate(created["project_id"])["ready"] is True
+    result = VideoAnimationCodeGenerator(engine, scenarios).generate(created["project_id"])
+    assert result["success"] is True
+    score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
+    assert score["lines"] == []
+    assert score["captions"] is False
