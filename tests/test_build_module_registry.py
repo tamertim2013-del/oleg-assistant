@@ -85,3 +85,9 @@ def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "deskdive"' in core_spec
     assert '(deskdive_runtime / "deskdive.exe").is_file()' in core_spec
+
+
+def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
+    worker_spec = (ROOT / "video_agent_worker.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"' in worker_spec
+    assert '"app/skills/video_agent"' in worker_spec
