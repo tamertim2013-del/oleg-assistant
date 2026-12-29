@@ -502,12 +502,12 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 | Status | Work item / Задача | Implementation / Реализация | Verified acceptance / Проверенная приёмка | Comment / Комментарий |
 |---|---|---:|---:|---|
-| 🟡 | Root PowerShell orchestrator / Главный PowerShell-скрипт | 45% | 0% | Build-Oleg.ps1 committed on the feature branch. Adds Prepare, Build, Update, FullBuild and Verify actions; Windows PowerShell 5.1-compatible path handling; transcript logs; isolated Python 3.12 build venv; pytest; separate Core and Video Agent Worker PyInstaller builds; timestamped output and SHA-256 manifest. Static review only; not executed on Windows. |
+| 🟡 | Root PowerShell orchestrator / Главный PowerShell-скрипт | 55% | 0% | Build-Oleg.ps1 now reads a declarative build-modules.json registry, validates module IDs/kinds/relative paths and builds every enabled PyInstaller spec into a unique timestamped candidate. Build skips pytest; FullBuild/Update are test-gated by default. Registry tests authored. Static review only; not executed on Windows. |
 | 🟡 | Safe source update / Безопасное обновление исходников | 65% | 0% | Update requires a clean worktree and upstream tracking, creates a local backup branch, fetches and performs fast-forward-only pull. No branch switching, rebase or force reset. Git behavior still needs a Windows run. |
-| 🟡 | Core + Video Agent build integration / Сборка ядра и Video Agent | 55% | 0% | Uses existing oleg.spec and video_agent_worker.spec; writes to a new timestamped per-user build directory and does not replace the installed application. PyInstaller output not yet produced by this new script. |
+| 🟡 | Core + Video Agent build integration / Сборка ядра и Video Agent | 60% | 0% | Both current modules are registered in build-modules.json; the orchestrator verifies each expected EXE path and records module identity, size and SHA-256. PyInstaller output not yet produced by this new script. |
 | 🟡 | Runtime provisioning orchestration / Оркестрация подготовки runtime | 20% | 0% | Existing Video Agent Node/FFmpeg/Canvas and voice provisioning scripts were inspected. They are not yet auto-invoked: checksum/licensing, large downloads, version compatibility and rollback must first be consolidated. |
 | 🟡 | Atomic install, upgrade and rollback / Атомарная установка, обновление и откат | 10% | 0% | Intentionally not enabled. Current script creates a build candidate only. Existing Inno Setup metadata still references an older dev version; do not silently install over the user's current application. |
-| 🟡 | Future module registry / Реестр будущих модулей | 15% | 0% | Extension contract documented: each module must declare dependencies, packaging inputs, runtime provisioning, verification and rollback requirements. Registry/manifest implementation remains open. |
+| 🟡 | Future module registry / Реестр будущих модулей | 70% | 0% | build-modules.json v1 is committed with Core and Video Agent Worker entries. PowerShell validates schema version, unique IDs, supported kind, safe relative paths, declared Python extras and existing spec files; tests/test_build_module_registry.py checks the registry against pyproject/spec files. Future packaging kinds and runtime provisioning handlers remain open. |
 
 ### Script entry points / Команды
 
@@ -526,10 +526,20 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 ### Next gates / Следующие критерии выхода
 
 1. Static PowerShell review and syntax validation using an available PowerShell parser.
-2. First Windows run of Prepare and FullBuild; fix dependency/spec issues.
-3. Build and verify both executables and their manifest; run Core and Worker smoke tests.
-4. Consolidate module registry and optional runtime provisioning with pinned versions, checksums, license notices and rollback.
-5. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
-6. Connect every future module to this same orchestrator; do not create a second user-facing build script.
+2. Run the new registry tests and the full test suite on an available runner.
+3. First Windows run of Prepare and FullBuild; fix dependency/spec issues.
+4. Build and verify every enabled registry module; run Core and Worker smoke tests.
+5. Consolidate runtime provisioning with pinned versions, checksums, license notices and rollback.
+6. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
+7. Connect every future module through build-modules.json and this same orchestrator; do not create a second user-facing build script.
 
 **Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP remains at the last recorded 42% implementation / 18% verified acceptance until new implementation and evidence justify a change.
+
+
+### 2026-12-29 incremental hardening / Дополнительная доработка
+
+- Draft PR #55 — cumulative Windows build orchestrator: https://github.com/tamertim2013-del/oleg-assistant/pull/55 . Includes build-modules.json v1. The script no longer hardcodes only two PyInstaller invocations: it validates and iterates enabled registry entries, verifies expected executable outputs, and writes module IDs/names into the SHA-256 manifest.
+- Added tests/test_build_module_registry.py to check declared Python extras against pyproject.toml, unique/safe module IDs and paths, existing spec files, PyInstaller executable names and current Core/Video Agent registrations. Tests are authored, not executed.
+- Build is now the packaging-only action; FullBuild and Update run pytest by default (unless -SkipTests is explicitly supplied). This makes the action semantics explicit.
+- The module registry is currently specific to Windows PyInstaller packaging. Android, service/runtime provisioning and future non-PyInstaller packaging kinds require their own explicit handlers before they can be marked supported.
+- No PowerShell parser run, Windows execution, PyInstaller output, CI test result or GUI/Worker/render acceptance is claimed.
