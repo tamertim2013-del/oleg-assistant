@@ -16,6 +16,10 @@ class VideoEngineError(RuntimeError):
     """A recoverable video project, voice or rendering error."""
 
 
+class VideoRenderCancelled(VideoEngineError):
+    """A render job was cooperatively cancelled at a subprocess boundary."""
+
+
 class VideoEngine:
     FORMATS = {"9:16", "4:5", "1:1", "16:9"}
 
@@ -233,21 +237,90 @@ export default k => {
         env["TRANSFORMERS_OFFLINE"] = "1"
         return env
 
-    def _run(self, args: list[str], timeout: int = 900) -> dict[str, Any]:
+    @staticmethod
+    def _report_progress(callback: Any, percent: int, stage: str) -> None:
+        if callback is None:
+            return
         try:
-            result = subprocess.run(
-                args, cwd=str(self.film_dir), env=self._env(), capture_output=True,
-                text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            callback(max(0, min(100, int(percent))), str(stage)[:160])
+        except Exception:
+            # Telemetry must never break a render.
+            pass
+
+    @staticmethod
+    def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
+        if process.poll() is not None:
+            return
+        if os.name == "nt":
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+            except OSError:
+                pass
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def _run(
+        self,
+        args: list[str],
+        timeout: int = 900,
+        *,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise VideoRenderCancelled("Рендер отменён пользователем.")
+        try:
+            process = subprocess.Popen(
+                args, cwd=str(self.film_dir), env=self._env(),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except subprocess.TimeoutExpired as exc:
-            raise VideoEngineError(f"Этап видеорендера превысил лимит {timeout} секунд.") from exc
         except OSError as exc:
             raise VideoEngineError(f"Не удалось запустить видеокомпонент: {exc}") from exc
-        output = (result.stdout or "") + (result.stderr or "")
-        return {"returncode": result.returncode, "output": output[-12000:]}
 
-    def render_project(self, project_id: str, *, quality: str = "draft", generate_voice: bool = True) -> dict[str, Any]:
+        deadline = time.monotonic() + max(1, timeout)
+        output = ""
+        while True:
+            remaining = deadline - time.monotonic()
+            try:
+                output, _ = process.communicate(timeout=max(0.1, min(0.5, remaining)))
+                break
+            except subprocess.TimeoutExpired:
+                if cancel_event is not None and cancel_event.is_set():
+                    self._terminate_process_tree(process)
+                    raise VideoRenderCancelled("Рендер отменён пользователем.")
+                if remaining <= 0:
+                    self._terminate_process_tree(process)
+                    raise VideoEngineError(f"Этап видеорендера превысил лимит {timeout} секунд.")
+        return {"returncode": process.returncode, "output": (output or "")[-12000:]}
+
+    def render_project(
+        self,
+        project_id: str,
+        *,
+        quality: str = "draft",
+        generate_voice: bool = True,
+        progress_callback: Any = None,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
