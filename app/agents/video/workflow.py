@@ -4,7 +4,7 @@ import hashlib
 from dataclasses import replace
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from app.agents.video.duration_policy import build_render_segments
 from app.agents.video.models import VideoProject
@@ -133,7 +133,7 @@ def plan_video_with_local_ollama(
     return plan_video_from_topic(theme, OllamaScenarioPlanner(model, client=client))
 
 
-class StoryboardPlanner:
+class StoryboardPlanner(Protocol):
     """Provider contract for expanding one selected narrative concept into shots."""
 
     def generate_storyboard(self, scenario: ScenarioOption) -> ScenarioOption:
