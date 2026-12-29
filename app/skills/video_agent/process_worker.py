@@ -45,6 +45,7 @@ class VideoAgentProcessWorker:
         executable: str | Path | None = None,
         args: Sequence[str] | None = None,
         request_timeout: float = 60.0,
+        render_timeout: float = 900.0,
     ) -> None:
         self.install_root = Path(install_root).expanduser().resolve()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else self.install_root / "workspace"
@@ -70,6 +71,7 @@ class VideoAgentProcessWorker:
                 self.executable = Path(sys.executable).resolve()
                 self.args = ("-u", "-m", "app.skills.video_agent.worker_server")
         self.request_timeout = max(0.5, min(float(request_timeout), 900.0))
+        self.render_timeout = max(self.request_timeout, min(float(render_timeout), 900.0))
         self.manifest = EngineManifest(
             name="video-agent",
             version="0.3.0",
@@ -137,9 +139,15 @@ class VideoAgentProcessWorker:
         )
 
     def start(self) -> None:
+        stale_client = None
         with self._lock:
             if self._client is not None and self._client.pid is not None:
                 return
+            stale_client = self._client
+            self._client = None
+        if stale_client is not None:
+            stale_client.close()
+        with self._lock:
             client = self._new_client()
             try:
                 initialized = client.start()
@@ -215,7 +223,9 @@ class VideoAgentProcessWorker:
             raise VideoWorkerProcessError(f"Capability is not allow-listed: {capability}")
         if not isinstance(arguments, dict):
             raise TypeError("Video Worker arguments must be a JSON object.")
-        if not request_id or len(request_id) > 128 or len(correlation_id) > 128:
+        if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
+            raise ValueError("Invalid Video Worker request ID.")
+        if not isinstance(correlation_id, str) or len(correlation_id) > 128:
             raise ValueError("Invalid Video Worker trace identifiers.")
 
         # Non-render tools may be called while EngineManager still considers
@@ -233,12 +243,16 @@ class VideoAgentProcessWorker:
                     client = self._client
                 if client is None:
                     raise VideoWorkerProcessError("Video Worker process did not start.")
-                response = client.call_tool(self.TOOL_NAME, {
-                    "capability": capability,
-                    "arguments": arguments,
-                    "request_id": request_id,
-                    "correlation_id": correlation_id,
-                })
+                response = client.call_tool(
+                    self.TOOL_NAME,
+                    {
+                        "capability": capability,
+                        "arguments": arguments,
+                        "request_id": request_id,
+                        "correlation_id": correlation_id,
+                    },
+                    timeout=self.render_timeout if capability == "video.render" else self.request_timeout,
+                )
                 if response.get("isError") is True:
                     raise VideoWorkerProcessError(
                         self._extract_text(response) or "Video Worker rejected the request."
