@@ -329,3 +329,22 @@ def test_unsupported_fps_blocks_animation_generation(tmp_path: Path) -> None:
             project_id, "film.mjs",
             "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
         )
+
+
+def test_non_object_score_file_blocks_animation_generation(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Invalid score root")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    (project_dir / "score.json").write_text("[]", encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["animation_plan_matches"] is False
+    with pytest.raises(VideoEngineError, match="score.json должен содержать JSON-объект"):
+        engine.renderer.write_project_file(
+            project_id, "film.mjs",
+            "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+        )
