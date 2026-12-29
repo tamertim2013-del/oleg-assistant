@@ -134,10 +134,23 @@ const drawScene = (g, k, scene, local, index) => {{
   g.fillStyle=glow; g.fillRect(0,0,W,H);
   g.save();
   const camera=scene.camera.toLowerCase();
-  const panX=(camera.includes("left") || camera.includes("слева"))?-1:(camera.includes("right") || camera.includes("справа"))?1:0;
-  const panY=(camera.includes("up") || camera.includes("вверх"))?-1:(camera.includes("down") || camera.includes("вниз"))?1:0;
-  const zoom=camera.includes("zoom")?1+0.12*p:1+0.025*Math.sin(local*Math.PI);
-  g.translate(W/2 + panX*W*0.035*p,H/2 + panY*H*0.035*p);
+  const hasCamera=(...terms)=>terms.some(term=>camera.includes(term));
+  const panX=hasCamera("left","pan left","влево","слева","панорама влево")?-1:
+    hasCamera("right","pan right","вправо","справа","панорама вправо")?1:0;
+  const panY=hasCamera("up","tilt up","вверх","наклон вверх")?-1:
+    hasCamera("down","tilt down","вниз","наклон вниз")?1:0;
+  const pushIn=hasCamera("push in","dolly in","zoom in","наезд","приближен","приблизить");
+  const pullOut=hasCamera("pull out","dolly out","zoom out","отъезд","удален","удаление","отдалить");
+  const staticShot=hasCamera("static","locked","tripod","неподвиж","статич");
+  const orbit=hasCamera("orbit","orbiting","облет","облёт","обход","облет камеры");
+  const handheld=hasCamera("handheld","camera shake","shake","дрож","тряск","с рук");
+  const tracking=hasCamera("tracking","follow","сопровожд","следован","камера следует");
+  const zoom=pushIn?1+0.12*p:pullOut?1.12-0.12*p:staticShot?1:1+0.025*Math.sin(local*Math.PI);
+  const shakeX=handheld?Math.sin(local*41+index)*W*0.003:0;
+  const shakeY=handheld?Math.cos(local*37+index)*H*0.003:0;
+  const trackX=tracking?W*0.018*Math.sin(local*Math.PI*2):0;
+  g.translate(W/2 + panX*W*0.035*p + shakeX + trackX,H/2 + panY*H*0.035*p + shakeY);
+  g.rotate(orbit?0.035*Math.sin(local*Math.PI*2):0);
   g.scale(zoom,zoom); g.translate(-W/2,-H/2);
   g.globalAlpha=0.16;
   g.strokeStyle=palette[3]; g.lineWidth=Math.max(1,W*0.0015);
