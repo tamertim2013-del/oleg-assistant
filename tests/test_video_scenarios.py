@@ -127,6 +127,26 @@ def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Pa
         scenarios.save(project_id, invalid)
 
 
+def test_tampered_score_music_mood_blocks_animation_validation(tmp_path: Path) -> None:
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", Path(__file__).resolve().parents[1])
+    project_id = engine.create_project("Music mood integrity", narration="")["project_id"]
+    package = _package()
+    package["options"][0]["music_mood"] = "bright"
+    scenarios = VideoScenarioManager(engine)
+    scenarios.save(project_id, package)
+    scenarios.select(project_id, "scenario-one")
+    project_dir = Path(engine.workspace_dir) / "videos" / project_id
+    score_path = project_dir / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["music_mood"] = "pulse"
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    result = scenarios.validate(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["music_mood_matches"] is False
+    assert any("music mood" in error for error in result["errors"])
+
+
 def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> None:
     engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
     project_id = engine.create_project("Invalid scenario package")["project_id"]
