@@ -76,16 +76,37 @@ class PiperVoiceoverProvider:
     optional voice runtime until narration is actually requested.
     """
 
-    def __init__(self, model_path: Path, *, voice_loader: Callable[[str], object] | None = None):
+    def __init__(
+        self,
+        model_path: Path,
+        *,
+        voice_loader: Callable[[str], object] | None = None,
+        python_executable: Path | str | None = None,
+        runner: VoiceoverCommandRunner = subprocess.run,
+    ):
         self.model_path = Path(model_path)
         self.voice_loader = voice_loader
+        self.python_executable = Path(python_executable).expanduser().resolve() if python_executable else None
+        self.runner = runner
         self._voice: object | None = None
 
     @classmethod
-    def from_data_dir(cls, data_dir: Path, *, voice_loader: Callable[[str], object] | None = None) -> "PiperVoiceoverProvider":
-        """Resolve the same Dmitri model location used by the legacy VideoEngine."""
+    def from_data_dir(
+        cls,
+        data_dir: Path,
+        *,
+        voice_loader: Callable[[str], object] | None = None,
+        python_executable: Path | str | None = None,
+        runner: VoiceoverCommandRunner = subprocess.run,
+    ) -> "PiperVoiceoverProvider":
+        """Resolve the shared Dmitri model and optionally use the isolated Video Agent Python."""
         root = Path(data_dir).expanduser().resolve()
-        return cls(root / "models" / "piper" / "ru_RU-dmitri-medium.onnx", voice_loader=voice_loader)
+        return cls(
+            root / "models" / "piper" / "ru_RU-dmitri-medium.onnx",
+            voice_loader=voice_loader,
+            python_executable=python_executable,
+            runner=runner,
+        )
 
     def _load_voice(self) -> object:
         model = self.model_path
@@ -124,14 +145,41 @@ class PiperVoiceoverProvider:
         if temporary.exists() or temporary.is_symlink():
             raise FileExistsError(f"Refusing to overwrite Piper temporary output: {temporary}")
         try:
-            voice = self._voice if self._voice is not None else self._load_voice()
-            with wave.open(str(temporary), "wb") as writer:
-                voice.synthesize_wav(text.strip(), writer)
+            use_isolated_python = (
+                self.voice_loader is None
+                and self.python_executable is not None
+                and self.python_executable != Path(__import__("sys").executable).resolve()
+            )
+            if use_isolated_python:
+                if self.python_executable.is_symlink() or not self.python_executable.is_file():
+                    raise FileNotFoundError(f"Video Agent voice Python is missing or unsafe: {self.python_executable}")
+                script = (
+                    "import sys, wave\n"
+                    "try:\n from piper_tts import PiperVoice\n"
+                    "except ImportError:\n from piper import PiperVoice\n"
+                    "voice = PiperVoice.load(sys.argv[1])\n"
+                    "with wave.open(sys.argv[3], 'wb') as writer:\n"
+                    " voice.synthesize_wav(sys.argv[2], writer)\n"
+                )
+                result = self.runner(
+                    [str(self.python_executable), "-c", script, str(self.model_path), text.strip(), str(temporary)],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                    check=False,
+                )
+                if result.returncode != 0:
+                    details = (result.stderr or result.stdout or "no diagnostic output").strip()
+                    raise RuntimeError(f"Isolated Piper synthesis failed ({result.returncode}): {details[-2000:]}")
+            else:
+                voice = self._voice if self._voice is not None else self._load_voice()
+                with wave.open(str(temporary), "wb") as writer:
+                    voice.synthesize_wav(text.strip(), writer)
+                self._voice = voice
             with wave.open(str(temporary), "rb") as reader:
                 if reader.getnchannels() < 1 or reader.getsampwidth() < 1 or reader.getframerate() < 1 or reader.getnframes() < 1:
                     raise ValueError("Piper produced an empty or invalid WAV")
             os.replace(temporary, destination)
-            self._voice = voice
         finally:
             temporary.unlink(missing_ok=True)
         return destination
