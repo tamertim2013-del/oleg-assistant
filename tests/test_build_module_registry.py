@@ -109,7 +109,7 @@ def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
     assert "video_runtime_smoke_status" in script
     assert chr(8) not in script
     assert "function Invoke-UIAXProvisioning" in script
-    assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
+    assert "Invoke-UIAXProvisioning -Root $Root" in script
     assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
     assert "Packaged UIA-X MCP smoke test" in script
 
@@ -156,9 +156,10 @@ def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
 
 def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert "Invoke-VideoRuntimeProvisioning -Root $buildRoot" in script
-    assert "Invoke-DeskDiveProvisioning -Root $buildRoot" in script
-    assert "Invoke-UIAXProvisioning -Root $buildRoot" in script
+    assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
+    assert '"video" { Invoke-VideoRuntimeProvisioning -Root $Root }' in script
+    assert '"deskdive" { Invoke-DeskDiveProvisioning -Root $Root }' in script
+    assert '"uiax" { Invoke-UIAXProvisioning -Root $Root }' in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "Invoke-FullBuild -Root $repoRoot" not in script
 
