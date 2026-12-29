@@ -98,13 +98,13 @@ def main() -> int:
         raise SystemExit("Selected sound storyboard did not validate: " + json.dumps(validation, ensure_ascii=False))
 
     generated = VideoAnimationCodeGenerator(engine, scenarios).generate(project_id)
-    if generated.get("sound_design") != "procedural_synthesis" or generated.get("sound_cues") != 2:
+    if generated.get("sound_design") != "procedural_synthesis" or generated.get("sound_cues") != 2 or generated.get("music_bed") is not True:
         raise SystemExit("Procedural sound code generation did not create both expected cues: " + json.dumps(generated, ensure_ascii=False))
 
     sound_source = (project_dir / "sound.mjs").read_text(encoding="utf-8")
     if not sound_source.startswith("// OLEG_VIDEO_SCENARIO_ID: sound-smoke-a\n"):
         raise SystemExit("Generated sound.mjs is not bound to the selected scenario.")
-    if "s.put(generated.sound" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source:
+    if "s.put(generated.sound" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source or "function musicSample(t)" not in sound_source or "duckAt(t)" not in sound_source:
         raise SystemExit("Generated sound.mjs does not contain the expected procedural synthesis pipeline.")
 
     result = engine.render_project(project_id, quality="draft", generate_voice=False)
@@ -119,6 +119,9 @@ def main() -> int:
         "status": "verified",
         "scenario_id": "sound-smoke-a",
         "sound_cue_count": generated["sound_cues"],
+        "music_mood": generated["music_mood"],
+        "music_bed": generated["music_bed"],
+        "narration_ducking": "duckAt(t)" in sound_source,
         "cue_ids": [cue["id"] for cue in json.loads(score_path.read_text(encoding="utf-8"))["cues"]],
         "video_path": str(video_path),
         "video_bytes": video_path.stat().st_size,
