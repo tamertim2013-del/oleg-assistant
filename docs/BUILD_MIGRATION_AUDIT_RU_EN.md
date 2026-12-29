@@ -175,7 +175,7 @@ Keep one command surface, for example: `Preflight`, `Prepare`, `Build`, `Test`, 
 | M3 | Reconcile Android, Figma/UIA-X, Photoshop, Google Workspace, Adult Studio | Runtime requirements and packaging paths explicit |
 | M4 | Port segmented Video Agent renderer | Worker/API compatibility, runtime and license checks |
 | M5 | Implement registry v2 + dependency DAG | Registry validates all enabled targets and profile-specific dependencies |
-| M6 | Refactor Build-Oleg staging/provisioning | Build leaves source checkout clean |
+| M6 | Refactor Build-Oleg staging/provisioning | Implemented in code via reusable commit-keyed Git worktree; PowerShell/Windows verification pending |
 | M7 | Integrate manifest validator, CI artifact retention and CI consolidation | One evidence-based candidate manifest and retained artifacts |
 | M8 | Implement install/update/rollback through the same orchestrator | Transactional installation and data preservation tests |
 | M9 | Windows acceptance; Android build/device acceptance | Real builds, tests, launch and health-check evidence |
@@ -215,7 +215,7 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 3. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
 4. Review the RHVoice SAPI5 follow-up and Android differences.
 5. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
-6. Implement registry v2 and staging isolation only after the inventory confirms all build targets and dependencies.
+6. Implement registry v2 and safe old-worktree retention/cleanup after the inventory confirms all build targets and dependencies.
 
 **No tests, CI, Windows build, Android build or user acceptance are claimed by this audit.**
 
@@ -303,3 +303,18 @@ The next critical source-safety risk is now addressed in code:
 - Static regression assertions cover routing the pipeline through the isolated worktree.
 
 PowerShell execution, pytest, PyInstaller and Windows acceptance have not run. This is implemented architectural isolation, not yet Windows-verified behavior.
+
+
+---
+
+## 10. CI evidence on current migration HEAD / Данные CI на текущем HEAD
+
+The latest audited migration head is `5f746d4346b9e032759442fe67e9580c9ad0dc2e`. GitHub Actions created these workflow runs for it:
+
+- Oleg Core CI: run `52469427996` — failure.
+- Oleg Windows CI: run `52469427999` — failure.
+- Video Agent Windows Render Smoke: run `52469428073` — failure.
+- UIA-X Windows integration: run `52469427971` — failure.
+- Figma export tests: run `52469428032` — queued at the time of inspection.
+
+For the four failed runs, every job returned an empty steps array. The workflow job log endpoints returned 404 `BlobNotFound`. Therefore the jobs failed before step execution; there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
