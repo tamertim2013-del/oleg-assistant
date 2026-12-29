@@ -31,6 +31,8 @@ on:
       - "tests/test_video_agent_ui.py"
       - "tests/test_video_storyboard_animatic.py"
       - "tests/test_video_planning.py"
+      - "tests/test_video_ollama_planner.py"
+      - "app/agents/video/models.py"
       - "app/ui/main_window.py"
       - "app/ui/web_bridge.py"
       - "app/webui/**"
