@@ -234,7 +234,7 @@ class McpStdioClient:
             return
         if process.poll() is None and self._initialized:
             try:
-                self.request("shutdown", {})
+                self.request("shutdown", {}, timeout=min(self.request_timeout, 2.0))
             except Exception:
                 pass
             try:
