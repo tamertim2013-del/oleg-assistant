@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol, Sequence
 
 from app.agents.video.duration_policy import validate_video_duration
@@ -84,11 +84,54 @@ class ScenarioOption:
 class TopicScenarioPlan:
     analysis: TopicAnalysis
     options: tuple[ScenarioOption, ...]
+    selected_option_index: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.options, tuple):
             raise ValueError("scenario options must be an immutable tuple")
         validate_scenario_options(self.options)
+        if self.selected_option_index is not None and (
+            not isinstance(self.selected_option_index, int)
+            or isinstance(self.selected_option_index, bool)
+            or not 0 <= self.selected_option_index < len(self.options)
+        ):
+            raise ValueError("selected scenario index is outside the available options")
+
+    @property
+    def selected_option(self) -> ScenarioOption | None:
+        if self.selected_option_index is None:
+            return None
+        return self.options[self.selected_option_index]
+
+
+def select_scenario_option(plan: TopicScenarioPlan, option_index: int) -> TopicScenarioPlan:
+    """Return a new plan with the user's chosen concept recorded."""
+    if not isinstance(plan, TopicScenarioPlan):
+        raise TypeError("plan must be a TopicScenarioPlan")
+    if not isinstance(option_index, int) or isinstance(option_index, bool):
+        raise TypeError("option_index must be an integer")
+    if not 0 <= option_index < len(plan.options):
+        raise IndexError("selected scenario does not exist")
+    return replace(plan, selected_option_index=option_index)
+
+
+def revise_scenario_option(
+    plan: TopicScenarioPlan,
+    option_index: int,
+    revised_option: ScenarioOption,
+) -> TopicScenarioPlan:
+    """Replace one concept immutably while preserving selection when possible."""
+    if not isinstance(plan, TopicScenarioPlan):
+        raise TypeError("plan must be a TopicScenarioPlan")
+    if not isinstance(option_index, int) or isinstance(option_index, bool):
+        raise TypeError("option_index must be an integer")
+    if not 0 <= option_index < len(plan.options):
+        raise IndexError("scenario to revise does not exist")
+    if not isinstance(revised_option, ScenarioOption):
+        raise TypeError("revised_option must be a ScenarioOption")
+    options = list(plan.options)
+    options[option_index] = revised_option
+    return replace(plan, options=tuple(options))
 
 
 class ScenarioPlanner(Protocol):
