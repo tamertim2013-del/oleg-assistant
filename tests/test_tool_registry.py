@@ -955,3 +955,20 @@ def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp
     assert SecurityManager.TOOL_POLICIES["read_explainer_video_project_file"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"
+
+
+def test_first_render_tools_are_registered_with_explicit_risk_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "plan_first_render_video",
+        "select_first_render_video_scenario",
+        "enqueue_saved_first_render_video",
+        "first_render_video_job_status",
+        "retry_first_render_video_job",
+        "run_first_render_video_job",
+    }
+    assert expected <= names
+    assert expected <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["plan_first_render_video"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["run_first_render_video_job"]["risk"] == "dangerous"
