@@ -13,8 +13,8 @@ from app.skills.video_agent.scenarios import VideoScenarioManager
 
 def _parse_audio_levels(output: str) -> dict[str, float]:
     """Parse FFmpeg volumedetect output and reject silence or clipped samples."""
-    mean_match = re.search(r"mean_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", output, re.IGNORECASE)
-    peak_match = re.search(r"max_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", output, re.IGNORECASE)
+    mean_match = re.search(r"mean_volume:\s*(-?(?:[0-9]+(?:\.[0-9]+)?|inf|nan))\s*dB", output, re.IGNORECASE)
+    peak_match = re.search(r"max_volume:\s*(-?(?:[0-9]+(?:\.[0-9]+)?|inf|nan))\s*dB", output, re.IGNORECASE)
     if not mean_match or not peak_match:
         raise ValueError("FFmpeg did not report finite mean and peak audio levels.")
     mean_volume_db = float(mean_match.group(1))
