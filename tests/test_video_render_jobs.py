@@ -18,8 +18,8 @@ class _FakeRenderer:
         self.release = threading.Event()
 
     def render_project(self, project_id, *, quality, generate_voice, progress_callback, cancel_event):
-        self.started.set()
         progress_callback(18, "Preparing scene")
+        self.started.set()
         while not self.release.wait(0.02):
             if cancel_event.is_set():
                 raise VideoRenderCancelled("cancelled in test")
