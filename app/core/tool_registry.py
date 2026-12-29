@@ -599,6 +599,13 @@ class ToolRegistry:
                 }, "additionalProperties": False},
             }},
             {"type": "function", "function": {
+                "name": "validate_explainer_video_storyboard",
+                "description": "Проверить выбранную раскадровку, полноту сцен, соответствие storyboard.json и storyboard.md, а также передачу текста и длительности в score.json. Не выполняет код. Генерацию film.mjs разрешать только при ready=true.",
+                "parameters": {"type": "object", "required": ["project_id"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200}
+                }, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
                 "name": "write_explainer_video_project_file",
                 "description": "Записать один из разрешённых файлов в существующий видеопроект: idea.md, sources.md, score.json, film.mjs или sound.mjs. Не запускает код.",
                 "parameters": {"type": "object", "required": ["project_id", "file_name", "content"], "properties": {
@@ -919,6 +926,12 @@ class ToolRegistry:
             scenario_id = self._require_text(arguments.get("scenario_id"), "scenario_id", 48)
             result = self._invoke_video_worker(
                 "video.scenario.select", {"project_id": project_id, "scenario_id": scenario_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "validate_explainer_video_storyboard":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            result = self._invoke_video_worker(
+                "video.scenario.validate", {"project_id": project_id},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "write_explainer_video_project_file":
