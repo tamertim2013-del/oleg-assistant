@@ -38,9 +38,11 @@ def _persist_render_acceptance_manifest(
     """Update the project manifest after the final MP4 has passed ffprobe."""
     root = Path(project_dir).resolve()
     manifest_path = root / "artifact_manifest.json"
+    if manifest_path.is_symlink():
+        raise RenderCommandError("artifact manifest path is unsafe")
     if not manifest_path.exists():
         return
-    if manifest_path.is_symlink() or not manifest_path.resolve().is_relative_to(root):
+    if not manifest_path.resolve().is_relative_to(root):
         raise RenderCommandError("artifact manifest path is unsafe")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -66,6 +68,8 @@ def _persist_render_acceptance_manifest(
     manifest["render_status"] = "completed"
     manifest["render_acceptance"] = verification
     temp_path = manifest_path.with_suffix(".json.tmp")
+    if temp_path.is_symlink() or not temp_path.resolve().is_relative_to(root):
+        raise RenderCommandError("artifact manifest temporary path is unsafe")
     try:
         with temp_path.open("w", encoding="utf-8", newline="\\n") as stream:
             json.dump(manifest, stream, ensure_ascii=False, indent=2, sort_keys=True)
