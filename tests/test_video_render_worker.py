@@ -194,7 +194,10 @@ def test_worker_rejects_symlinked_output(tmp_path):
     output = project / "result.mp4"
 
     def symlink_render(project_dir, output_path, **kwargs):
-        output_path.symlink_to(external)
+        try:
+            output_path.symlink_to(external)
+        except OSError:
+            pytest.skip("Symlink creation is unavailable on this platform")
         return RenderResult(output_path, (), kwargs["duration_frames"], kwargs["fps"],
                             kwargs["width"], kwargs["height"])
 
