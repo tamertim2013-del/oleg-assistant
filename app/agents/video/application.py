@@ -230,6 +230,7 @@ class FirstRenderApplication:
                 project_dir / "package.json",
                 project_dir / "package-lock.json",
                 project_dir / "npm-shrinkwrap.json",
+                project_dir / ".npmrc-empty",
                 project_dir / "node_modules",
                 project_dir / "node_modules" / "remotion",
                 project_dir / ".npm-cache",
