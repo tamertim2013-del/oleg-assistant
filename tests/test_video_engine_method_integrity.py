@@ -76,6 +76,20 @@ def test_final_mp4_metadata_matches_requested_profile(tmp_path: Path) -> None:
         {"duration": "8.0"},
     ],
 )
+def test_final_mp4_metadata_uses_resolved_voice_duration_when_score_duration_is_missing(tmp_path: Path) -> None:
+    video = tmp_path / "voice-duration.mp4"
+    metadata = _probe(video)
+
+    result = _validate_video_output_metadata(
+        metadata,
+        {"size": [1280, 720], "fps": 24, "duration": 0},
+        video,
+        expected_duration=5.0,
+    )
+
+    assert result["duration_seconds"] == 5.0
+
+
 def test_final_mp4_metadata_rejects_profile_mismatch(tmp_path: Path, probe_kwargs: dict) -> None:
     video = tmp_path / "wrong.mp4"
     metadata = _probe(video, **probe_kwargs)
