@@ -146,8 +146,14 @@ const drawScene = (g, k, scene, local, index) => {{
     g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke();
   }}
   g.globalAlpha=1;
-  const mode=words.match(/city|город|дом|здание|архитект|дом|строитель/)?"city":
+  const mode=words.match(/city|город|дом|здание|архитект|строитель/)?"city":
     words.match(/data|данн|цифр|граф|аналит|рост|процент|эконом/)?"data":
+    words.match(/chip|neural|network|software|computer|robot|ai|технолог|компьют|нейросет|цифров|робот|микросхем|датчик/)?"technology":
+    words.match(/car|vehicle|train|ship|plane|road|транспорт|автомобил|поезд|самол[её]т|корабл|дорог/)?"transport":
+    words.match(/factory|industrial|machine|engine|production|завод|станок|производств|механизм|цех|оборудован/)?"industry":
+    words.match(/money|bank|market|investment|price|budget|currency|деньг|банк|рынок|инвестиц|цен|бюджет|валют/)?"finance":
+    words.match(/cell|dna|molecule|biology|medical|virus|клетк|днк|молекул|биолог|медицин|вирус|организм/)?"biology":
+    words.match(/product|bottle|package|товар|продукт|упаковк|карточк/)?"product":
     words.match(/nature|природ|лес|дерев|растен|земл|вода|океан|климат/)?"nature":
     words.match(/people|человек|команд|семь|люд|общест|врач|ученик/)?"people":
     words.match(/rocket|космос|планет|звезд|запуск|будущ/)?"space":"abstract";
@@ -169,6 +175,62 @@ const drawScene = (g, k, scene, local, index) => {{
     g.globalAlpha=1; g.beginPath(); g.moveTo(W*0.1,H*0.57);
     for(let n=0;n<7;n++) g.lineTo(W*(0.14+n*0.11),H*(0.48-0.18*Math.sin((n+local*2)*0.7)));
     g.stroke();
+  }} else if(mode==="technology") {{
+    const chipX=W*0.5, chipY=H*0.43, chip=W*0.25;
+    g.globalAlpha=0.25; g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004);
+    for(let n=0;n<12;n++) {{
+      const side=n%4, step=Math.floor(n/4), offset=(step-1)*chip*0.42;
+      g.beginPath();
+      if(side===0) {{ g.moveTo(chipX+offset,chipY-chip*0.5); g.lineTo(chipX+offset,chipY-chip*0.9); g.lineTo(W*(0.1+step*0.06),H*0.12); }}
+      if(side===1) {{ g.moveTo(chipX+chip*0.5,chipY+offset); g.lineTo(chipX+chip*0.9,chipY+offset); g.lineTo(W*0.88,H*(0.2+step*0.08)); }}
+      if(side===2) {{ g.moveTo(chipX-offset,chipY+chip*0.5); g.lineTo(chipX-offset,chipY+chip*0.9); g.lineTo(W*(0.18+step*0.07),H*0.86); }}
+      if(side===3) {{ g.moveTo(chipX-chip*0.5,chipY-offset); g.lineTo(chipX-chip*0.9,chipY-offset); g.lineTo(W*0.12,H*(0.22+step*0.07)); }}
+      g.stroke();
+    }}
+    g.globalAlpha=1; g.fillStyle=palette[2]; g.fillRect(chipX-chip*0.5,chipY-chip*0.5,chip,chip);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.009); g.strokeRect(chipX-chip*0.5,chipY-chip*0.5,chip,chip);
+    g.fillStyle=palette[0]; g.font="800 "+Math.round(W*0.055)+"px Arial"; g.textAlign="center";
+    g.fillText("AI",chipX,chipY+W*0.018); g.textAlign="left";
+    for(let n=0;n<8;n++) {{
+      const x=W*(0.12+(n%4)*0.25), y=H*(0.16+Math.floor(n/4)*0.55);
+      g.globalAlpha=0.35+0.65*Math.abs(Math.sin(local*3+n)); g.beginPath(); g.arc(x,y,W*0.009,0,Math.PI*2); g.fill();
+    }}
+    g.globalAlpha=1;
+  }} else if(mode==="transport") {{
+    const roadY=H*0.7;
+    g.fillStyle=palette[1]; g.fillRect(0,roadY,W,H*0.18);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.006); g.setLineDash([W*0.04,W*0.03]);
+    g.beginPath(); g.moveTo(0,roadY+H*0.09); g.lineTo(W,roadY+H*0.09); g.stroke(); g.setLineDash([]);
+    const x=W*(0.18+0.5*p), y=roadY-H*0.14;
+    g.fillStyle=palette[2]; g.beginPath(); g.moveTo(x,y+H*0.08); g.lineTo(x+W*0.08,y); g.lineTo(x+W*0.3,y); g.lineTo(x+W*0.38,y+H*0.08); g.closePath(); g.fill();
+    g.fillRect(x,y+H*0.08,W*0.38,H*0.1);
+    g.fillStyle=palette[0]; for(const wx of [x+W*0.07,x+W*0.29]) {{ g.beginPath(); g.arc(wx,y+H*0.19,W*0.035,0,Math.PI*2); g.fill(); }}
+  }} else if(mode==="industry") {{
+    const base=H*0.7;
+    g.fillStyle=palette[1]; g.fillRect(W*0.12,base-H*0.24,W*0.76,H*0.24);
+    g.fillStyle=palette[2]; g.beginPath(); g.moveTo(W*0.12,base-H*0.24); g.lineTo(W*0.27,base-H*0.39); g.lineTo(W*0.42,base-H*0.24); g.lineTo(W*0.57,base-H*0.39); g.lineTo(W*0.72,base-H*0.24); g.closePath(); g.fill();
+    for(let n=0;n<3;n++) {{ const x=W*(0.22+n*0.25); g.fillStyle=palette[3]; g.fillRect(x,base-H*(0.55+(n%2)*0.08),W*0.07,H*0.31); g.globalAlpha=0.25+0.2*Math.sin(local*3+n); g.beginPath(); g.arc(x+W*0.04,base-H*0.62,W*(0.04+0.01*Math.sin(local*2+n)),0,Math.PI*2); g.fill(); g.globalAlpha=1; }}
+    g.fillStyle=palette[0]; for(let n=0;n<8;n++) g.fillRect(W*(0.19+(n%4)*0.16),base-H*0.18,W*0.055,H*0.065);
+  }} else if(mode==="finance") {{
+    const coinX=W*0.34, coinY=H*0.43, coinR=Math.min(W,H)*0.14;
+    g.fillStyle=palette[2]; g.beginPath(); g.arc(coinX,coinY,coinR*(0.92+0.05*Math.sin(local*3)),0,Math.PI*2); g.fill();
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.009); g.stroke();
+    g.fillStyle=palette[0]; g.font="800 "+Math.round(coinR*1.1)+"px Arial"; g.textAlign="center"; g.fillText("₽",coinX,coinY+coinR*0.38); g.textAlign="left";
+    for(let n=0;n<5;n++) {{ const bh=H*(0.12+0.22*((n*17)%7)/6)*p; g.fillStyle=palette[3]; g.fillRect(W*(0.58+n*0.065),H*0.7-bh,W*0.045,bh); }}
+    g.strokeStyle=palette[2]; g.beginPath(); g.moveTo(W*0.55,H*0.43); g.lineTo(W*0.68,H*0.32); g.lineTo(W*0.78,H*0.38); g.lineTo(W*0.9,H*0.2); g.stroke();
+  }} else if(mode==="biology") {{
+    const cx2=W*0.5, cy2=H*0.43, r2=Math.min(W,H)*0.2;
+    g.fillStyle=palette[1]; g.globalAlpha=0.72; g.beginPath(); g.arc(cx2,cy2,r2*(0.9+0.04*Math.sin(local*2)),0,Math.PI*2); g.fill(); g.globalAlpha=1;
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004);
+    for(let n=0;n<8;n++) {{ const a=n*Math.PI/4+local*0.2, x=cx2+Math.cos(a)*r2*0.72, y=cy2+Math.sin(a)*r2*0.72; g.beginPath(); g.moveTo(cx2,cy2); g.lineTo(x,y); g.stroke(); g.fillStyle=palette[2]; g.beginPath(); g.arc(x,y,r2*0.11,0,Math.PI*2); g.fill(); }}
+    g.fillStyle=palette[2]; g.beginPath(); g.arc(cx2,cy2,r2*0.26,0,Math.PI*2); g.fill();
+  }} else if(mode==="product") {{
+    const bx=W*0.5, by=H*0.62, bw=W*0.28, bh=H*0.34;
+    g.fillStyle=palette[1]; g.beginPath(); g.ellipse(bx,by+bh*0.42,bw*0.9,bh*0.16,0,0,Math.PI*2); g.fill();
+    g.fillStyle=palette[2]; g.fillRect(bx-bw*0.5,by-bh*0.5,bw,bh*0.72);
+    g.fillStyle=palette[3]; g.fillRect(bx-bw*0.25,by-bh*0.42,bw*0.5,bh*0.11);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004); g.strokeRect(bx-bw*0.5,by-bh*0.5,bw,bh*0.72);
+    g.globalAlpha=0.55; g.fillStyle=palette[0]; g.font="700 "+Math.round(W*0.035)+"px Arial"; g.textAlign="center"; g.fillText("PRODUCT",bx,by+bh*0.04); g.textAlign="left"; g.globalAlpha=1;
   }} else if(mode==="nature") {{
     for(let n=0;n<9;n++) {{
       const x=W*(0.08+n*0.105), h=H*(0.12+0.18*((n*13)%7)/6);
