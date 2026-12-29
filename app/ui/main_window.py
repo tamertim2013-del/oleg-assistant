@@ -264,7 +264,9 @@ class VideoAgentWorker(QThread):
     def run(self) -> None:
         try:
             if self.action == "status":
-                result = self.engine.status()
+                runtime = self.engine.status()
+                history = self.engine.list_first_render_jobs(limit=20) if hasattr(self.engine, "list_first_render_jobs") else {"jobs": []}
+                result = {**runtime, "first_render_jobs": history.get("jobs", [])}
             elif self.action == "list_projects":
                 result = self.engine.list_projects()
             elif self.action == "open_project":
@@ -1313,7 +1315,20 @@ class MainWindow(QMainWindow):
             self.video_agent_project_id = str(result["project_id"])
         if result.get("narration_lines") is not None:
             self.video_agent_project_narration_lines = int(result["narration_lines"])
-        if self.video_agent_state.get("status") == "list_projects":
+        if self.video_agent_state.get("status") == "status" and "first_render_jobs" in result:
+            jobs = result.get("first_render_jobs") or []
+            active = next((job for job in jobs if job.get("status") in {"queued", "running", "failed"}), None)
+            self.video_agent_runtime = result
+            self.video_agent_state = {
+                "status": "ready" if result.get("ready_for_silent_video") else "blocked",
+                "message": result.get("message") or "Проверка локального видеоконтура завершена.",
+                "runtime": result,
+                "first_render_jobs": jobs,
+                "first_render_job_id": active.get("job_id", "") if active else "",
+                "first_render_job_status": active.get("status", "") if active else "",
+                "last_first_render_job_id": jobs[0].get("job_id", "") if jobs else "",
+            }
+        elif self.video_agent_state.get("status") == "list_projects":
             self.video_agent_state = {
                 "status": "projects_loaded",
                 "message": f"Найдено проектов: {result.get('count', 0)}.",
