@@ -273,9 +273,9 @@ class OlegWebBridge(QObject):
 
     @Slot(result=str)
     def chooseFolder(self) -> str:
-        selected, _ = QFileDialog.getExistingDirectory(
+        selected = QFileDialog.getExistingDirectory(
             self.main_window, "Выберите папку", "",
-        ), ""
+        )
         return str(selected or "")
 
     @Slot(result=str)
