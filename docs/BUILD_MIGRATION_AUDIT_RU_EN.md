@@ -379,9 +379,9 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 ## 13. Selective migration decisions / Решения по выборочной миграции
 
 ### RU
-- PR #16: визуальный Knowledge Graph, SQLite-узлы/связи и semantic suggestions уже представлены в текущей линии (UI, bridge, graph manager, extractor и тесты). Не переносить ветку целиком: её база старше и файлы расходятся с текущей реализацией.
-- PR #18: task DAG state guardrails, recovery marker, deferred scheduler start, durable recovery events и timezone-safe retry уже присутствуют в текущем task engine/database в более позднем варианте. Повторный cherry-pick создаст конфликт/регрессию.
-- PR #43: не переносить вслепую. Feature engine отличается от текущего engine по API и lifecycle; в нём отсутствуют несколько текущих методов управления сценарием/процессом, а в current line пока отсутствуют render_checkpoint.py и render_segments.py. Нужна отдельная адаптация renderer к текущему engine и повторная Windows acceptance.
+- PR #16: базовый Knowledge Graph и semantic extraction есть в текущей линии, но PR #16 содержит 56 уникальных коммитов и отличающиеся версии database.py, memory.py, UI и extractor. Полная миграция не подтверждена. Поскольку дельта затрагивает Core/Memory, не переносить её без адаптации к расширяемому модульному контракту — ядро остаётся неизменным.
+- PR #18: базовый task DAG присутствует, но PR #18 содержит 49 уникальных коммитов и отдельные изменения task_engine.py/database.py для зависимостей, recovery и scheduler lifecycle. Полная миграция не подтверждена. Из-за ограничения «ядро без изменений» сначала требуется отделить additive guardrails от изменений Core; слепой cherry-pick запрещён.
+- PR #43: часть реализации уже совпадает с текущей линией: render_segments.py, render_checkpoint.py, style_registry.py, storyboard_animatic.py, encoder tests, final-render contract и render smoke совпадают с веткой PR #43. Engine/runtime/provisioner/UI в текущей линии отличаются и содержат более новые scenario, cancellation/progress и integration API. Остальные 42 file deltas ещё требуют полного review; не объединять PR вслепую.
 - PR #50: только GitHub Actions artifact retention; это не блокер единого локального сборщика.
 - PR #51: release candidate manifest validator использует отдельную схему сервисов/контрактов и семи acceptance gates. Текущий Build Manifest имеет другую схему; сначала нужен adapter и реальные evidence для gates, иначе можно ошибочно маркировать кандидат accepted.
 - PR #52: меняет только CI workflow. Не переносить без проверки job semantics; текущие runs всё ещё завершаются с пустыми step arrays.
@@ -389,11 +389,28 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 - RHVoice follow-up и Android Companion deltas остаются отдельными потоками миграции.
 
 ### EN
-- PR #16: the visual Knowledge Graph, SQLite nodes/edges and semantic suggestions are already represented on the current line (UI, bridge, graph manager, extractor and tests). Do not copy the branch wholesale: its base is older and its files diverge from the current implementation.
-- PR #18: task DAG state guardrails, recovery markers, deferred scheduler start, durable recovery events and timezone-safe retries already exist in the current task engine/database in a newer form. Replaying the old patch risks conflicts and regressions.
-- PR #43: do not merge blindly. Its feature engine differs in API and lifecycle; it lacks several current scenario/process-management methods, while the current line lacks render_checkpoint.py and render_segments.py. The renderer must be adapted to the current engine and re-accepted on Windows.
+- PR #16: a baseline Knowledge Graph and semantic extraction exist on the current line, but PR #16 contains 56 unique commits and divergent database.py, memory.py, UI and extractor versions. Full migration is not confirmed. Because its delta touches Core/Memory, do not port it without adapting it to an additive module contract; Core remains unchanged.
+- PR #18: the baseline task DAG exists, but PR #18 contains 49 unique commits and separate task_engine.py/database.py changes for dependencies, recovery and scheduler lifecycle. Full migration is not confirmed. Under the “Core unchanged” constraint, first separate additive guardrails from Core changes; blind cherry-picking is prohibited.
+- PR #43: several implementation files already match the current line: render_segments.py, render_checkpoint.py, style_registry.py, storyboard_animatic.py, encoder tests, final-render contract and render smoke. The current engine/runtime/provisioner/UI differ and contain newer scenario, cancellation/progress and integration APIs. The remaining 42-file delta still needs a complete review; do not merge the PR blindly.
 - PR #50: GitHub Actions artifact retention only; not a blocker for the unified local builder.
 - PR #51: the release-candidate manifest validator uses a separate service/contract schema and seven acceptance gates. The current Build Manifest has a different schema; an adapter and real gate evidence are required before it can be used, otherwise a candidate could be incorrectly marked accepted.
 - PR #52: CI workflow-only changes. Do not port without validating job semantics; current runs still fail with empty step arrays.
 - PR #53: the separate Install-Oleg.ps1 is intentionally not added as a second user-facing entry point. Its purpose is covered by Deploy/Update/Rollback inside Build-Oleg.ps1.
 - RHVoice follow-up and Android Companion deltas remain separate migration streams.
+
+
+## 14. Branch consolidation and deletion gate / Консолидация и удаление веток
+
+### RU
+- На последней полной пагинации GitHub API найдено 198 веток. В репозитории остаются несколько открытых Draft PR, включая #58–#61 и отдельные feature streams.
+- Рабочая линия: integration/unified-build-compilation-20261229; PR #61 открыт как Draft и основан на integration/oleg-single-mainline-20261229. PR #60 также остаётся Draft; default branch main ещё не является проверенной итоговой линией.
+- До удаления веток необходимо: закончить file-level migration review, проверить Build-Oleg.ps1, получить исполняемые CI jobs, выполнить Windows acceptance, зафиксировать release tags и сохранить только нужные recovery backups.
+- PR #16/#18 нельзя считать мигрированными целиком: их уникальные изменения затрагивают Core/Memory/Task Engine и должны быть приведены к правилу неизменяемого ядра.
+- В текущем GitHub connector нет операции удаления branch refs. Поэтому destructive cleanup не выполнялся. После подтверждённой миграции ветки будут удаляться централизованно, с сохранением одной рабочей линии и необходимых резервных точек.
+
+### EN
+- The latest fully paginated GitHub API inventory returned 198 branches. Several Draft PRs remain open, including #58–#61 and separate feature streams.
+- Working line: integration/unified-build-compilation-20261229; PR #61 is open as Draft against integration/oleg-single-mainline-20261229. PR #60 also remains Draft; default branch main is not yet a verified final line.
+- Before deleting branches: finish file-level migration review, validate Build-Oleg.ps1, obtain executable CI jobs, complete Windows acceptance, create release tags and retain only necessary recovery backups.
+- PR #16/#18 cannot be treated as fully migrated: their unique changes touch Core/Memory/Task Engine and must comply with the immutable-Core constraint.
+- The current GitHub connector does not expose a branch-ref deletion operation. No destructive cleanup has been performed. Once migration is verified, branch deletion will be centralized, leaving one working line and the required recovery points.
