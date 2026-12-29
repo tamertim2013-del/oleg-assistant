@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from dataclasses import asdict
+import os
+import subprocess
 from uuid import uuid4
 from typing import Any
 
@@ -10,6 +12,7 @@ from app.agents.video.ollama_storyboard_planner import OllamaStoryboardPlanner
 from app.agents.video.planning import TopicScenarioPlan, select_scenario_option
 from app.agents.video.render_jobs import RenderJobStore
 from app.agents.video.render_worker import run_next_render_job
+from app.agents.video.rendering import render_remotion_project, probe_video_file
 from app.agents.video.scenario_store import ScenarioPlanStore
 from app.agents.video.workflow import (
     generate_selected_storyboard,
@@ -21,9 +24,10 @@ from app.agents.video.workflow import (
 class FirstRenderApplication:
     """Application facade for the new persisted scenario → storyboard → render queue path."""
 
-    def __init__(self, data_dir: Path, workspace_dir: Path) -> None:
+    def __init__(self, data_dir: Path, workspace_dir: Path, renderer: Any | None = None) -> None:
         self.data_dir = Path(data_dir).expanduser().resolve()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve()
+        self.renderer = renderer
         self.plan_store = ScenarioPlanStore(self.data_dir / "video-agent-scenarios")
         self.render_store = RenderJobStore(self.data_dir / "video-agent-render-queue")
 
@@ -120,4 +124,51 @@ class FirstRenderApplication:
         }
 
     def run_next_job(self):
-        return run_next_render_job(self.render_store)
+        if self.renderer is None:
+            return run_next_render_job(self.render_store)
+
+        node = Path(self.renderer.node)
+        ffmpeg_bin = Path(self.renderer.ffmpeg_bin)
+        npm_cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+        npx_cli = node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js"
+        ffmpeg = ffmpeg_bin / "ffmpeg.exe"
+        ffprobe = ffmpeg_bin / "ffprobe.exe"
+        missing = [str(path) for path in (node, npm_cli, npx_cli, ffmpeg, ffprobe) if not path.is_file()]
+        if missing:
+            raise RuntimeError("First Render runtime is incomplete: " + ", ".join(missing))
+
+        def render(project_dir: Path, output_path: Path, **kwargs):
+            env = os.environ.copy()
+            env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+            def runner(command, **run_kwargs):
+                return subprocess.run(command, env=env, **run_kwargs)
+
+            if not (project_dir / "node_modules" / "remotion").is_dir():
+                install = runner(
+                    [str(node), str(npm_cli), "install", "--no-audit", "--no-fund"],
+                    cwd=str(project_dir), capture_output=True, text=True,
+                    timeout=900, check=False,
+                )
+                if install.returncode != 0:
+                    details = (install.stderr or install.stdout or "npm install failed").strip()
+                    raise RuntimeError("Remotion dependency installation failed: " + details[-3000:])
+            return render_remotion_project(
+                project_dir,
+                output_path,
+                remotion_command=[str(node), str(npx_cli)],
+                ffmpeg_command=str(ffmpeg),
+                runner=runner,
+                **kwargs,
+            )
+
+        def probe(path: Path, **kwargs):
+            env = os.environ.copy()
+            env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+            return probe_video_file(
+                path,
+                ffprobe_command=str(ffprobe),
+                runner=lambda command, **run_kwargs: subprocess.run(command, env=env, **run_kwargs),
+                **kwargs,
+            )
+
+        return run_next_render_job(self.render_store, render=render, probe=probe)
