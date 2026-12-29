@@ -81,6 +81,7 @@ class McpStdioClient:
                     bufsize=1,
                     shell=False,
                     close_fds=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except OSError as exc:
                 raise McpTransportError(f"Could not start MCP server: {exc}") from exc
