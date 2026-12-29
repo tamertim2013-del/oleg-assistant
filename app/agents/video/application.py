@@ -146,9 +146,15 @@ class FirstRenderApplication:
             " from piper import PiperVoice\n"
             "assert callable(PiperVoice.load)"
         )
-        checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
-            [sys.executable, "-c", piper_probe]
-        )
+        voice_python = getattr(self.renderer, "video_python", None) if self.renderer is not None else None
+        piper_python = Path(voice_python).expanduser().resolve() if voice_python else Path(sys.executable).resolve()
+        if piper_python.is_symlink() or not piper_python.is_file():
+            checks["piper_runtime"] = False
+            diagnostics["piper_runtime"] = f"isolated Piper Python is missing or unsafe: {piper_python}"
+        else:
+            checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
+                [str(piper_python), "-c", piper_probe]
+            )
         if not checks["piper_model"]:
             diagnostics["piper_model"] = "model missing, empty or symbolic link"
         if not checks["piper_config"]:
