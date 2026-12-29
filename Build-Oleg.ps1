@@ -927,7 +927,7 @@ function Invoke-VideoAgentAcceptance {
             throw ("First Render runtime prerequisites are missing. Run the cumulative Oleg build/update to provision the pinned runtime, then retry. Missing: " + ($missingRuntime -join "; "))
         }
         Write-Step "Checking the isolated Piper runtime used by First Render"
-        & $voicePython -c "from piper_tts import PiperVoice; assert callable(PiperVoice.load); print('PIPER_LOADER_OK')" 2>&1 | Out-Host
+        & $voicePython -c "try:`n from piper_tts import PiperVoice`nexcept ImportError:`n from piper import PiperVoice`nassert callable(PiperVoice.load)`nprint('PIPER_LOADER_OK')" 2>&1 | Out-Host
         Assert-NativeSuccess "First Render Piper runtime loader check"
 
         $firstRenderSmokeScript = Join-Path $Root "scripts\video_agent_first_render_smoke.py"
