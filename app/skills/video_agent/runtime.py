@@ -34,7 +34,7 @@ class VideoAgentEngine:
         )
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.5.0",
+            version="0.6.0",
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
