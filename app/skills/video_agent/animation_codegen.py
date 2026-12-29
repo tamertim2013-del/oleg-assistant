@@ -321,13 +321,13 @@ function makeCue(s, event) {{
     level = -14;
   }}
 
-  return s.room(sound, {{ secs: 0.24, size: 3.2, dark: 0.68, wet: 0.16 }});
+  return {{ sound: s.room(sound, {{ secs: 0.24, size: 3.2, dark: 0.68, wet: 0.16 }}), level }};
 }}
 
 export default s => {{
   for (const event of EVENTS) {{
-    const sound = makeCue(s, event);
-    s.put(sound, "cue:" + event.cue_id, contains(event.description.toLowerCase(), ["impact", "удар", "crash", "hit", "thud"]) ? -8 : -12);
+    const generated = makeCue(s, event);
+    s.put(generated.sound, "cue:" + event.cue_id, generated.level);
   }}
 }};
 '''
@@ -335,7 +335,8 @@ export default s => {{
     def generate(self, project_id: str) -> dict[str, Any]:
         project, plan = self._load_plan(project_id)
         film = self._film_source(plan)
-        sound = self._sound_source(plan["scenario_id"])
+        sound_events = self._sound_events(plan)
+        sound = self._sound_source(plan)
         targets = (project / "film.mjs", project / "sound.mjs")
         for target in targets:
             if target.is_symlink() or (target.exists() and not target.is_file()):
@@ -378,7 +379,7 @@ export default s => {{
             "film_bytes": len(film.encode("utf-8")),
             "sound_bytes": len(sound.encode("utf-8")),
             "generator": "deterministic-canvas-v1",
-            "sound_design": "procedural_synthesis" if soundEvents else "silent_by_request",
-            "sound_cues": len(soundEvents),
+            "sound_design": "procedural_synthesis" if sound_events else "silent_by_request",
+            "sound_cues": len(sound_events),
             "next": "Inspect the generated film.mjs, run a draft render, review the frames and refine the scene code before final-render approval.",
         }
