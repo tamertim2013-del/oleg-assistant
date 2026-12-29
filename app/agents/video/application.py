@@ -102,6 +102,8 @@ class FirstRenderApplication:
             "success": True,
             "plan_id": plan_id,
             "scenario_revision": self.plan_store.current_revision(plan_id),
+            "selected_scenario": asdict(plan.options[option_index]),
+            "analysis": asdict(plan.analysis),
             "project_id": project.project_id,
             "project_dir": str(project_dir),
             "job": {
