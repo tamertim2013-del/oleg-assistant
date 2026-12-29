@@ -464,7 +464,7 @@ function musicSample(t) {{
 export default s => {{
   const bed = s.make(MUSIC.duration, musicSample);
   const softened = s.filter(bed, "low", 5200, 0.7);
-  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "0", MUSIC.level);
+  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "cue:oleg_music_bed", MUSIC.level);
 }};
 '''
         return source, True
