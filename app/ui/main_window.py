@@ -1327,15 +1327,22 @@ class MainWindow(QMainWindow):
         if self.video_agent_state.get("status") == "status" and "first_render_jobs" in result:
             jobs = result.get("first_render_jobs") or []
             active = next((job for job in jobs if job.get("status") in {"queued", "running", "failed"}), None)
+            history_error = result.get("first_render_history_error")
+            previous_job_id = self.video_agent_state.get("first_render_job_id", "") if history_error else ""
+            previous_job_status = self.video_agent_state.get("first_render_job_status", "") if history_error else ""
             self.video_agent_runtime = result
+            status_message = result.get("message") or "Проверка локального видеоконтура завершена."
+            if history_error:
+                status_message += " История очереди временно недоступна: " + str(history_error)
             self.video_agent_state = {
                 "status": "ready" if result.get("ready_for_silent_video") else "blocked",
-                "message": result.get("message") or "Проверка локального видеоконтура завершена.",
+                "message": status_message,
                 "runtime": result,
                 "first_render_jobs": jobs,
-                "first_render_job_id": active.get("job_id", "") if active else "",
-                "first_render_job_status": active.get("status", "") if active else "",
-                "last_first_render_job_id": jobs[0].get("job_id", "") if jobs else "",
+                "first_render_history_error": history_error or "",
+                "first_render_job_id": active.get("job_id", "") if active else previous_job_id,
+                "first_render_job_status": active.get("status", "") if active else previous_job_status,
+                "last_first_render_job_id": jobs[0].get("job_id", "") if jobs else self.video_agent_state.get("last_first_render_job_id", ""),
             }
         elif self.video_agent_state.get("status") == "list_projects":
             self.video_agent_state = {
