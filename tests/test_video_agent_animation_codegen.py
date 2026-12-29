@@ -64,6 +64,10 @@ def _ready_generator(tmp_path: Path):
 
 def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "calm"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
     validation = scenarios.validate(created["project_id"])
     assert validation["ready"] is True
 
