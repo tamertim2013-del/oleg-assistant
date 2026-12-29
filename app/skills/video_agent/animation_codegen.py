@@ -425,6 +425,8 @@ export default s => {{
         source = f'''// Original deterministic procedural music bed. Mood: {mood}. No samples or downloads.
 const MUSIC = {payload};
 const hz = midi => 440 * Math.pow(2, (midi - 69) / 12);
+const CHORD_HZ = MUSIC.chords.map(chord => chord.map(note => hz(note + 12)));
+const BASS_HZ = MUSIC.chords.map(chord => hz(chord[0] - 12));
 const clamp = value => Math.max(0, Math.min(1, value));
 const smooth = value => {{ const x = clamp(value); return x * x * (3 - 2 * x); }};
 
@@ -445,17 +447,17 @@ function musicSample(t) {{
   const chord = MUSIC.chords[chordIndex];
   let pad = 0;
   for (let i = 0; i < chord.length; i++) {{
-    const frequency = hz(chord[i] + 12);
+    const frequency = CHORD_HZ[chordIndex][i];
     const detune = i % 2 ? 1.0017 : 0.9983;
     pad += Math.sin(2 * Math.PI * frequency * detune * t + i * 0.31) * (i === 0 ? 0.34 : 0.23);
   }}
   const root = chord[0] - 12;
   const bassPulse = 0.5 + 0.5 * Math.cos(2 * Math.PI * t / (beat * 2));
-  const bass = Math.sin(2 * Math.PI * hz(root) * t) * (0.12 + bassPulse * 0.08);
+  const bass = Math.sin(2 * Math.PI * BASS_HZ[chordIndex] * t) * (0.12 + bassPulse * 0.08);
   const step = Math.floor(t / (beat * 2));
   const motif = chord[1 + (step % (chord.length - 1))] + 24;
   const localBeat = (t % (beat * 2));
-  const pluck = Math.sin(2 * Math.PI * hz(motif) * t) * Math.exp(-localBeat / 0.38) * 0.11;
+  const motifFrequency = CHORD_HZ[chordIndex][1 + (step % (chord.length - 1))] * 2;\n  const pluck = Math.sin(2 * Math.PI * motifFrequency * t) * Math.exp(-localBeat / 0.38) * 0.11;
   const fadeIn = smooth(t / 1.25);
   const fadeOut = smooth((MUSIC.duration - t) / 2.0);
   return (pad * 0.17 + bass + pluck) * fadeIn * fadeOut * duckAt(t);
