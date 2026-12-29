@@ -82,9 +82,19 @@ def create_runtime_foundation(
     if not worker_executable.is_file():
         worker_executable = resolved_install_dir / "tools" / "video-agent-worker" / "video-agent-worker.exe"
     if worker_executable.is_file() or not getattr(sys, "frozen", False):
-        runtime_root = resolved_install_dir / "_internal"
-        if not (runtime_root / "tools").is_dir():
-            runtime_root = resolved_install_dir
+        runtime_candidates = (
+            resolved_install_dir / "_internal",
+            resolved_install_dir,
+            resolved_data_dir,
+        )
+        runtime_root = next(
+            (
+                candidate for candidate in runtime_candidates
+                if (candidate / "tools" / "node26" / "node.exe").is_file()
+                or (candidate / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").is_file()
+            ),
+            resolved_install_dir,
+        )
         video_agent_engine = VideoAgentProcessWorker(
             resolved_install_dir,
             workspace_dir=resolved_data_dir / "workspace",
