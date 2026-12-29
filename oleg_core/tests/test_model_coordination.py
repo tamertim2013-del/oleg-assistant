@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from oleg_core.model_activity import ModelActivityRegistry
-from oleg_core.model_coordination import ModelCoordinationStore
+from oleg_core.model_coordination import ModelCoordinationBusy, ModelCoordinationStore
 
 
 @pytest.mark.asyncio
@@ -150,3 +150,16 @@ async def test_eviction_guard_blocks_new_shared_leases_until_release(tmp_path):
     release_request.set()
     await task
     assert requester.active_models == frozenset()
+
+
+
+def test_eviction_fence_rejects_new_lease_until_released(tmp_path):
+    store = ModelCoordinationStore(tmp_path / "fence.sqlite3")
+    assert store.acquire_eviction("model-a", "eviction-1", "owner-a", 30) is True
+
+    with pytest.raises(ModelCoordinationBusy):
+        store.acquire("model-a", "request-1", "owner-b", 30, wait_timeout_seconds=0)
+
+    assert store.release_eviction("eviction-1", "owner-a") is True
+    store.acquire("model-a", "request-1", "owner-b", 30, wait_timeout_seconds=0)
+    assert store.active_models() == frozenset({"model-a"})
