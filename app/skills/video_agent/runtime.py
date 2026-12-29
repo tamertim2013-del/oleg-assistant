@@ -41,7 +41,7 @@ class VideoAgentEngine:
             version="0.7.0",
             runtime="python",
             capabilities=(
-                "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
+                "video.runtime_preflight", "video.guide", "video.project.create", "video.project.create_from_scenario", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.project.read", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
                 "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
@@ -127,6 +127,21 @@ class VideoAgentEngine:
             temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(score_path)
         return result
+
+    def create_project_from_scenario(
+        self,
+        title: str,
+        scenario_payload: dict[str, Any],
+        *,
+        aspect_ratio: str = "9:16",
+        resolution: str = "1080p",
+        fps: int = 30,
+        quality_preset: str = "high",
+    ) -> dict[str, Any]:
+        return self.renderer.create_project_from_scenario(
+            title, scenario_payload, aspect_ratio=aspect_ratio,
+            resolution=resolution, fps=fps, quality_preset=quality_preset,
+        )
 
     def configure_output_settings(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
         project = self.renderer._project_path(project_id)
@@ -273,6 +288,17 @@ class VideoAgentEngine:
             if set(arguments) - allowed or "title" not in arguments:
                 raise ValueError("Invalid video.project.create arguments.")
             return self.create_project(**arguments)
+        if capability == "video.project.create_from_scenario":
+            allowed = {"title", "scenario", "aspect_ratio", "resolution", "fps", "quality_preset"}
+            if set(arguments) - allowed or "scenario" not in arguments:
+                raise ValueError("Invalid video.project.create_from_scenario arguments.")
+            return self.create_project_from_scenario(
+                str(arguments.get("title", "")), arguments["scenario"],
+                aspect_ratio=arguments.get("aspect_ratio", "9:16"),
+                resolution=arguments.get("resolution", "1080p"),
+                fps=arguments.get("fps", 30),
+                quality_preset=arguments.get("quality_preset", "high"),
+            )
         if capability == "video.scenario.save":
             if set(arguments) != {"project_id", "package"}:
                 raise ValueError("Invalid video.scenario.save arguments.")
