@@ -97,7 +97,6 @@ class VideoEngine:
         candidate = Path(project_id).expanduser()
         if not candidate.is_absolute():
             candidate = root / candidate
-        candidate = candidate.resolve()
         if candidate.is_symlink():
             raise VideoEngineError("Папка видеопроекта не может быть символической ссылкой.")
         candidate = candidate.resolve()
@@ -113,19 +112,38 @@ class VideoEngine:
         if not package_path.is_file():
             return  # Backward compatibility for projects created before scenario workflow.
         selected_path = project / "selected_scenario.json"
-        if selected_path.is_symlink() or not selected_path.is_file():
+        storyboard_path = project / "storyboard.json"
+        markdown_path = project / "storyboard.md"
+        score_path = project / "score.json"
+        protected = (selected_path, storyboard_path, markdown_path, score_path)
+        if any(path.is_symlink() for path in protected):
+            raise VideoEngineError("Файлы выбранного сценария и озвучки не могут быть символическими ссылками.")
+        if not selected_path.is_file():
             raise VideoEngineError("Сначала пользователь должен явно выбрать один из сохранённых сценариев.")
         try:
             package = json.loads(package_path.read_text(encoding="utf-8"))
             selected = json.loads(selected_path.read_text(encoding="utf-8"))
+            storyboard = json.loads(storyboard_path.read_text(encoding="utf-8"))
+            score = json.loads(score_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise VideoEngineError("Не удалось проверить сохранённый сценарий и выбор пользователя.") from exc
+            raise VideoEngineError("Не удалось проверить сценарий, раскадровку и озвучку.") from exc
         options = package.get("options") if isinstance(package, dict) else None
         selected_id = selected.get("scenario_id") if isinstance(selected, dict) else None
-        if not isinstance(options, list) or not isinstance(selected_id, str) or not any(
-            isinstance(option, dict) and option.get("id") == selected_id for option in options
-        ):
+        scenario = next((item for item in options if isinstance(item, dict) and item.get("id") == selected_id), None) if isinstance(options, list) else None
+        if scenario is None:
             raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
+        if storyboard != scenario:
+            raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
+        if not markdown_path.is_file() or scenario.get("title", "") not in markdown_path.read_text(encoding="utf-8"):
+            raise VideoEngineError("storyboard.md отсутствует или не соответствует выбранному сценарию.")
+        expected_lines = [line.strip() for line in str(scenario.get("narration", "")).splitlines() if line.strip()]
+        lines = score.get("lines") if isinstance(score, dict) else None
+        actual_lines = [line.get("text") for line in lines] if isinstance(lines, list) and all(isinstance(line, dict) for line in lines) else None
+        duration = score.get("duration") if isinstance(score, dict) else None
+        if actual_lines != expected_lines:
+            raise VideoEngineError("score.json содержит озвучку, отличающуюся от выбранного сценария.")
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or abs(float(duration) - float(scenario.get("duration_seconds", -1))) >= 0.001:
+            raise VideoEngineError("Длительность score.json не совпадает с выбранной раскадровкой.")
 
     def create_project(
         self, title: str, *, narration: str = "", aspect_ratio: str = "9:16",
