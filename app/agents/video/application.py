@@ -218,6 +218,31 @@ class FirstRenderApplication:
             "artifacts": {key: str(path) for key, path in files.items()},
         }
 
+    def list_jobs(self, *, status: str | None = None, limit: int = 50) -> dict[str, Any]:
+        """Return durable First Render history for recovery and agent-side monitoring."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+            raise ValueError("limit must be an integer between 1 and 200")
+        jobs = self.render_store.list_jobs(status=status)
+        selected = jobs[-limit:]
+        return {
+            "success": True,
+            "count": len(selected),
+            "total": len(jobs),
+            "jobs": [
+                {
+                    "job_id": job.job_id,
+                    "status": job.status,
+                    "attempts": job.attempts,
+                    "project_dir": job.project_dir,
+                    "output_path": job.output_path,
+                    "created_at": job.created_at,
+                    "updated_at": job.updated_at,
+                    "error": job.error,
+                }
+                for job in reversed(selected)
+            ],
+        }
+
     def retry_job(self, job_id: str) -> dict[str, Any]:
         job = self.render_store.retry(job_id)
         return {
