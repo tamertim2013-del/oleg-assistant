@@ -143,6 +143,10 @@ class VideoEngine:
             raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
+        aspect_ratio = score.get("size") if isinstance(score, dict) else None
+        fps = score.get("fps") if isinstance(score, dict) else None
+        if aspect_ratio not in self.FORMATS or isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
+            raise VideoEngineError("score.json содержит неподдерживаемый формат кадра или FPS.")
         if animation_plan != VideoScenarioManager._animation_plan(scenario, score):
             raise VideoEngineError("animation_plan.json не соответствует выбранной раскадровке или настройкам проекта.")
         if not markdown_path.is_file() or markdown_path.read_text(encoding="utf-8") != VideoScenarioManager._storyboard_markdown(scenario):
