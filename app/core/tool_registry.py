@@ -1064,6 +1064,65 @@ class ToolRegistry:
             if self.engine_manager is None:
                 raise ToolExecutionError("EngineManager не подключён.")
             result = {"engines": self.engine_manager.snapshot()}
+        elif name in {
+            "plan_first_render_video", "select_first_render_video_scenario",
+            "enqueue_saved_first_render_video", "first_render_video_job_status",
+            "retry_first_render_video_job", "run_first_render_video_job",
+        }:
+            if self.video_engine is None or self.engine_manager is None:
+                raise ToolExecutionError("Video Agent или EngineManager не зарегистрирован.")
+            if not self.engine_manager.start("video-agent"):
+                health = self.engine_manager.health("video-agent")
+                raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
+            if name == "plan_first_render_video":
+                topic = self._require_text(arguments.get("topic"), "topic", 2000)
+                model = str(self.db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
+                result = self.video_engine.create_first_render_plan(topic, model)
+            elif name == "select_first_render_video_scenario":
+                plan_id = self._require_text(arguments.get("plan_id"), "plan_id", 64)
+                option_index = arguments.get("option_index")
+                if not isinstance(option_index, int) or isinstance(option_index, bool) or option_index not in {0, 1, 2}:
+                    raise ToolExecutionError("option_index должен быть целым числом 0, 1 или 2.")
+                model = str(self.db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
+                result = self.video_engine.select_first_render_scenario(plan_id, option_index, model)
+            elif name == "enqueue_saved_first_render_video":
+                plan_id = self._require_text(arguments.get("plan_id"), "plan_id", 64)
+                result = self.video_engine.enqueue_saved_first_render(plan_id)
+            elif name == "first_render_video_job_status":
+                job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+                result = self.video_engine.first_render_job_status(job_id)
+            elif name == "retry_first_render_video_job":
+                job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+                result = self.video_engine.retry_first_render_job(job_id)
+            else:
+                outcome = self.video_engine.run_next_first_render_job()
+                if outcome is None:
+                    result = {"success": False, "message": "В очереди First Render нет ожидающих задач."}
+                else:
+                    job = outcome.job
+                    render = outcome.render
+                    probe = outcome.probe
+                    result = {
+                        "success": outcome.succeeded,
+                        "job": {
+                            "job_id": job.job_id, "status": job.status,
+                            "attempts": job.attempts, "output_path": job.output_path,
+                            "error": job.error,
+                        },
+                        "render": None if render is None else {
+                            "output_path": str(render.output_path),
+                            "segment_paths": [str(path) for path in render.segment_paths],
+                            "duration_frames": render.duration_frames, "fps": render.fps,
+                            "width": render.width, "height": render.height,
+                        },
+                        "probe": None if probe is None else {
+                            "duration_seconds": probe.duration_seconds,
+                            "width": probe.width, "height": probe.height,
+                            "video_codec": probe.video_codec,
+                            "audio_streams": probe.audio_streams,
+                            "subtitle_streams": probe.subtitle_streams,
+                        },
+                    }
         elif name == "video_engine_status":
             result = self._invoke_video_worker(
                 "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id,
