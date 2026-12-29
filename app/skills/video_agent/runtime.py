@@ -51,6 +51,7 @@ class VideoAgentEngine:
                 "video.output.configure",
                 "video.first_render.plan", "video.first_render.select_and_enqueue",
                 "video.first_render.enqueue_saved", "video.first_render.job_status",
+                "video.first_render.retry",
                 "video.first_render.run_next_job",
             ),
             optional=True,
