@@ -419,3 +419,57 @@ def test_application_does_not_reconcile_manifest_when_artifact_hash_changed(tmp_
     assert app.reconciled_jobs == ()
     assert len(app.recovered_jobs) == 1
     assert app.render_store.get("fr-plan-456-1").status == "queued"
+
+
+def test_application_does_not_reconcile_manifest_for_wrong_render_profile(tmp_path):
+    import hashlib
+    from app.agents.video.application import FirstRenderApplication
+
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    project = workspace / "videos" / "first-render" / "plan-789"
+    project.mkdir(parents=True)
+    output = project / "result.mp4"
+    output.write_bytes(b"artifact with a valid hash but wrong media profile")
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    verification = {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "video_codec": "h264",
+        "duration_seconds": 10.0,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 30.0,
+        "audio_streams": 1,
+        "subtitle_streams": 0,
+        "artifact_size_bytes": output.stat().st_size,
+        "sha256": digest,
+    }
+    store = RenderJobStore(data_dir / "video-agent-render-queue")
+    store.enqueue(
+        "fr-plan-789-1",
+        project_dir=project,
+        output_path=Path("result.mp4"),
+        duration_frames=300,
+        fps=30,
+        width=1920,
+        height=1080,
+    )
+    store.claim_next()
+    (project / "artifact_manifest.json").write_text(
+        json.dumps({
+            "render_status": "completed",
+            "artifacts": {"final_video": {
+                "path": "result.mp4",
+                "sha256": digest,
+                "size_bytes": output.stat().st_size,
+            }},
+            "render_acceptance": verification,
+        }),
+        encoding="utf-8",
+    )
+
+    app = FirstRenderApplication(data_dir, workspace)
+
+    assert app.reconciled_jobs == ()
+    assert len(app.recovered_jobs) == 1
+    assert app.render_store.get("fr-plan-789-1").status == "queued"
