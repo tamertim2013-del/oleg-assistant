@@ -4,6 +4,12 @@
   "description": "Создание и рендер обучающих и объясняющих видео через локальный Video Agent runtime.",
   "entrypoint": "app.skills.video_agent.runtime.VideoAgentEngine",
   "tools": [
+    "plan_first_render_video",
+    "select_first_render_video_scenario",
+    "enqueue_saved_first_render_video",
+    "first_render_video_job_status",
+    "retry_first_render_video_job",
+    "run_first_render_video_job",
     "video_engine_status",
     "get_explainer_video_guide",
     "create_explainer_video_project",
