@@ -75,7 +75,7 @@ class RenderJobStore:
         if not temp.resolve().is_relative_to(self.queue_dir):
             raise ValueError("render job temporary path escapes queue directory")
         try:
-            with temp.open("w", encoding="utf-8", newline="\n") as stream:
+            with temp.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(asdict(job), stream, ensure_ascii=False, indent=2, sort_keys=True)
                 stream.flush()
                 os.fsync(stream.fileno())
