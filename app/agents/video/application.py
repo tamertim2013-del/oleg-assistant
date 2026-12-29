@@ -247,6 +247,7 @@ class FirstRenderApplication:
                     "created_at": job.created_at,
                     "updated_at": job.updated_at,
                     "error": job.error,
+                    "verification": job.verification,
                 }
                 for job in reversed(selected)
             ],
@@ -269,6 +270,7 @@ class FirstRenderApplication:
             "attempts": job.attempts,
             "output_path": job.output_path,
             "error": job.error,
+            "verification": job.verification,
         }
 
     def run_next_job(self):
