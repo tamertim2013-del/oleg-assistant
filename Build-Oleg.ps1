@@ -174,7 +174,7 @@ function Initialize-BuildEnvironment {
     $coreProject = Join-Path $Root "oleg_core"
     if (Test-Path -LiteralPath (Join-Path $coreProject "pyproject.toml") -PathType Leaf) {
         $coreSpec = $coreProject + "[dev]"
-        & $python -m pip install --disable-pip-version-check -e $coreSpec 2>&1 | Out-Host
+        & $python -m pip install --disable-pip-version-check $coreSpec 2>&1 | Out-Host
         Assert-NativeSuccess "Oleg Core dependency installation"
     }
     $script:PythonPath = $python
