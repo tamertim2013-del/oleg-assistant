@@ -5,6 +5,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# FFmpeg writes informational licence/build output to stderr. Handle native exit codes explicitly.
+$PSNativeCommandUseErrorActionPreference = $false
 $ProgressPreference = "SilentlyContinue"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -16,6 +18,7 @@ $targetRoot = if ($Target -eq "Repo") {
 }
 $toolsRoot = Join-Path $targetRoot "tools"
 $tempRoot = Join-Path $env:TEMP ("OlegVideoBundleSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ"))
+$transactionId = [IO.Path]::GetFileName($tempRoot).Substring("OlegVideoBundleSetup-".Length)
 New-Item -ItemType Directory -Force -Path $toolsRoot, $tempRoot | Out-Null
 
 $nodeVersion = "26.15.1"
@@ -42,30 +45,31 @@ function Get-VerifiedDownload {
 }
 
 function Replace-DirectorySafely {
-    param([string]$Stage, [string]$Destination)
+    param([string]$Stage, [string]$Destination, [string]$TransactionId)
 
-    $backup = $Destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $backup = "$Destination.backup-$TransactionId"
     $hadDestination = Test-Path -LiteralPath $Destination
     if (Test-Path -LiteralPath $backup) {
-        throw "Timestamped runtime backup path already exists; refusing to overwrite it: $backup"
+        throw "Runtime transaction backup path already exists; refusing to overwrite it: $backup"
     }
     if ($hadDestination) {
-        Move-Item -LiteralPath $Destination -Destination $backup
+        Move-Item -LiteralPath $Destination -Destination $backup | Out-Null
     }
     try {
-        Move-Item -LiteralPath $Stage -Destination $Destination
+        Move-Item -LiteralPath $Stage -Destination $Destination | Out-Null
     }
     catch {
         if (Test-Path -LiteralPath $Destination) {
             Remove-Item -LiteralPath $Destination -Recurse -Force
         }
         if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
-            Move-Item -LiteralPath $backup -Destination $Destination
+            Move-Item -LiteralPath $backup -Destination $Destination | Out-Null
         }
         throw
     }
-    if ($hadDestination) {
-        Write-Host "Previous runtime retained for rollback at: $backup" -ForegroundColor Yellow
+    return [pscustomobject]@{
+        Destination = $Destination
+        Backup = if ($hadDestination) { $backup } else { "" }
     }
 }
 
@@ -257,6 +261,7 @@ New-Item -ItemType Directory -Force -Path $nodeStage | Out-Null
 Copy-Item -Path (Join-Path $nodeSource "*") -Destination $nodeStage -Recurse -Force
 $stagedNode = Join-Path $nodeStage "node.exe"
 $nodeActualVersion = (& $stagedNode --version).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Node.js version probe failed with exit code $LASTEXITCODE." }
 if ($nodeActualVersion -ne "v$nodeVersion") { throw "Unexpected Node.js version: $nodeActualVersion" }
 
 # FFmpeg: shared LGPL build (not the GPL libx264 build). It includes h264_mf for Windows encoding.
@@ -287,15 +292,21 @@ The executable is a separate process; this distribution does not link FFmpeg lib
 "@ | Set-Content -LiteralPath (Join-Path $ffmpegStage "NOTICE_RU_EN.txt") -Encoding UTF8
 $stagedFfmpeg = Join-Path $ffmpegStage "bin\ffmpeg.exe"
 $licenseText = (& $stagedFfmpeg -L 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg license probe failed with exit code $LASTEXITCODE." }
 if ($licenseText -notmatch "GNU Lesser General Public License" -or $licenseText -match "GNU General Public License version 3") {
     throw "FFmpeg license verification failed; expected LGPL-only build."
 }
 $buildConfig = (& $stagedFfmpeg -buildconf 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg build configuration probe failed with exit code $LASTEXITCODE." }
 if ($buildConfig -match "--enable-gpl" -or $buildConfig -match "--enable-nonfree") {
     throw "Refusing to bundle a GPL/nonfree FFmpeg build."
 }
 $encoderText = (& $stagedFfmpeg -hide_banner -encoders 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg encoder probe failed with exit code $LASTEXITCODE." }
 if ($encoderText -notmatch "h264_mf") { throw "FFmpeg build does not expose the required h264_mf encoder." }
+$ffmpegVersionText = (& $stagedFfmpeg -version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0) { throw "FFmpeg version probe failed with exit code $LASTEXITCODE." }
+$ffmpegVersionLine = ($ffmpegVersionText -split "`r?`n" | Select-Object -First 1).Trim()
 
 # Canvas: npm lockfile is checked into the repository; lifecycle scripts are disabled.
 $canvasSource = Join-Path $repoRoot "runtime\video-canvas"
@@ -316,38 +327,70 @@ finally {
     Pop-Location
 }
 
-Replace-DirectorySafely -Stage $nodeStage -Destination (Join-Path $toolsRoot "node26")
-Replace-DirectorySafely -Stage $ffmpegStage -Destination (Join-Path $toolsRoot "ffmpeg")
 $canvasDestination = Join-Path $toolsRoot "video-node-cache\canvas"
-Replace-DirectorySafely -Stage $canvasStage -Destination $canvasDestination
-
 $nodeFinal = Join-Path $toolsRoot "node26\node.exe"
 $ffmpegFinal = Join-Path $toolsRoot "ffmpeg\bin\ffmpeg.exe"
 $canvasFinal = Join-Path $toolsRoot "video-node-cache\canvas"
-Push-Location $canvasDestination
+$installedDestinations = [System.Collections.Generic.List[object]]::new()
 try {
-    $finalCanvas = & $nodeFinal -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
-    if ($LASTEXITCODE -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed." }
-}
-finally {
-    Pop-Location
-}
+    $nodeDestination = Join-Path $toolsRoot "node26"
+    $ffmpegDestination = Join-Path $toolsRoot "ffmpeg"
+    $installedDestinations.Add((Replace-DirectorySafely -Stage $nodeStage -Destination $nodeDestination -TransactionId $transactionId))
+    $installedDestinations.Add((Replace-DirectorySafely -Stage $ffmpegStage -Destination $ffmpegDestination -TransactionId $transactionId))
+    $installedDestinations.Add((Replace-DirectorySafely -Stage $canvasStage -Destination $canvasDestination -TransactionId $transactionId))
 
-@"
+    Push-Location $canvasDestination
+    try {
+        $finalCanvas = & $nodeFinal -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
+        if ($LASTEXITCODE -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed." }
+    }
+    finally {
+        Pop-Location
+    }
+
+    $finalNodeVersion = (& $nodeFinal --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $finalNodeVersion -ne "v$nodeVersion") {
+        throw "Final Node.js runtime verification failed: $finalNodeVersion"
+    }
+    $finalFfmpegVersion = (& $ffmpegFinal -version 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "Final FFmpeg runtime verification failed." }
+    $finalFfmpegLine = ($finalFfmpegVersion -split "`r?`n" | Select-Object -First 1).Trim()
+
+    @"
 Target: $Target
-Node.js: $(& $nodeFinal --version)
+Node.js: $finalNodeVersion
 Node archive SHA-256: $nodeSha256
-FFmpeg: $((& $ffmpegFinal -version | Select-Object -First 1).Trim())
+FFmpeg: $finalFfmpegLine
 FFmpeg license: LGPL v3+
 FFmpeg archive SHA-256: $ffmpegSha256
 Canvas: @napi-rs/canvas 1.2.1 (MIT)
 Canvas smoke: $("$finalCanvas".Trim())
 "@ | Set-Content -LiteralPath (Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt") -Encoding UTF8
+}
+catch {
+    for ($i = $installedDestinations.Count - 1; $i -ge 0; $i--) {
+        $entry = $installedDestinations[$i]
+        if (Test-Path -LiteralPath $entry.Destination) {
+            Remove-Item -LiteralPath $entry.Destination -Recurse -Force
+        }
+        if ($entry.Backup -and (Test-Path -LiteralPath $entry.Backup)) {
+            Move-Item -LiteralPath $entry.Backup -Destination $entry.Destination | Out-Null
+        }
+    }
+    throw
+}
+
+# Retain previous runtimes until all three components and the manifest have passed verification.
+foreach ($entry in $installedDestinations) {
+    if ($entry.Backup -and (Test-Path -LiteralPath $entry.Backup)) {
+        Remove-Item -LiteralPath $entry.Backup -Recurse -Force
+    }
+}
 
 Write-Output "VIDEO_RUNTIME_READY"
 Write-Output "TARGET_ROOT=$targetRoot"
-Write-Output "NODE=$(& $nodeFinal --version)"
-Write-Output "FFMPEG=$((& $ffmpegFinal -version | Select-Object -First 1).Trim())"
+Write-Output "NODE=$finalNodeVersion"
+Write-Output "FFMPEG=$finalFfmpegLine"
 Write-Output "CANVAS=$("$finalCanvas".Trim())"
 
 Remove-Item -LiteralPath $tempRoot -Recurse -Force
