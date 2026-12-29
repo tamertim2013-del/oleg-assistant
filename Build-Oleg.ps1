@@ -64,7 +64,10 @@ function Get-BuildRegistry {
         $executableKey = ([string]$module.expected_executable).Replace("/", "\").ToLowerInvariant()
         if ($seenExecutables.ContainsKey($executableKey)) { throw "Duplicate expected executable path in build registry: $($module.expected_executable)" }
         $seenExecutables[$executableKey] = $true
-        if ($null -ne $module.build_order -and $module.build_order -isnot [int]) { throw "build_order must be an integer for module $($module.id)." }
+        if ($null -ne $module.build_order) {
+            $parsedOrder = 0
+            if (-not [int]::TryParse([string]$module.build_order, [ref]$parsedOrder) -or $parsedOrder -lt 0) { throw "build_order must be a non-negative integer for module $($module.id)." }
+        }
         if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
             $bundlePath = [string]$module.bundle_into_core
             if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
@@ -275,7 +278,7 @@ function Invoke-FullBuild {
         throw "Pinned Video Agent voice requirements are missing: requirements-video.txt"
     }
 
-    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
     $dataRoot = Join-Path $env:LOCALAPPDATA "OlegAssistant"
     $script:BuildRoot = Join-Path (Join-Path $dataRoot "builds") $stamp
     $workRoot = Join-Path (Join-Path $dataRoot "build-work") $stamp
@@ -331,6 +334,7 @@ function Invoke-FullBuild {
                 throw "Staged module executable is missing: $stagedExecutable"
             }
 
+            if (Test-Path -LiteralPath $bundleBackup) { throw "Timestamped module backup already exists; refusing to overwrite it: $bundleBackup" }
             $hadBundle = Test-Path -LiteralPath $bundleDestination
             if ($hadBundle) { Move-Item -LiteralPath $bundleDestination -Destination $bundleBackup }
             try {
