@@ -82,7 +82,7 @@ def create_runtime_foundation(
     engine_manager.register(video_agent_engine)
 
     conversation_id = db.ensure_conversation()
-    model_name = db.get_setting("ollama_model", "qwen2.5:7b")
+    model_name = (db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
     if (
         model_name == "qwen2.5:3b"
         and db.get_setting("chat_quality_profile_migration", "") != "v1"
