@@ -19,7 +19,7 @@ def plan_video_from_topic(theme: str, planner: ScenarioPlanner) -> TopicScenario
 
 def prepare_selected_video(
     plan: TopicScenarioPlan,
-    option_index: int,
+    option_index: int | None = None,
     output_dir: Path,
     *,
     language: str = "ru",
@@ -30,6 +30,10 @@ def prepare_selected_video(
     visual_style_id: str = "cinematic_3d",
 ) -> tuple[VideoProject, dict[str, Path]]:
     """Compile a selected concept only after a storyboard has been attached."""
+    if option_index is None:
+        option_index = plan.selected_option_index
+        if option_index is None:
+            raise RuntimeError("no scenario has been selected by the user")
     if not isinstance(option_index, int) or isinstance(option_index, bool):
         raise TypeError("option_index must be an integer")
     if not 0 <= option_index < len(plan.options):
