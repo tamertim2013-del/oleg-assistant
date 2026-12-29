@@ -1,5 +1,5 @@
-from app.agents.video.application import FirstRenderApplication
 """Video planning and code-generation foundation."""
+from app.agents.video.application import FirstRenderApplication
 from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
 from app.agents.video.duration_policy import (
     DEFAULT_RENDER_SEGMENT_SECONDS,
