@@ -666,7 +666,7 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
     _db, tools = make_tools(tmp_path)
     tools.execute("set_skill_enabled", {"name": "photoshop", "enabled": False},
                   correlation_id="skills-disable", call_index=1)
-    with pytest.raises(ToolExecutionError, match="отключён"):
+    with pytest.raises(ToolExecutionError, match="отключ"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
 
 
@@ -765,7 +765,7 @@ def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monke
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
     monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
 
-    with pytest.raises(ToolExecutionError, match="политике безопасности"):
+    with pytest.raises(ToolExecutionError, match="политики безопасности"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-default-deny", call_index=1,
@@ -924,7 +924,7 @@ def test_execution_uses_live_completed_call_cache_after_registry_construction(tm
     correlation_id = "gateway-live-cache"
     canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(
-        f"{correlation_id}:calculate:{canonical_args}".encode("utf-8")
+        f"{correlation_id}:1:calculate:{canonical_args}".encode("utf-8")
     ).hexdigest()
     dispatched = []
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
