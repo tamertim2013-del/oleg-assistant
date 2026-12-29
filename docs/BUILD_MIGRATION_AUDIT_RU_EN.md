@@ -1,0 +1,220 @@
+# Oleg Build Migration Audit / Аудит миграции сборки Олега
+
+**Date / Дата:** 2026-12-29  
+**Working branch / Рабочая ветка:** `integration/oleg-single-mainline-20261229`  
+**Audit baseline / База аудита:** `feat/phase-6h-desktop-core-composition` at `975fa92ffec6eca75368cbcef3a8ff3af77f6194`  
+**Parent baseline / Родительская база:** `dev/4.3.0-dev29-core-baseline` at `76f86df0ec9dd3836721608a9b2f81bb7ae77b11`
+
+---
+
+## 1. Executive decision / Главное решение
+
+### RU
+
+Не использовать текущий `main` как базу для переноса приложения: на проверенном HEAD `1c419f6fbfe9a3e166029efbc77712640e5e5637` его дерево содержит всего 19 записей (13 файлов), среди которых нет полноценного Python desktop application, `Build-Oleg.ps1`, PyInstaller specs и большей части runtime. Сравнение `dev/4.3.0-dev29-core-baseline` → `main` показывает разошедшуюся историю: 8 коммитов только в main, 487 коммитов только в DEV29-линии, общий предок `9b5b13c923f2b84c72d820e1be1b6ee1a863c08c`.
+
+Рабочая интеграционная линия гораздо полнее и технически пригоднее: `integration/oleg-single-branch-20261229` является потомком DEV29 Core baseline и содержит 688 коммитов поверх него; Phase 6H добавляет ещё 13 коммитов и 7 файлов. Итоговый HEAD `975fa92...` на 701 коммит впереди DEV29 baseline и не отстаёт от него. Это позволяет продолжать миграцию без переписывания истории и без слепого merge в main.
+
+Создана отдельная рабочая ветка `integration/oleg-single-mainline-20261229` от проверенного Phase 6H HEAD и резервная ветка `backup/pre-single-mainline-20261229`. Также сохранён снимок main: `backup/pre-migration-main-20261229`. Предыдущая ошибочная рабочая ветка от main сохранена как `integration/main-based-migration-20261229`; она не является целевой линией.
+
+**Стратегия:** один пользовательский PowerShell entry point `Build-Oleg.ps1`, единый декларативный реестр компонентов, отдельные внутренние handlers для разных типов упаковки, общий staging, общие release gates. Не пытаться превратить каждый Python-модуль в отдельный EXE. Не объединять feature branches целиком; переносить недостающие изменения выборочно.
+
+### EN
+
+Do not use the current `main` as the application migration base. At HEAD `1c419f6...`, its tree contains only 19 entries (13 files) and lacks the full Python desktop application, `Build-Oleg.ps1`, PyInstaller specs, and most runtime components. Comparing DEV29 to main shows divergent history: 8 main-only commits, 487 DEV29-only commits, common ancestor `9b5b13c...`.
+
+The integration line is materially more complete and technically suitable. `integration/oleg-single-branch-20261229` descends from the DEV29 Core baseline and is 688 commits ahead. Phase 6H adds 13 more commits across 7 files. The selected HEAD `975fa92...` is 701 commits ahead of DEV29 with no commits behind, so migration can continue without rewriting history or blindly merging into main.
+
+A dedicated working branch `integration/oleg-single-mainline-20261229` and backup `backup/pre-single-mainline-20261229` were created from the verified Phase 6H HEAD. The current main snapshot is preserved as `backup/pre-migration-main-20261229`. The earlier main-based scratch branch `integration/main-based-migration-20261229` is preserved but is not the target line.
+
+**Strategy:** one user-facing PowerShell entry point, one declarative component registry, internal handlers for different packaging types, isolated staging, and shared release gates. Do not turn every Python module into a separate EXE. Do not merge feature branches wholesale; migrate missing changes selectively.
+
+---
+
+## 2. Verified Git topology / Подтверждённая топология Git
+
+| Ref | Current evidence | Decision |
+|---|---|---|
+| `main` | `1c419f6...`; 19 tree entries; divergent from DEV29 | Preserve; not an application base |
+| `dev/4.3.0-dev29-core-baseline` | `76f86df...`; 317 tree entries, 278 files | Common full application baseline |
+| `integration/oleg-single-branch-20261229` | `ccfb8f6...`; 494 tree entries, 444 files; 688 commits after DEV29 | Preserve as prior integration checkpoint |
+| `feat/phase-6h-desktop-core-composition` | `975fa92...`; 497 tree entries, 447 files; 13 commits after integration | Selected migration starting point |
+| `integration/oleg-single-mainline-20261229` | Created from `975fa92...` | Active migration line |
+| `backup/pre-single-mainline-20261229` | Snapshot of `975fa92...` | Pre-change recovery point |
+| `backup/pre-migration-main-20261229` | Snapshot of current main | Main recovery point |
+
+PR #57 is **merged into** `integration/oleg-single-branch-20261229`, not into `main`. Its base was the integration branch and its head was `feat/video-agent-animation-codegen`. PR #58 remains Draft/open and unmerged. PR #59 remains Draft/open and unmerged; its head is the selected Phase 6H commit.
+
+---
+
+## 3. Component migration matrix / Матрица переноса компонентов
+
+Statuses distinguish presence in the selected tree from verification and build packaging.
+
+| Component / Поток | Source evidence | Selected tree status | Migration/build action |
+|---|---|---|---|
+| Desktop application + UI | DEV29 baseline, UIAX integration, PR #58 | Present | Keep as the single desktop executable |
+| Core ToolRegistry, Security, Worker Gateway | PR #47 and descendants | Present | Verify contracts and PyInstaller collection |
+| Video Agent process Worker + scenarios | PR #54/#56, merged PR #57 in integration line | Present | Keep separate Worker artifact, bundle into Core |
+| Windows cumulative build script | PR #55, later changes | Present, 712-line script | Refactor behind one entry point; no second public build script |
+| Build module registry | PR #55 | Present, schema v1, 2 entries | Expand to component/build-target registry |
+| Shared `oleg_core` package | PR #58 integration line | Present | Verify package collection and runtime integration |
+| Desktop Core composition | PR #59 / Phase 6H | Present in selected HEAD | Chat still does not route through ModelRouter; monitor service lifecycle incomplete |
+| Figma Agent + plugin/export | PR #33–40 and UIAX integration line | Present | Treat as in-process Core capabilities; verify manifests, plugin assets, Qt imports |
+| UIA-X / DeskDive | PR #41 and integration line | Present | Add explicit runtime/dependency provisioning and packaged smoke gates |
+| Photoshop Agent | PR #21 ancestry | Present | Treat as in-process capability; verify imports/assets and runtime prerequisites |
+| Google Workspace / Sheets | PR #15/#21 ancestry | Present | Verify OAuth assets, optional dependencies, safe first-run setup |
+| Adult Creative Studio | PR #31 | Present | Treat as in-process capability; define optional Blender/runtime handling |
+| Android Companion | PR #22 ancestry and PR #58 | Present, but Android files differ from PR #22 head | Reconcile `mobile_gateway.py`, Kotlin client and tests; separate Gradle target |
+| Knowledge Graph + reminders + task DAG base | PR #19 ancestry | Present | Verify DB migrations, scheduler startup/shutdown and recovery |
+| Visual Knowledge Graph privacy hardening | PR #16 | Not fully integrated; 56 unique commits relative to selected line | Selectively migrate graph projection/privacy/UI changes and tests |
+| Task DAG state guardrails | PR #18 | Not fully integrated; 49 unique commits relative to selected line | Selectively migrate lifecycle/recovery safeguards and tests |
+| RHVoice SAPI5 follow-up | `feat/rhvoice-sapi5-tts` | Not fully reconciled; 6 unique commits in its branch | Review speech output conflicts and port only missing improvements |
+| Segmented Video render / style registry / checkpoint recovery | PR #32/#43 | Not integrated into selected line; divergent history | Separate high-risk video migration; port modules and tests by dependency slices |
+| Build candidate manifest validator | PR #51 | Separate branch, not in selected line | Evaluate and integrate as the release-gate validator; avoid duplicate manifest formats |
+| Windows build artifact retention | PR #50 | Separate CI branch | Port workflow behavior after CI workflow consolidation |
+| Windows CI consolidation | PR #52 | Separate CI branch | Compare against Phase 6H workflow; port non-conflicting improvements |
+| Source bootstrap / installer helper | PR #53 | Separate branch | Fold needed behavior into `Build-Oleg.ps1`; do not create a second user-facing entry point |
+| Target root architecture scaffold | PR #49 | Documentation-only scaffold | Reference only; do not copy empty parallel architecture folders into runtime |
+
+**Important:** a component marked “present” is only present in the selected source tree. It is not thereby proven to build, launch, or pass tests.
+
+---
+
+## 4. Current Build-Oleg.ps1 findings / Что обнаружено в сборщике
+
+### RU
+
+The current script is approximately 712 lines and has a useful foundation: Python 3.12 x64 checks, isolated build venv, registry validation, project and `oleg_core` pytest invocation, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification, and packaged smoke hooks.
+
+However, it is not yet a complete product orchestrator:
+
+1. **Registry scope is too narrow.** `build-modules.json` schema v1 supports only `kind=pyinstaller_spec` and registers only `core` and `video-agent-worker`. Figma, Photoshop, UIA-X, DeskDive, Adult Studio, Android, `oleg_core`, and Video runtime assets are not modeled as first-class components/build targets.
+2. **Dependency profile gap.** The registry installs `build, voice, automation, dev`, but omits declared `desktop_uia` and `mobile` extras. These must be mapped to target profiles rather than indiscriminately installed on every Windows build.
+3. **Build mutates the checkout.** Video runtime provisioning writes under `$Root/tools`; submodule patching modifies `third_party/explainer-video`; Worker bundling replaces `$Root/tools/video-agent-worker`. This can leave a dirty or partially staged source tree. Move all generated/provisioned assets to a versioned build workspace and feed PyInstaller from that workspace.
+4. **No single component dependency graph.** `build_order` is a numeric sort, not a validated dependency DAG. It cannot explain target-specific dependencies, optional components, capabilities or acceptance gates.
+5. **No explicit PyInstaller collection contract for `oleg_core`.** The package is installed editable from `oleg_core[dev]`, but `oleg.spec` does not explicitly collect `oleg_core` submodules/resources. Static imports may be discovered, but this must be made deterministic and tested.
+6. **No explicit UIA-X provisioning call in the orchestrator.** The spec conditionally packages `tools/uiax`, but the main pipeline currently invokes Video Agent and DeskDive provisioning only. The UIA-X setup path must be brought under the same orchestrator.
+7. **Android is not a Windows PyInstaller module.** It needs a Gradle target (APK/AAB) and independent prerequisites, versioning and verification; it should be invoked by the same root script only when the Android target is requested.
+8. **Install/update lifecycle is incomplete.** The current script creates a build candidate and verifies files. It does not activate a new application version, migrate user data, health-check the installed app, or provide transactional rollback.
+9. **Test dependencies and runtime dependencies are mixed.** The build environment installs `dev` and `oleg_core[dev]`; separate build/test/runtime profiles are needed.
+10. **Update means source checkout update, not installed-app update.** It performs backup + fetch + fast-forward pull, then tests/builds. The user-facing action semantics must distinguish source update, build, install, app update and rollback.
+
+### EN
+
+The approximately 712-line script already has a useful base: Python 3.12 x64 validation, isolated build venv, registry validation, main and `oleg_core` pytest hooks, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification and packaged smoke hooks.
+
+It is not yet a complete product orchestrator:
+
+1. The v1 registry only supports `pyinstaller_spec` and registers Core plus the Video Agent Worker.
+2. Dependency profiles omit declared `desktop_uia` and `mobile` extras; these should be target-specific.
+3. Provisioning and Worker bundling mutate the repository checkout. Generated assets must move into an isolated, versioned build workspace.
+4. Numeric `build_order` is not a validated dependency graph.
+5. `oleg_core` is installed editable, but its PyInstaller collection contract is not explicit.
+6. UIA-X assets are conditionally collected by the spec, but the main orchestrator does not call the UIA-X setup flow.
+7. Android needs a Gradle build target, not a PyInstaller module.
+8. There is no transactional install, user-data migration, installed-app health check or rollback.
+9. Test and runtime dependencies are mixed.
+10. `Update` updates the source checkout and rebuilds; it does not update the installed application.
+
+---
+
+## 5. Target architecture / Целевая архитектура
+
+One user-facing command file remains permanent:
+
+```powershell
+.\Build-Oleg.ps1 -Action FullBuild
+```
+
+The root script becomes a thin orchestrator over internal functions/modules. Internal helper scripts are allowed, but users must not need to launch them independently.
+
+### Registry v2 concepts
+
+Each component entry should declare:
+
+- stable `id`, name, version source and enabled/optional state;
+- component type: `in_process`, `pyinstaller_spec`, `python_package`, `runtime_bundle`, `android_gradle`, or `external_service`;
+- target platforms and build profiles;
+- source paths, entry points and package resources;
+- dependencies/capabilities as a DAG, with cycle and missing-dependency validation;
+- provision/build/verify handlers;
+- expected artifacts, hashes, licenses and acceptance gates;
+- whether the component is bundled into Core or shipped as a separate runtime.
+
+Do not add one EXE per in-process agent. Figma, Photoshop and Adult Studio are capabilities inside the Core desktop application unless a measured isolation requirement justifies a Worker.
+
+### Build pipeline
+
+1. Preflight: OS, architecture, Python, PowerShell, Git, Java/Gradle (Android only), disk space and required tools.
+2. Resolve: validate registry, selected profile, dependency DAG, versions and pinned sources.
+3. Prepare: create immutable source snapshot and isolated workspace under LocalAppData; do not mutate the user checkout.
+4. Provision: acquire pinned runtimes and verify signatures/hashes/licenses.
+5. Build: package Core, Workers and optional platform targets in dependency order.
+6. Test: unit, contract, integration, security, lifecycle/recovery and platform tests.
+7. Package: create artifacts and a single candidate manifest with per-component evidence.
+8. Verify: hashes, required files, Worker handshakes, MCP, video smoke, UI startup and Android package checks when selected.
+9. Install: only after candidate verification; preserve existing installation and user data.
+10. Health-check: launch new version, verify readiness and critical local services.
+11. Rollback: restore previous app version atomically if activation/health-check fails.
+12. Report: exact versions, source commit, component states, skipped gates, artifact hashes and recovery location.
+
+### User-facing actions
+
+Keep one command surface, for example: `Preflight`, `Prepare`, `Build`, `Test`, `FullBuild`, `Verify`, `Install`, `Update`, `Rollback`, `AndroidBuild`. The final set must be small and documented; aliases should not create multiple entry points.
+
+---
+
+## 6. Migration order / Порядок переноса
+
+| Phase | Work | Exit condition |
+|---|---|---|
+| M0 | Freeze source refs and preserve backups | Every source branch/PR has immutable SHA evidence |
+| M1 | Complete branch/component inventory | No open PR or feature branch is unclassified |
+| M2 | Port missing KG privacy + task DAG guardrails + RHVoice changes | Conflict review, focused tests and regression coverage |
+| M3 | Reconcile Android, Figma/UIA-X, Photoshop, Google Workspace, Adult Studio | Runtime requirements and packaging paths explicit |
+| M4 | Port segmented Video Agent renderer | Worker/API compatibility, runtime and license checks |
+| M5 | Implement registry v2 + dependency DAG | Registry validates all enabled targets and profile-specific dependencies |
+| M6 | Refactor Build-Oleg staging/provisioning | Build leaves source checkout clean |
+| M7 | Integrate manifest validator, CI artifact retention and CI consolidation | One evidence-based candidate manifest and retained artifacts |
+| M8 | Implement install/update/rollback through the same orchestrator | Transactional installation and data preservation tests |
+| M9 | Windows acceptance; Android build/device acceptance | Real builds, tests, launch and health-check evidence |
+| M10 | Promote one mainline and archive obsolete refs | All features migrated, tags/backups retained, no open migration work |
+
+Do not delete branches before M10. Do not merge the current integration branch into main blindly. Keep all existing PRs Draft until their changes have been selectively migrated and verified.
+
+---
+
+## 7. Release gates / Критерии готовности
+
+A successful PyInstaller command is not an accepted Oleg release. A candidate may be marked accepted only when required gates have evidence:
+
+- [ ] Python and platform preflight passed.
+- [ ] Registry schema and dependency DAG validated.
+- [ ] Full application tests passed.
+- [ ] `oleg_core` tests passed.
+- [ ] Tool/security contract tests passed.
+- [ ] Database migration and restart/recovery tests passed.
+- [ ] Worker process and MCP handshakes passed.
+- [ ] Video silent and narrated render smoke passed where Video Agent is enabled.
+- [ ] UIA-X/DeskDive runtime checks passed where desktop automation is enabled.
+- [ ] PyInstaller artifacts launch on Windows x64.
+- [ ] User data remains intact after upgrade.
+- [ ] Rollback restores the prior version after a simulated activation failure.
+- [ ] SHA-256 manifest and third-party license inventory are complete.
+- [ ] Android APK/AAB build and device checks passed when Android target is selected.
+
+Current acceptance remains **unverified** for the selected integration head. Existing test files and historical branch test reports are evidence of authored work, not proof that the selected head currently passes.
+
+---
+
+## 8. Immediate next engineering tasks / Ближайшие инженерные задачи
+
+1. Finish the branch inventory, including every open PR and all non-backup feature branches; record source SHA, unique file paths, overlap and migration decision.
+2. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
+3. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
+4. Review the RHVoice SAPI5 follow-up and Android differences.
+5. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
+6. Implement registry v2 and staging isolation only after the inventory confirms all build targets and dependencies.
+
+**No tests, CI, Windows build, Android build or user acceptance are claimed by this audit.**
