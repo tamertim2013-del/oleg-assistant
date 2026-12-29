@@ -68,6 +68,36 @@ class FirstRenderApplication:
             raise RuntimeError("First Render project path escapes the configured workspace.")
         return resolved
 
+    def runtime_status(self) -> dict[str, Any]:
+        checks = {
+            "node": False, "npm_cli": False, "npx_cli": False,
+            "ffmpeg": False, "ffprobe": False,
+            "piper_model": False, "piper_config": False,
+        }
+        if self.renderer is not None:
+            node_value = getattr(self.renderer, "node", None)
+            ffmpeg_value = getattr(self.renderer, "ffmpeg_bin", None)
+            if node_value and ffmpeg_value:
+                node = Path(node_value)
+                ffmpeg_bin = Path(ffmpeg_value)
+                checks.update({
+                    "node": node.is_file(),
+                    "npm_cli": (node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js").is_file(),
+                    "npx_cli": (node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js").is_file(),
+                    "ffmpeg": (ffmpeg_bin / "ffmpeg.exe").is_file(),
+                    "ffprobe": (ffmpeg_bin / "ffprobe.exe").is_file(),
+                })
+        model = self.data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+        checks["piper_model"] = model.is_file() and not model.is_symlink()
+        config = model.with_suffix(".onnx.json")
+        checks["piper_config"] = config.is_file() and not config.is_symlink()
+        return {
+            "checks": checks,
+            "ready_for_narrated_video": all(checks.values()),
+            "renderer": "Remotion / Node.js 26 permission sandbox",
+            "voice": "Piper Dmitri",
+        }
+
     def create_plan(
         self,
         topic: str,
