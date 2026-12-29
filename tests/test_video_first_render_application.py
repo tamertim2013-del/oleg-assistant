@@ -331,3 +331,23 @@ def test_first_render_job_history_rejects_unbounded_limits(tmp_path):
     app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
     with pytest.raises(ValueError, match="between 1 and 200"):
         app.list_jobs(limit=201)
+
+
+def test_first_render_history_survives_application_restart(tmp_path):
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    project_dir = workspace / "project"
+    project_dir.mkdir(parents=True)
+    original = FirstRenderApplication(data_dir, workspace)
+    original.render_store.enqueue(
+        "restart-job", project_dir=project_dir, output_path=Path("output/final.mp4"),
+        duration_frames=240, fps=30, width=1920, height=1080,
+    )
+
+    reopened = FirstRenderApplication(data_dir, workspace)
+    restored = reopened.list_jobs()
+
+    assert restored["count"] == 1
+    assert restored["jobs"][0]["job_id"] == "restart-job"
+    assert restored["jobs"][0]["status"] == "queued"
+    assert restored["jobs"][0]["output_path"].endswith("output/final.mp4")
