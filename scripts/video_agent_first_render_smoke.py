@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -214,6 +215,23 @@ def main() -> int:
         probe = worker_result.probe
         output_path = Path(worker_result.job.output_path)
         _require_file(output_path, "final Remotion MP4")
+
+        # Repeat the MVP profile gates at the acceptance boundary rather than
+        # relying only on the worker's internal validation.
+        if (probe.width, probe.height) != (1920, 1080):
+            raise RuntimeError(f"First Render MVP requires 1920x1080; got {probe.width}x{probe.height}.")
+        if abs(probe.frame_rate - 30.0) > 0.01:
+            raise RuntimeError(f"First Render MVP requires 30 FPS; got {probe.frame_rate}.")
+        if probe.video_codec.lower() != "h264":
+            raise RuntimeError(f"First Render MVP requires H.264; got {probe.video_codec}.")
+        if "mp4" not in probe.format_name.split(","):
+            raise RuntimeError(f"First Render MVP requires an MP4 container; got {probe.format_name}.")
+
+        digest = hashlib.sha256()
+        with output_path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        independent_sha256 = digest.hexdigest()
         final_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         final_artifact = final_manifest.get("artifacts", {}).get("final_video", {})
         verification = worker_result.job.verification or {}
@@ -221,6 +239,8 @@ def main() -> int:
             raise RuntimeError("The durable artifact manifest was not finalized as rendered/completed.")
         if final_artifact.get("sha256") != verification.get("sha256"):
             raise RuntimeError("The artifact manifest SHA-256 does not match the render worker verification.")
+        if independent_sha256 != verification.get("sha256"):
+            raise RuntimeError("Independent MP4 SHA-256 does not match the worker and artifact manifest.")
         if voice_manifest.get("synchronization_status") != "measured_within_tolerance":
             raise RuntimeError("Piper narration duration was not measured within the storyboard tolerance.")
         report.update({
@@ -228,6 +248,7 @@ def main() -> int:
             "video_path": str(output_path),
             "video_bytes": output_path.stat().st_size,
             "verification": verification,
+            "independent_sha256": independent_sha256,
             "final_manifest": final_manifest,
             "ffprobe": {
                 "duration_seconds": probe.duration_seconds,
