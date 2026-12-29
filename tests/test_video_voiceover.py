@@ -211,7 +211,7 @@ def test_piper_provider_writes_valid_wav_and_reuses_loaded_voice(tmp_path: Path)
             writer.setnchannels(1)
             writer.setsampwidth(2)
             writer.setframerate(22050)
-            writer.writeframes(b"\\x00\\x00" * 2205)
+            writer.writeframes(b"\x00\x00" * 2205)
 
     def loader(path):
         loads.append(path)
