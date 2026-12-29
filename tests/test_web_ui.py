@@ -196,3 +196,71 @@ def test_recovered_agent_tasks_notify_user_and_refresh_review_ui():
     assert "Требуется проверка восстановления" in source
     assert "подтверди безопасное возобновление" in source
     assert "self.web_bridge.stateUpdated.emit(self.export_ui_state())" in source
+
+
+def test_module_navigation_uses_capability_registry_and_development_modal():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert 'id="appFormDialog"' in html
+    assert "const UI_CAPABILITIES" in js
+    assert "function openModule(moduleId)" in js
+    assert "function showModuleDevelopment(moduleId)" in js
+    assert "status: 'development'" in js
+    assert "PAGE_CAPABILITIES[page]" in js
+    assert "photoshop-agent" in js
+    assert "adult-creative-studio" in js
+    assert "google-workspace" in js
+    assert "android-companion" in js
+
+
+def test_task_and_tool_forms_use_typed_fields_instead_of_prompt_dialogs():
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert "function openFormDialog(config)" in js
+    assert "function createAgentTask()" in js
+    assert "function editAgentTask(task)" in js
+    assert "function saveCatalog(kind, item = null)" in js
+    assert "type: 'textarea'" in js
+    assert "type: 'select'" in js
+    assert "type: 'number'" in js or "input.type = field.type" in js
+    assert "prompt('Название задачи:" not in js
+    assert "prompt('Название:'" not in js
+
+
+def test_native_folder_and_application_pickers_are_exposed_only_through_qt_ui_bridge():
+    bridge = (ROOT / "app" / "ui" / "web_bridge.py").read_text(encoding="utf-8")
+    assert "from PySide6.QtWidgets import QFileDialog" in bridge
+    assert "@Slot(result=str)\n    def chooseFolder" in bridge
+    assert "@Slot(result=str)\n    def chooseApplication" in bridge
+    assert "QFileDialog.getExistingDirectory" in bridge
+    assert "QFileDialog.getOpenFileName" in bridge
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert "chooseFolder" in js
+    assert "chooseApplication" in js
+    assert "field.type === 'folder' || field.type === 'application'" in js
+
+
+def test_errors_open_diagnostic_modal_with_file_line_stack_and_copy_action():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    assert 'id="errorDialog"' in html
+    assert 'id="errorCode"' in html
+    assert 'id="errorFile"' in html
+    assert 'id="errorLine"' in html
+    assert 'id="errorStack"' in html
+    assert 'id="errorCopyBtn"' in html
+    assert "function openErrorDialog(error, source" in js
+    assert "window.addEventListener('error'" in js
+    assert "window.addEventListener('unhandledrejection'" in js
+    assert "navigator.clipboard?.writeText(payload)" in js
+    assert "APP-OPERATION-ERROR" in js
+
+
+def test_ui_module_layer_does_not_change_core_contracts():
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    bridge = (ROOT / "app" / "ui" / "web_bridge.py").read_text(encoding="utf-8")
+    assert "UI_CAPABILITIES" in js
+    assert "moduleCapabilities" in js
+    assert "def chooseFolder" in bridge
+    assert "def chooseApplication" in bridge
+    assert "def executeShell" not in bridge
+    assert "def runCommand" not in bridge
