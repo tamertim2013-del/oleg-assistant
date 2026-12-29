@@ -87,7 +87,6 @@ class MotionTransferSettings:
     """User-controlled limits for applying reference motion to a target animation."""
     intensity: float = 1.0
     temporal_scale: float = 1.0
-    smoothing_frames: int = 2
     minimum_confidence: float = 0.5
     allowed_keypoints: tuple[str, ...] = ()
 
@@ -101,8 +100,6 @@ class MotionTransferSettings:
             raise ValueError("temporal scale must be between 0.25 and 4")
         if not 0.0 <= confidence <= 1.0:
             raise ValueError("minimum confidence must be between 0 and 1")
-        if isinstance(self.smoothing_frames, bool) or not isinstance(self.smoothing_frames, int) or not 0 <= self.smoothing_frames <= 30:
-            raise ValueError("smoothing_frames must be an integer between 0 and 30")
         if not isinstance(self.allowed_keypoints, tuple) or any(
             not isinstance(name, str) or not name.strip() or len(name) > 64
             for name in self.allowed_keypoints
