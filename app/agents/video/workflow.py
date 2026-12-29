@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any
 
 from app.agents.video.duration_policy import build_render_segments
 from app.agents.video.models import VideoProject
-from app.agents.video.planning import ScenarioPlanner, TopicScenarioPlan, create_topic_scenario_plan
+from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicScenarioPlan, create_topic_scenario_plan
 from app.agents.video.production import write_video_project
 from app.agents.video.visual_style import VideoOutputSettings
 
@@ -130,3 +131,48 @@ def plan_video_with_local_ollama(
     from app.agents.video.ollama_planner import OllamaScenarioPlanner
 
     return plan_video_from_topic(theme, OllamaScenarioPlanner(model, client=client))
+
+
+class StoryboardPlanner:
+    """Provider contract for expanding one selected narrative concept into shots."""
+
+    def generate_storyboard(self, scenario: ScenarioOption) -> ScenarioOption:
+        ...
+
+
+def generate_selected_storyboard(
+    plan: TopicScenarioPlan,
+    planner: StoryboardPlanner,
+    option_index: int | None = None,
+) -> TopicScenarioPlan:
+    """Generate and attach a storyboard only to the selected narrative concept."""
+    if not isinstance(plan, TopicScenarioPlan):
+        raise TypeError("plan must be a TopicScenarioPlan")
+    if option_index is None:
+        option_index = plan.selected_option_index
+    if option_index is None:
+        raise RuntimeError("no scenario has been selected by the user")
+    if not isinstance(option_index, int) or isinstance(option_index, bool):
+        raise TypeError("option_index must be an integer")
+    if not 0 <= option_index < len(plan.options):
+        raise IndexError("selected scenario does not exist")
+    if not callable(getattr(planner, "generate_storyboard", None)):
+        raise TypeError("planner must implement generate_storyboard")
+    source = plan.options[option_index]
+    if source.has_storyboard:
+        raise ValueError("selected scenario already has a storyboard")
+    storyboard = planner.generate_storyboard(source)
+    if not isinstance(storyboard, ScenarioOption):
+        raise ValueError("storyboard planner returned an invalid scenario")
+    if not storyboard.has_storyboard:
+        raise ValueError("storyboard planner returned no typed scenes")
+    if (
+        storyboard.title != source.title
+        or storyboard.script != source.script
+        or storyboard.narration != source.narration
+        or storyboard.target_duration_seconds != source.target_duration_seconds
+    ):
+        raise ValueError("storyboard planner changed the selected scenario's narrative contract")
+    options = list(plan.options)
+    options[option_index] = storyboard
+    return replace(plan, options=tuple(options), selected_option_index=option_index)
