@@ -127,6 +127,20 @@ def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Pa
         scenarios.save(project_id, invalid)
 
 
+def test_storyboard_music_mood_defaults_to_off(tmp_path: Path) -> None:
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", Path(__file__).resolve().parents[1])
+    project_id = engine.create_project("Default silent music", narration="")["project_id"]
+    scenarios = VideoScenarioManager(engine)
+    scenarios.save(project_id, _package())
+    scenarios.select(project_id, "scenario-one")
+    project_dir = Path(engine.workspace_dir) / "videos" / project_id
+    score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
+    plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
+    assert score["music_mood"] == "off"
+    assert plan["music_mood"] == "off"
+    assert scenarios.validate(project_id)["ready"] is True
+
+
 def test_tampered_score_music_mood_blocks_animation_validation(tmp_path: Path) -> None:
     engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", Path(__file__).resolve().parents[1])
     project_id = engine.create_project("Music mood integrity", narration="")["project_id"]
