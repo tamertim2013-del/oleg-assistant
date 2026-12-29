@@ -40,7 +40,7 @@ class VideoAgentEngine:
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
-                "video.scenario.save", "video.scenario.inspect", "video.scenario.select",
+                "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
@@ -130,6 +130,9 @@ class VideoAgentEngine:
     def select_scenario(self, project_id: str, scenario_id: str) -> dict[str, Any]:
         return self.scenarios.select(project_id, scenario_id)
 
+    def validate_scenario(self, project_id: str) -> dict[str, Any]:
+        return self.scenarios.validate(project_id)
+
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         result = self.renderer.inspect_project(project_id)
         result["scenario_workflow"] = self.scenarios.inspect(project_id)
@@ -179,6 +182,10 @@ class VideoAgentEngine:
             if set(arguments) != {"project_id", "scenario_id"}:
                 raise ValueError("Invalid video.scenario.select arguments.")
             return self.select_scenario(arguments["project_id"], arguments["scenario_id"])
+        if capability == "video.scenario.validate":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.scenario.validate arguments.")
+            return self.validate_scenario(arguments["project_id"])
         if capability == "video.project.write":
             if set(arguments) != {"project_id", "file_name", "content"}:
                 raise ValueError("Invalid video.project.write arguments.")
