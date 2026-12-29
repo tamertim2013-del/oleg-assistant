@@ -1240,6 +1240,8 @@ export default k => {
         progress_callback: Any = None,
         cancel_event: Any = None,
     ) -> dict[str, Any]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise VideoRenderCancelled("Рендер отменён пользователем.")
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
@@ -1248,20 +1250,34 @@ export default k => {
         checkpoint.start(quality)
         selected_scenario_id = self._require_selected_scenario(project)
         score_path, scene_path = project / "score.json", project / "film.mjs"
-        if score_path.is_symlink() or scene_path.is_symlink():
-            raise VideoEngineError("score.json и film.mjs не могут быть символическими ссылками.")
+        sound_path = project / "sound.mjs"
+        if score_path.is_symlink() or scene_path.is_symlink() or sound_path.is_symlink():
+            raise VideoEngineError("score.json, film.mjs и sound.mjs не могут быть символическими ссылками.")
+        if sound_path.exists() and not sound_path.is_file():
+            raise VideoEngineError("sound.mjs должен быть обычным файлом.")
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
         if selected_scenario_id:
             marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
             if marker not in scene_path.read_text(encoding="utf-8").splitlines():
                 raise VideoEngineError("Рендер заблокирован: film.mjs не привязан к выбранному сценарию.")
-            sound_path = project / "sound.mjs"
-            if sound_path.is_symlink() or not sound_path.is_file():
+            if not sound_path.is_file():
                 raise VideoEngineError("Рендер заблокирован: sound.mjs отсутствует или является символической ссылкой.")
             if marker not in sound_path.read_text(encoding="utf-8").splitlines():
                 raise VideoEngineError("Рендер заблокирован: sound.mjs не привязан к выбранному сценарию.")
-        score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        try:
+            score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoEngineError(f"score.json не удалось прочитать: {exc}") from exc
+        if not isinstance(score, dict):
+            raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
+        output_profile = score.get("oleg_output") or {}
+        if not isinstance(output_profile, dict):
+            raise VideoEngineError("oleg_output в score.json должен быть JSON-объектом.")
+        quality_preset = output_profile.get("quality_preset", "high")
+        if quality_preset not in {"draft", "standard", "high", "maximum"}:
+            raise VideoEngineError("В score.json указан неизвестный пресет качества.")
+        render_env = {"OLEG_VIDEO_QUALITY_PRESET": quality_preset}
         has_narration = bool(score.get("lines"))
         has_sound_cues = _score_has_sound_cues(score)
         captions_enabled = _score_captions_enabled(score)
@@ -1314,12 +1330,19 @@ export default k => {
 
         self._report_progress(progress_callback, 25, "Черновой рендер кадров")
         checkpoint.mark("draft", "running")
-        output_profile = score.get("oleg_output") or {}
-        render_env = {"OLEG_VIDEO_QUALITY_PRESET": str(output_profile.get("quality_preset", "high"))}
-        draft_segments = self._render_segment_set(
-            project, score, quality="draft", render_env=render_env,
-            cancel_event=cancel_event, progress_callback=progress_callback,
-        )
+        try:
+            draft_segments = self._render_segment_set(
+                project, score, quality="draft", render_env=render_env,
+                cancel_event=cancel_event, progress_callback=progress_callback,
+            )
+        except VideoEngineError as exc:
+            from app.skills.video_agent.render_segments import update_render_plan
+            try:
+                update_render_plan(project / "render_plan.json", "draft", "failed", error=str(exc)[-2000:])
+            except Exception:
+                pass
+            checkpoint.mark("draft", "failed", error=str(exc)[-2000:])
+            raise
         draft = {"returncode": 0, "output": draft_segments["output"]}
         checkpoint.mark("draft", "completed", segment_count=len(draft_segments["segments"]), rendered_segments=draft_segments["rendered_segments"], reused_segments=draft_segments["reused_segments"])
         self._report_progress(progress_callback, 55, "Проверка качества кадров")
@@ -1330,13 +1353,27 @@ export default k => {
         checkpoint.mark("final_picture", "running")
         if quality == "final" and quality_ok:
             self._report_progress(progress_callback, 68, "Финальный рендер изображения")
-            final_segments = self._render_segment_set(
-                project, score, quality="final", render_env=render_env,
-                cancel_event=cancel_event, progress_callback=progress_callback,
-            )
+            try:
+                final_segments = self._render_segment_set(
+                    project, score, quality="final", render_env=render_env,
+                    cancel_event=cancel_event, progress_callback=progress_callback,
+                )
+            except VideoEngineError as exc:
+                from app.skills.video_agent.render_segments import update_render_plan
+                try:
+                    update_render_plan(project / "render_plan.json", "final", "failed", error=str(exc)[-2000:])
+                except Exception:
+                    pass
+                checkpoint.mark("final_picture", "failed", error=str(exc)[-2000:])
+                raise
             final_picture = {"returncode": 0, "output": final_segments["output"]}
             checkpoint.mark("final_picture", "completed", segment_count=len(final_segments["segments"]), rendered_segments=final_segments["rendered_segments"], reused_segments=final_segments["reused_segments"])
         elif quality == "final" and not quality_ok:
+            from app.skills.video_agent.render_segments import update_render_plan
+            update_render_plan(
+                project / "render_plan.json", "final", "failed",
+                error="Visual QA did not pass; final render was not started.",
+            )
             checkpoint.mark("final_picture", "failed", error="Visual QA did not pass; final render was not started.")
             quality = "draft"
         else:
@@ -1379,9 +1416,11 @@ export default k => {
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
         ], timeout=60, cancel_event=cancel_event)
+        if poster_result["returncode"] != 0 or not poster.is_file() or poster.is_symlink() or poster.stat().st_size < 128:
+            raise VideoEngineError("Не удалось создать корректный постер готового MP4: " + poster_result.get("output", "")[-2000:])
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-            "format=duration,size:stream=codec_type,codec_name,width,height,duration,sample_rate,channels",
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels",
             "-of", "json", str(video_path),
         ], timeout=30, cancel_event=cancel_event)
         if probe["returncode"] != 0:
@@ -1390,12 +1429,10 @@ export default k => {
             metadata = json.loads(probe["output"])
         except json.JSONDecodeError as exc:
             raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.") from exc
-        streams = metadata.get("streams", [])
-        video_stream = next((item for item in streams if item.get("codec_type") == "video"), {})
-        audio_stream = next((item for item in streams if item.get("codec_type") == "audio"), {})
-        fmt = metadata.get("format", {})
-        if not video_stream or int(video_stream.get("width") or 0) <= 0 or int(video_stream.get("height") or 0) <= 0:
-            raise VideoEngineError("Итоговый MP4 не содержит корректный видеопоток.")
+        video_info = _validate_video_output_metadata(metadata, score, video_path)
+        video_stream = video_info["video_stream"]
+        audio_stream = video_info["audio_stream"]
+        fmt = metadata["format"]
         if has_narration or has_sound_cues:
             _validate_final_audio_stream(
                 audio_stream, expected_duration,
@@ -1409,10 +1446,17 @@ export default k => {
                 _validate_subtitle_artifact(subtitle_path, words_metadata, expected_duration)
             elif subtitle_path.exists():
                 raise VideoEngineError("Субтитры отключены, но после рендера остался SRT-файл.")
-        if cancel_event is not None and cancel_event.is_set():
-            raise VideoRenderCancelled("Рендер отменён пользователем.")
         self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
-        checkpoint.mark("output_probe", "completed", video_path=str(video_path), file_size_bytes=int(fmt.get("size") or video_path.stat().st_size))
+        checkpoint.mark(
+            "output_probe", "completed",
+            video_path=str(video_path),
+            file_size_bytes=video_info["file_size_bytes"],
+            video_codec=video_info["video_codec"],
+            resolution=video_info["resolution"],
+            fps=video_info["fps"],
+            duration_seconds=video_info["duration_seconds"],
+            audio=bool(audio_stream),
+        )
         return {
             "success": True,
             "project_id": project.name,
@@ -1422,9 +1466,14 @@ export default k => {
             "video_path": str(video_path),
             "srt_path": str(project / f"{project.name}.srt") if (project / f"{project.name}.srt").is_file() else None,
             "poster_path": str(poster) if poster.is_file() else None,
-            "duration_seconds": float(fmt.get("duration") or 0),
-            "file_size_bytes": int(fmt.get("size") or video_path.stat().st_size),
-            "resolution": f"{video_stream.get('width', 0)}x{video_stream.get('height', 0)}" if video_stream else None,
+            "duration_seconds": video_info["duration_seconds"],
+            "file_size_bytes": video_info["file_size_bytes"],
+            "resolution": video_info["resolution"],
+            "fps": video_info["fps"],
+            "video_codec": video_info["video_codec"],
+            "output_profile": output_profile,
+            "quality_preset": quality_preset,
+            "quality_preset_applied": self._encoder_patch_is_applied(),
             "audio": bool(audio_stream),
             "render_log": (draft["output"] + "\n" + mixed["output"])[-5000:],
             "message": "Финальный ролик создан и проверен." if quality_ok and quality == "final" else "Создан черновой ролик. Проверь отчёт качества и при необходимости поправь film.mjs.",
