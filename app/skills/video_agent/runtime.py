@@ -39,7 +39,7 @@ class VideoAgentEngine:
         )
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.7.0",
+            version="0.8.0",
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.create_from_scenario", "video.project.write",
@@ -55,7 +55,7 @@ class VideoAgentEngine:
                 "video.first_render.run_next_job",
             ),
             optional=True,
-            metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
+            metadata={"renderer": "Remotion First Render + legacy explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
         self._started = False
         self.jobs = VideoRenderJobManager(self, self.data_dir)
