@@ -334,7 +334,7 @@ export default s => {{
 
     @staticmethod
     def _music_source(plan: dict[str, Any]) -> tuple[str, bool]:
-        mood = str(plan.get("music_mood", "calm")).casefold()
+        mood = str(plan.get("music_mood", "off")).casefold()
         if mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
             raise VideoAnimationCodeError(f"Unsupported music mood: {mood}.")
         if mood == "off":
