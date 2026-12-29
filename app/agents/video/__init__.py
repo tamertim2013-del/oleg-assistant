@@ -19,7 +19,7 @@ from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationPro
 from app.agents.video.ollama_planner import OllamaScenarioPlanner
 from app.agents.video.batch_export import BatchExportProfile, BatchExportJob, BatchExportPlan, build_batch_export_plan, standard_export_profiles
 from app.agents.video.visual_rendering import VisualRenderConfig, build_visual_render_config
-from app.agents.video.visual_style import (AspectRatio, Resolution, VideoOutputSettings, VisualStylePreset, StylePreviewFrame, StylePreviewBoard, DEFAULT_VISUAL_STYLES, build_style_preview_board, build_all_style_preview_boards, StylePreviewAsset, StyleImageProvider, generate_style_preview_assets)
+from app.agents.video.visual_style import (AspectRatio, Resolution, VideoContainer, QualityPreset, VideoOutputSettings, VisualStylePreset, StylePreviewFrame, StylePreviewBoard, DEFAULT_VISUAL_STYLES, build_style_preview_board, build_all_style_preview_boards, StylePreviewAsset, StyleImageProvider, generate_style_preview_assets)
 
 __all__ = [
     "SceneSpec", "StoryboardVariant", "VideoProject",
@@ -35,7 +35,7 @@ __all__ = [
     "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe",
     "PyAVAudioDurationProbe", "measure_voiceover_synchronization",
     "OllamaScenarioPlanner", "plan_video_with_local_ollama",
-    "AspectRatio", "Resolution", "VideoOutputSettings", "VisualStylePreset",
+    "AspectRatio", "Resolution", "VideoContainer", "QualityPreset", "VideoOutputSettings", "VisualStylePreset",
     "StylePreviewFrame", "StylePreviewBoard", "DEFAULT_VISUAL_STYLES",
     "build_style_preview_board", "build_all_style_preview_boards",
     "StylePreviewAsset", "StyleImageProvider", "generate_style_preview_assets",
