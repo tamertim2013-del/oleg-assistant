@@ -66,3 +66,13 @@ def test_piper_model_provisioning_is_pinned_and_transactional():
     assert 'Move-Item -LiteralPath $stagedModel -Destination $modelPath' in provisioner
     assert 'Refusing to overwrite it' in provisioner
     assert 'ConvertFrom-Json' in provisioner
+
+
+def test_first_render_uses_the_encoder_shipped_by_the_lgpl_windows_bundle():
+    application = read_repo_file("app/agents/video/application.py")
+    rendering = read_repo_file("app/agents/video/rendering.py")
+    provisioner = read_repo_file("scripts/provision_video_bundle.ps1")
+    assert 'video_encoder="h264_mf"' in application
+    assert 'video_encoder == "h264_mf"' in rendering
+    assert '"h264_mf"' in rendering
+    assert 'h264_mf' in provisioner
