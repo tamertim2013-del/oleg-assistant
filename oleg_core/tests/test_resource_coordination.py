@@ -10,6 +10,7 @@ from oleg_core.resource_manager import (
     ResourceBudget,
     ResourceManager,
     ResourceRequest,
+    ResourceRequestTooLarge,
     ResourceWaitTimeout,
 )
 
@@ -128,17 +129,8 @@ async def test_exception_releases_both_local_and_shared_reservations(tmp_path):
     assert observer.snapshot() == {"ram_mb": 100, "vram_mb": 80, "cpu_slots": 2}
 
 
-def test_shared_request_larger_than_budget_fails_fast(tmp_path):
+@pytest.mark.asyncio
+async def test_shared_request_larger_than_budget_fails_fast(tmp_path):
     manager = make_manager(tmp_path / "shared-large.sqlite3")
-    with pytest.raises(Exception, match="exceed the shared hardware budget"):
-        # Exercise the synchronous store contract without entering an async waiter.
-        manager.store.try_acquire(
-            manager.store.enqueue(
-                ResourceRequest(ram_mb=101),
-                manager.owner_id,
-                0,
-                60,
-            ),
-            manager.owner_id,
-            1,
-        )
+    with pytest.raises(ResourceRequestTooLarge):
+        await manager.acquire(ResourceRequest(ram_mb=101), timeout_seconds=0.5)
