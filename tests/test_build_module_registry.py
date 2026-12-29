@@ -112,3 +112,14 @@ def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
     assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
     assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
     assert "Packaged UIA-X MCP smoke test" in script
+
+
+def test_build_orchestrator_uses_disposable_git_worktree_and_external_build_venv() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "function New-BuildWorkspace" in script
+    assert "git worktree add --detach" in script
+    assert "function Remove-BuildWorkspace" in script
+    assert r"OlegAssistant\build-env" in script
+    assert "pip install --disable-pip-version-check -e $extraSpec" not in script
+    assert "Invoke-FullBuild -Root $workspaceRoot" in script
+    assert "source_branch = $script:SourceBranch" in script
