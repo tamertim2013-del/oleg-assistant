@@ -60,3 +60,24 @@ def test_render_without_srt_keeps_video_audio_mux_path(tmp_path: Path):
     final = commands[-1]
     assert "-c:s" not in final
     assert str(root / "subtitles.srt") not in final
+
+
+def test_ffprobe_video_metadata_counts_embedded_subtitle_stream(tmp_path: Path):
+    from app.agents.video.rendering import probe_video_file
+
+    video = tmp_path / "result.mp4"
+    video.write_bytes(b"fake-mp4")
+
+    def runner(command, **kwargs):
+        return CompletedProcess(
+            command, 0,
+            '{"format":{"duration":"2.0"},"streams":['
+            '{"codec_type":"video","codec_name":"h264","width":1920,"height":1080},'
+            '{"codec_type":"audio","codec_name":"aac"},'
+            '{"codec_type":"subtitle","codec_name":"mov_text"}]}',
+            "",
+        )
+
+    result = probe_video_file(video, runner=runner)
+    assert result.audio_streams == 1
+    assert result.subtitle_streams == 1
