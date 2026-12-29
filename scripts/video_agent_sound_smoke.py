@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 from pathlib import Path
 
 from app.skills.video_agent.animation_codegen import VideoAnimationCodeGenerator
@@ -9,12 +11,27 @@ from app.skills.video_agent.engine import VideoEngine
 from app.skills.video_agent.scenarios import VideoScenarioManager
 
 
+def _parse_audio_levels(output: str) -> dict[str, float]:
+    """Parse FFmpeg volumedetect output and reject silence or clipped samples."""
+    mean_match = re.search(r"mean_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", output, re.IGNORECASE)
+    peak_match = re.search(r"max_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", output, re.IGNORECASE)
+    if not mean_match or not peak_match:
+        raise ValueError("FFmpeg did not report finite mean and peak audio levels.")
+    mean_volume_db = float(mean_match.group(1))
+    peak_volume_db = float(peak_match.group(1))
+    if not math.isfinite(mean_volume_db) or not math.isfinite(peak_volume_db):
+        raise ValueError("Generated soundtrack contains no measurable audio signal.")
+    if peak_volume_db >= 0:
+        raise ValueError(f"Generated soundtrack clips at {peak_volume_db:.2f} dBFS.")
+    return {"mean": mean_volume_db, "peak": peak_volume_db}
+
+
 def _option(scenario_id: str, title: str, first_visual: str) -> dict:
     scenes = [
         {
             "id": f"{scenario_id}-impact",
             "duration_seconds": 2,
-            "narration": "",
+            "narration": "A brief narration window for soundtrack ducking verification.",
             "visual": first_visual,
             "camera": "slow push in",
             "on_screen_text": "Impact",
@@ -34,7 +51,7 @@ def _option(scenario_id: str, title: str, first_visual: str) -> dict:
         "id": scenario_id,
         "title": title,
         "hook": "A quick visual and sound check.",
-        "summary": "A short, silent-storyboard test with two original procedural sound events.",
+        "summary": "A short procedural sound test with one narration timing window and two original sound events.",
         "audience": "Build verification",
         "narration": "",
         "visual_direction": "Minimal motion design for runtime verification.",
@@ -115,6 +132,14 @@ def main() -> int:
     if "s.put(generated.sound" not in sound_source or "cue:oleg_music_bed" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source or "function musicSample(t)" not in sound_source or "duckAt(t)" not in sound_source:
         raise SystemExit("Generated sound.mjs does not contain the expected procedural synthesis pipeline.")
 
+    animation_plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
+    narration_windows = [
+        {"start": scene["start_seconds"], "end": scene["end_seconds"]}
+        for scene in animation_plan["scenes"] if str(scene.get("narration", "")).strip()
+    ]
+    if not narration_windows or "MUSIC.voice_windows" not in sound_source:
+        raise SystemExit("The sound smoke must exercise at least one narration ducking window.")
+
     result = engine.render_project(project_id, quality="draft", generate_voice=False)
     if not result.get("success") or not result.get("audio"):
         raise SystemExit("Procedural sound render did not produce an MP4 audio stream: " + json.dumps(result, ensure_ascii=False))
@@ -122,6 +147,17 @@ def main() -> int:
     video_path = Path(result["video_path"])
     if not video_path.is_file() or video_path.stat().st_size < 2048:
         raise SystemExit("The sound smoke MP4 is missing or unexpectedly small.")
+
+    volume = engine._run([
+        str(engine.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-i", str(video_path),
+        "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-",
+    ], timeout=60)
+    if volume["returncode"] != 0:
+        raise SystemExit("FFmpeg audio level analysis failed: " + volume.get("output", "")[-3000:])
+    try:
+        audio_levels = _parse_audio_levels(volume["output"])
+    except ValueError as exc:
+        raise SystemExit(str(exc) + " " + volume.get("output", "")[-3000:]) from exc
 
     report = {
         "status": "verified",
@@ -131,6 +167,8 @@ def main() -> int:
         "music_bed": generated["music_bed"],
         "javascript_syntax_checks": syntax_checks,
         "narration_ducking": "duckAt(t)" in sound_source,
+        "narration_windows": narration_windows,
+        "audio_levels_dbfs": audio_levels,
         "cue_ids": [cue["id"] for cue in json.loads(score_path.read_text(encoding="utf-8"))["cues"]],
         "video_path": str(video_path),
         "video_bytes": video_path.stat().st_size,
