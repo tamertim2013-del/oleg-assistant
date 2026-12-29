@@ -241,3 +241,30 @@ def test_remotion_node_permission_flags_scope_filesystem_and_process_access(tmp_
     assert "--allow-child-process" in flags
     assert "--allow-worker" in flags
     assert not any("allow-net" in value for value in flags)
+
+
+def test_first_render_rejects_project_paths_outside_workspace(tmp_path):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        app._safe_project_dir(outside)
+    except RuntimeError as exc:
+        assert "escapes" in str(exc)
+    else:
+        raise AssertionError("outside project path must be rejected")
+
+
+def test_first_render_rejects_symlinked_workspace_subdirectory(tmp_path):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    videos = app.workspace_dir / "videos"
+    videos.symlink_to(outside, target_is_directory=True)
+
+    try:
+        app._safe_project_dir(videos / "first-render" / "plan-id")
+    except RuntimeError as exc:
+        assert "symbolic link" in str(exc)
+    else:
+        raise AssertionError("symlinked workspace path must be rejected")
