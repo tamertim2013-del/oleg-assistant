@@ -57,7 +57,7 @@ Statuses distinguish presence in the selected tree from verification and build p
 | Core ToolRegistry, Security, Worker Gateway | PR #47 and descendants | Present | Verify contracts and PyInstaller collection |
 | Video Agent process Worker + scenarios | PR #54/#56, merged PR #57 in integration line | Present | Keep separate Worker artifact, bundle into Core |
 | Windows cumulative build script | PR #55, later changes | Present, 712-line script | Refactor behind one entry point; no second public build script |
-| Build module registry | PR #55 | Present, schema v1, 2 entries | Expand to component/build-target registry |
+| Build module registry | PR #55 + migration branch | Present, schema v2, 15 component entries | Component kinds, Windows target filtering, dependency edges and cycle detection are implemented; Android execution remains disabled |
 | Shared `oleg_core` package | PR #58 integration line | Present | Verify package collection and runtime integration |
 | Desktop Core composition | PR #59 / Phase 6H | Present in selected HEAD | Chat still does not route through ModelRouter; monitor service lifecycle incomplete |
 | Figma Agent + plugin/export | PR #33–40 and UIAX integration line | Present | Treat as in-process Core capabilities; verify manifests, plugin assets, Qt imports |
@@ -89,10 +89,10 @@ The current script is approximately 763 lines and has a useful foundation: Pytho
 
 However, it is not yet a complete product orchestrator:
 
-1. **Registry v2 now describes the integrated component surface.** `build-modules.json` supports `pyinstaller_spec`, `runtime_bundle`, `python_package`, `in_process`, and `android_gradle`. It registers Core and Video Worker artifacts, `oleg_core`, Video/DeskDive/UIA-X runtimes, Figma/Photoshop/Desktop Agent/Adult Studio/Google Workspace/Video Agent/Knowledge+Task/Voice capabilities, and a disabled Android Gradle target. Dependency DAG validation and target-specific Android execution are still open.
+1. **Registry v2 now describes the integrated component surface.** `build-modules.json` supports `pyinstaller_spec`, `runtime_bundle`, `python_package`, `in_process`, and `android_gradle`. It registers Core and Video Worker artifacts, `oleg_core`, Video/DeskDive/UIA-X runtimes, Figma/Photoshop/Desktop Agent/Adult Studio/Google Workspace/Video Agent/Knowledge+Task/Voice capabilities, and a disabled Android Gradle target. Windows dependency DAG validation, cycle detection and topological ordering are now implemented; Android target execution remains open.
 2. **Dependency profile gap.** The registry installs `build, voice, automation, dev`, but omits declared `desktop_uia` and `mobile` extras. These must be mapped to target profiles rather than indiscriminately installed on every Windows build.
 3. **Source-checkout mutation is now mitigated in the migration branch.** `Build-Oleg.ps1` dot-sources the internal `scripts/windows/Build-Oleg.Workspace.ps1` helper, which creates or reuses a detached Git worktree keyed by source commit under `%LOCALAPPDATA%/OlegAssistant/source-workspaces`. Video runtime patching, DeskDive/UIA-X provisioning, Worker bundling and PyInstaller now run against that worktree rather than the user's source checkout. The helper rejects unexpected source changes and permits only the known pinned Video Agent patch. This is code-level mitigation; PowerShell execution and Windows acceptance remain pending. A safe retention/cleanup policy for old worktrees is still needed.
-4. **Registry dependency graph is not complete yet.** The current schema validates component kinds, paths, platforms and runtime handlers, but PyInstaller ordering still uses numeric `build_order`; dependency edges, cycle detection, optional capability resolution and target-specific acceptance gates remain to be implemented.
+4. **Registry dependency graph is now validated for the Windows target.** The builder validates dependency IDs and platform availability, rejects cycles, and computes a topological order. Numeric `build_order` is only a tie-breaker among ready nodes. Optional capability resolution and Android-specific dependency/acceptance gates remain open.
 5. **Oleg Core collection was implicit and is now explicit in the migration branch.** `oleg.spec` now calls `collect_data_files("oleg_core")` and `collect_submodules("oleg_core")`, failing the packaging analysis if the installed package cannot be collected. Regression assertions were added. This is not yet a successful PyInstaller build; frozen-runtime acceptance remains pending.
 6. **UIA-X orchestration was a confirmed gap and is now wired in the migration branch.** The first migration slice adds the `desktop_uia` dependency profile, invokes `scripts/setup_uiax.ps1` from `Build-Oleg.ps1`, records UIA-X runtime status in the candidate manifest, and performs pre-package plus packaged MCP handshake/tool-discovery smoke checks. This is code-level integration only; Windows execution and acceptance remain unverified.
 7. **Android is declared but not built yet.** Registry v2 has a disabled `android_gradle` target with project/task/artifact metadata. It still needs Gradle wrapper/toolchain checks, an `AndroidBuild` action in the same root script, APK/AAB verification and device acceptance.
@@ -109,7 +109,7 @@ It is not yet a complete product orchestrator:
 1. The v1 registry only supports `pyinstaller_spec` and registers Core plus the Video Agent Worker.
 2. Dependency profiles omit declared `desktop_uia` and `mobile` extras; these should be target-specific.
 3. Provisioning and Worker bundling mutate the repository checkout. Generated assets must move into an isolated, versioned build workspace.
-4. Numeric `build_order` is not a validated dependency graph.
+4. The registry validates dependency edges and cycles, then computes a topological order; `build_order` is only a tie-breaker.
 5. `oleg_core` is now installed non-editably from its project metadata, and its package data/submodules are explicitly collected by the PyInstaller spec.
 6. UIA-X assets are conditionally collected by the spec; the migration branch now invokes the UIA-X setup flow and verifies both the provisioned and packaged sidecar through MCP smoke checks. Windows acceptance remains pending.
 7. Android needs a Gradle build target, not a PyInstaller module.
@@ -174,7 +174,7 @@ Keep one command surface, for example: `Preflight`, `Prepare`, `Build`, `Test`, 
 | M2 | Port missing KG privacy + task DAG guardrails + RHVoice changes | Conflict review, focused tests and regression coverage |
 | M3 | Reconcile Android, Figma/UIA-X, Photoshop, Google Workspace, Adult Studio | Runtime requirements and packaging paths explicit |
 | M4 | Port segmented Video Agent renderer | Worker/API compatibility, runtime and license checks |
-| M5 | Implement registry v2 + dependency DAG | Registry validates all enabled targets and profile-specific dependencies |
+| M5 | Implement registry v2 + Windows dependency DAG | Implemented in code: component kinds, path/platform validation, dependency checks, cycle detection and topological order; runtime verification pending |
 | M6 | Refactor Build-Oleg staging/provisioning | Implemented in code via reusable commit-keyed Git worktree; PowerShell/Windows verification pending |
 | M7 | Integrate manifest validator, CI artifact retention and CI consolidation | One evidence-based candidate manifest and retained artifacts |
 | M8 | Implement install/update/rollback through the same orchestrator | Transactional installation and data preservation tests |
@@ -211,7 +211,7 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 ## 8. Immediate next engineering tasks / Ближайшие инженерные задачи
 
 1. Finish the branch inventory, including every open PR and all non-backup feature branches; record source SHA, unique file paths, overlap and migration decision.
-2. Implement dependency DAG validation and target-specific build profiles in registry v2.
+2. Add PowerShell parser/negative DAG tests, target-specific profile resolution, and Android dependency validation.
 3. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
 4. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
 5. Review the RHVoice SAPI5 follow-up and Android differences.
@@ -320,3 +320,32 @@ The latest audited migration head is `631c91b46fc63ec64a5ddfa6a1f0b3774abfdd6b`.
 - Oleg Windows CI on preceding head: run `52469950641` — failure; build job skipped.
 
 For the latest Windows CI run, both Linux validation and Windows test jobs returned empty steps arrays; the build job was skipped. The other inspected jobs also failed before any step execution. Job log endpoints returned 404 `BlobNotFound`. Therefore there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
+
+
+### RU — Зависимости и порядок сборки
+
+В registry v2 добавлен граф зависимостей для Windows-компонентов:
+
+- Каждая Windows-цель объявляет `depends_on`.
+- Проверяются неизвестные зависимости и зависимости на отключённые/неподдерживаемые платформы.
+- Циклы выявляются до начала provisioning/build.
+- Вычисляется topological order; `build_order` остаётся только tie-breaker для одновременно готовых узлов.
+- Video Agent Worker зависит от Video Runtime; Desktop Core зависит от Worker, `oleg_core`, runtime bundles и встроенных capabilities.
+- Порядок зависимостей записывается в build manifest.
+- Добавлены Python regression assertions для ацикличности, порядка Core/Worker и существования всех зарегистрированных source paths.
+
+PowerShell parser и выполнение DAG-кода не подтверждены из-за недоступного GitHub runner.
+
+### EN — Dependency ordering
+
+Registry v2 now includes a dependency graph for Windows components:
+
+- Each Windows target declares `depends_on`.
+- Unknown dependencies and dependencies on disabled/unsupported platforms are rejected.
+- Cycles are detected before provisioning/build starts.
+- A topological order is computed; `build_order` is only a tie-breaker among ready nodes.
+- Video Agent Worker depends on Video Runtime; Desktop Core depends on the Worker, `oleg_core`, runtime bundles and in-process capabilities.
+- Dependency order is recorded in the build manifest.
+- Python regression assertions cover acyclicity, Core/Worker order and existence of every registered source path.
+
+PowerShell parsing and execution of the DAG code remain unverified because GitHub runners are unavailable.
