@@ -1129,11 +1129,16 @@ class MainWindow(QMainWindow):
                 self.refresh_video_agent_status()
 
     def _emit_video_agent_state(self) -> None:
+        try:
+            first_render_runtime = self.video_agent_engine.first_render.runtime_status()
+        except Exception as exc:
+            first_render_runtime = {"ready_for_narrated_video": False, "error": str(exc), "checks": {}}
         payload = {
             **self.video_agent_state,
             "busy": self.video_agent_busy,
             "project_id": self.video_agent_project_id,
             "runtime": self.video_agent_runtime or self.video_agent_state.get("runtime", {}),
+            "first_render_runtime": first_render_runtime,
         }
         self.web_bridge.videoAgentStateChanged.emit(json.dumps(payload, ensure_ascii=False, default=str))
 
@@ -1256,8 +1261,13 @@ class MainWindow(QMainWindow):
 
     def render_video_project_from_ui(self, quality: str) -> None:
         if self.video_agent_state.get("first_render_job_id"):
-            if not self.video_agent_runtime.get("ready_for_narrated_video"):
-                self.web_bridge.toastRequested.emit("Озвученный рендер не готов", "Проверь Piper, FFmpeg, FFprobe и голосовую модель.")
+            first_runtime = self.video_agent_engine.first_render.runtime_status()
+            if not first_runtime.get("ready_for_narrated_video"):
+                missing = [key for key, ready in first_runtime.get("checks", {}).items() if not ready]
+                self.web_bridge.toastRequested.emit(
+                    "Озвученный рендер не готов",
+                    "Отсутствуют компоненты First Render: " + ", ".join(missing),
+                )
                 return
             if self.video_agent_state.get("first_render_job_status") == "failed":
                 try:
