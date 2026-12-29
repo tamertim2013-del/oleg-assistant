@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.scenarios import VideoScenarioError
+
+
+def _package() -> dict:
+    return {
+        "version": "1.0",
+        "options": [
+            {
+                "id": "story-a",
+                "title": "The hidden mechanism",
+                "hook": "A surprising question",
+                "summary": "Explain the mechanism through a visual metaphor.",
+                "audience": "General audience",
+                "narration": "First line.\nSecond line.",
+                "visual_direction": "Warm cinematic macro animation.",
+                "scenes": [
+                    {"id": "hook", "duration_seconds": 4, "narration": "First line.",
+                     "visual": "A locked mechanism fills the frame.", "camera": "Slow push-in.",
+                     "on_screen_text": "What is hidden?", "sound": "A soft mechanical click."},
+                    {"id": "reveal", "duration_seconds": 6, "narration": "Second line.",
+                     "visual": "The mechanism opens into a clear diagram.", "camera": "Orbit and pull back.",
+                     "on_screen_text": "Now it makes sense.", "sound": "A short rising tone."},
+                ],
+            },
+            {
+                "id": "story-b",
+                "title": "The everyday analogy",
+                "hook": "You already know this",
+                "summary": "Explain the same subject through a familiar everyday analogy.",
+                "audience": "Beginners",
+                "narration": "Another opening.\nAnother explanation.",
+                "visual_direction": "Bright minimal 2D motion design.",
+                "scenes": [
+                    {"id": "hook", "duration_seconds": 5, "narration": "Another opening.",
+                     "visual": "A familiar object appears on a clean desk.", "camera": "Top-down reveal.",
+                     "on_screen_text": "Think of it this way.", "sound": "Light paper movement."},
+                    {"id": "explain", "duration_seconds": 5, "narration": "Another explanation.",
+                     "visual": "The object transforms into the system diagram.", "camera": "Smooth lateral move.",
+                     "on_screen_text": "Simple connection.", "sound": "A gentle transition."},
+                ],
+            },
+        ],
+    }
+
+
+def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project = engine.create_project("Scenario workflow")
+    project_id = project["project_id"]
+
+    saved = engine.save_scenarios(project_id, _package())
+    assert saved["status"] == "awaiting_selection"
+    assert saved["option_count"] == 2
+
+    with pytest.raises(VideoScenarioError, match="not present"):
+        engine.select_scenario(project_id, "not-an-option")
+
+    with pytest.raises(Exception, match="до выбора запрещена"):
+        engine.renderer.write_project_file(project_id, "film.mjs", "export default () => () => {};")
+
+    selected = engine.select_scenario(project_id, "story-b")
+    assert selected["status"] == "selected"
+    project_dir = workspace / "videos" / project_id
+    assert json.loads((project_dir / "selected_scenario.json").read_text(encoding="utf-8"))["scenario_id"] == "story-b"
+    assert json.loads((project_dir / "storyboard.json").read_text(encoding="utf-8"))["id"] == "story-b"
+    score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
+    assert [line["text"] for line in score["lines"]] == ["Another opening.", "Another explanation."]
+    assert "The everyday analogy" in (project_dir / "storyboard.md").read_text(encoding="utf-8")
+
+
+def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> None:
+    engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
+    project_id = engine.create_project("Invalid scenario package")["project_id"]
+
+    with pytest.raises(VideoScenarioError, match="between 2 and 5"):
+        engine.save_scenarios(project_id, {"options": [_package()["options"][0]]})
+
+    incomplete = _package()
+    del incomplete["options"][0]["scenes"][0]["camera"]
+    with pytest.raises(VideoScenarioError, match="complete storyboard schema"):
+        engine.save_scenarios(project_id, incomplete)
+
+
+def test_render_is_blocked_until_scenario_choice(tmp_path: Path) -> None:
+    engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
+    project_id = engine.create_project("Render gate")["project_id"]
+    engine.save_scenarios(project_id, _package())
+
+    with pytest.raises(Exception, match="пользователь ещё не выбрал"):
+        engine.renderer.render_project(project_id)
