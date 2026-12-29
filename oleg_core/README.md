@@ -17,9 +17,9 @@ python -m pytest -q
 declare estimated requirements and hold a lease while using the resource. Leases release
 capacity on normal exit, exceptions and cancellation.
 
-The configured budget is an application policy, **not a live hardware probe**. A Windows
-telemetry adapter must measure available system RAM and NVIDIA VRAM and update policy
-before Oleg can make hardware-aware decisions. Model sizes are estimates, not guarantees.
+The configured budget is an application policy, **not a live hardware probe**. The Windows
+hardware monitor measures available system RAM and NVIDIA VRAM and updates the budget.
+Model sizes are estimates, not guarantees.
 
 ## Cross-process model protection (optional)
 
@@ -51,3 +51,40 @@ serialize all generations across processes, share RAM/VRAM reservations, or obse
 Ollama clients that bypass Oleg. Keep the SQLite file on a local disk, not a network share
 or cloud-synced folder. Windows multi-process acceptance and desktop composition-root
 wiring are still required before enabling this by default.
+
+
+## Cross-process resource reservations (optional)
+
+For multiple Oleg processes on the same Windows machine, wrap the local manager with
+`CoordinatedResourceManager`. Every process must use the same local SQLite database path:
+
+```python
+from pathlib import Path
+
+from oleg_core import (
+    CoordinatedResourceManager,
+    ResourceBudget,
+    ResourceManager,
+    SharedResourceStore,
+)
+
+database = Path(app_data_dir) / "runtime" / "resource-coordination.sqlite3"
+local = ResourceManager(ResourceBudget(ram_mb=6000, vram_mb=5000, cpu_slots=8))
+resources = CoordinatedResourceManager(
+    local,
+    SharedResourceStore(database),
+    lease_ttl_seconds=120,
+)
+```
+
+The adapter keeps both local and shared reservations. Shared reservations use an atomic
+SQLite transaction, priority ordering with FIFO tie-breaking, expiring leases and heartbeat
+renewal. The shared snapshot includes resources held by other cooperating Oleg processes.
+Hardware monitor budget updates are propagated to the shared store.
+
+Use a single consistent hardware telemetry configuration per PC. The current implementation
+uses last-writer-wins budget updates, so multiple monitors with inconsistent reserve settings
+can overwrite each other's budget. The desktop composition root should centralize telemetry
+publication. Direct Ollama clients and unrelated applications are outside this reservation
+system; external applications can still consume memory after a hardware sample. Keep the
+SQLite database on a local disk, never on a network share or cloud-synced folder.
