@@ -653,6 +653,14 @@ class ToolRegistry:
                 }, "additionalProperties": false},
             }},
             {"type": "function", "function": {
+                "name": "list_first_render_video_jobs",
+                "description": "Показать сохранённую историю First Render: ожидающие, выполняющиеся, завершённые и ошибочные задачи. Помогает восстановить контекст после перезапуска Олега.",
+                "parameters": {"type": "object", "properties": {
+                    "status": {"type": "string", "enum": ["queued", "running", "failed", "completed"]},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
                 "name": "first_render_video_job_status",
                 "description": "Прочитать статус задачи First Render, число попыток, путь MP4 и последнюю ошибку.",
                 "parameters": {"type": "object", "required": ["job_id"], "properties": {
@@ -1066,8 +1074,8 @@ class ToolRegistry:
             result = {"engines": self.engine_manager.snapshot()}
         elif name in {
             "plan_first_render_video", "select_first_render_video_scenario",
-            "enqueue_saved_first_render_video", "first_render_video_job_status",
-            "retry_first_render_video_job", "run_first_render_video_job",
+            "enqueue_saved_first_render_video", "list_first_render_video_jobs",
+            "first_render_video_job_status", "retry_first_render_video_job", "run_first_render_video_job",
         }:
             if self.video_engine is None:
                 raise ToolExecutionError("Video Agent не зарегистрирован.")
@@ -1085,6 +1093,14 @@ class ToolRegistry:
             elif name == "enqueue_saved_first_render_video":
                 plan_id = self._require_text(arguments.get("plan_id"), "plan_id", 64)
                 result = self.video_engine.enqueue_saved_first_render(plan_id)
+            elif name == "list_first_render_video_jobs":
+                status = arguments.get("status")
+                if status is not None and status not in {"queued", "running", "failed", "completed"}:
+                    raise ToolExecutionError("status должен быть queued, running, failed или completed.")
+                limit = arguments.get("limit", 50)
+                if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+                    raise ToolExecutionError("limit должен быть целым числом от 1 до 200.")
+                result = self.video_engine.list_first_render_jobs(status=status, limit=limit)
             elif name == "first_render_video_job_status":
                 job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
                 result = self.video_engine.first_render_job_status(job_id)
