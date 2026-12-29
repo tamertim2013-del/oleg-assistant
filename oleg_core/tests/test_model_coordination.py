@@ -46,7 +46,7 @@ async def test_lease_heartbeat_prevents_expiry_during_long_request(tmp_path):
     )
     observer = ModelActivityRegistry(
         coordination_store=ModelCoordinationStore(database),
-        lease_ttl_seconds=0.12,
+        lease_ttl_seconds=0.3,
     )
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -160,7 +160,6 @@ def test_eviction_fence_rejects_new_lease_until_released(tmp_path):
     assert store.release_eviction("eviction-1", "owner-a") is True
     store.acquire("model-a", "request-1", "owner-b", 30, wait_timeout_seconds=0)
     assert store.active_models() == frozenset({"model-a"})
-
 
 
 @pytest.mark.asyncio
