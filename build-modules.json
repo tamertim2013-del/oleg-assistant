@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "product": "Oleg",
   "python_version": "3.12",
   "python_extras": [
@@ -12,9 +12,12 @@
   "modules": [
     {
       "id": "core",
-      "display_name": "Oleg Core",
+      "display_name": "Oleg Core Desktop",
       "kind": "pyinstaller_spec",
       "enabled": true,
+      "platforms": [
+        "windows"
+      ],
       "spec": "oleg.spec",
       "expected_executable": "Олег/Олег.exe",
       "build_order": 20
@@ -24,10 +27,168 @@
       "display_name": "Video Agent Worker",
       "kind": "pyinstaller_spec",
       "enabled": true,
+      "platforms": [
+        "windows"
+      ],
       "spec": "video_agent_worker.spec",
       "expected_executable": "video-agent-worker/video-agent-worker.exe",
       "build_order": 10,
       "bundle_into_core": "tools/video-agent-worker"
+    },
+    {
+      "id": "oleg-core-package",
+      "display_name": "Oleg Core Package",
+      "kind": "python_package",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "path": "oleg_core",
+      "package_name": "oleg-core",
+      "extras": [
+        "dev"
+      ],
+      "include_in": "core"
+    },
+    {
+      "id": "video-runtime",
+      "display_name": "Video Runtime Bundle",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "video"
+    },
+    {
+      "id": "deskdive-runtime",
+      "display_name": "DeskDive Runtime",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "deskdive"
+    },
+    {
+      "id": "uiax-runtime",
+      "display_name": "UIA-X MCP Sidecar",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "uiax"
+    },
+    {
+      "id": "figma-agent",
+      "display_name": "Figma Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/figma"
+      ]
+    },
+    {
+      "id": "photoshop-agent",
+      "display_name": "Photoshop Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/photoshop"
+      ]
+    },
+    {
+      "id": "desktop-agent",
+      "display_name": "Desktop Automation Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/desktop_agent"
+      ]
+    },
+    {
+      "id": "adult-creative-studio",
+      "display_name": "Adult Creative Studio",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/agents/adult_studio"
+      ]
+    },
+    {
+      "id": "google-workspace",
+      "display_name": "Google Workspace Integration",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/google_workspace"
+      ]
+    },
+    {
+      "id": "video-agent",
+      "display_name": "Video Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/video_agent"
+      ]
+    },
+    {
+      "id": "knowledge-and-task-engine",
+      "display_name": "Knowledge Graph and Task Engine",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/knowledge_graph.py",
+        "app/core/task_engine.py",
+        "app/core/memory.py"
+      ]
+    },
+    {
+      "id": "voice-output",
+      "display_name": "Speech Output",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/speech_output.py"
+      ]
+    },
+    {
+      "id": "android-companion",
+      "display_name": "Android Companion",
+      "kind": "android_gradle",
+      "enabled": false,
+      "platforms": [
+        "android"
+      ],
+      "project_dir": "android",
+      "gradle_task": ":app:assembleDebug",
+      "artifact_path": "app/build/outputs/apk/debug/app-debug.apk"
     }
   ]
 }
