@@ -1,7 +1,8 @@
 # Core Worker Contract v1 / Контракт Worker ядра v1
 
 **Status / Статус:** implemented as an in-process gateway slice; not yet an out-of-process microservice transport.
-**Branch / Ветка:** `feat/core-worker-gateway-video-agent`
+**Branch / Ветка:** `feat/core-worker-gateway-video-agent`  
+**Core baseline / Базовый снимок ядра:** `dev/4.3.0-dev29-core-baseline` (snapshot of PR #24 head; PR #24 itself remains unchanged)
 
 ## RU — Назначение
 
