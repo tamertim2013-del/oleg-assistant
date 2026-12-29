@@ -44,6 +44,9 @@ class VideoScenarioManager:
             raise VideoScenarioError("Scenario package must be a JSON object.")
         if set(package) - {"version", "options"}:
             raise VideoScenarioError("Scenario package contains unsupported fields.")
+        version = package.get("version", self.PACKAGE_VERSION)
+        if version != self.PACKAGE_VERSION:
+            raise VideoScenarioError(f"Unsupported scenario package version: {version}.")
         options = package.get("options")
         if not isinstance(options, list) or not self.MIN_OPTIONS <= len(options) <= self.MAX_OPTIONS:
             raise VideoScenarioError(f"Provide between {self.MIN_OPTIONS} and {self.MAX_OPTIONS} scenario options.")
@@ -64,6 +67,7 @@ class VideoScenarioManager:
             if not isinstance(scenes, list) or not 2 <= len(scenes) <= self.MAX_SCENES:
                 raise VideoScenarioError(f"Scenario {scenario_id} must contain 2..{self.MAX_SCENES} storyboard scenes.")
             normalized_scenes: list[dict[str, Any]] = []
+            scene_ids: set[str] = set()
             total_duration = 0
             for scene_index, scene in enumerate(scenes, start=1):
                 if not isinstance(scene, dict):
@@ -75,8 +79,12 @@ class VideoScenarioManager:
                 if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 90:
                     raise VideoScenarioError(f"Scene {scene_index} duration must be an integer from 1 to 90 seconds.")
                 total_duration += duration
+                scene_id = self._text(scene["id"], "scene.id", 48)
+                if scene_id in scene_ids:
+                    raise VideoScenarioError(f"Scenario {scenario_id} contains duplicate scene IDs.")
+                scene_ids.add(scene_id)
                 normalized_scenes.append({
-                    "id": self._text(scene["id"], "scene.id", 48),
+                    "id": scene_id,
                     "duration_seconds": duration,
                     "narration": self._text(scene["narration"], "scene.narration", 1200, required=False),
                     "visual": self._text(scene["visual"], "scene.visual", 1600),
