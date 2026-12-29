@@ -269,3 +269,10 @@ def test_deploy_action_runs_the_test_gate() -> None:
     assert 'if ($Action -eq "FullBuild" -or $Action -eq "Update" -or $Action -eq "Deploy")' in script
     assert "InstallPath must be a dedicated directory outside the source checkout and build workspace." in script
     assert '$metadata.state = "installed"' in script
+
+
+def test_update_with_install_path_runs_full_deploy() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'if ($Action -eq "Update") {' in script
+    assert 'Invoke-GitUpdate -Root $repoRoot' in script
+    assert 'if ($Action -eq "Deploy" -or ($Action -eq "Update" -and -not [string]::IsNullOrWhiteSpace($InstallPath)))' in script
