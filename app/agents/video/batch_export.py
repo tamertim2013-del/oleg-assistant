@@ -68,6 +68,8 @@ def build_batch_export_plan(
         variant_project = replace(
             project,
             fps=settings.fps,
+            output_container=settings.container.value,
+            quality_preset=settings.quality_preset.value,
             width=settings.width,
             height=settings.height,
             output_resolution=settings.resolution.value,
