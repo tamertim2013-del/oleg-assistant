@@ -523,12 +523,12 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
 | Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 65% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 68% | 0% | 🟡 |
 | Procedural sound cues and sound.mjs generation / Процедурные звуковые cues и генерация sound.mjs | 65% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
-| Procedural music moods, narration ducking and semantic visual domains / Музыкальные настроения, ducking речи и семантические визуальные домены | 60% | 0% | 🟡 |
+| Procedural music moods, narration ducking and semantic visual domains / Музыкальные настроения, ducking речи и семантические визуальные домены | 65% | 0% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
-| **Video Agent MVP overall / Video Agent MVP в целом** | **50%** | **18%** | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **52%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
@@ -655,6 +655,13 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 ### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
 
 Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
+
+### 2026-12-29 — VideoEngine deduplication and strict output validation / Устранение дублей VideoEngine и строгая проверка MP4
+
+- Removed 12 shadowing duplicate method definitions from VideoEngine; the selected-scenario validator retains its static binding. One canonical method set remains.
+- Preserved progress/cancellation and scenario checks while restoring quality-preset validation, render-plan failure states, poster integrity checks and strict ffprobe verification of codec, resolution, FPS, duration and exact file size.
+- Added AST regression tests against duplicate methods and tests for MP4 metadata mismatch/tampering. These tests are authored but not executed.
+- Implementation estimate: engine consolidation 75%; verified acceptance for this slice remains 0%.
 
 ### 2026-12-29 — Camera direction and narration-safe mix / Движение камеры и микс без маскировки речи
 
