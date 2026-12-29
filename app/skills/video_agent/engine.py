@@ -230,14 +230,14 @@ export default k => {
         (project / "film.mjs").write_text(starter, encoding="utf-8")
         (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
         (project / "PROJECT.md").write_text(
-            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `film.mjs`: animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Scenario workflow\n- Prepare 2–5 distinct scenario alternatives with complete 2–12-scene storyboards.\n- Save them as scenarios.json and wait for the user's explicit selection.\n- Validate the selected storyboard before writing animation code.\n- When scenarios.json exists, the first line of both film.mjs and sound.mjs must be // OLEG_VIDEO_SCENARIO_ID: <scenario_id>.\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `storyboard.json` / `storyboard.md`: selected storyboard.\n- `film.mjs`: original animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
             encoding="utf-8",
         )
         return {
             "success": True, "project_id": project_id, "project_path": str(project),
             "files": ["score.json", "film.mjs", "sound.mjs", "PROJECT.md"],
             "narration_lines": len(lines),
-            "next": "Изучи PROJECT.md и score.json. Подготовь раскадровку, затем замени film.mjs оригинальным кодом анимации. Используй k.caption(t) для синхронных субтитров. После этого вызови render_explainer_video.",
+            "next": "Изучи PROJECT.md и score.json. Подготовь 2–5 альтернатив с полными раскадровками, сохрани их и дождись явного выбора пользователя. После выбора вызови validate_explainer_video_storyboard и продолжай только при ready=true. Затем создай film.mjs и sound.mjs с маркером выбранного scenario_id, проверь результат и запроси отдельное подтверждение перед финальным рендером.",
         }
 
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
