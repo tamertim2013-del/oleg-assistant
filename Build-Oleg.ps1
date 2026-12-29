@@ -1027,7 +1027,7 @@ try {
             if ($Action -eq "FullBuild" -or $Action -eq "Update" -or $Action -eq "Deploy") {
                 Invoke-ProjectTests -Root $buildRoot
             } elseif ($Action -eq "Build") {
-                Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
+                Write-Host "Build action skips pytest. Use FullBuild, Update or Deploy for test-gated builds." -ForegroundColor Yellow
             }
             Invoke-RegisteredRuntimeProvisioning -Root $buildRoot
             Invoke-FullBuild -Root $buildRoot
@@ -1035,7 +1035,9 @@ try {
         }
     }
     Write-Host ""
-    Write-Host "Completed. Review the build manifest and log before any installation step." -ForegroundColor Green
+    if ($Action -eq "Deploy") { Write-Host "Build, artifact verification and transactional deployment completed." -ForegroundColor Green }
+    elseif ($Action -eq "Rollback") { Write-Host "Rollback completed." -ForegroundColor Green }
+    else { Write-Host "Completed. Review the build manifest and log before any installation step." -ForegroundColor Green }
 } catch {
     Write-Host ""
     Write-Host ("FAILED: " + $_.Exception.Message) -ForegroundColor Red
