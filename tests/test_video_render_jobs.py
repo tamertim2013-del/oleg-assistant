@@ -242,3 +242,63 @@ def test_queue_never_truncates_hardlinked_temp_target(tmp_path):
     with pytest.raises(FileExistsError):
         enqueue(store, project)
     assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
+
+
+
+def _write_raw_job(queue_dir: Path, job_id: str, payload: dict) -> None:
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    (queue_dir / f"{job_id}.json").write_text(
+        __import__("json").dumps(payload), encoding="utf-8"
+    )
+
+
+def _valid_job_payload(tmp_path: Path, job_id: str = "video-001") -> dict:
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    now = 1700000000.0
+    return {
+        "job_id": job_id,
+        "project_dir": str(project.resolve()),
+        "output_path": str((project / "output.mp4").resolve()),
+        "duration_frames": 300,
+        "fps": 30,
+        "width": 1920,
+        "height": 1080,
+        "status": "queued",
+        "attempts": 0,
+        "created_at": now,
+        "updated_at": now,
+        "error": None,
+        "verification": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda data, root: data.update(job_id="different-id"), "does not match"),
+        (lambda data, root: data.update(fps=True), "invalid fps"),
+        (lambda data, root: data.update(attempts=-1), "invalid attempts"),
+        (lambda data, root: data.update(created_at=float("nan")), "invalid created_at"),
+        (lambda data, root: data.update(output_path=str(root / "outside.mp4")), "escapes"),
+        (lambda data, root: data.update(status="rendering"), "unknown state"),
+        (lambda data, root: data.update(verification=[]), "invalid verification"),
+    ],
+)
+def test_queue_rejects_malformed_persisted_job_contract(tmp_path, mutate, message):
+    queue_dir = tmp_path / "queue"
+    payload = _valid_job_payload(tmp_path)
+    mutate(payload, tmp_path)
+    _write_raw_job(queue_dir, "video-001", payload)
+    store = RenderJobStore(queue_dir)
+    with pytest.raises(ValueError, match=message):
+        store.get("video-001")
+
+
+def test_queue_accepts_valid_legacy_job_record_without_verification(tmp_path):
+    queue_dir = tmp_path / "queue"
+    payload = _valid_job_payload(tmp_path)
+    payload.pop("verification")
+    _write_raw_job(queue_dir, "video-001", payload)
+    store = RenderJobStore(queue_dir)
+    assert store.get("video-001").verification is None
