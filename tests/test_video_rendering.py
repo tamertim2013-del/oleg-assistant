@@ -77,7 +77,7 @@ def test_probe_video_parses_stream_metadata(tmp_path: Path):
     video.write_bytes(b"placeholder")
 
     def runner(command, **kwargs):
-        payload = '{"format":{"duration":"12.5"},"streams":['
+        payload = '{"format":{"duration":"12.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":['
         payload += '{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"30/1"},'
         payload += '{"codec_type":"audio","codec_name":"aac"}]}'
         return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
@@ -87,3 +87,4 @@ def test_probe_video_parses_stream_metadata(tmp_path: Path):
     assert probe.video_codec == "h264"
     assert probe.audio_streams == 1
     assert probe.frame_rate == 30.0
+    assert "mp4" in probe.format_name.split(",")
