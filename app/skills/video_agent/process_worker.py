@@ -18,6 +18,9 @@ VIDEO_CAPABILITIES = (
     "video.project.inspect",
     "video.project.list",
     "video.render",
+    "video.job.submit",
+    "video.job.status",
+    "video.job.cancel",
 )
 
 
