@@ -200,7 +200,7 @@ def test_video_encoder_prefers_lgpl_media_foundation_when_both_are_available(tmp
         captured.update(kwargs)
         return SimpleNamespace(
             returncode=0,
-            stdout=" V....D libx264 H.264 encoder \\n V....D h264_mf H264 via MediaFoundation ",
+            stdout="\\n".join([\n                " V....D libx264 H.264 encoder ",\n                " V....D h264_mf H264 via MediaFoundation ",\n            ]),
             stderr="",
         )
 
