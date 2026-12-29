@@ -873,7 +873,9 @@ function Invoke-VideoAgentAcceptance {
         contract_tests = [ordered]@{ status = "not-run"; exit_code = $null; selection = @(
             "tests/test_video_first_render_application.py",
             "tests/test_video_render_jobs.py",
+            "tests/test_video_render_queue_adapter.py",
             "tests/test_video_render_worker.py",
+            "tests/test_video_rendering.py",
             "tests/test_video_rendering_subtitles.py",
             "tests/test_video_voiceover.py",
             "tests/test_first_render_worker_recovery.py",
@@ -914,7 +916,7 @@ function Invoke-VideoAgentAcceptance {
         # First Render has no dependency on the legacy explainer-video submodule,
         # Canvas or Whisper. Reuse the pinned Node/FFmpeg bundle and Piper model only.
         $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
-        $voicePython = Join-Path $dataDir "tools\video-python\\Scripts\\python.exe"
+        $voicePython = Join-Path (Join-Path (Join-Path $dataDir "tools") "video-python") "Scripts\python.exe"
         $requiredRuntime = @(
             (Join-Path $Root "tools\node26\\node.exe"),
             (Join-Path $Root "tools\ffmpeg\\bin\\ffmpeg.exe"),
