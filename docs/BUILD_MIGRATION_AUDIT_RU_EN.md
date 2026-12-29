@@ -319,3 +319,20 @@ The latest code head inspected is `8f422c502d0187082d730aefdff64afac526bc81`. Gi
 - Figma export tests: run `52470310098` — failure; job had an empty step array.
 
 The inspected jobs failed before step execution. Their log endpoints continue returning 404 `BlobNotFound`. Therefore there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. GitHub Actions runner/billing infrastructure remains the immediate verification blocker.
+
+
+---
+
+## 11. Static migration validation / Статическая проверка миграционной линии
+
+At HEAD `f02df82baf2d0129e59ce5ae8f729c35043b6072`:
+
+- Registry schema: v2.
+- Registered components: 15 total; 14 enabled Windows components; Android Gradle target is declared but disabled.
+- Every registered in-process source path, Python package metadata path, Android project directory and PyInstaller spec path exists in the Git tree.
+- Every dependency edge resolves to an enabled Windows component.
+- The dependency graph is acyclic; topological order places Video Runtime before Video Worker and Core last.
+- `Build-Oleg.ps1` contains 933 lines and has no duplicate function declarations.
+- PR #60 is Draft/open, mergeable, based on `dev/4.3.0-dev29-core-baseline`; compare shows 750 commits ahead, 0 behind, 204 changed files.
+
+These are Git-tree and static-structure checks only. They do not execute Python tests, parse PowerShell with the Windows parser, run PyInstaller, or prove runtime behavior.
