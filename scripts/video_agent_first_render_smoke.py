@@ -101,65 +101,86 @@ def main() -> int:
     elif local_app_data:
         data_dir = Path(local_app_data) / "OlegAssistant"
     else:
-        raise SystemExit("Set --data-dir or run this acceptance script on Windows with LOCALAPPDATA available.")
+        parser.error("Set --data-dir or run this acceptance script on Windows with LOCALAPPDATA available.")
 
     if args.output_dir is not None:
         output_dir = args.output_dir.expanduser().resolve()
-    else:
-        if not local_app_data:
-            raise SystemExit("Set --output-dir when LOCALAPPDATA is unavailable.")
+    elif local_app_data:
         stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
         output_dir = Path(local_app_data) / "OlegAssistant" / "acceptance" / "first-render" / stamp
+    else:
+        parser.error("Set --output-dir when LOCALAPPDATA is unavailable.")
 
-    workspace = output_dir / "workspace"
-    workspace.mkdir(parents=True, exist_ok=True)
-    data_dir.mkdir(parents=True, exist_ok=True)
-
-    runtime = VideoEngine(
-        workspace_dir=workspace,
-        data_dir=data_dir,
-        project_root=REPO_ROOT,
-        runtime_root=REPO_ROOT,
-    )
-    node = runtime.node
-    ffmpeg_bin = runtime.ffmpeg_bin
-    npm_cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
-    npx_cli = node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js"
-    ffmpeg = ffmpeg_bin / "ffmpeg.exe"
-    ffprobe = ffmpeg_bin / "ffprobe.exe"
-    voice_python = runtime.video_python
-    piper_model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
-    piper_config = piper_model.with_suffix(".onnx.json")
-    for path, label in (
-        (node, "Node.js 26 executable"),
-        (npm_cli, "npm CLI"),
-        (npx_cli, "npx CLI"),
-        (ffmpeg, "FFmpeg executable"),
-        (ffprobe, "FFprobe executable"),
-        (voice_python, "isolated Video Agent Python"),
-        (piper_model, "Piper Dmitri model"),
-        (piper_config, "Piper model configuration"),
-    ):
-        _require_file(path, label)
-
-    app = FirstRenderApplication(data_dir=data_dir, workspace_dir=workspace, renderer=runtime)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "first-render-remotion-report.json"
     report: dict = {
-        "status": "running",
+        "status": "starting",
+        "stage": "bootstrap",
         "renderer": "FirstRenderApplication / durable RenderJobStore / Remotion",
         "planner_mode": "deterministic acceptance fixture; actual local Piper synthesis and Remotion render",
         "repository_root": str(REPO_ROOT),
         "data_dir": str(data_dir),
-        "workspace_dir": str(workspace),
-        "runtime": {
+        "output_dir": str(output_dir),
+    }
+    app: FirstRenderApplication | None = None
+
+    def persist_report() -> None:
+        report["report_path"] = str(report_path)
+        temporary = report_path.with_name(report_path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        temporary.replace(report_path)
+
+    try:
+        report["stage"] = "workspace"
+        workspace = output_dir / "workspace"
+        workspace.mkdir(parents=True, exist_ok=True)
+        data_dir.mkdir(parents=True, exist_ok=True)
+
+        report["stage"] = "runtime_resolution"
+        runtime = VideoEngine(
+            workspace_dir=workspace,
+            data_dir=data_dir,
+            project_root=REPO_ROOT,
+            runtime_root=REPO_ROOT,
+        )
+        node = runtime.node
+        ffmpeg_bin = runtime.ffmpeg_bin
+        npm_cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+        npx_cli = node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js"
+        ffmpeg = ffmpeg_bin / "ffmpeg.exe"
+        ffprobe = ffmpeg_bin / "ffprobe.exe"
+        voice_python = runtime.video_python
+        piper_model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+        piper_config = piper_model.with_suffix(".onnx.json")
+        report["runtime"] = {
             "node": str(node),
+            "npm_cli": str(npm_cli),
+            "npx_cli": str(npx_cli),
             "ffmpeg": str(ffmpeg),
             "ffprobe": str(ffprobe),
             "voice_python": str(voice_python),
             "piper_model": str(piper_model),
-        },
-    }
+            "piper_config": str(piper_config),
+        }
+        for path, label in (
+            (node, "Node.js 26 executable"),
+            (npm_cli, "npm CLI"),
+            (npx_cli, "npx CLI"),
+            (ffmpeg, "FFmpeg executable"),
+            (ffprobe, "FFprobe executable"),
+            (voice_python, "isolated Video Agent Python"),
+            (piper_model, "Piper Dmitri model"),
+            (piper_config, "Piper model configuration"),
+        ):
+            _require_file(path, label)
 
-    try:
+        report["stage"] = "application_initialization"
+        app = FirstRenderApplication(data_dir=data_dir, workspace_dir=workspace, renderer=runtime)
+
+        report["stage"] = "scenario_planning"
         created = app.create_plan(
             "First Render narrated MP4 acceptance",
             "acceptance-fixture",
@@ -171,6 +192,7 @@ def main() -> int:
         report["scenario_count"] = len(created["options"])
         report["plan_revision_before_selection"] = created["revision"]
 
+        report["stage"] = "storyboard_and_piper_preparation"
         queued = app.select_and_enqueue(
             created["plan_id"],
             0,
@@ -202,6 +224,7 @@ def main() -> int:
         report["prepared_manifest"] = prepared_manifest
         report["voiceover_manifest"] = voice_manifest
 
+        report["stage"] = "remotion_render_and_ffprobe"
         worker_result = app.run_next_job()
         if worker_result is None:
             raise RuntimeError("The durable render queue contained no claimable job.")
@@ -215,9 +238,6 @@ def main() -> int:
         probe = worker_result.probe
         output_path = Path(worker_result.job.output_path)
         _require_file(output_path, "final Remotion MP4")
-
-        # Repeat the MVP profile gates at the acceptance boundary rather than
-        # relying only on the worker's internal validation.
         if (probe.width, probe.height) != (1920, 1080):
             raise RuntimeError(f"First Render MVP requires 1920x1080; got {probe.width}x{probe.height}.")
         if abs(probe.frame_rate - 30.0) > 0.01:
@@ -226,7 +246,12 @@ def main() -> int:
             raise RuntimeError(f"First Render MVP requires H.264; got {probe.video_codec}.")
         if "mp4" not in probe.format_name.split(","):
             raise RuntimeError(f"First Render MVP requires an MP4 container; got {probe.format_name}.")
+        if probe.audio_streams < 1:
+            raise RuntimeError("Final Remotion MP4 has no audio stream.")
+        if subtitles_path.stat().st_size > 0 and probe.subtitle_streams < 1:
+            raise RuntimeError("Final Remotion MP4 has no embedded subtitle stream.")
 
+        report["stage"] = "independent_artifact_verification"
         digest = hashlib.sha256()
         with output_path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -243,8 +268,10 @@ def main() -> int:
             raise RuntimeError("Independent MP4 SHA-256 does not match the worker and artifact manifest.")
         if voice_manifest.get("synchronization_status") != "measured_within_tolerance":
             raise RuntimeError("Piper narration duration was not measured within the storyboard tolerance.")
+
         report.update({
             "status": "verified",
+            "stage": "complete",
             "video_path": str(output_path),
             "video_bytes": output_path.stat().st_size,
             "verification": verification,
@@ -264,26 +291,24 @@ def main() -> int:
                 "FFmpeg MP4 mux and render-worker ffprobe acceptance."
             ),
         })
-        if probe.audio_streams < 1:
-            raise RuntimeError("Final Remotion MP4 has no audio stream.")
-        if subtitles_path.stat().st_size > 0 and probe.subtitle_streams < 1:
-            raise RuntimeError("Final Remotion MP4 has no embedded subtitle stream.")
     except Exception as exc:
         report["status"] = "failed"
         report["error"] = f"{type(exc).__name__}: {exc}"
         try:
-            jobs = app.list_jobs(limit=10)
-            report["recent_jobs"] = jobs.get("jobs", [])
+            if app is not None:
+                jobs = app.list_jobs(limit=10)
+                report["recent_jobs"] = jobs.get("jobs", [])
         except Exception as history_error:
             report["history_error"] = str(history_error)
 
-    report_path = output_dir / "first-render-remotion-report.json"
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report["report_path"] = str(report_path)
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    try:
+        persist_report()
+    except Exception as report_error:
+        print(f"CRITICAL: unable to persist First Render acceptance report {report_path}: {report_error}", file=sys.stderr)
+        print(json.dumps(report, ensure_ascii=False, indent=2, default=str), file=sys.stderr)
+        return 2
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     return 0 if report["status"] == "verified" else 1
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
