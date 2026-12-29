@@ -247,9 +247,13 @@ class FirstRenderApplication:
                 ):
                     env.pop(key, None)
             npm_cache = project_dir / ".npm-cache"
+            empty_npm_config = project_dir / ".npmrc-empty"
+            if empty_npm_config.is_symlink():
+                raise RuntimeError("First Render npm config path cannot be a symbolic link.")
+            empty_npm_config.touch(exist_ok=True)
             env["npm_config_cache"] = str(npm_cache)
-            env["npm_config_userconfig"] = os.devnull
-            env["npm_config_globalconfig"] = os.devnull
+            env["npm_config_userconfig"] = str(empty_npm_config)
+            env["npm_config_globalconfig"] = str(empty_npm_config)
             def runner(command, **run_kwargs):
                 return subprocess.run(command, env=env, **run_kwargs)
 
