@@ -144,3 +144,29 @@ def test_animation_codegen_is_allowlisted_end_to_end(tmp_path):
             request_id="test",
             correlation_id="test",
         )
+
+
+def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", root)
+    created = engine.create_project("Read allowlist", narration="")
+    project = Path(created["project_path"])
+    engine.write_project_file(created["project_id"], "idea.md", "A private creative brief")
+    result = engine.read_project_file(created["project_id"], "idea.md")
+    assert result["content"] == "A private creative brief"
+    assert result["bytes_read"] > 0
+
+    with pytest.raises(Exception):
+        engine.read_project_file(created["project_id"], "../../outside.txt")
+    with pytest.raises(Exception):
+        engine.read_project_file(created["project_id"], "unknown.txt")
+
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside", encoding="utf-8")
+    link = project / "sources.md"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not supported on this platform.")
+    with pytest.raises(Exception, match="symbolic links"):
+        engine.read_project_file(created["project_id"], "sources.md")
