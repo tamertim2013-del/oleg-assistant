@@ -14,9 +14,9 @@ Build-Oleg.ps1 — единая накопительная точка входа
 - New Windows-packaged modules are added to build-modules.json; the orchestrator validates and builds every enabled registry entry.
 - Python 3.12 x64 and repository-declared build/voice/automation/dev extras.
 - FullBuild and Update run pytest unless -SkipTests is explicitly supplied; Build skips pytest but still provisions and smoke-tests the Video Agent runtime.
-- FullBuild/Build/Update initialize the pinned explainer-video submodule, apply the encoder patch idempotently, verify Node.js 26.15.1, LGPL FFmpeg and Canvas, provision the isolated Video Agent voice runtime, and run a short silent MP4 smoke render.
+- FullBuild/Build/Update initialize the pinned explainer-video submodule, apply the encoder patch idempotently, verify Node.js 26.15.1, LGPL FFmpeg and Canvas, provision the isolated Video Agent voice runtime, and run a short silent MP4 smoke render generated from a validated two-scene storyboard through the Video Agent Worker.
 - The same default path downloads DeskDive v0.5.2 only after verifying its pinned archive SHA-256, stages it with a retained rollback copy, and runs an actual MCP initialize/tools-list smoke check before Core packaging.
-- After packaging, the orchestrator verifies critical bundled runtime asset paths and hashes, renders a silent MP4 against the packaged runtime, starts the packaged Video Agent Worker and checks its health, then performs the DeskDive MCP handshake against the packaged executable.
+- After packaging, the orchestrator verifies critical bundled runtime asset paths and hashes, launches the packaged Video Agent Worker, performs scenario save/select/validate and animation code generation, reads back the generated film.mjs, renders a silent MP4 and requires frame QA to pass; it then performs the additional Worker health check and DeskDive MCP handshake.
 - Existing runtime directories are retained as timestamped rollback backups when replacement is necessary.
 - Timestamped build output and SHA-256 manifest under %LOCALAPPDATA%\OlegAssistant\builds; the manifest covers standalone EXEs, the Worker embedded in Core and critical packaged runtime assets.
 - Build logs under %LOCALAPPDATA%\OlegAssistant\logs.
