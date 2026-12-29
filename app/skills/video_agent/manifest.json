@@ -9,6 +9,8 @@
     "create_explainer_video_project",
     "write_explainer_video_project_file",
     "render_explainer_video",
+    "get_video_render_job_status",
+    "cancel_video_render_job",
     "inspect_explainer_video_project",
     "list_explainer_video_projects"
   ],
