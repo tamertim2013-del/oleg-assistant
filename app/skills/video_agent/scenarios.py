@@ -362,6 +362,15 @@ class VideoScenarioManager:
             "next": "Generate original film.mjs and sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
         }
 
+    @staticmethod
+    def _sound_requested(value: Any) -> bool:
+        if not isinstance(value, str):
+            return False
+        normalized = value.strip().casefold()
+        return bool(normalized) and normalized not in {
+            "silent", "silence", "none", "no sound", "без звука", "тишина", "без звуков",
+        }
+
     def select(self, project_id: str, scenario_id: str) -> dict[str, Any]:
         project = self._project(project_id)
         scenario_id = self._text(scenario_id, "scenario_id", 48)
@@ -378,9 +387,31 @@ class VideoScenarioManager:
         if score_path.is_symlink():
             raise VideoScenarioError("score.json cannot be a symbolic link.")
         score = json.loads(score_path.read_text(encoding="utf-8")) if score_path.is_file() else {}
+        if not isinstance(score, dict):
+            raise VideoScenarioError("score.json must contain a JSON object.")
+        existing_cues = score.get("cues", [])
+        if existing_cues is None:
+            existing_cues = []
+        if not isinstance(existing_cues, list) or any(not isinstance(item, dict) for item in existing_cues):
+            raise VideoScenarioError("score.json cues must be a list of objects.")
+        cues = [item for item in existing_cues if not str(item.get("id", "")).startswith("oleg_scene_")]
+        cursor = 0.0
+        generated_count = 0
+        for index, scene in enumerate(scenario["scenes"], start=1):
+            duration = float(scene["duration_seconds"])
+            if self._sound_requested(scene.get("sound")):
+                cues.append({
+                    "id": f"oleg_scene_{index:03d}",
+                    "at": round(cursor + min(0.12, duration * 0.08), 3),
+                    "see": scene["visual"][:500],
+                    "sound": scene["sound"],
+                })
+                generated_count += 1
+            cursor += duration
         score["lines"] = [{"text": line.strip(), "gap": 0.25} for line in scenario["narration"].splitlines() if line.strip()]
         score["duration"] = float(scenario["duration_seconds"])
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
+        score["cues"] = cues
         self._atomic_json(score_path, score)
         self._atomic_json(project / "animation_plan.json", self._animation_plan(scenario, score))
         storyboard_path = project / "storyboard.md"
@@ -392,5 +423,7 @@ class VideoScenarioManager:
         return {"success": True, "project_id": project.name, "status": "selected",
                 "selected_scenario": selection, "storyboard_path": str(storyboard_path),
                 "animation_plan_path": str(project / "animation_plan.json"),
+                "sound_cue_count": generated_count,
                 "scene_count": len(scenario["scenes"]), "duration_seconds": scenario["duration_seconds"],
-                "next": "Validate the storyboard and animation_plan.json. Only when ready=true, generate scenario-bound film.mjs and sound.mjs, then request separate approval before rendering."}
+                "next": "Validate the storyboard and animation_plan.json. Only when ready=true, generate scenario-bound film.mjs and original procedural sound.mjs, then request separate approval before rendering."}
+
