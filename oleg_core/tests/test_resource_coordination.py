@@ -134,3 +134,27 @@ async def test_shared_request_larger_than_budget_fails_fast(tmp_path):
     manager = make_manager(tmp_path / "shared-large.sqlite3")
     with pytest.raises(ResourceRequestTooLarge):
         await manager.acquire(ResourceRequest(ram_mb=101), timeout_seconds=0.5)
+
+
+
+@pytest.mark.asyncio
+async def test_shared_lease_heartbeat_runs_while_local_capacity_is_pending(tmp_path):
+    database = tmp_path / "shared-local-wait.sqlite3"
+    local = ResourceManager(ResourceBudget(ram_mb=100, vram_mb=80, cpu_slots=2))
+    manager = CoordinatedResourceManager(
+        local,
+        SharedResourceStore(database),
+        lease_ttl_seconds=0.15,
+    )
+    observer = make_manager(database, ttl=0.15)
+    local_hold = await local.acquire(ResourceRequest(ram_mb=100))
+    waiting = asyncio.create_task(
+        manager.acquire(ResourceRequest(ram_mb=50), timeout_seconds=1)
+    )
+    await asyncio.sleep(0.45)
+
+    assert observer.snapshot()["ram_mb"] == 50
+    await local_hold.release()
+    acquired = await waiting
+    await acquired.release()
+    assert observer.snapshot()["ram_mb"] == 100
