@@ -437,7 +437,7 @@ class VideoEngine:
         if not title or len(title) > 160:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
-            raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9.")
+            raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9, 3:2, 2:3, 4:3, 3:4.")
         from app.agents.video.duration_policy import build_render_segments, validate_video_duration
         try:
             validate_video_duration(target_duration)
@@ -538,7 +538,7 @@ export default k => {
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
     PROJECT_READ_ALLOWLIST = PROJECT_FILE_ALLOWLIST | {
         "PROJECT.md", "scenarios.json", "selected_scenario.json",
-        "storyboard.json", "storyboard.md", "animation_plan.json",
+        "storyboard.json", "storyboard.md", "animation_plan.json", "render_plan.json", "render_state.json",
     }
 
     def read_project_file(self, project_id: str, file_name: str) -> dict[str, Any]:
