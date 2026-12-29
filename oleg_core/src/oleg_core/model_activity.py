@@ -120,7 +120,6 @@ class ModelActivityRegistry:
             self._owner_id,
         )
 
-
     async def _renew_eviction(
         self, lease_id: str, parent: asyncio.Task[object] | None
     ) -> None:
