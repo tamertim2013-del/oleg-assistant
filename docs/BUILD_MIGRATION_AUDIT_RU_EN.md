@@ -212,8 +212,8 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 
 1. Finish the branch inventory, including every open PR and all non-backup feature branches; record source SHA, unique file paths, overlap and migration decision.
 2. Add PowerShell parser/negative DAG tests, target-specific profile resolution, and Android dependency validation.
-3. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
-4. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
+3. Review PR #16 and PR #18 against the immutable-Core constraint. Their unique deltas touch shared DB, memory, task engine and UI; migrate only additive module-level capabilities after separating them from Core changes.
+4. Finish the 42-file PR #43 reconciliation. Segmented renderer/checkpoint/cache and several style/contract files already match; review the remaining engine/runtime/provisioner/UI differences without replacing the current Worker path.
 5. Review the RHVoice SAPI5 follow-up and Android differences.
 6. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
 7. Implement Android Gradle execution, safe old-worktree retention/cleanup, and transactional install/update/rollback.
@@ -349,8 +349,8 @@ These are Git-tree and static-structure checks only. They do not execute Python 
 - Rollback восстанавливает последнюю сохранённую версию для того же InstallPath. Резервные копии не удаляются автоматически. Пользовательские данные в AppData не затрагиваются.
 - Для Deploy и Rollback требуется явный InstallPath; путь не угадывается и не меняется автоматически. Для обновления исходников, сборки и установки одним запуском передайте InstallPath в Update:
   ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
-- Реестр сборки дополнен исходниками SQLite/Knowledge Graph и Semantic Knowledge Extractor. В текущей линии уже присутствуют UI визуального графа, семантические предложения связей с ручным подтверждением и guardrails DAG-задач; PR #16/#18 не копировались вслепую поверх более новых реализаций.
-- PR #43 (Video Agent real-render) остаётся отдельной divergent-веткой с mergeable=false; перенос его сегментного рендера, checkpoint/cache и Windows Media Foundation изменений требует отдельной пофайловой сверки.
+- Реестр сборки дополнен исходниками SQLite/Knowledge Graph и Semantic Knowledge Extractor. Базовые UI графа и task DAG присутствуют, но уникальные изменения PR #16/#18 ещё не подтверждены как мигрированные; они остаются отдельным review из-за ограничения неизменяемого ядра.
+- PR #43 (Video Agent real-render) остаётся divergent-веткой с mergeable=false. Сегментный renderer/checkpoint/cache и ряд тестов уже совпадают с текущей линией; оставшиеся engine/runtime/provisioner/UI различия требуют пофайловой сверки.
 
 ### EN
 - Build-Oleg.ps1 remains the only user-facing entry point. Internal PowerShell/Python helpers are orchestrated by it and are not separate user installers.
@@ -359,8 +359,8 @@ These are Git-tree and static-structure checks only. They do not execute Python 
 - Rollback restores the latest saved version for the same InstallPath. Backups are not automatically deleted. AppData user data is left untouched.
 - Deploy and Rollback require an explicit InstallPath; no install location is guessed or silently changed. For a one-run source fast-forward, build and install, pass InstallPath to Update:
   ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
-- The build registry now enumerates SQLite/Knowledge Graph and Semantic Knowledge Extractor sources. The current line already contains the visual graph UI, evidence-backed relationship suggestions requiring manual approval, and task DAG guardrails; PR #16/#18 were not blindly copied over newer implementations.
-- PR #43 (Video Agent real-render) remains a divergent branch with mergeable=false; its segmented renderer, checkpoint/cache and Windows Media Foundation changes require a separate file-by-file migration review.
+- The build registry now enumerates SQLite/Knowledge Graph and Semantic Knowledge Extractor sources. Baseline graph UI and task DAG capabilities exist, but PR #16/#18 unique deltas are not confirmed as migrated and remain under review because Core must stay unchanged.
+- PR #43 (Video Agent real-render) remains divergent with mergeable=false. Segmented renderer/checkpoint/cache and several tests already match the current line; remaining engine/runtime/provisioner/UI differences need file-level review.
 
 Verification status: committed implementation and static assertions only. PowerShell parsing, pytest execution, PyInstaller, deploy/rollback on Windows and installed-app acceptance remain unverified while the Windows PC is offline and CI jobs fail before step execution.
 
