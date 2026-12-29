@@ -1,5 +1,6 @@
 """Video planning and code-generation foundation."""
 from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
+from app.agents.video.motion_reference import MotionPoint, MotionFrame, MotionReferenceProfile, MotionTransferSettings, sample_motion_profile, blend_motion_pose
 from app.agents.video.duration_policy import (
     DEFAULT_RENDER_SEGMENT_SECONDS,
     MAX_VIDEO_DURATION_SECONDS,
@@ -23,6 +24,8 @@ from app.agents.video.visual_style import (AspectRatio, Resolution, VideoContain
 
 __all__ = [
     "SceneSpec", "StoryboardVariant", "VideoProject",
+    "MotionPoint", "MotionFrame", "MotionReferenceProfile", "MotionTransferSettings",
+    "sample_motion_profile", "blend_motion_pose",
     "MIN_VIDEO_DURATION_SECONDS", "MAX_VIDEO_DURATION_SECONDS",
     "DEFAULT_RENDER_SEGMENT_SECONDS", "RenderSegment",
     "build_render_segments", "validate_video_duration",
