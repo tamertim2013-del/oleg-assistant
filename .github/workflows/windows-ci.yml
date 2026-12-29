@@ -6,7 +6,6 @@ on:
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
-      - 'feat/**'
   pull_request:
     branches:
       - dev/4.3.0-mvp-integration
@@ -52,7 +51,7 @@ jobs:
 
   test-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -64,7 +63,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -98,22 +96,6 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
-
-  build-windows-feature-candidate:
-    needs: test-windows
-    runs-on: windows-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
 
       - name: Download and verify DeskDive runtime
         shell: pwsh
