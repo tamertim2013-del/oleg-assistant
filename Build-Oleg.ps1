@@ -1,10 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("Prepare", "Build", "Update", "FullBuild", "Verify")]
+    [ValidateSet("Prepare", "Build", "Update", "FullBuild", "Deploy", "Rollback", "Verify")]
     [string]$Action = "FullBuild",
     [switch]$SkipTests,
     [switch]$KeepBuildWork,
-    [switch]$SkipVideoRuntimeProvisioning
+    [switch]$SkipVideoRuntimeProvisioning,
+    [string]$InstallPath
 )
 
 Set-StrictMode -Version Latest
@@ -854,6 +855,100 @@ function Invoke-FullBuild {
     if (-not $KeepBuildWork) { Remove-Item -LiteralPath $workRoot -Recurse -Force }
 }
 
+
+function Test-OlegBuildCandidate {
+    param([string]$BuildRoot)
+    $manifestPath = Join-Path $BuildRoot "build-manifest.json"
+    $distRoot = Join-Path $BuildRoot "dist"
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Build manifest is missing: $manifestPath" }
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $entries = @($manifest.executables) + @($manifest.bundled_executables) + @($manifest.runtime_assets)
+    if ($entries.Count -eq 0) { throw "Build manifest contains no verifiable artifacts." }
+    foreach ($entry in $entries) {
+        $relative = ([string]$entry.path).Replace("/", [string][IO.Path]::DirectorySeparatorChar)
+        if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') { throw "Unsafe artifact path: $($entry.path)" }
+        $path = Join-Path $distRoot $relative
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Build artifact is missing: $path" }
+        $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne ([string]$entry.sha256).ToLowerInvariant()) { throw "SHA-256 mismatch: $path" }
+    }
+    $core = Join-Path $distRoot "Олег"
+    if (-not (Test-Path -LiteralPath (Join-Path $core "Олег.exe") -PathType Leaf)) { throw "Oleg desktop executable is missing." }
+    return $core
+}
+
+function Invoke-OlegDeploy {
+    param([string]$BuildRoot, [string]$DestinationRoot)
+    if ([string]::IsNullOrWhiteSpace($DestinationRoot)) { throw "-InstallPath is required for -Action Deploy." }
+    $source = (Resolve-Path -LiteralPath (Test-OlegBuildCandidate $BuildRoot)).Path
+    $destination = [IO.Path]::GetFullPath($DestinationRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    if ($destination -eq [IO.Path]::GetPathRoot($destination).TrimEnd('\')) { throw "InstallPath must be a dedicated application directory." }
+    if ($destination.Equals($source, [StringComparison]::OrdinalIgnoreCase) -or $destination.StartsWith(([IO.Path]::GetFullPath($BuildRoot).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw "InstallPath must be outside the build candidate." }
+    if (Test-Path -LiteralPath $destination -PathType Leaf) { throw "InstallPath points to a file." }
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $backupDir = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\install-backups") $stamp
+    $backupCopy = Join-Path $backupDir "previous-install"
+    $staging = $destination + ".oleg-staging-" + $stamp
+    $swap = $destination + ".oleg-swap-" + $stamp
+    $hadPrevious = Test-Path -LiteralPath $destination -PathType Container
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination), $backupDir | Out-Null
+    try {
+        if ($hadPrevious) {
+            Copy-Item -LiteralPath $destination -Destination $backupCopy -Recurse -Force
+            if (-not (Test-Path -LiteralPath (Join-Path $backupCopy "Олег.exe") -PathType Leaf)) { throw "Previous install backup is incomplete." }
+        }
+        Copy-Item -LiteralPath $source -Destination $staging -Recurse -Force
+        if (-not (Test-Path -LiteralPath (Join-Path $staging "Олег.exe") -PathType Leaf)) { throw "Staged install is incomplete." }
+        if ($hadPrevious) { Move-Item -LiteralPath $destination -Destination $swap }
+        try { Move-Item -LiteralPath $staging -Destination $destination }
+        catch { if ($hadPrevious -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination }; throw }
+        if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
+        [ordered]@{ schema_version=1; state="installed"; destination_path=$destination; backup_path=$(if ($hadPrevious) {$backupCopy} else {$null}); had_previous=$hadPrevious; installed_at_utc=(Get-Date).ToUniversalTime().ToString("o"); build_root=[IO.Path]::GetFullPath($BuildRoot) } |
+            ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir "backup.json") -Encoding UTF8
+        Write-Host ("Oleg installed transactionally to {0}" -f $destination) -ForegroundColor Green
+        if ($hadPrevious) { Write-Host ("Previous version retained at {0}" -f $backupCopy) -ForegroundColor Green }
+        Write-Host "User data under AppData was not replaced or deleted."
+    } catch {
+        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($hadPrevious -and -not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination -ErrorAction SilentlyContinue }
+        throw
+    }
+}
+
+function Invoke-OlegRollback {
+    param([string]$DestinationRoot)
+    if ([string]::IsNullOrWhiteSpace($DestinationRoot)) { throw "-InstallPath is required for -Action Rollback." }
+    $destination = [IO.Path]::GetFullPath($DestinationRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    $backupRoot = Join-Path $env:LOCALAPPDATA "OlegAssistant\install-backups"
+    if (-not (Test-Path -LiteralPath $backupRoot -PathType Container)) { throw "No Oleg install backups exist." }
+    $selected = $null
+    foreach ($directory in (Get-ChildItem -LiteralPath $backupRoot -Directory | Sort-Object Name -Descending)) {
+        $metadataPath = Join-Path $directory.FullName "backup.json"
+        if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) { continue }
+        try { $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json } catch { continue }
+        if ($metadata.state -eq "installed" -and $metadata.had_previous -eq $true -and ([string]$metadata.destination_path).Equals($destination, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $metadata.backup_path -PathType Container)) { $selected = $metadata; break }
+    }
+    if ($null -eq $selected) { throw "No restorable previous Oleg version was found for $destination" }
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $staging = $destination + ".oleg-rollback-staging-" + $stamp
+    $swap = $destination + ".oleg-rollback-swap-" + $stamp
+    try {
+        Copy-Item -LiteralPath $selected.backup_path -Destination $staging -Recurse -Force
+        if (-not (Test-Path -LiteralPath (Join-Path $staging "Олег.exe") -PathType Leaf)) { throw "Rollback backup is incomplete." }
+        if (Test-Path -LiteralPath $destination) { Move-Item -LiteralPath $destination -Destination $swap }
+        try { Move-Item -LiteralPath $staging -Destination $destination }
+        catch { if (Test-Path -LiteralPath $swap) { Move-Item -LiteralPath $swap -Destination $destination }; throw }
+        if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
+        Write-Host ("Oleg rolled back to {0}" -f $destination) -ForegroundColor Green
+        Write-Host ("Backup retained: {0}" -f $selected.backup_path)
+        Write-Host "User data under AppData was not modified."
+    } catch {
+        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+        if (-not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination -ErrorAction SilentlyContinue }
+        throw
+    }
+}
+
 function Invoke-VerifyLatest {
     $buildsRoot = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant") "builds"
     if (-not (Test-Path -LiteralPath $buildsRoot)) { throw "No Oleg build candidates found under $buildsRoot" }
@@ -891,7 +986,10 @@ try {
 
     if ($Action -eq "Verify") {
         Invoke-VerifyLatest
+    } elseif ($Action -eq "Rollback") {
+        Invoke-OlegRollback -DestinationRoot $InstallPath
     } else {
+        if ($Action -eq "Deploy" -and [string]::IsNullOrWhiteSpace($InstallPath)) { throw "-InstallPath is required for -Action Deploy." }
         if ($Action -eq "Update") {
             Write-Step "Safely updating the current Git branch"
             Invoke-GitUpdate -Root $repoRoot
@@ -917,6 +1015,7 @@ try {
             }
             Invoke-RegisteredRuntimeProvisioning -Root $buildRoot
             Invoke-FullBuild -Root $buildRoot
+            if ($Action -eq "Deploy") { Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath }
         }
     }
     Write-Host ""
