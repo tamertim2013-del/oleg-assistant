@@ -218,6 +218,7 @@ class VideoScenarioManager:
                 "camera": scene["camera"],
                 "on_screen_text": scene["on_screen_text"],
                 "sound": scene["sound"],
+                "sound_cue_id": f"oleg_scene_{index:03d}" if VideoScenarioManager._sound_requested(scene.get("sound")) else None,
             })
         return {
             "version": "1.0",
