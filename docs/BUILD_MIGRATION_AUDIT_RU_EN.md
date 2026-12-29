@@ -89,13 +89,13 @@ The current script is approximately 763 lines and has a useful foundation: Pytho
 
 However, it is not yet a complete product orchestrator:
 
-1. **Registry scope is too narrow.** `build-modules.json` schema v1 supports only `kind=pyinstaller_spec` and registers only `core` and `video-agent-worker`. Figma, Photoshop, UIA-X, DeskDive, Adult Studio, Android, `oleg_core`, and Video runtime assets are not modeled as first-class components/build targets.
+1. **Registry v2 now describes the integrated component surface.** `build-modules.json` supports `pyinstaller_spec`, `runtime_bundle`, `python_package`, `in_process`, and `android_gradle`. It registers Core and Video Worker artifacts, `oleg_core`, Video/DeskDive/UIA-X runtimes, Figma/Photoshop/Desktop Agent/Adult Studio/Google Workspace/Video Agent/Knowledge+Task/Voice capabilities, and a disabled Android Gradle target. Dependency DAG validation and target-specific Android execution are still open.
 2. **Dependency profile gap.** The registry installs `build, voice, automation, dev`, but omits declared `desktop_uia` and `mobile` extras. These must be mapped to target profiles rather than indiscriminately installed on every Windows build.
 3. **Source-checkout mutation is now mitigated in the migration branch.** `Build-Oleg.ps1` dot-sources the internal `scripts/windows/Build-Oleg.Workspace.ps1` helper, which creates or reuses a detached Git worktree keyed by source commit under `%LOCALAPPDATA%/OlegAssistant/source-workspaces`. Video runtime patching, DeskDive/UIA-X provisioning, Worker bundling and PyInstaller now run against that worktree rather than the user's source checkout. The helper rejects unexpected source changes and permits only the known pinned Video Agent patch. This is code-level mitigation; PowerShell execution and Windows acceptance remain pending. A safe retention/cleanup policy for old worktrees is still needed.
-4. **No single component dependency graph.** `build_order` is a numeric sort, not a validated dependency DAG. It cannot explain target-specific dependencies, optional components, capabilities or acceptance gates.
+4. **Registry dependency graph is not complete yet.** The current schema validates component kinds, paths, platforms and runtime handlers, but PyInstaller ordering still uses numeric `build_order`; dependency edges, cycle detection, optional capability resolution and target-specific acceptance gates remain to be implemented.
 5. **Oleg Core collection was implicit and is now explicit in the migration branch.** `oleg.spec` now calls `collect_data_files("oleg_core")` and `collect_submodules("oleg_core")`, failing the packaging analysis if the installed package cannot be collected. Regression assertions were added. This is not yet a successful PyInstaller build; frozen-runtime acceptance remains pending.
 6. **UIA-X orchestration was a confirmed gap and is now wired in the migration branch.** The first migration slice adds the `desktop_uia` dependency profile, invokes `scripts/setup_uiax.ps1` from `Build-Oleg.ps1`, records UIA-X runtime status in the candidate manifest, and performs pre-package plus packaged MCP handshake/tool-discovery smoke checks. This is code-level integration only; Windows execution and acceptance remain unverified.
-7. **Android is not a Windows PyInstaller module.** It needs a Gradle target (APK/AAB) and independent prerequisites, versioning and verification; it should be invoked by the same root script only when the Android target is requested.
+7. **Android is declared but not built yet.** Registry v2 has a disabled `android_gradle` target with project/task/artifact metadata. It still needs Gradle wrapper/toolchain checks, an `AndroidBuild` action in the same root script, APK/AAB verification and device acceptance.
 8. **Install/update lifecycle is incomplete.** The current script creates a build candidate and verifies files. It does not activate a new application version, migrate user data, health-check the installed app, or provide transactional rollback.
 9. **Test dependencies and runtime dependencies are mixed.** The build environment installs `dev` and `oleg_core[dev]`; separate build/test/runtime profiles are needed.
 10. **Update means source checkout update, not installed-app update.** It performs backup + fetch + fast-forward pull, then tests/builds. The user-facing action semantics must distinguish source update, build, install, app update and rollback.
@@ -211,11 +211,12 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 ## 8. Immediate next engineering tasks / Ближайшие инженерные задачи
 
 1. Finish the branch inventory, including every open PR and all non-backup feature branches; record source SHA, unique file paths, overlap and migration decision.
-2. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
-3. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
-4. Review the RHVoice SAPI5 follow-up and Android differences.
-5. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
-6. Implement registry v2 and safe old-worktree retention/cleanup after the inventory confirms all build targets and dependencies.
+2. Implement dependency DAG validation and target-specific build profiles in registry v2.
+3. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
+4. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
+5. Review the RHVoice SAPI5 follow-up and Android differences.
+6. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
+7. Implement Android Gradle execution, safe old-worktree retention/cleanup, and transactional install/update/rollback.
 
 **No tests, CI, Windows build, Android build or user acceptance are claimed by this audit.**
 
@@ -318,3 +319,32 @@ The latest audited migration head is `5f746d4346b9e032759442fe67e9580c9ad0dc2e`.
 - Figma export tests: run `52469428032` — queued at the time of inspection.
 
 For the four failed runs, every job returned an empty steps array. The workflow job log endpoints returned 404 `BlobNotFound`. Therefore the jobs failed before step execution; there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
+
+
+### RU — Build Registry v2
+
+Реестр сборки переведён на schema v2. Теперь единый `Build-Oleg.ps1` получает из одного файла сведения о пяти типах компонентов:
+
+- `pyinstaller_spec` — отдельные исполняемые артефакты Core и Video Agent Worker;
+- `runtime_bundle` — Video runtime, DeskDive и UIA-X, запускаемые через единый dispatcher;
+- `python_package` — `oleg_core`, устанавливаемый по декларации реестра;
+- `in_process` — Figma, Photoshop, Desktop Agent, Adult Studio, Google Workspace, Video Agent, Knowledge/Task Engine и Voice Output; отдельные EXE для них не создаются;
+- `android_gradle` — Android Companion объявлен как платформенная цель, но пока отключён.
+
+Build manifest теперь записывает каждый зарегистрированный компонент и его состояние. Добавлены проверки путей, платформ, типов и поддерживаемых runtime handlers.
+
+Пока отсутствует полноценный dependency DAG: порядок PyInstaller всё ещё определяется `build_order`, а Android Gradle target не исполняется.
+
+### EN — Build Registry v2
+
+The build registry is now schema v2. The single `Build-Oleg.ps1` reads five component types from one source of truth:
+
+- `pyinstaller_spec` — separate Core and Video Agent Worker artifacts;
+- `runtime_bundle` — Video runtime, DeskDive and UIA-X, dispatched by the same orchestrator;
+- `python_package` — `oleg_core`, installed from registry metadata;
+- `in_process` — Figma, Photoshop, Desktop Agent, Adult Studio, Google Workspace, Video Agent, Knowledge/Task Engine and Voice Output; these do not become separate EXEs;
+- `android_gradle` — Android Companion is declared as a platform target but remains disabled.
+
+The build manifest now records every registered component and its state. Registry validation covers safe paths, platforms, component kinds and supported runtime handlers.
+
+A full dependency DAG is still missing: PyInstaller ordering remains numeric `build_order`, and the Android Gradle target is not executed yet.
