@@ -973,6 +973,7 @@ def test_first_render_tools_are_registered_with_explicit_risk_policies(tmp_path)
     }
     assert expected <= names
     assert expected <= set(SecurityManager.TOOL_POLICIES)
+    assert all(tools.skill_registry.skill_for_tool(name) == "video_agent" for name in expected)
     assert SecurityManager.TOOL_POLICIES["plan_first_render_video"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["run_first_render_video_job"]["risk"] == "dangerous"
 
