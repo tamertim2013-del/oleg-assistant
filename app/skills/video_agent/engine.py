@@ -30,6 +30,8 @@ def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
     presets = {
         "9:16": (1080, 1920), "4:5": (1080, 1350),
         "1:1": (1080, 1080), "16:9": (1920, 1080),
+        "3:2": (1620, 1080), "2:3": (1080, 1620),
+        "4:3": (1440, 1080), "3:4": (1080, 1440),
     }
     if isinstance(size, str):
         dimensions = presets.get(size)
@@ -1040,7 +1042,7 @@ export default k => {
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
-        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas"]
+        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch"]
         if has_narration and generate_voice:
             required_checks.extend(["voice_pipeline", "voice_python", "piper_voice", "whisper_small"])
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
@@ -1066,17 +1068,23 @@ export default k => {
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
 
         self._report_progress(progress_callback, 25, "Черновой рендер кадров")
-        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900, cancel_event=cancel_event)
-        if draft["returncode"] != 0:
-            raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
+        output_profile = score.get("oleg_output") or {}
+        render_env = {"OLEG_VIDEO_QUALITY_PRESET": str(output_profile.get("quality_preset", "high"))}
+        draft_segments = self._render_segment_set(
+            project, score, quality="draft", render_env=render_env,
+            cancel_event=cancel_event, progress_callback=progress_callback,
+        )
+        draft = {"returncode": 0, "output": draft_segments["output"]}
         self._report_progress(progress_callback, 55, "Проверка качества кадров")
         checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900, cancel_event=cancel_event)
         quality_ok = checks["returncode"] == 0
         if quality == "final" and quality_ok:
             self._report_progress(progress_callback, 68, "Финальный рендер изображения")
-            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200, cancel_event=cancel_event)
-            if final_picture["returncode"] != 0:
-                raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
+            final_segments = self._render_segment_set(
+                project, score, quality="final", render_env=render_env,
+                cancel_event=cancel_event, progress_callback=progress_callback,
+            )
+            final_picture = {"returncode": 0, "output": final_segments["output"]}
         elif quality == "final" and not quality_ok:
             quality = "draft"
 
