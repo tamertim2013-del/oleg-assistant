@@ -928,3 +928,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 The status response now exposes per-component diagnostics, explicit verification scope and a separate execution_verified flag. Even a green runtime probe does not claim a real MP4 has been accepted.
 - 🟢 Replaced the old file-presence-only test with successful execution and fail-closed runtime-probe contract tests.
 - 🟡 Actual Piper model loading and a narrated MP4 remain Windows end-to-end acceptance gates.
+
+
+### 2026-12-29 — Durable queue record contract validation / Валидация сохранённых заданий очереди
+
+- 🟢 Queue reads now validate record identity against the filename, allowed state, positive integer render profile, non-negative attempts, finite timestamps, absolute project/output paths, path containment, symlink rejection and optional error/verification field types.
+- 🟢 Corrupt or tampered records fail closed before claim/retry/status operations can act on them.
+- 🟢 Added malformed-record regression cases for ID mismatch, boolean FPS, negative attempts, NaN timestamps, path escape, invalid state and malformed verification metadata.
+- 🟢 Preserved backward compatibility for valid older records that omit the optional verification field.
+- 🟡 These new queue contract tests still require an executing CI runner; the durable Windows render remains outstanding.
