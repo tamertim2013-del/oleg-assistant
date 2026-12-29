@@ -168,3 +168,36 @@ def test_validate_srt_rejects_symlink_and_oversized_file(tmp_path: Path):
     oversized.write_bytes(b" " * (10 * 1024 * 1024 + 1))
     with pytest.raises(RenderCommandError, match="10 MiB"):
         validate_srt_file(oversized, duration_seconds=5.0)
+
+
+def test_render_pipeline_supports_the_pinned_windows_lgpl_h264_encoder(tmp_path: Path):
+    root = make_project(tmp_path / "project")
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if command[0] == "npx":
+            Path(command[5]).write_bytes(b"segment")
+        elif command[0] == "ffmpeg":
+            Path(command[-1]).write_bytes(b"final-mp4")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    render_remotion_project(
+        root, Path("final.mp4"), duration_frames=240, fps=30,
+        width=1920, height=1080, video_encoder="h264_mf", runner=runner,
+    )
+    final_command = calls[-1]
+    assert final_command[final_command.index("-c:v") + 1] == "h264_mf"
+    assert final_command[final_command.index("-rate_control") + 1] == "quality"
+    assert final_command[final_command.index("-quality") + 1] == "85"
+    assert final_command[final_command.index("-pix_fmt") + 1] == "nv12"
+    assert "libx264" not in final_command
+
+
+def test_render_pipeline_rejects_unsupported_video_encoder(tmp_path: Path):
+    root = make_project(tmp_path / "project")
+    with pytest.raises(ValueError, match="video_encoder"):
+        render_remotion_project(
+            root, Path("out.mp4"), duration_frames=150, fps=30,
+            width=1920, height=1080, video_encoder="unknown",
+        )
