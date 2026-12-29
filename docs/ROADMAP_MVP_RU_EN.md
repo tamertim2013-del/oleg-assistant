@@ -840,3 +840,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 **RU:** восстановление прерванных заданий теперь выполняется один раз при создании FirstRenderApplication (то есть при старте приложения). Повторный вызов worker больше не переводит все активные задания со статусом running обратно в queued. Это устраняет гонку, при которой второй опрос/worker мог повторно захватить задание, пока первый worker ещё выполнял рендер. Добавлен регрессионный тест на восстановление при старте и сохранение статуса активного задания при idle poll. Тесты пока не исполнены из-за недоступного GitHub runner.
 
 **EN:** interrupted First Render jobs are now recovered once when FirstRenderApplication is constructed (application startup). A subsequent worker poll no longer moves every active running job back to queued. This removes a race in which a second poll/worker could claim the same job while the first worker was still rendering. Regression coverage was added for startup recovery and preserving a live job across an idle poll. Tests have not yet run because GitHub runners remain unavailable.
+
+
+### Runtime readiness honesty / Точность диагностики runtime
+
+**RU:** диагностика First Render теперь явно сообщает, что текущая проверка подтверждает только наличие файлов Node/npm/npx, FFmpeg/FFprobe и Piper-модели. Добавлены поля verification_scope=file_presence_only и execution_verified=false, чтобы наличие файлов не воспринималось как успешный запуск бинарников. Добавлен тест на этот контракт.
+
+**EN:** First Render diagnostics now explicitly state that the current check confirms only the presence of Node/npm/npx, FFmpeg/FFprobe and Piper model files. The response includes verification_scope=file_presence_only and execution_verified=false so file presence cannot be mistaken for successful binary execution. Added a contract test.
