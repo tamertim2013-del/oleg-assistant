@@ -224,11 +224,14 @@ class FirstRenderApplication:
             output_path = Path(output_path)
             if not output_path.is_absolute():
                 output_path = project_dir / output_path
-            if not output_path.resolve().is_relative_to(project_dir):
-                raise RuntimeError("First Render output path escapes the project directory.")
+            if output_path.is_symlink() or not output_path.resolve().is_relative_to(project_dir):
+                raise RuntimeError("First Render output path is unsafe or escapes the project directory.")
             for protected in (
                 project_dir / "package.json",
+                project_dir / "package-lock.json",
+                project_dir / "npm-shrinkwrap.json",
                 project_dir / "node_modules",
+                project_dir / "node_modules" / "remotion",
                 project_dir / ".npm-cache",
                 project_dir / ".render_work",
             ):
