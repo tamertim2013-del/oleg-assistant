@@ -136,14 +136,14 @@ function Invoke-GitUpdate {
 function Get-Python312 {
     $launcher = Get-CommandPath "py.exe"
     if ($launcher) {
-        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" 2>&1 | Out-Host
         Assert-NativeSuccess "Python 3.12 launcher check"
         return (& $launcher -3.12 -c "import sys; print(sys.executable)").Trim()
     }
     $python = Get-CommandPath "python.exe"
     if (-not $python) { $python = Get-CommandPath "python" }
     if (-not $python) { throw "Python 3.12 x64 is required. Install it with the Python Launcher." }
-    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" 2>&1 | Out-Host
     Assert-NativeSuccess "Python 3.12 version check"
     return $python
 }
@@ -162,11 +162,11 @@ function Initialize-BuildEnvironment {
     & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
     Assert-NativeSuccess "Build environment Python version check"
     Write-Step "Installing repository-declared build and feature dependencies"
-    & $python -m pip install --disable-pip-version-check --upgrade pip
+    & $python -m pip install --disable-pip-version-check --upgrade pip 2>&1 | Out-Host
     Assert-NativeSuccess "pip upgrade"
     $extras = (@($registry.python_extras) -join ",")
     $extraSpec = ".[" + $extras + "]"
-    & $python -m pip install --disable-pip-version-check -e $extraSpec
+    & $python -m pip install --disable-pip-version-check -e $extraSpec 2>&1 | Out-Host
     Assert-NativeSuccess ("Project dependency installation for extras: {0}" -f $extras)
     $script:PythonPath = $python
 }
@@ -175,7 +175,7 @@ function Invoke-ProjectTests {
     if ($SkipTests) { Write-Host "Tests skipped by explicit -SkipTests switch." -ForegroundColor Yellow; return }
     if (-not (Test-Path -LiteralPath (Join-Path $Root "tests"))) { Write-Host "No tests directory found; test step skipped." -ForegroundColor Yellow; return }
     Write-Step "Running automated test suite"
-    & $script:PythonPath -m pytest -q
+    & $script:PythonPath -m pytest -q 2>&1 | Out-Host
     Assert-NativeSuccess "pytest"
 }
 
@@ -306,7 +306,7 @@ function Invoke-VideoRuntimeProvisioning {
     $smoke = Join-Path $Root "scripts\smoke_video_runtime.py"
     if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Video Agent runtime smoke test is missing: $smoke" }
     Write-Step "Running a short silent Video Agent render smoke test"
-    & $script:PythonPath $smoke
+    & $script:PythonPath $smoke 2>&1 | Out-Host
     Assert-NativeSuccess "Video Agent runtime smoke render"
     $script:RuntimeProvisioningStatus = "provisioned-and-smoke-tested"
 }
@@ -426,7 +426,7 @@ function Invoke-FullBuild {
         $expectedPath = Join-Path $distRoot $expectedRelative
 
         Write-Step ("Building {0} from {1}" -f $moduleName, $module.spec)
-        & $script:PythonPath -m PyInstaller --noconfirm --clean --distpath $distRoot --workpath $moduleWork $specPath
+        & $script:PythonPath -m PyInstaller --noconfirm --clean --distpath $distRoot --workpath $moduleWork $specPath 2>&1 | Out-Host
         Assert-NativeSuccess ("PyInstaller build for module " + $moduleId)
 
         if (-not (Test-Path -LiteralPath $expectedPath -PathType Leaf)) {
