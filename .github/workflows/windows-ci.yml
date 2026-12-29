@@ -260,6 +260,40 @@ jobs:
           }
           Write-Host "Packaged Node 26, LGPL FFmpeg, Canvas and runtime setup assets verified."
 
+      - name: Verify packaged Video Agent Worker process
+        shell: pwsh
+        run: |
+          @'
+          import os
+          from pathlib import Path
+          from app.skills.video_agent.process_worker import VideoAgentProcessWorker
+
+          app_root = Path("dist") / "Олег"
+          worker_exe = app_root / "_internal" / "tools" / "video-agent-worker" / "video-agent-worker.exe"
+          if not worker_exe.is_file():
+              raise SystemExit(f"Packaged worker executable missing: {worker_exe}")
+          runtime_root = app_root / "_internal"
+          data_root = Path(os.environ.get("RUNNER_TEMP", ".")) / "oleg-packaged-worker-smoke"
+          worker = VideoAgentProcessWorker(
+              app_root,
+              executable=worker_exe,
+              data_dir=data_root,
+              runtime_root=runtime_root,
+              request_timeout=20,
+          )
+          try:
+              worker.start()
+              health = worker.health()
+              if health.details.get("process_alive") is not True:
+                  raise SystemExit(f"Packaged worker did not stay alive: {health.to_dict()}")
+              if os.name == "nt" and health.details.get("process_tree_managed") is not True:
+                  raise SystemExit("Packaged worker is not assigned to a kill-on-close Job Object.")
+              print("Packaged Video Agent Worker OK:", health.to_dict())
+          finally:
+              worker.stop()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Smoke-test packaged Video Agent render
         env:
           QT_QPA_PLATFORM: offscreen
