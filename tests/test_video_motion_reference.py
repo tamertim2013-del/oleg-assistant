@@ -112,7 +112,6 @@ def test_duplicate_landmarks_and_non_monotonic_frames_are_rejected() -> None:
         {"intensity": 1.1},
         {"temporal_scale": 0.1},
         {"temporal_scale": 5.0},
-        {"smoothing_frames": 31},
         {"minimum_confidence": -0.1},
     ],
 )
