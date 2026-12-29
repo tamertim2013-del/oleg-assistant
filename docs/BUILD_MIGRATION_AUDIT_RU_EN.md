@@ -402,14 +402,14 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 ## 14. Branch consolidation and deletion gate / Консолидация и удаление веток
 
 ### RU
-- На последней полной пагинации GitHub API найдено 198 веток. В репозитории остаются несколько открытых Draft PR, включая #58–#61 и отдельные feature streams.
+- На последней полной пагинации GitHub API найдено 200 веток. В репозитории остаются несколько открытых Draft PR, включая #58–#61 и отдельные feature streams.
 - Рабочая линия: integration/unified-build-compilation-20261229; PR #61 открыт как Draft и основан на integration/oleg-single-mainline-20261229. PR #60 также остаётся Draft; default branch main ещё не является проверенной итоговой линией.
 - До удаления веток необходимо: закончить file-level migration review, проверить Build-Oleg.ps1, получить исполняемые CI jobs, выполнить Windows acceptance, зафиксировать release tags и сохранить только нужные recovery backups.
 - PR #16/#18 нельзя считать мигрированными целиком: их уникальные изменения затрагивают Core/Memory/Task Engine и должны быть приведены к правилу неизменяемого ядра.
 - В текущем GitHub connector нет операции удаления branch refs. Поэтому destructive cleanup не выполнялся. После подтверждённой миграции ветки будут удаляться централизованно, с сохранением одной рабочей линии и необходимых резервных точек.
 
 ### EN
-- The latest fully paginated GitHub API inventory returned 198 branches. Several Draft PRs remain open, including #58–#61 and separate feature streams.
+- The latest fully paginated GitHub API inventory returned 200 branches. Several Draft PRs remain open, including #58–#61 and separate feature streams.
 - Working line: integration/unified-build-compilation-20261229; PR #61 is open as Draft against integration/oleg-single-mainline-20261229. PR #60 also remains Draft; default branch main is not yet a verified final line.
 - Before deleting branches: finish file-level migration review, validate Build-Oleg.ps1, obtain executable CI jobs, complete Windows acceptance, create release tags and retain only necessary recovery backups.
 - PR #16/#18 cannot be treated as fully migrated: their unique changes touch Core/Memory/Task Engine and must comply with the immutable-Core constraint.
