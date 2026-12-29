@@ -119,7 +119,20 @@ class VideoRenderJobManager:
             self._events[job_id] = event
             self._threads[job_id] = thread
             self._persist(record)
-        thread.start()
+            try:
+                thread.start()
+            except Exception as exc:
+                self._events.pop(job_id, None)
+                self._threads.pop(job_id, None)
+                record.update({
+                    "status": "failed",
+                    "stage": "Failed to start render thread",
+                    "completed_at": self._now(),
+                    "message": "Render job could not be started.",
+                    "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+                })
+                self._persist(record)
+                raise
         return {
             "success": True,
             "job_id": job_id,
