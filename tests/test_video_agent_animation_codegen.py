@@ -102,10 +102,56 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "s.body(" in sound and "s.noise(" in sound and "s.room(" in sound
     assert "const MUSIC =" in sound and "function musicSample(t)" in sound
     assert "duckAt(t)" in sound and "MUSIC.voice_windows" in sound
+    assert "return 1 - 0.82 * voice;" in sound
+    assert "(start - 0.28)" in sound and "(t - end) / 0.55" in sound
     assert "s.make(MUSIC.duration, musicSample)" in sound
     assert sound.count("export default s =>") == 1
     assert "{{" not in sound and "}}" not in sound
     assert "export default s => {};" not in sound
+
+
+def test_film_camera_directives_support_russian_cinematic_moves():
+    plan = {
+        "scenario_id": "camera-test",
+        "title": "Camera test",
+        "duration_seconds": 4.0,
+        "aspect_ratio": "16:9",
+        "fps": 24,
+        "scenes": [
+            {
+                "scene_id": "camera-open",
+                "start_seconds": 0.0,
+                "end_seconds": 2.0,
+                "duration_seconds": 2.0,
+                "narration": "",
+                "visual": "A product appears.",
+                "camera": "Медленный наезд и облёт камеры с сопровождением",
+                "on_screen_text": "Opening",
+                "sound": "",
+            },
+            {
+                "scene_id": "camera-close",
+                "start_seconds": 2.0,
+                "end_seconds": 4.0,
+                "duration_seconds": 2.0,
+                "narration": "",
+                "visual": "The product moves away.",
+                "camera": "Отъезд, панорама вправо и съёмка с рук",
+                "on_screen_text": "Closing",
+                "sound": "",
+            },
+        ],
+    }
+
+    source = VideoAnimationCodeGenerator._film_source(plan)
+    assert 'hasCamera("push in"' in source and '"наезд"' in source
+    assert 'hasCamera("pull out"' in source and '"отъезд"' in source
+    assert 'hasCamera("orbit"' in source and '"облёт"' in source
+    assert 'hasCamera("tracking"' in source and '"сопровожд"' in source
+    assert 'hasCamera("right"' in source and '"панорама вправо"' in source
+    assert 'hasCamera("handheld"' in source and '"с рук"' in source
+    assert "g.rotate(orbit?" in source
+    assert "const shakeX=handheld?" in source
 
 
 def test_generator_creates_mood_based_music_bed_with_narration_ducking(tmp_path):
