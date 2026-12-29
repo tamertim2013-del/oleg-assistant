@@ -84,6 +84,7 @@ For an advanced build that intentionally omits runtime setup, pass -SkipVideoRun
 - Windows execution has not yet been performed for this new script.
 - PyInstaller builds, GUI startup, packaged worker startup, render approval and real video rendering must be accepted on the target Windows PC.
 - The script produces a build candidate; it does not claim a verified release or perform an in-place application upgrade.
+- DeskDive runtime packaging and the final installer/atomic activation path remain separate release gates.
 - Installer version metadata in the existing Inno Setup file must be aligned with the release version before installer packaging is enabled.
 
 Новый скрипт пока не запускался в Windows. Необходимо проверить PyInstaller-сборки, запуск GUI и Worker, подтверждение рендера и реальный видеорендер на целевом ПК. Скрипт создаёт кандидат сборки, но не объявляет релиз проверенным и не обновляет приложение на месте. Перед включением установщика нужно согласовать версию в существующем Inno Setup-файле.
