@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from math import isfinite
 from pathlib import Path
 from typing import Callable
 
@@ -45,9 +46,9 @@ def run_next_render_job(
     intentionally create silent videos may explicitly disable the audio gate.
     Any exception is persisted as a failed job for inspection and retry.
     """
-    if duration_tolerance_seconds < 0:
+    if not isfinite(duration_tolerance_seconds) or duration_tolerance_seconds < 0:
         raise ValueError("duration_tolerance_seconds cannot be negative")
-    if frame_rate_tolerance < 0:
+    if not isfinite(frame_rate_tolerance) or frame_rate_tolerance < 0:
         raise ValueError("frame_rate_tolerance cannot be negative")
     job = store.claim_next()
     if job is None:
@@ -79,7 +80,7 @@ def run_next_render_job(
             raise RenderCommandError(
                 f"render video codec mismatch: expected h264, got {probe_result.video_codec!r}"
             )
-        if abs(probe_result.frame_rate - job.fps) > frame_rate_tolerance:
+        if not isfinite(probe_result.frame_rate) or abs(probe_result.frame_rate - job.fps) > frame_rate_tolerance:
             raise RenderCommandError(
                 f"render frame-rate mismatch: expected {job.fps} fps, "
                 f"got {probe_result.frame_rate:.6g} fps"
@@ -89,7 +90,7 @@ def run_next_render_job(
         subtitle_file = Path(job.project_dir) / "subtitles.srt"
         if subtitle_file.is_file() and subtitle_file.stat().st_size > 0 and probe_result.subtitle_streams < 1:
             raise RenderCommandError("render output is missing the expected MP4 subtitle stream")
-        if abs(probe_result.duration_seconds - expected_duration) > duration_tolerance_seconds:
+        if not isfinite(probe_result.duration_seconds) or abs(probe_result.duration_seconds - expected_duration) > duration_tolerance_seconds:
             raise RenderCommandError(
                 f"render duration mismatch: expected about {expected_duration:.3f}s, "
                 f"got {probe_result.duration_seconds:.3f}s"
