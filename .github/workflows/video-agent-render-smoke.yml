@@ -5,6 +5,7 @@ on:
     branches:
       - "integration/unified-build-compilation-20261229"
       - "feat/video-agent-real-render-mvp"
+      - "feat/video-agent-motion-reference-contract-20261229"
   pull_request:
     paths:
       - "app/skills/video_agent/**"
