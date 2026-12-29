@@ -538,6 +538,7 @@ def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path)
     assert {
         "video_engine_status", "get_explainer_video_guide", "create_explainer_video_project",
         "write_explainer_video_project_file", "render_explainer_video",
+        "get_video_render_job_status", "cancel_video_render_job",
         "inspect_explainer_video_project", "list_explainer_video_projects",
     } <= names
 
