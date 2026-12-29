@@ -13,7 +13,9 @@ Build-Oleg.ps1 — единая накопительная точка входа
 - Video Agent process worker: video_agent_worker.spec.
 - New Windows-packaged modules are added to build-modules.json; the orchestrator validates and builds every enabled registry entry.
 - Python 3.12 x64 and repository-declared build/voice/automation/dev extras.
-- FullBuild and Update run pytest unless -SkipTests is explicitly supplied; Build is a faster packaging-only action.
+- FullBuild and Update run pytest unless -SkipTests is explicitly supplied; Build skips pytest but still provisions and smoke-tests the Video Agent runtime.
+- FullBuild/Build/Update initialize the pinned explainer-video submodule, apply the encoder patch idempotently, verify Node.js 26.15.1, LGPL FFmpeg and Canvas, provision the isolated Video Agent voice runtime, and run a short silent MP4 smoke render.
+- Existing runtime directories are retained as timestamped rollback backups when replacement is necessary.
 - Timestamped build output and SHA-256 manifest under %LOCALAPPDATA%\OlegAssistant\builds.
 - Build logs under %LOCALAPPDATA%\OlegAssistant\logs.
 - Existing installation, user database, models and credentials are not replaced.
@@ -36,7 +38,7 @@ Place Build-Oleg.ps1 in the repository root, next to pyproject.toml, oleg.spec a
 # Full build with tests / Полная сборка с тестами
 .\Build-Oleg.ps1 -Action FullBuild
 
-# Packaging only, without pytest / Только сборка без pytest
+# Build without pytest (runtime setup and smoke test still run) / Сборка без pytest (подготовка runtime и smoke-тест выполняются)
 .\Build-Oleg.ps1 -Action Build
 
 # Fetch and fast-forward the current clean branch, then test and build / Обновить текущую чистую ветку, проверить и собрать
@@ -67,11 +69,15 @@ Build output is written to a new timestamped directory. The current installed ap
 
 Сборка записывается в новую папку с временной меткой. Текущая установленная программа, пользовательские данные, базы, модели и учётные данные не заменяются. Скрипт пока не активирует и не устанавливает новую версию: для этого необходимы проверенный установщик и приёмка на Windows.
 
-## Video Agent runtime note / Примечание о runtime Video Agent
+## Video Agent runtime / Runtime Video Agent
 
-The worker executable is built separately from the GUI. The Video Agent also relies on external Node.js 26, FFmpeg, Canvas and an isolated voice runtime. These assets are intentionally not downloaded or overwritten by the first orchestrator slice. Existing provisioning scripts and pinned requirements remain separate internal steps; the orchestrator will call them only after their version, licensing, checksum and rollback behavior are consolidated.
+The default build path initializes the pinned explainer-video submodule, applies the checked-in FFmpeg encoder compatibility patch only when needed, provisions Node.js 26.15.1, the pinned LGPL FFmpeg build and Canvas, installs the isolated Python voice runtime from requirements-video.txt, then runs scripts/smoke_video_runtime.py before packaging. Existing runtime directories are moved to timestamped backup folders before replacement; they are not silently deleted. If all pinned assets pass version and smoke checks, downloads and replacement are skipped.
 
-Исполняемый файл Worker собирается отдельно от графического приложения. Для Video Agent также требуются Node.js 26, FFmpeg, Canvas и изолированное голосовое окружение. На первом этапе эти ресурсы намеренно не скачиваются и не перезаписываются. Существующие provisioning-скрипты и закреплённые зависимости сохраняются как внутренние этапы; оркестратор подключит их после унификации версий, лицензий, контрольных сумм и отката.
+Путь сборки по умолчанию инициализирует закреплённый submodule explainer-video, идемпотентно применяет патч совместимости FFmpeg, подготавливает Node.js 26.15.1, закреплённую LGPL-сборку FFmpeg и Canvas, устанавливает отдельное Python-окружение озвучки из requirements-video.txt и запускает scripts/smoke_video_runtime.py до упаковки. При замене старые runtime-папки сохраняются в резервных каталогах с временной меткой, а не удаляются. Если все компоненты уже проходят проверки версий и smoke-тест, повторные скачивание и замена пропускаются.
+
+For an advanced build that intentionally omits runtime setup, pass -SkipVideoRuntimeProvisioning. The build manifest records this as skipped-by-user; such a candidate must not be treated as a complete Video Agent package.
+
+Для специальной сборки без подготовки runtime можно явно передать -SkipVideoRuntimeProvisioning. Манифест отметит этот этап как skipped-by-user; такой кандидат нельзя считать полноценным пакетом Video Agent.
 
 ## Current limitations / Текущие ограничения
 
@@ -86,6 +92,4 @@ The worker executable is built separately from the GUI. The Video Agent also rel
 
 Every new Windows-packaged module must add a validated entry to build-modules.json with a unique ID, display name, packaging kind, spec path and expected executable path. The registry currently supports PyInstaller spec modules; additional packaging kinds require an explicit orchestrator handler and tests. Also declare dependencies, runtime provisioning, verification and rollback constraints in the bilingual roadmap. Keep one user-facing command.
 
-Каждый новый упаковываемый Windows-модуль получает запись в build-modules.json: уникальный ID, имя, тип сборки, путь к spec и ожидаемый EXE. Сейчас реестр поддерживает PyInstaller spec; новые типы сборки подключаются только после добавления отдельного обработчика и тестов.
-
-Каждый новый модуль должен описывать входные файлы сборки, зависимости, PyInstaller spec или hook, требования runtime, команду проверки и ограничения отката. После этого он подключается к оркестратору и двуязычной дорожной карте. Пользовательская точка входа остаётся одна.
+Каждый новый упаковываемый Windows-модуль получает запись в build-modules.json: уникальный ID, имя, тип сборки, путь к spec и ожидаемый EXE. Сейчас реестр поддерживает PyInstaller spec; новые типы сборки подключаются только после добавления отдельного обработчика и тестов. Каждый модуль также должен описывать зависимости, подготовку runtime, проверки и откат. Пользовательская точка входа остаётся одна.
