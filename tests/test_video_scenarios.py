@@ -90,6 +90,8 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     )
     assert validation["ready"] is True
     assert validation["scene_count"] == 2
+    inspected = engine.inspect_project(project_id)
+    assert inspected["scenario_validation"]["ready"] is True
 
 
 def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> None:
