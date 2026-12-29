@@ -86,7 +86,7 @@ class PiperVoiceoverProvider:
     ):
         self.model_path = Path(model_path)
         self.voice_loader = voice_loader
-        self.python_executable = Path(python_executable).expanduser().resolve() if python_executable else None
+        self.python_executable = Path(python_executable).expanduser() if python_executable else None
         self.runner = runner
         self._voice: object | None = None
 
@@ -154,7 +154,7 @@ class PiperVoiceoverProvider:
             use_isolated_python = (
                 self.voice_loader is None
                 and self.python_executable is not None
-                and self.python_executable != Path(__import__("sys").executable).resolve()
+                and self.python_executable.resolve() != Path(__import__("sys").executable).resolve()
             )
             if use_isolated_python:
                 if self.python_executable.is_symlink() or not self.python_executable.is_file():
@@ -168,7 +168,7 @@ class PiperVoiceoverProvider:
                     " voice.synthesize_wav(sys.argv[2], writer)\n"
                 )
                 result = self.runner(
-                    [str(self.python_executable), "-c", script, str(self.model_path), text.strip(), str(temporary)],
+                    [str(self.python_executable.resolve()), "-c", script, str(self.model_path), text.strip(), str(temporary)],
                     capture_output=True,
                     text=True,
                     timeout=300,
