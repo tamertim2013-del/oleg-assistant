@@ -200,3 +200,6 @@ The preparation workflow now also accepts `voiceover_data_dir` directly. When su
 
 #### EN
 Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_first_render_video`, `select_first_render_video_scenario`, `enqueue_saved_first_render_video`, `first_render_video_job_status`, `retry_first_render_video_job`, and `run_first_render_video_job`. The core uses Oleg's currently configured local Ollama model. Planning and storyboard enqueue are audited as sensitive actions; render execution is classified as dangerous and requires one-time SecurityManager approval. First Render is therefore accessible through both the desktop UI and the agent's shared tool plane. Registration and policy tests were added; execution still awaits CI.
+
+
+**Idempotency / Идемпотентность:** queue job IDs are deterministic per `plan_id` + persisted storyboard revision. Repeated enqueue requests for the same revision return the existing job instead of creating duplicate render jobs or racing to overwrite the same MP4.
