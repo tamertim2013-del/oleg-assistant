@@ -102,3 +102,45 @@ def test_video_agent_engine_exposes_first_render_application(tmp_path, monkeypat
     assert callable(queued)
     engine.set_workspace_dir(tmp_path / "new-workspace")
     assert engine.first_render.workspace_dir == (tmp_path / "new-workspace").resolve()
+
+
+def test_first_render_uses_bundled_ffprobe_for_voiceover_duration(tmp_path, monkeypatch):
+    ffmpeg_bin = tmp_path / "tools" / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    ffprobe = ffmpeg_bin / "ffprobe.exe"
+    ffprobe.write_bytes(b"binary")
+    app = FirstRenderApplication(
+        tmp_path / "data", tmp_path / "workspace",
+        renderer=SimpleNamespace(ffmpeg_bin=ffmpeg_bin),
+    )
+    created = app.create_plan("Bundled ffprobe path", "fake-model", planner=FakeScenarioPlanner())
+    captured = {}
+
+    def fake_prepare(plan, project_dir, store, **kwargs):
+        captured.update(kwargs)
+        return (
+            SimpleNamespace(project_id="compiled-project"),
+            {"source": project_dir / "source.tsx"},
+            SimpleNamespace(
+                job_id=kwargs["job_id"], status="queued", attempts=0,
+                output_path=str(project_dir / "output" / "final.mp4"),
+            ),
+        )
+
+    monkeypatch.setattr(
+        "app.agents.video.application.prepare_and_enqueue_selected_video",
+        fake_prepare,
+    )
+    calls = []
+    monkeypatch.setattr(
+        "app.agents.video.application.probe_audio_duration",
+        lambda path, *, ffprobe_command: calls.append((path, ffprobe_command)) or 2.5,
+    )
+    app.select_and_enqueue(
+        created["plan_id"], 0, "fake-model",
+        storyboard_planner=FakeStoryboardPlanner(),
+    )
+
+    assert captured["voiceover_duration_probe"] is not None
+    assert captured["voiceover_duration_probe"](tmp_path / "sample.wav") == 2.5
+    assert calls[0][1] == str(ffprobe)
