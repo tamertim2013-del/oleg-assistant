@@ -67,7 +67,7 @@ def test_first_render_runtime_readiness_does_not_claim_execution_was_verified(tm
     status = FirstRenderApplication(data_dir, workspace, renderer=renderer).runtime_status()
 
     assert status["ready_for_narrated_video"] is True
-    assert status["verification_scope"] == "file_presence_only"
+    assert status["verification_scope"] == "runtime_execution_checks_only"
     assert status["execution_verified"] is False
 
 
