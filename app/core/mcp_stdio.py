@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 from concurrent.futures import Future, TimeoutError as FutureTimeout
@@ -47,12 +48,19 @@ class McpStdioClient:
         self._pending: dict[int, Future[dict[str, Any]]] = {}
         self._stderr_tail: list[str] = []
         self._initialized = False
+        self._job_handle: Any = None
+        self._process_tree_managed = False
 
     @property
     def pid(self) -> int | None:
         with self._state_lock:
             process = self._process
             return process.pid if process is not None and process.poll() is None else None
+
+    @property
+    def process_tree_managed(self) -> bool:
+        with self._state_lock:
+            return self._process_tree_managed
 
     @property
     def stderr_tail(self) -> tuple[str, ...]:
@@ -86,6 +94,7 @@ class McpStdioClient:
             except OSError as exc:
                 raise McpTransportError(f"Could not start MCP server: {exc}") from exc
             self._process = process
+            self._attach_job_object(process)
             self._reader = threading.Thread(
                 target=self._read_stdout, name="OlegMcpStdout", daemon=True,
             )
@@ -176,6 +185,92 @@ class McpStdioClient:
         except (OSError, BrokenPipeError) as exc:
             raise McpTransportError(f"Could not write to MCP server: {exc}") from exc
 
+    def _attach_job_object(self, process: subprocess.Popen[str]) -> None:
+        """On Windows, bind the worker and descendants to a kill-on-close Job Object."""
+        if os.name != "nt":
+            return
+        handle = None
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class BasicLimitInformation(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                    ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class IoCounters(ctypes.Structure):
+                _fields_ = [
+                    ("ReadOperationCount", ctypes.c_ulonglong),
+                    ("WriteOperationCount", ctypes.c_ulonglong),
+                    ("OtherOperationCount", ctypes.c_ulonglong),
+                    ("ReadTransferCount", ctypes.c_ulonglong),
+                    ("WriteTransferCount", ctypes.c_ulonglong),
+                    ("OtherTransferCount", ctypes.c_ulonglong),
+                ]
+
+            class ExtendedLimitInformation(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", BasicLimitInformation),
+                    ("IoInfo", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+            kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+            kernel32.SetInformationJobObject.argtypes = [
+                wintypes.HANDLE, wintypes.INT, wintypes.LPVOID, wintypes.DWORD,
+            ]
+            kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+            handle = kernel32.CreateJobObjectW(None, None)
+            if not handle:
+                return
+            limits = ExtendedLimitInformation()
+            limits.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not kernel32.SetInformationJobObject(
+                handle, 9, ctypes.byref(limits), ctypes.sizeof(limits),
+            ):
+                kernel32.CloseHandle(handle)
+                return
+            if not kernel32.AssignProcessToJobObject(handle, wintypes.HANDLE(int(process._handle))):
+                kernel32.CloseHandle(handle)
+                return
+            with self._state_lock:
+                self._job_handle = handle
+                self._process_tree_managed = True
+        except Exception:
+            if handle:
+                try:
+                    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(handle)
+                except Exception:
+                    pass
+
+    def _close_job_object(self) -> None:
+        with self._state_lock:
+            handle = self._job_handle
+            self._job_handle = None
+            self._process_tree_managed = False
+        if handle and os.name == "nt":
+            try:
+                import ctypes
+                ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(handle)
+            except Exception:
+                pass
+
     def _read_stdout(self) -> None:
         process = self._process
         if process is None or process.stdout is None:
@@ -259,6 +354,9 @@ class McpStdioClient:
             self._initialized = False
             self._process = None
             self._pending.clear()
+        # Closing a kill-on-close Job Object also reaps any surviving Node/FFmpeg
+        # descendants if the worker had to be force-terminated.
+        self._close_job_object()
         for thread in (self._reader, self._stderr_reader):
             if thread is not None and thread.is_alive():
                 thread.join(timeout=0.5)
