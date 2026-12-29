@@ -136,6 +136,7 @@ class VideoAgentEngine:
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         result = self.renderer.inspect_project(project_id)
         result["scenario_workflow"] = self.scenarios.inspect(project_id)
+        result["scenario_validation"] = self.scenarios.validate(project_id)
         return result
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
