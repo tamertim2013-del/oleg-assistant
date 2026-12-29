@@ -54,6 +54,9 @@ class FirstRenderApplication:
         self.renderer = renderer
         self.plan_store = ScenarioPlanStore(self.data_dir / "video-agent-scenarios")
         self.render_store = RenderJobStore(self.data_dir / "video-agent-render-queue")
+        # Recover abandoned jobs once per application lifetime, not before every
+        # claim: a concurrent worker must never have its live job re-queued.
+        self.recovered_jobs = self.render_store.recover_interrupted()
 
     def _safe_project_dir(self, path: Path) -> Path:
         candidate = Path(path)
@@ -263,7 +266,6 @@ class FirstRenderApplication:
         }
 
     def run_next_job(self):
-        self.render_store.recover_interrupted()
         if self.renderer is None:
             return run_next_render_job(self.render_store)
 
