@@ -55,7 +55,7 @@ provider = OllamaProvider(activity_registry=activity)
 ## Ограничения
 
 - Координация действует только для процессов, которые используют этот registry и один и тот же файл SQLite. Прямые обращения к Ollama в обход Олега не видны.
-- Этап защищает активные модели от ошибочной выгрузки, но пока не создаёт глобальную межпроцессную очередь и не объединяет RAM/VRAM бюджеты нескольких процессов.
+- Этап атомарно защищает конкретную модель от одновременного начала генерации и выгрузки среди cooperating Oleg processes, но пока не создаёт глобальную межпроцессную очередь и не объединяет RAM/VRAM бюджеты нескольких процессов.
 - После интеграции в composition root нужно проверить общий путь AppData, права доступа, запуск двух процессов и crash recovery.
 - Lease TTL — страховка от аварийного завершения; heartbeat должен оставаться включённым на всё время использования модели.
 
@@ -70,7 +70,7 @@ provider = OllamaProvider(activity_registry=activity)
 **Implementation status:** code and tests added; CI verification pending.  
 **Date:** 2026-12-29.
 
-This phase adds a SQLite-backed `ModelCoordinationStore` with expiring leases, owner-scoped release, WAL transactions, and heartbeat renewal. `ModelActivityRegistry` can optionally share this store across Oleg processes. Its active-model view combines local activity with all unexpired shared leases, so the existing `ModelLifecycleManager` will not evict a model currently used by another cooperating Oleg process. Coordination read failures propagate and fail closed.
+This phase adds a SQLite-backed `ModelCoordinationStore` with expiring leases, owner-scoped release, WAL transactions, and heartbeat renewal. A per-model eviction fence is acquired atomically only when no active lease exists; new requests wait while that model is being unloaded. Contention timeouts are handled by the model router as candidate failures so it can try another profile. `ModelActivityRegistry` can optionally share this store across Oleg processes. Its active-model view combines local activity with all unexpired shared leases, so the existing `ModelLifecycleManager` will not evict a model currently used by another cooperating Oleg process. Coordination read failures propagate and fail closed.
 
 All processes targeting the same local Ollama server must use the same local AppData SQLite path. The store is optional and must be wired into the desktop composition root. The file should not be placed on a network share or cloud-synced folder.
 
