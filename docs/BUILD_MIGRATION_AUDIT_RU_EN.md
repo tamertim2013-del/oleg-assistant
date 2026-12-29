@@ -367,7 +367,7 @@ Verification status: committed implementation and static assertions only. PowerS
 
 ### CI follow-up for unified build PR #61 / Повторная проверка CI для PR #61
 
-- Run 52471853241 (Oleg Windows CI) completed with failure, but both test jobs (test-windows, validate-source-linux) contain empty step arrays and the build job was skipped.
+- Runs 52471853241 and 52472244036 (Oleg Windows CI) completed with failure, but both test jobs (test-windows, validate-source-linux) contain empty step arrays and the build job was skipped.
 - No test command, PowerShell parser, PyInstaller or runtime action was executed. Treat this as the same GitHub Actions runner/billing infrastructure blocker observed on the prior migration head, not as a code-level test failure.
 - PR #61 remains Draft and mergeable. Windows acceptance remains 0%.
 
