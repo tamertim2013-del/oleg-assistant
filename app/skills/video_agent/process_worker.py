@@ -216,6 +216,7 @@ class VideoAgentProcessWorker:
                 message=str(result.get("message") or ""),
                 details={
                     "process_alive": True,
+                    "process_tree_managed": client.process_tree_managed,
                     "pid": client.pid,
                     "server_info": self._last_server_info,
                     "runtime": result.get("details", {}),
@@ -228,7 +229,7 @@ class VideoAgentProcessWorker:
                 state=EngineState.DEGRADED,
                 checked_at=self._now(),
                 message=message,
-                details={"process_alive": client.pid is not None, "pid": client.pid},
+                details={"process_alive": client.pid is not None, "process_tree_managed": client.process_tree_managed, "pid": client.pid},
             )
 
     def invoke(
