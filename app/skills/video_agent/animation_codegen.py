@@ -180,7 +180,7 @@ const drawScene = (g, k, scene, local, index) => {{
     for(let n=0;n<5;n++) {{
       const x=W*(0.2+n*0.15), y=H*(0.54+0.025*Math.sin(local*3+n));
       g.beginPath(); g.arc(x,y,radius*0.22,0,Math.PI*2); g.fill();
-      g.beginPath(); g.roundRect(x-radius*0.25,y+radius*0.3,radius*0.5,radius*0.85,radius*0.18); g.fill();
+      g.fillRect(x-radius*0.25,y+radius*0.3,radius*0.5,radius*0.85);
     }}
   }} else if(mode==="space") {{
     for(let n=0;n<24;n++) {{
