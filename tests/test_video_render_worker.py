@@ -473,3 +473,81 @@ def test_application_does_not_reconcile_manifest_for_wrong_render_profile(tmp_pa
     assert app.reconciled_jobs == ()
     assert len(app.recovered_jobs) == 1
     assert app.render_store.get("fr-plan-789-1").status == "queued"
+
+
+def test_render_queue_bounds_automatic_attempts_and_keeps_failure_history(tmp_path):
+    store, _ = setup_job(tmp_path)
+    store = RenderJobStore(tmp_path / "queue", max_attempts=2)
+    project = tmp_path / "project"
+    store.enqueue("bounded-001", project_dir=project, output_path=Path("bounded.mp4"),
+                  duration_frames=300, fps=30, width=1920, height=1080)
+
+    first = store.claim_next()
+    assert first.attempts == 1
+    failed = store.fail(first.job_id, "first renderer failure")
+    assert failed.status == "failed"
+    assert failed.history[-1]["event"] == "attempt_failed"
+
+    store.retry(failed.job_id)
+    second = store.claim_next()
+    assert second.attempts == 1
+    failed_again = store.fail(second.job_id, "second renderer failure")
+    store.retry(failed_again.job_id)
+    third = store.claim_next()
+
+    assert third is None
+    terminal = store.get("bounded-001")
+    assert terminal.status == "failed"
+    assert terminal.attempts == 2
+    assert terminal.history[-1]["event"] == "retry_exhausted"
+    assert len(terminal.history) <= 100
+
+
+def test_render_queue_manual_retry_resets_attempt_budget_but_preserves_history(tmp_path):
+    store, _ = setup_job(tmp_path)
+    claimed = store.claim_next()
+    failed = store.fail(claimed.job_id, "temporary failure")
+    retried = store.retry(failed.job_id)
+
+    assert retried.status == "queued"
+    assert retried.attempts == 0
+    assert retried.history[-1]["event"] == "manual_retry"
+    assert store.claim_next().attempts == 1
+
+
+def test_render_queue_reads_legacy_record_without_history(tmp_path):
+    store, project = setup_job(tmp_path)
+    job = store.get("render-001")
+    payload = {
+        "job_id": job.job_id, "project_dir": job.project_dir,
+        "output_path": job.output_path, "duration_frames": job.duration_frames,
+        "fps": job.fps, "width": job.width, "height": job.height,
+        "status": job.status, "attempts": job.attempts,
+        "created_at": job.created_at, "updated_at": job.updated_at,
+        "error": None, "verification": None,
+    }
+    (tmp_path / "queue" / "render-001.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = store.get("render-001")
+    assert loaded.history == ()
+    assert store.claim_next().history[-1]["event"] == "attempt_started"
+
+
+def test_render_queue_recovery_stops_when_attempt_budget_is_exhausted(tmp_path):
+    store, _ = setup_job(tmp_path)
+    store = RenderJobStore(tmp_path / "queue", max_attempts=1)
+    project = tmp_path / "project"
+    store.enqueue("stuck-001", project_dir=project, output_path=Path("stuck.mp4"),
+                  duration_frames=300, fps=30, width=1920, height=1080)
+    claimed = store.claim_next()
+    recovered = store.recover_interrupted()
+
+    assert len(recovered) == 1
+    assert recovered[0].status == "failed"
+    assert recovered[0].history[-1]["event"] == "interrupted_exhausted"
+    assert store.claim_next() is None
+
+
+def test_render_queue_rejects_invalid_retry_limit(tmp_path):
+    with pytest.raises(ValueError, match="max_attempts"):
+        RenderJobStore(tmp_path / "queue", max_attempts=0)
