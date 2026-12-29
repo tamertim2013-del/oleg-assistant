@@ -167,6 +167,7 @@ class FirstRenderApplication:
         }
 
     def run_next_job(self):
+        self.render_store.recover_interrupted()
         if self.renderer is None:
             return run_next_render_job(self.render_store)
 
