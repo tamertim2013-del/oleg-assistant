@@ -113,3 +113,71 @@ def test_scenario_store_rejects_unsupported_schema(tmp_path):
 
     with pytest.raises(ValueError, match="head record is corrupt"):
         store.load("project-001")
+
+
+
+class FakePlanner:
+    def __init__(self):
+        self.plan = make_plan()
+
+    def analyze_topic(self, theme):
+        return TopicAnalysis(
+            theme, "Объяснить концепцию", "Широкая аудитория",
+            "Технологии меняют города", "Доступный", "Кинематографичный", 60,
+        )
+
+    def generate_scenarios(self, analysis):
+        return self.plan.options
+
+
+def test_scenario_session_creates_selects_and_restores_project(tmp_path):
+    from app.agents.video.scenario_store import ScenarioPlanSession
+
+    session = ScenarioPlanSession(ScenarioPlanStore(tmp_path))
+    created, rev1 = session.create("project-002", "Город будущего", FakePlanner())
+    selected, rev2 = session.select("project-002", 1)
+    restored, current_revision = session.load("project-002")
+
+    assert rev1 == 1
+    assert rev2 == 2
+    assert current_revision == 2
+    assert created.selected_option is None
+    assert selected.selected_option.title == "Кинематографичный"
+    assert restored == selected
+
+
+def test_scenario_session_revise_persists_new_revision(tmp_path):
+    from app.agents.video.scenario_store import ScenarioPlanSession
+
+    session = ScenarioPlanSession(ScenarioPlanStore(tmp_path))
+    original, _ = session.create("project-003", "Город будущего", FakePlanner())
+    revised_option = ScenarioOption(
+        title="Научная фантастика",
+        premise="Город как живая система",
+        creative_direction="speculative future",
+        audience="Широкая аудитория",
+        script="Обновлённый сценарий",
+        narration="Обновлённый текст диктора",
+        target_duration_seconds=60,
+        hook="Что если город думает?",
+        key_points=("Архитектура", "Энергия"),
+        ending="Будущее начинается сегодня",
+    )
+
+    updated, revision = session.revise("project-003", 2, revised_option)
+    restored, loaded_revision = session.load("project-003")
+
+    assert revision == loaded_revision == 2
+    assert updated.options[2] == revised_option
+    assert restored == updated
+    assert original.options[2] != revised_option
+
+
+def test_scenario_session_rejects_duplicate_project_creation(tmp_path):
+    from app.agents.video.scenario_store import ScenarioPlanSession
+
+    session = ScenarioPlanSession(ScenarioPlanStore(tmp_path))
+    session.create("project-004", "Город будущего", FakePlanner())
+
+    with pytest.raises(RuntimeError, match="revision conflict"):
+        session.create("project-004", "Другой проект", FakePlanner())
