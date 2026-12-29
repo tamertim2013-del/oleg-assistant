@@ -215,3 +215,10 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 - Added all six First Render tool names to `app/skills/video_agent/manifest.json`, so SkillRegistry owns and gates the new tools consistently with the existing Video Agent skill.
 - Updated `SKILL.md` to make First Render the primary MVP path and define the explicit plan → user selection → storyboard/Piper queue → approved render → ffprobe acceptance sequence. Legacy workflow remains documented for compatibility.
 - Added a contract assertion that every First Render tool is owned by the enabled `video_agent` skill.
+
+
+### Remotion Node permission sandbox / Песочница Node для Remotion
+- Remotion CLI is invoked through bundled Node.js 26 with `--permission`, explicit filesystem read/write roots (project, Node runtime, FFmpeg runtime, npm cache and temp), child-process and worker permissions only. No network permission is granted to the Node process.
+- The same `NODE_OPTIONS` restrictions are propagated to Node child processes spawned by npx.
+- First-time npm dependency installation runs with lifecycle scripts disabled (`--ignore-scripts`), audit/funding prompts disabled, an isolated project-local cache and user/global npm config disabled. The render action remains SecurityManager-dangerous and requires explicit approval.
+- Added a contract test for the sandbox filesystem scope. Actual Windows enforcement still requires a real runner/desktop smoke test.
