@@ -8,6 +8,7 @@ import subprocess
 import sys
 import json
 import tempfile
+from math import isfinite
 from uuid import uuid4
 from typing import Any
 
@@ -132,9 +133,11 @@ class FirstRenderApplication:
                     or height != job.height
                     or not isinstance(fps, (int, float))
                     or isinstance(fps, bool)
+                    or not isfinite(fps)
                     or abs(fps - job.fps) > 0.01
                     or not isinstance(duration, (int, float))
                     or isinstance(duration, bool)
+                    or not isfinite(duration)
                     or abs(duration - expected_duration) > 1.0
                     or not isinstance(audio_streams, int)
                     or isinstance(audio_streams, bool)
