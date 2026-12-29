@@ -25,6 +25,7 @@
     security: [],
     customTools: [],
     customExtensions: [],
+    moduleCapabilities: {},
     models: [],
     model: '',
     voiceModel: 'gigaam',
@@ -41,6 +42,38 @@
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек', video: 'Видеостудия'
+  };
+
+  // UI capability registry: presentation/navigation metadata only. Core contracts remain untouched.
+  const UI_CAPABILITIES = {
+    chat: { title: 'Агент-сессии', status: 'ready', page: 'chat' },
+    tasks: { title: 'Задачи и планировщик', status: 'ready', page: 'tasks' },
+    reminders: { title: 'Напоминания', status: 'ready', page: 'reminders' },
+    finance: { title: 'Финансы', status: 'ready', page: 'finance' },
+    library: { title: 'Библиотека', status: 'ready', page: 'library' },
+    notes: { title: 'Заметки', status: 'ready', page: 'notes' },
+    memory: { title: 'Память Олега', status: 'ready', page: 'memory' },
+    knowledge: { title: 'Карта знаний', status: 'ready', page: 'knowledge_graph' },
+    activity: { title: 'История действий', status: 'ready', page: 'activity' },
+    security: { title: 'Безопасность', status: 'ready', page: 'security' },
+    tools: { title: 'Инструменты', status: 'ready', page: 'tools' },
+    skills: { title: 'Скиллы и плагины', status: 'ready', page: 'skills' },
+    developer: { title: 'Среда разработки', status: 'ready', page: 'developer' },
+    figma: { title: 'Figma Agent', status: 'ready', page: 'figma' },
+    video: { title: 'Video Agent', status: 'ready', page: 'video' },
+    'desktop-agent': { title: 'Desktop Agent', status: 'ready', page: 'developer' },
+    'video-agent-worker': { title: 'Video Agent Worker', status: 'ready', page: 'video' },
+    'deskdive-runtime': { title: 'DeskDive Runtime', status: 'ready', page: 'developer' },
+    'uiax-runtime': { title: 'UIA-X Runtime', status: 'ready', page: 'developer' },
+    'photoshop-agent': { title: 'Photoshop Agent', status: 'development', description: 'Полноценный Photoshop Agent с управлением документами, слоями, масками, эффектами и экспортом.' },
+    'adult-creative-studio': { title: 'Adult Creative Studio', status: 'development', description: 'Отдельная студия создания контента с управлением персонажами, сценами, генерацией и историей проектов.' },
+    'google-workspace': { title: 'Google Workspace', status: 'development', description: 'Единый рабочий модуль Gmail, Calendar, Drive и Docs с безопасным управлением доступом.' },
+    'android-companion': { title: 'Android Companion', status: 'development', description: 'Мобильный клиент Олега, синхронизация задач и защищённое сопряжение устройств.' }
+  };
+  const PAGE_CAPABILITIES = {
+    chat: 'chat', tasks: 'tasks', reminders: 'reminders', finance: 'finance', library: 'library',
+    notes: 'notes', memory: 'memory', knowledge_graph: 'knowledge', activity: 'activity',
+    security: 'security', tools: 'tools', skills: 'skills', developer: 'developer', figma: 'figma', video: 'video'
   };
 
   function safeDate(value) {
@@ -78,6 +111,130 @@
     if (message) toast.appendChild(el('small', '', message));
     $('toastStack').appendChild(toast);
     window.setTimeout(() => toast.remove(), 3800);
+  }
+
+  let activeFormSubmit = null;
+  let lastUiError = null;
+
+  function openErrorDialog(error, source = 'Интерфейс') {
+    const dialog = $('errorDialog');
+    if (!dialog) { showToast('Ошибка Олега', String(error?.message || error)); return; }
+    const message = String(error?.message || error || 'Неизвестная ошибка');
+    const stack = String(error?.stack || message);
+    const match = stack.match(/(?:qrc:\/\/\/|file:\/\/\/)?([^()\\n]+):(\\d+):(\\d+)/);
+    $('errorCode').textContent = String(error?.code || 'UI-UNHANDLED');
+    $('errorMessage').textContent = message;
+    $('errorFile').textContent = error?.file || (match ? match[1] : 'Не определён');
+    $('errorLine').textContent = error?.line || (match ? match[2] + ':' + match[3] : 'Не определена');
+    $('errorSource').textContent = source;
+    $('errorStack').value = stack;
+    lastUiError = { code: $('errorCode').textContent, message, file: $('errorFile').textContent, line: $('errorLine').textContent, source, stack, timestamp: new Date().toISOString() };
+    if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+  }
+
+  function openFormDialog(config) {
+    const dialog = $('appFormDialog');
+    const form = $('appForm');
+    const host = $('appFormFields');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      openErrorDialog(new Error('Текущий WebView не поддерживает диалоговые формы.'), 'UI-FORM');
+      return;
+    }
+    $('appFormTitle').textContent = config.title || 'Форма';
+    $('appFormSubmit').textContent = config.submitLabel || 'Сохранить';
+    host.replaceChildren();
+    activeFormSubmit = config.onSubmit;
+    (config.fields || []).forEach(field => {
+      const row = el('div', 'app-form-field');
+      const label = el('label', '', field.label || field.name);
+      label.htmlFor = 'appField-' + field.name;
+      row.appendChild(label);
+      let input;
+      if (field.type === 'textarea') {
+        input = el('textarea', ''); input.rows = field.rows || 3;
+      } else if (field.type === 'select') {
+        input = el('select', '');
+        (field.options || []).forEach(option => {
+          const item = el('option', '', option.label ?? option);
+          item.value = option.value ?? option;
+          input.appendChild(item);
+        });
+      } else if (field.type === 'folder' || field.type === 'application') {
+        const picker = el('div', 'app-path-picker');
+        input = el('input', ''); input.type = 'text'; input.readOnly = true;
+        const choose = el('button', 'secondary-action', field.type === 'folder' ? 'Выбрать папку' : 'Выбрать приложение');
+        choose.type = 'button';
+        choose.addEventListener('click', () => {
+          const method = field.type === 'folder' ? 'chooseFolder' : 'chooseApplication';
+          const bridgeMethod = state.bridge?.[method];
+          if (typeof bridgeMethod !== 'function') {
+            openErrorDialog(new Error('В текущей сборке отсутствует системный обозреватель для этого типа пути.'), 'UI-PATH-PICKER');
+            return;
+          }
+          bridgeMethod.call(state.bridge, selected => { if (selected) input.value = String(selected); });
+        });
+        picker.append(input, choose);
+        row.appendChild(picker);
+      } else {
+        input = el('input', ''); input.type = field.type || 'text';
+      }
+      input.id = 'appField-' + field.name;
+      input.name = field.name;
+      input.value = field.value ?? '';
+      if (field.placeholder) input.placeholder = field.placeholder;
+      if (field.required) input.required = true;
+      if (field.min !== undefined) input.min = field.min;
+      if (field.max !== undefined) input.max = field.max;
+      if (field.step !== undefined) input.step = field.step;
+      if (field.maxLength !== undefined) input.maxLength = field.maxLength;
+      if (!(field.type === 'folder' || field.type === 'application')) row.appendChild(input);
+      if (field.hint) row.appendChild(el('small', 'app-form-hint', field.hint));
+      host.appendChild(row);
+    });
+    if (config.description) host.prepend(el('p', 'app-form-description', config.description));
+    if (dialog.open) dialog.close();
+    dialog.showModal();
+    const first = host.querySelector('input:not([readonly]),textarea,select');
+    if (first) first.focus();
+  }
+
+  function closeFormDialog() {
+    $('appFormDialog')?.close();
+    activeFormSubmit = null;
+  }
+
+  function showModuleDevelopment(moduleId) {
+    const item = state.moduleCapabilities[moduleId] || UI_CAPABILITIES[moduleId] || { title: moduleId, status: 'development' };
+    const dialog = $('appFormDialog');
+    $('appFormTitle').textContent = 'В разработке';
+    $('appFormSubmit').hidden = true;
+    const host = $('appFormFields'); host.replaceChildren();
+    host.appendChild(el('div', 'module-status-icon', '◷'));
+    host.appendChild(el('strong', 'module-status-title', item.title || moduleId));
+    host.appendChild(el('p', 'app-form-description', item.description || 'Этот модуль ещё не включён в текущую сборку Олега.'));
+    host.appendChild(el('p', 'app-form-hint', 'Кнопка уже подключена. После реализации модуль откроется здесь автоматически — менять интерфейс не потребуется.'));
+    activeFormSubmit = null;
+    dialog.showModal();
+  }
+
+  function openModule(moduleId) {
+    const item = state.moduleCapabilities[moduleId] || UI_CAPABILITIES[moduleId];
+    if (!item) { showModuleDevelopment(moduleId); return; }
+    const status = item.status || 'development';
+    if (status !== 'ready') {
+      if (status === 'disabled' || status === 'not_installed') {
+        openFormDialog({ title: item.title, description: item.description || 'Модуль пока недоступен.', fields: [], submitLabel: 'Закрыть' });
+        $('appFormSubmit').hidden = true;
+      } else showModuleDevelopment(moduleId);
+      return;
+    }
+    if (item.page) {
+      if (state.bridge?.navigateTo) state.bridge.navigateTo(item.page);
+      else setPage(item.page);
+      return;
+    }
+    openFormDialog({ title: item.title, description: item.description || 'Модуль доступен. Для запуска опиши нужное действие Олегу.', fields: [], submitLabel: 'Закрыть' });
+    $('appFormSubmit').hidden = true;
   }
 
   function setPage(page) {
@@ -303,16 +460,26 @@
   }
 
   function createAgentTask() {
-    const title = prompt('Название задачи:'); if (!title || !title.trim()) return;
-    const description = prompt('Описание (необязательно):') || '';
-    const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
-    state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+    openFormDialog({
+      title: 'Новая задача',
+      fields: [
+        { name: 'title', label: 'Название задачи', type: 'text', required: true, maxLength: 200, placeholder: 'Например, подготовить отчёт' },
+        { name: 'description', label: 'Описание и критерии результата', type: 'textarea', rows: 4, placeholder: 'Что нужно сделать и как проверить результат?' },
+        { name: 'priority', label: 'Приоритет', type: 'select', value: 'normal', options: [{value:'low',label:'Низкий'},{value:'normal',label:'Обычный'},{value:'high',label:'Высокий'}] }
+      ],
+      onSubmit: values => { state.bridge?.createAgentTask(values.title.trim(), values.description || '', values.priority || 'normal'); closeFormDialog(); }
+    });
   }
   function editAgentTask(task) {
-    const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
-    const description = (prompt('Описание:', task.description || '') ?? (task.description || ''));
-    const priority = prompt('Приоритет: high / normal / low', task.priority || 'normal') || 'normal';
-    state.bridge.editAgentTask(task.id, title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+    openFormDialog({
+      title: 'Изменить задачу',
+      fields: [
+        { name: 'title', label: 'Название задачи', type: 'text', required: true, maxLength: 200, value: task.title },
+        { name: 'description', label: 'Описание и критерии результата', type: 'textarea', rows: 4, value: task.description || '' },
+        { name: 'priority', label: 'Приоритет', type: 'select', value: task.priority || 'normal', options: [{value:'low',label:'Низкий'},{value:'normal',label:'Обычный'},{value:'high',label:'Высокий'}] }
+      ],
+      onSubmit: values => { state.bridge?.editAgentTask(task.id, values.title.trim(), values.description || '', values.priority || 'normal'); closeFormDialog(); }
+    });
   }
 
   function emptyCard(title, description) {
@@ -696,9 +863,15 @@
     actions.append(edit,del); card.appendChild(actions); return card;
   }
   function saveCatalog(kind, item = null) {
-    const title = prompt('Название:', item?.title || ''); if (!title || !title.trim()) return;
-    const description = prompt('Описание:', item?.description || '') || '';
-    state.bridge.saveCatalogItem(kind,item?.id || '',title.trim(),description);
+    openFormDialog({
+      title: item ? 'Изменить инструмент' : 'Добавить инструмент',
+      description: 'Сейчас каталог хранит описание инструмента. Исполняемые обработчики и их параметры подключаются отдельно через реестр возможностей — запись каталога сама по себе не запускает код.',
+      fields: [
+        { name: 'title', label: 'Название', type: 'text', required: true, maxLength: 120, value: item?.title || '', placeholder: 'Например, открыть рабочую папку' },
+        { name: 'description', label: 'Описание и назначение', type: 'textarea', rows: 4, maxLength: 1000, value: item?.description || '' }
+      ],
+      onSubmit: values => { state.bridge?.saveCatalogItem(kind, item?.id || '', values.title.trim(), values.description || ''); closeFormDialog(); }
+    });
   }
 
   function renderRightPanel() {
@@ -1548,6 +1721,13 @@
   function focusSearch() { $('sidebarSearch').hidden = false; $('sidebarSearch').focus(); }
 
   function init() {
+    window.addEventListener('error', event => {
+      openErrorDialog({ message: event.message || 'Необработанная ошибка JavaScript', stack: event.error?.stack || event.message, file: event.filename, line: event.lineno, code: 'UI-JS-ERROR' }, 'JavaScript');
+    });
+    window.addEventListener('unhandledrejection', event => {
+      const reason = event.reason;
+      openErrorDialog({ message: reason?.message || String(reason || 'Необработанное отклонение Promise'), stack: reason?.stack || String(reason), code: 'UI-PROMISE-REJECTION' }, 'Promise');
+    });
     const financeDate = $('financeDate');
     if (financeDate && !financeDate.value) {
       const now = new Date();
@@ -1626,6 +1806,24 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
+    $('appFormClose')?.addEventListener('click', closeFormDialog);
+    $('appFormCancel')?.addEventListener('click', closeFormDialog);
+    $('appForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      if (typeof activeFormSubmit !== 'function') { closeFormDialog(); return; }
+      const values = {};
+      new FormData(event.currentTarget).forEach((value, key) => { values[key] = value; });
+      try { activeFormSubmit(values); }
+      catch (error) { openErrorDialog(error, 'UI-FORM-SUBMIT'); }
+    });
+    $('errorDialogClose')?.addEventListener('click', () => $('errorDialog').close());
+    $('errorDialogOk')?.addEventListener('click', () => $('errorDialog').close());
+    $('errorCopyBtn')?.addEventListener('click', () => {
+      const payload = JSON.stringify(lastUiError || { stack: $('errorStack').value }, null, 2);
+      const area = $('errorStack'); area.focus(); area.select();
+      try { document.execCommand('copy'); showToast('Диагностика скопирована', 'Передай этот блок для устранения ошибки.'); }
+      catch (_) { area.value = payload; }
+    });
     $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
     $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
     $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
@@ -1656,7 +1854,11 @@
     $('messageInput').addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendCurrentMessage(); }
     });
-    document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => state.bridge?.navigateTo(button.dataset.page)));
+    document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => {
+      const page = button.dataset.page;
+      const moduleId = PAGE_CAPABILITIES[page] || page;
+      openModule(moduleId);
+    }));
     document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => { $('messageInput').value = button.dataset.prompt; $('messageInput').dispatchEvent(new Event('input')); $('messageInput').focus(); }));
     $('voiceBtn').addEventListener('click', () => state.bridge?.openVoiceMode());
     $('voiceBack').addEventListener('click', () => state.bridge?.closeVoiceMode());
