@@ -232,3 +232,14 @@ def test_build_script_topologically_orders_registry_components() -> None:
     assert "Build dependency cycle detected" in script
     assert "windows_build_order" in script
     assert "dependency_order = @($registry.windows_build_order" in script
+
+
+def test_all_registered_component_source_paths_exist() -> None:
+    for module in _registry()["modules"]:
+        if module["kind"] == "in_process":
+            for source in module["source_paths"]:
+                assert (ROOT / source).exists(), (module["id"], source)
+        elif module["kind"] == "python_package":
+            assert (ROOT / module["path"] / "pyproject.toml").is_file()
+        elif module["kind"] == "android_gradle":
+            assert (ROOT / module["project_dir"]).is_dir()
