@@ -1,10 +1,10 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
 **Last updated / Обновлено:** 2026-12-29
-**Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
+**Active integration branch / Активная ветка интеграции:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); latest audited commit `5ffabe5`. See [Integration Audit RU/EN](INTEGRATION_AUDIT_RU_EN.md).
 **DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
-**Integrated validation candidate / Интеграционный кандидат:** [PR #19](https://github.com/tamertim2013-del/oleg-assistant/pull/19) — PR #16 Knowledge Graph + PR #17 Reminders/Recovery + PR #18 Task DAG; still Draft, not merged.
+**Current integrated feature candidate / Текущий интеграционный кандидат:** [PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58) — Draft, not merged; 440 changed files, histories diverge from `main`, GitHub reports `mergeable=false`. A main-based selective migration is still required.
 **Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — both `ubuntu-latest` and `windows-latest` jobs fail before step 1 with `runner_id=0`; no tests have run on the integrated candidate.
 **Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; Draft, not merged.
 **Architecture audit / Архитектурный аудит:** [Modular Core + Managed Workers RU/EN](ARCHITECTURE_MODULAR_CORE_RU_EN.md) — architecture decision and phased migration plan. [ToolRegistry modularization plan](TOOL_REGISTRY_MODULARIZATION_RU_EN.md) inventories all 72 tool schemas across 12 domains.
