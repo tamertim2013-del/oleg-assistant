@@ -81,6 +81,8 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "scenario-one-result" in film
     assert "От идеи к действию" in film
     assert "k.caption(tGlobal)" in film
+    for mode in ("technology", "transport", "industry", "finance", "biology", "product"):
+        assert f'mode==="{mode}"' in film
     assert "createRadialGradient" in film
     assert "fetch(" not in film
     assert "process." not in film
