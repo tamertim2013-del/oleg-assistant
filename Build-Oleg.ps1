@@ -876,11 +876,12 @@ function Invoke-VideoAgentAcceptance {
             "tests/test_tool_registry.py"
         ) }
         narrated_render = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
+        first_render_remotion = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
         result = "failed"
         notes = @(
             "This mode does not build, install, deploy, or modify the Oleg executable.",
-            "The real narrated smoke uses the repository's integrated VideoEngine pipeline.",
-            "First Render application/queue contracts are checked by pytest; this report does not claim a FirstRenderApplication Remotion queue render."
+            "The legacy narrated smoke validates the integrated VideoEngine / explainer-video path.",
+            "The separate First Render smoke validates FirstRenderApplication, durable queue, isolated Piper, Remotion render, MP4 audio/subtitle streams and ffprobe acceptance."
         )
         report_path = (Join-Path $acceptanceRoot "acceptance-report.json")
     }
@@ -987,6 +988,37 @@ function Invoke-VideoAgentAcceptance {
         $report.narrated_render.mp4 = $mp4Path
         $report.narrated_render.sha256 = $hash
         $report.narrated_render.size_bytes = $mp4Item.Length
+
+        $firstRenderSmokeScript = Join-Path $Root "scripts\video_agent_first_render_smoke.py"
+        if (-not (Test-Path -LiteralPath $firstRenderSmokeScript -PathType Leaf)) {
+            throw "First Render Remotion smoke script is missing: $firstRenderSmokeScript"
+        }
+        $firstRenderOutputRoot = Join-Path $artifactRoot "first-render-remotion"
+        New-Item -ItemType Directory -Force -Path $firstRenderOutputRoot | Out-Null
+        Write-Step "Running a real FirstRenderApplication + Piper + Remotion durable-queue MP4 smoke"
+        & $python $firstRenderSmokeScript --output-dir $firstRenderOutputRoot --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant") 2>&1 | Out-Host
+        $firstRenderExit = $LASTEXITCODE
+        if ($firstRenderExit -ne 0) { throw "First Render Remotion smoke failed with exit code $firstRenderExit." }
+
+        $firstRenderReportPath = Join-Path $firstRenderOutputRoot "first-render-remotion-report.json"
+        if (-not (Test-Path -LiteralPath $firstRenderReportPath -PathType Leaf)) {
+            throw "First Render Remotion smoke did not produce its report: $firstRenderReportPath"
+        }
+        $firstRenderReport = Get-Content -LiteralPath $firstRenderReportPath -Raw | ConvertFrom-Json
+        if ($firstRenderReport.status -ne "verified") { throw "First Render Remotion report is not verified." }
+        $firstRenderMp4Path = [string]$firstRenderReport.video_path
+        if (-not (Test-Path -LiteralPath $firstRenderMp4Path -PathType Leaf)) {
+            throw "Verified First Render Remotion MP4 is missing: $firstRenderMp4Path"
+        }
+        $firstRenderMp4Item = Get-Item -LiteralPath $firstRenderMp4Path
+        if ($firstRenderMp4Item.Length -lt 2048) { throw "First Render Remotion MP4 is unexpectedly small." }
+        $firstRenderHash = (Get-FileHash -LiteralPath $firstRenderMp4Path -Algorithm SHA256).Hash.ToLowerInvariant()
+
+        $report.first_render_remotion.status = "verified"
+        $report.first_render_remotion.report = $firstRenderReportPath
+        $report.first_render_remotion.mp4 = $firstRenderMp4Path
+        $report.first_render_remotion.sha256 = $firstRenderHash
+        $report.first_render_remotion.size_bytes = $firstRenderMp4Item.Length
         $report.result = "passed"
     }
     catch {
