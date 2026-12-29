@@ -81,3 +81,24 @@ def test_ffprobe_video_metadata_counts_embedded_subtitle_stream(tmp_path: Path):
     result = probe_video_file(video, runner=runner)
     assert result.audio_streams == 1
     assert result.subtitle_streams == 1
+
+
+def test_render_supports_bundled_node_and_npx_cli_prefix(tmp_path: Path):
+    root = _project(tmp_path, subtitles=False)
+    commands = []
+    prefix = ["C:/Oleg/tools/node26/node.exe", "C:/Oleg/tools/node26/node_modules/npm/bin/npx-cli.js"]
+
+    def runner(command, **kwargs):
+        commands.append(command)
+        output = Path(command[7]) if command[:2] == prefix else Path(command[-1])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"rendered")
+        return CompletedProcess(command, 0, "", "")
+
+    render_remotion_project(
+        root, Path("output/final.mp4"), duration_frames=60, fps=30,
+        width=1920, height=1080, remotion_command=prefix, runner=runner,
+    )
+
+    assert commands[0][:2] == prefix
+    assert commands[0][2:4] == ["remotion", "render"]
