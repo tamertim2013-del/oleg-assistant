@@ -91,7 +91,7 @@ However, it is not yet a complete product orchestrator:
 
 1. **Registry scope is too narrow.** `build-modules.json` schema v1 supports only `kind=pyinstaller_spec` and registers only `core` and `video-agent-worker`. Figma, Photoshop, UIA-X, DeskDive, Adult Studio, Android, `oleg_core`, and Video runtime assets are not modeled as first-class components/build targets.
 2. **Dependency profile gap.** The registry installs `build, voice, automation, dev`, but omits declared `desktop_uia` and `mobile` extras. These must be mapped to target profiles rather than indiscriminately installed on every Windows build.
-3. **Build mutates the checkout.** Video runtime provisioning writes under `$Root/tools`; submodule patching modifies `third_party/explainer-video`; Worker bundling replaces `$Root/tools/video-agent-worker`. This can leave a dirty or partially staged source tree. Move all generated/provisioned assets to a versioned build workspace and feed PyInstaller from that workspace.
+3. **Source-checkout mutation is now mitigated in the migration branch.** `Build-Oleg.ps1` dot-sources the internal `scripts/windows/Build-Oleg.Workspace.ps1` helper, which creates or reuses a detached Git worktree keyed by source commit under `%LOCALAPPDATA%/OlegAssistant/source-workspaces`. Video runtime patching, DeskDive/UIA-X provisioning, Worker bundling and PyInstaller now run against that worktree rather than the user's source checkout. The helper rejects unexpected source changes and permits only the known pinned Video Agent patch. This is code-level mitigation; PowerShell execution and Windows acceptance remain pending. A safe retention/cleanup policy for old worktrees is still needed.
 4. **No single component dependency graph.** `build_order` is a numeric sort, not a validated dependency DAG. It cannot explain target-specific dependencies, optional components, capabilities or acceptance gates.
 5. **Oleg Core collection was implicit and is now explicit in the migration branch.** `oleg.spec` now calls `collect_data_files("oleg_core")` and `collect_submodules("oleg_core")`, failing the packaging analysis if the installed package cannot be collected. Regression assertions were added. This is not yet a successful PyInstaller build; frozen-runtime acceptance remains pending.
 6. **UIA-X orchestration was a confirmed gap and is now wired in the migration branch.** The first migration slice adds the `desktop_uia` dependency profile, invokes `scripts/setup_uiax.ps1` from `Build-Oleg.ps1`, records UIA-X runtime status in the candidate manifest, and performs pre-package plus packaged MCP handshake/tool-discovery smoke checks. This is code-level integration only; Windows execution and acceptance remain unverified.
@@ -276,3 +276,30 @@ The migration branch now makes Core package collection explicit:
 The package is installed from `oleg_core/pyproject.toml`; an actual EXE build and launch check have not yet been performed.
 
 **Remaining build blocker:** runtime provisioning still writes generated assets into the isolated source checkout. The next refactor must move all provisioning and Worker bundling into a disposable Git worktree/staging root before this builder is safe for repeated use.
+
+
+### RU — Изоляция сборочного workspace
+
+Следующий критический риск закрыт на уровне реализации:
+
+- Внутренний helper `scripts/windows/Build-Oleg.Workspace.ps1` создаёт detached Git worktree в `%LOCALAPPDATA%\OlegAssistant\source-workspaces\<commit>`.
+- Worktree повторно используется для того же commit, поэтому `Prepare` может подготовить окружение, а последующий `Build` — использовать его без повторной загрузки всех зависимостей.
+- Проверяется чистота исходного checkout; допускается только известный pinned Video Agent patch.
+- Video runtime, DeskDive, UIA-X, Worker bundling, pytest и PyInstaller теперь получают путь worktree, а не исходного checkout.
+- При смене commit создаётся отдельный workspace; предыдущий сохраняется, пока не будет реализована безопасная политика очистки.
+- Добавлены статические regression assertions для маршрутизации сборки через worktree.
+
+PowerShell execution, pytest, PyInstaller и Windows acceptance не запускались. Это реализованная архитектурная изоляция, но ещё не подтверждённая работа на Windows.
+
+### EN — Build workspace isolation
+
+The next critical source-safety risk is now addressed in code:
+
+- Internal helper `scripts/windows/Build-Oleg.Workspace.ps1` creates a detached Git worktree under `%LOCALAPPDATA%\OlegAssistant\source-workspaces\<commit>`.
+- The worktree is reused for the same commit, allowing `Prepare` and a later `Build` to share the prepared environment.
+- The source checkout is checked for local modifications; only the known pinned Video Agent patch is permitted.
+- Video runtime, DeskDive, UIA-X, Worker bundling, pytest and PyInstaller now receive the worktree path instead of the user's source checkout.
+- A new workspace is created when the source commit changes; previous workspaces are retained until a safe cleanup policy is implemented.
+- Static regression assertions cover routing the pipeline through the isolated worktree.
+
+PowerShell execution, pytest, PyInstaller and Windows acceptance have not run. This is implemented architectural isolation, not yet Windows-verified behavior.
