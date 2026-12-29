@@ -1786,5 +1786,32 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_first_render_video_jobs",
+      "description": "Показать сохранённую историю First Render: ожидающие, выполняющиеся, завершённые и ошибочные задачи. Помогает восстановить контекст после перезапуска Олега.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "failed",
+              "completed"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      }
+    }
   }
 ]
