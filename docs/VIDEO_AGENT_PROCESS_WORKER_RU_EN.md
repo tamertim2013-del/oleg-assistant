@@ -27,11 +27,11 @@ Video Worker получает только минимальный набор п�
 
 ### 3. Упаковка Windows
 
-Текущий `oleg.spec` собирает только `app/main.py` в приложение `Олег.exe`; он не определяет отдельный worker entrypoint. Поэтому процессная изоляция должна поставляться как отдельный executable, например:
+Для Worker создан отдельный `video_agent_worker.spec` и entrypoint. `oleg.spec` включает подготовленную папку Worker в desktop bundle. Windows CI сначала собирает Worker, проверяет его MCP handshake, затем упаковывает его вместе с Олегом. Поставляемый executable:
 
 `tools/video-agent-worker/video-agent-worker.exe`
 
-Нужен отдельный PyInstaller spec/build target для worker, с теми же версиями Python/runtime и контролируемым набором модулей. Worker должен находить Node/FFmpeg/Canvas относительно install root, а не текущей рабочей директории. Не запускать второй экземпляр GUI приложения в режиме worker и не полагаться на наличие системного Python у пользователя.
+Отдельный PyInstaller build target использует тот же Python 3.12 и контролируемый набор модулей. Worker должен находить Node/FFmpeg/Canvas относительно install root, а не текущей рабочей директории. Не запускать второй экземпляр GUI приложения в режиме worker и не полагаться на наличие системного Python у пользователя.
 
 ### 4. MCP contract
 
