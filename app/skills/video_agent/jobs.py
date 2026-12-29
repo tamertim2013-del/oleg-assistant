@@ -107,6 +107,14 @@ class VideoRenderJobManager:
             daemon=True,
         )
         with self._lock:
+            active_jobs = [
+                item_id for item_id, item in self._jobs.items()
+                if item.get("status") in {"queued", "running", "cancel_requested"}
+            ]
+            if active_jobs:
+                raise RuntimeError(
+                    "Video render engine is busy; wait for the active job before submitting another render."
+                )
             self._jobs[job_id] = record
             self._events[job_id] = event
             self._threads[job_id] = thread
