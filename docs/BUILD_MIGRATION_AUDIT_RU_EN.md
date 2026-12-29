@@ -310,42 +310,12 @@ PowerShell execution, pytest, PyInstaller and Windows acceptance have not run. T
 
 ## 10. CI evidence on current migration HEAD / Данные CI на текущем HEAD
 
-The latest audited migration head is `631c91b46fc63ec64a5ddfa6a1f0b3774abfdd6b`. GitHub Actions created the following runs:
+The latest code head inspected is `8f422c502d0187082d730aefdff64afac526bc81`. GitHub Actions created these runs:
 
-- Oleg Windows CI: run `52470038832` — failure.
-- Oleg Core CI: run `52469950725` — failure.
-- Video Agent Windows Render Smoke: run `52469950736` — failure.
-- UIA-X Windows integration: run `52469950642` — failure.
-- Figma export tests: run `52469950598` — failure.
-- Oleg Windows CI on preceding head: run `52469950641` — failure; build job skipped.
+- Oleg Windows CI: run `52470310083` — failure; Linux validation and Windows test jobs both had empty step arrays; build job skipped.
+- Oleg Core CI: run `52470310058` — failure; test job had an empty step array.
+- Video Agent Windows Render Smoke: run `52470310051` — failure; job had an empty step array.
+- UIA-X Windows integration: run `52470310047` — failure; job had an empty step array.
+- Figma export tests: run `52470310098` — failure; job had an empty step array.
 
-For the latest Windows CI run, both Linux validation and Windows test jobs returned empty steps arrays; the build job was skipped. The other inspected jobs also failed before any step execution. Job log endpoints returned 404 `BlobNotFound`. Therefore there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
-
-
-### RU — Зависимости и порядок сборки
-
-В registry v2 добавлен граф зависимостей для Windows-компонентов:
-
-- Каждая Windows-цель объявляет `depends_on`.
-- Проверяются неизвестные зависимости и зависимости на отключённые/неподдерживаемые платформы.
-- Циклы выявляются до начала provisioning/build.
-- Вычисляется topological order; `build_order` остаётся только tie-breaker для одновременно готовых узлов.
-- Video Agent Worker зависит от Video Runtime; Desktop Core зависит от Worker, `oleg_core`, runtime bundles и встроенных capabilities.
-- Порядок зависимостей записывается в build manifest.
-- Добавлены Python regression assertions для ацикличности, порядка Core/Worker и существования всех зарегистрированных source paths.
-
-PowerShell parser и выполнение DAG-кода не подтверждены из-за недоступного GitHub runner.
-
-### EN — Dependency ordering
-
-Registry v2 now includes a dependency graph for Windows components:
-
-- Each Windows target declares `depends_on`.
-- Unknown dependencies and dependencies on disabled/unsupported platforms are rejected.
-- Cycles are detected before provisioning/build starts.
-- A topological order is computed; `build_order` is only a tie-breaker among ready nodes.
-- Video Agent Worker depends on Video Runtime; Desktop Core depends on the Worker, `oleg_core`, runtime bundles and in-process capabilities.
-- Dependency order is recorded in the build manifest.
-- Python regression assertions cover acyclicity, Core/Worker order and existence of every registered source path.
-
-PowerShell parsing and execution of the DAG code remain unverified because GitHub runners are unavailable.
+The inspected jobs failed before step execution. Their log endpoints continue returning 404 `BlobNotFound`. Therefore there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. GitHub Actions runner/billing infrastructure remains the immediate verification blocker.
