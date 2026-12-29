@@ -214,11 +214,21 @@ def main() -> int:
         probe = worker_result.probe
         output_path = Path(worker_result.job.output_path)
         _require_file(output_path, "final Remotion MP4")
+        final_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        final_artifact = final_manifest.get("artifacts", {}).get("final_video", {})
+        verification = worker_result.job.verification or {}
+        if final_manifest.get("render_status") != "completed" or final_manifest.get("production_status") != "rendered":
+            raise RuntimeError("The durable artifact manifest was not finalized as rendered/completed.")
+        if final_artifact.get("sha256") != verification.get("sha256"):
+            raise RuntimeError("The artifact manifest SHA-256 does not match the render worker verification.")
+        if voice_manifest.get("synchronization_status") != "measured_within_tolerance":
+            raise RuntimeError("Piper narration duration was not measured within the storyboard tolerance.")
         report.update({
             "status": "verified",
             "video_path": str(output_path),
             "video_bytes": output_path.stat().st_size,
-            "verification": worker_result.job.verification,
+            "verification": verification,
+            "final_manifest": final_manifest,
             "ffprobe": {
                 "duration_seconds": probe.duration_seconds,
                 "resolution": f"{probe.width}x{probe.height}",
