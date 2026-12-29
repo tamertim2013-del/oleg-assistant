@@ -917,14 +917,12 @@ function Invoke-VideoAgentAcceptance {
         # Canvas or Whisper. Reuse the pinned Node/FFmpeg bundle and Piper model only.
         $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
         $voicePython = Join-Path (Join-Path (Join-Path $dataDir "tools") "video-python") "Scripts\python.exe"
-        $requiredRuntime = @(
-            (Join-Path $Root "tools\node26\\node.exe"),
-            (Join-Path $Root "tools\ffmpeg\\bin\\ffmpeg.exe"),
-            (Join-Path $Root "tools\ffmpeg\\bin\\ffprobe.exe"),
-            $voicePython,
-            (Join-Path $dataDir "models\piper\\ru_RU-dmitri-medium.onnx"),
-            (Join-Path $dataDir "models\piper\\ru_RU-dmitri-medium.onnx.json")
-        )
+        $nodePath = Join-Path (Join-Path (Join-Path $Root "tools") "node26") "node.exe"
+        $ffmpegPath = Join-Path (Join-Path (Join-Path (Join-Path $Root "tools") "ffmpeg") "bin") "ffmpeg.exe"
+        $ffprobePath = Join-Path (Join-Path (Join-Path (Join-Path $Root "tools") "ffmpeg") "bin") "ffprobe.exe"
+        $piperModel = Join-Path (Join-Path (Join-Path $dataDir "models") "piper") "ru_RU-dmitri-medium.onnx"
+        $piperConfig = Join-Path (Join-Path (Join-Path $dataDir "models") "piper") "ru_RU-dmitri-medium.onnx.json"
+        $requiredRuntime = @($nodePath, $ffmpegPath, $ffprobePath, $voicePython, $piperModel, $piperConfig)
         $missingRuntime = @($requiredRuntime | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
         if ($missingRuntime.Count -gt 0) {
             throw ("First Render runtime prerequisites are missing. Run the cumulative Oleg build/update to provision the pinned runtime, then retry. Missing: " + ($missingRuntime -join "; "))
