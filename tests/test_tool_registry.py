@@ -488,7 +488,10 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
     from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 
     class FakeVideoEngine:
-        manifest = EngineManifest(name="video-agent", version="test")
+        manifest = EngineManifest(
+            name="video-agent", version="test",
+            capabilities=("video.runtime_preflight",),
+        )
 
         def __init__(self):
             self.start_calls = 0
@@ -504,11 +507,19 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
                 details={"missing": ["node", "ffmpeg"]},
             )
 
+        def invoke(self, capability, arguments, *, request_id, correlation_id):
+            assert capability == "video.runtime_preflight"
+            assert arguments == {}
+            return self.health().to_dict()
+
     db, base_tools = make_tools(tmp_path)
     video = FakeVideoEngine()
+    from app.core.engine_manager import EngineManager
+    manager = EngineManager(base_tools.event_bus)
+    manager.register(video)
     tools = ToolRegistry(
         db, base_tools.task_engine, base_tools.event_bus, base_tools.security,
-        video_engine=video,
+        engine_manager=manager, video_engine=video,
     )
 
     result = tools.execute(
@@ -620,3 +631,20 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
                   correlation_id="skills-disable", call_index=1)
     with pytest.raises(ToolExecutionError, match="отключён"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "save_explainer_video_scenarios",
+        "inspect_explainer_video_scenarios",
+        "select_explainer_video_scenario",
+        "validate_explainer_video_storyboard",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["inspect_explainer_video_scenarios"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["validate_explainer_video_storyboard"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"

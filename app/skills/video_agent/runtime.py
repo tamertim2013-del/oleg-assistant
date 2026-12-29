@@ -35,7 +35,7 @@ class VideoAgentEngine:
             version="0.2.0",
             runtime="python",
             capabilities=(
-                "video.runtime_preflight", "video.project.create", "video.project.write",
+                "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
             ),
             optional=True,
@@ -93,6 +93,61 @@ class VideoAgentEngine:
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         return self.renderer.list_projects(limit)
+
+    def invoke(
+        self,
+        capability: str,
+        arguments: dict[str, Any],
+        *,
+        request_id: str,
+        correlation_id: str,
+    ) -> dict[str, Any]:
+        """Execute one manifest-declared capability through the Core gateway."""
+        if not isinstance(arguments, dict):
+            raise TypeError("Worker arguments must be an object.")
+        # IDs are accepted by every adapter so process transports can preserve
+        # trace identity; this in-process renderer currently records them at the gateway.
+        if not request_id or len(request_id) > 128 or len(correlation_id) > 128:
+            raise ValueError("Invalid worker trace identifiers.")
+
+        if capability == "video.runtime_preflight":
+            if arguments:
+                raise ValueError("video.runtime_preflight accepts no arguments.")
+            return self.health().to_dict()
+        if capability == "video.guide":
+            if arguments:
+                raise ValueError("video.guide accepts no arguments.")
+            return self.get_guide()
+        if capability == "video.project.create":
+            allowed = {"title", "narration", "aspect_ratio", "target_duration", "style"}
+            if set(arguments) - allowed or "title" not in arguments:
+                raise ValueError("Invalid video.project.create arguments.")
+            return self.create_project(**arguments)
+        if capability == "video.project.write":
+            if set(arguments) != {"project_id", "file_name", "content"}:
+                raise ValueError("Invalid video.project.write arguments.")
+            return self.write_project_file(
+                arguments["project_id"], arguments["file_name"], arguments["content"],
+            )
+        if capability == "video.render":
+            if set(arguments) - {"project_id", "quality", "generate_voice"} or "project_id" not in arguments:
+                raise ValueError("Invalid video.render arguments.")
+            if not self._started:
+                raise RuntimeError("Video Agent lifecycle is not running.")
+            return self.render_project(
+                arguments["project_id"],
+                quality=arguments.get("quality", "final"),
+                generate_voice=arguments.get("generate_voice", True),
+            )
+        if capability == "video.project.inspect":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.project.inspect arguments.")
+            return self.inspect_project(arguments["project_id"])
+        if capability == "video.project.list":
+            if set(arguments) - {"limit"}:
+                raise ValueError("Invalid video.project.list arguments.")
+            return self.list_projects(arguments.get("limit", 30))
+        raise ValueError(f"Unsupported Video Agent capability: {capability}")
 
     def get_guide(self) -> dict[str, Any]:
         path = Path(__file__).resolve().parent / "SKILL.md"
