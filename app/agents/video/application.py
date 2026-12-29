@@ -4,6 +4,7 @@ from pathlib import Path
 from dataclasses import asdict
 import os
 import subprocess
+import tempfile
 from uuid import uuid4
 from typing import Any
 
@@ -20,6 +21,28 @@ from app.agents.video.workflow import (
     prepare_and_enqueue_selected_video,
     plan_video_from_topic,
 )
+
+
+def build_node_permission_flags(
+    project_dir: Path,
+    node_dir: Path,
+    ffmpeg_dir: Path,
+    npm_cache_dir: Path,
+    temp_dir: Path | None = None,
+) -> list[str]:
+    """Constrain Remotion's Node processes to project/runtime/cache/temp paths."""
+    project = Path(project_dir).resolve()
+    temp = Path(temp_dir or tempfile.gettempdir()).resolve()
+    read_roots = (project, Path(node_dir).resolve(), Path(ffmpeg_dir).resolve(),
+                  Path(npm_cache_dir).resolve(), temp)
+    write_roots = (project, Path(npm_cache_dir).resolve(), temp)
+    return [
+        "--permission",
+        "--allow-fs-read=" + ",".join(str(path) for path in read_roots),
+        "--allow-fs-write=" + ",".join(str(path) for path in write_roots),
+        "--allow-child-process",
+        "--allow-worker",
+    ]
 
 
 class FirstRenderApplication:
@@ -184,6 +207,7 @@ class FirstRenderApplication:
         def render(project_dir: Path, output_path: Path, **kwargs):
             env = os.environ.copy()
             env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+            env.pop("NODE_OPTIONS", None)
             def runner(command, **run_kwargs):
                 return subprocess.run(command, env=env, **run_kwargs)
 
@@ -196,12 +220,24 @@ class FirstRenderApplication:
                 if install.returncode != 0:
                     details = (install.stderr or install.stdout or "npm install failed").strip()
                     raise RuntimeError("Remotion dependency installation failed: " + details[-3000:])
+
+            npm_cache = Path(env.get("npm_config_cache") or (Path.home() / "AppData" / "Local" / "npm-cache"))
+            permission_flags = build_node_permission_flags(
+                project_dir, node.parent, ffmpeg_bin, npm_cache,
+            )
+            # NODE_OPTIONS carries the same restrictions into the Node child
+            # process spawned by npx; the top-level Node process receives them
+            # explicitly as well. No network permission is granted.
+            env["NODE_OPTIONS"] = subprocess.list2cmdline(permission_flags)
+            def sandboxed_runner(command, **run_kwargs):
+                return subprocess.run(command, env=env, **run_kwargs)
+
             return render_remotion_project(
                 project_dir,
                 output_path,
-                remotion_command=[str(node), str(npx_cli)],
+                remotion_command=[str(node), *permission_flags, str(npx_cli)],
                 ffmpeg_command=str(ffmpeg),
-                runner=runner,
+                runner=sandboxed_runner,
                 **kwargs,
             )
 
