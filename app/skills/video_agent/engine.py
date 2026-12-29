@@ -119,8 +119,9 @@ class VideoEngine:
         selected_path = project / "selected_scenario.json"
         storyboard_path = project / "storyboard.json"
         markdown_path = project / "storyboard.md"
+        animation_plan_path = project / "animation_plan.json"
         score_path = project / "score.json"
-        protected = (selected_path, storyboard_path, markdown_path, score_path)
+        protected = (selected_path, storyboard_path, markdown_path, animation_plan_path, score_path)
         if any(path.is_symlink() for path in protected):
             raise VideoEngineError("Файлы выбранного сценария и озвучки не могут быть символическими ссылками.")
         if not selected_path.is_file():
@@ -129,6 +130,7 @@ class VideoEngine:
             package = json.loads(package_path.read_text(encoding="utf-8"))
             selected = json.loads(selected_path.read_text(encoding="utf-8"))
             storyboard = json.loads(storyboard_path.read_text(encoding="utf-8"))
+            animation_plan = json.loads(animation_plan_path.read_text(encoding="utf-8"))
             score = json.loads(score_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise VideoEngineError("Не удалось проверить сценарий, раскадровку и озвучку.") from exc
@@ -141,6 +143,8 @@ class VideoEngine:
             raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
+        if animation_plan != VideoScenarioManager._animation_plan(scenario, score):
+            raise VideoEngineError("animation_plan.json не соответствует выбранной раскадровке или настройкам проекта.")
         if not markdown_path.is_file() or markdown_path.read_text(encoding="utf-8") != VideoScenarioManager._storyboard_markdown(scenario):
             raise VideoEngineError("storyboard.md отсутствует или не соответствует выбранной раскадровке.")
         expected_lines = [line.strip() for line in str(scenario.get("narration", "")).splitlines() if line.strip()]
