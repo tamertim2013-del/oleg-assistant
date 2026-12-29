@@ -203,3 +203,9 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 
 
 **Idempotency / Идемпотентность:** queue job IDs are deterministic per `plan_id` + persisted storyboard revision. Repeated enqueue requests for the same revision return the existing job instead of creating duplicate render jobs or racing to overwrite the same MP4.
+
+
+### Durable queue recovery and idempotency / Восстановление очереди и идемпотентность
+- The application facade recovers interrupted jobs before claiming the next render.
+- Queue IDs are deterministic per plan revision; repeat requests reuse the same job.
+- Failed jobs can be retried explicitly, while a completed job is not re-rendered by clicking the same completed queue action.
