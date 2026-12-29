@@ -143,7 +143,7 @@ class VideoScenarioManager:
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json", "film.mjs", "sound.mjs"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
-        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "film.mjs", "sound.mjs"):
+        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json", "film.mjs", "sound.mjs"):
             existing = project / name
             if existing.exists():
                 existing.unlink()
