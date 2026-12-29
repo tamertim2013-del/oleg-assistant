@@ -99,3 +99,37 @@ def test_scenario_music_mood_defaults_to_off_and_rejects_unknown_values():
             "Invalid mood", "A concept", "documentary", "General",
             "Complete script", "Complete narration", 60, music_mood="heavy-metal"
         )
+
+
+def test_scenario_selection_is_explicit_and_immutable():
+    from app.agents.video.planning import select_scenario_option
+
+    plan = type("P", (), {})
+    class FakePlanner:
+        def analyze_topic(self, theme):
+            return TopicAnalysis(theme, "Explain", "General", "Main idea", "Clear", "Motion design", 60)
+        def generate_scenarios(self, analysis):
+            return (make_option("Doc", "documentary"), make_option("Film", "cinematic"), make_option("Info", "motion graphics"))
+
+    original = create_topic_scenario_plan("Topic", FakePlanner())
+    selected = select_scenario_option(original, 1)
+    assert original.selected_option is None
+    assert selected.selected_option is selected.options[1]
+    assert selected.selected_option.title == "Film"
+
+
+def test_scenario_revision_replaces_only_requested_option_and_preserves_selection():
+    from app.agents.video.planning import select_scenario_option, revise_scenario_option
+
+    class FakePlanner:
+        def analyze_topic(self, theme):
+            return TopicAnalysis(theme, "Explain", "General", "Main idea", "Clear", "Motion design", 60)
+        def generate_scenarios(self, analysis):
+            return (make_option("Doc", "documentary"), make_option("Film", "cinematic"), make_option("Info", "motion graphics"))
+
+    original = select_scenario_option(create_topic_scenario_plan("Topic", FakePlanner()), 0)
+    revised = make_option("Revised Film", "cinematic documentary hybrid")
+    updated = revise_scenario_option(original, 1, revised)
+    assert updated.selected_option_index == 0
+    assert updated.options[1] == revised
+    assert original.options[1].title == "Film"
