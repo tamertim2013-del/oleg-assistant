@@ -100,3 +100,43 @@ def test_storyboard_planner_requires_scenario_without_existing_storyboard():
     existing = replace(existing, scenes=(SceneSpec("A", "B", "C"),))
     with pytest.raises(ValueError, match="already contains"):
         OllamaStoryboardPlanner("qwen3.5:4b", client=FakeClient(payload())).generate_storyboard(existing)
+
+
+
+def test_workflow_attaches_storyboard_only_to_selected_scenario():
+    from app.agents.video.planning import TopicAnalysis, TopicScenarioPlan
+    from app.agents.video.models import SceneSpec
+    from app.agents.video.workflow import generate_selected_storyboard
+
+    first = scenario()
+    second = ScenarioOption(
+        title="Другой подход",
+        premise="Альтернативная история",
+        creative_direction="Документальный подход",
+        audience="Широкая аудитория",
+        script="Другой сценарий.",
+        narration="Другой дикторский текст.",
+        target_duration_seconds=20,
+    )
+
+    class Planner:
+        def generate_storyboard(self, selected):
+            assert selected is first
+            return __import__("dataclasses").replace(
+                selected,
+                scenes=(
+                    SceneSpec("Пробуждение", "Город на рассвете", "Город объединяет транспорт и энергию.", 10),
+                    SceneSpec("Финал", "Люди в городе", "Жители получают больше времени.", 10),
+                ),
+            )
+
+    plan = TopicScenarioPlan(
+        TopicAnalysis("Город", "Объяснить", "Все", "Технологии", "Спокойный", "Кино", 20),
+        (first, second),
+    )
+    selected = __import__("dataclasses").replace(plan, selected_option_index=0)
+    result = generate_selected_storyboard(selected, Planner())
+    assert result.selected_option_index == 0
+    assert result.options[0].has_storyboard
+    assert not result.options[1].has_storyboard
+    assert not plan.options[0].has_storyboard
