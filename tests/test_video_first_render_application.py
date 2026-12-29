@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+from app.agents.video.application import FirstRenderApplication
+from app.agents.video.models import SceneSpec
+from app.agents.video.planning import ScenarioOption, TopicAnalysis
+from app.skills.video_agent.runtime import VideoAgentEngine
+
+
+class FakeScenarioPlanner:
+    def analyze_topic(self, theme):
+        return TopicAnalysis(theme, "Explain the subject", "General audience", "Key idea", "Clear", "Cinematic", 8)
+
+    def generate_scenarios(self, analysis):
+        return tuple(
+            ScenarioOption(
+                title=title,
+                premise=f"Premise {title}",
+                creative_direction=direction,
+                audience="General audience",
+                script=f"Complete script for {title}.",
+                narration=f"Complete narration for {title}.",
+                target_duration_seconds=8,
+            )
+            for title, direction in (
+                ("Documentary", "documentary"),
+                ("Character story", "character journey"),
+                ("Explainer", "motion graphics"),
+            )
+        )
+
+
+class FakeStoryboardPlanner:
+    def generate_storyboard(self, scenario):
+        return replace(
+            scenario,
+            scenes=(
+                SceneSpec(
+                    "Opening", "A cinematic establishing shot", scenario.narration,
+                    duration_seconds=8,
+                ),
+            ),
+        )
+
+
+def test_first_render_application_persists_plan_and_enqueues_selected_storyboard(tmp_path, monkeypatch):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    created = app.create_plan("How cities evolve", "fake-model", planner=FakeScenarioPlanner())
+
+    assert created["success"] is True
+    assert len(created["options"]) == 3
+    assert app.plan_store.current_revision(created["plan_id"]) == 1
+
+    captured = {}
+
+    def fake_prepare(plan, project_dir, store, **kwargs):
+        captured.update({"plan": plan, "project_dir": project_dir, "store": store, **kwargs})
+        return (
+            SimpleNamespace(project_id="compiled-project"),
+            {"source": project_dir / "source.tsx"},
+            SimpleNamespace(
+                job_id=kwargs["job_id"], status="queued", attempts=0,
+                output_path=str(project_dir / "output" / "final.mp4"),
+            ),
+        )
+
+    monkeypatch.setattr(
+        "app.agents.video.application.prepare_and_enqueue_selected_video",
+        fake_prepare,
+    )
+    queued = app.select_and_enqueue(
+        created["plan_id"], 1, "fake-model",
+        storyboard_planner=FakeStoryboardPlanner(),
+    )
+
+    assert queued["success"] is True
+    assert queued["job"]["status"] == "queued"
+    assert queued["scenario_revision"] == 2
+    assert captured["voiceover_data_dir"] == app.data_dir
+    assert captured["plan"].selected_option_index == 1
+    assert captured["plan"].options[1].has_storyboard is True
+    assert captured["project_dir"].is_dir()
+    assert captured["output_path"] == Path("output") / "final.mp4"
+
+
+def test_video_agent_engine_exposes_first_render_application(tmp_path, monkeypatch):
+    engine = VideoAgentEngine(
+        install_root=tmp_path / "install",
+        workspace_dir=tmp_path / "workspace",
+        data_dir=tmp_path / "data",
+    )
+    created = engine.create_first_render_plan(
+        "A short technology explainer", "fake-model", planner=FakeScenarioPlanner()
+    )
+    assert created["success"] is True
+    assert engine.first_render.plan_store.current_revision(created["plan_id"]) == 1
+
+    queued = engine.first_render_job_status
+    assert callable(queued)
+    engine.set_workspace_dir(tmp_path / "new-workspace")
+    assert engine.first_render.workspace_dir == (tmp_path / "new-workspace").resolve()
