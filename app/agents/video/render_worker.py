@@ -69,6 +69,9 @@ def run_next_render_job(
             )
         if require_audio_stream and probe_result.audio_streams < 1:
             raise RenderCommandError("render output is missing the required narration/audio stream")
+        subtitle_file = Path(job.project_dir) / "subtitles.srt"
+        if subtitle_file.is_file() and subtitle_file.stat().st_size > 0 and probe_result.subtitle_streams < 1:
+            raise RenderCommandError("render output is missing the expected MP4 subtitle stream")
         if abs(probe_result.duration_seconds - expected_duration) > duration_tolerance_seconds:
             raise RenderCommandError(
                 f"render duration mismatch: expected about {expected_duration:.3f}s, "
