@@ -19,9 +19,9 @@ def plan_video_from_topic(theme: str, planner: ScenarioPlanner) -> TopicScenario
 
 def prepare_selected_video(
     plan: TopicScenarioPlan,
-    output_dir: Path,
-    *,
     option_index: int | None = None,
+    output_dir: Path | None = None,
+    *,
     language: str = "ru",
     fps: int = 30,
     width: int = 1920,
@@ -30,6 +30,8 @@ def prepare_selected_video(
     visual_style_id: str = "cinematic_3d",
 ) -> tuple[VideoProject, dict[str, Path]]:
     """Compile a selected concept only after a storyboard has been attached."""
+    if output_dir is None:
+        raise ValueError("output_dir is required")
     if option_index is None:
         option_index = plan.selected_option_index
         if option_index is None:
