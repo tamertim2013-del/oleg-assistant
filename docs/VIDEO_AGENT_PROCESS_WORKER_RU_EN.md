@@ -52,7 +52,7 @@ Stdout зарезервирован только для JSON-RPC. Диагнос
 1. cooperative cancel для job, если renderer поддерживает безопасную отмену;
 2. terminate/kill дочернего процесса как аварийный fallback с пометкой job как interrupted/failed, а не completed.
 
-MCP ping, PID health и restart остаются под EngineManager; периодический heartbeat/monitoring ещё предстоит добавить. Незавершённый render после crash помечается interrupted и не объявляется успешным; resume с checkpoint пока не поддерживается.
+EngineManager владеет lifecycle, а managed Worker запускает периодический MCP ping heartbeat (настраиваемый интервал, по умолчанию 15 секунд). При потере процесса heartbeat закрывает stale client/Job Object и пытается поднять Worker заново; ошибка восстановления остаётся видимой в health state. Heartbeat не прерывает активный IPC-вызов: lifecycle и вызовы сериализованы общей блокировкой. Незавершённый render после crash помечается interrupted и не объявляется успешным; resume с checkpoint пока не поддерживается.
 
 ### 6. Критерии приёмки
 
@@ -62,6 +62,7 @@ MCP ping, PID health и restart остаются под EngineManager; пери�
 - [ ] Worker не видит Core DB, credentials или произвольные инструменты.
 - [ ] Timeout, crash, malformed stdout и forced termination возвращают контролируемую ошибку.
 - [ ] EngineManager корректно start/health/stop/restart; shutdown не закрывает общие ресурсы при незавершённом Worker.
+- [ ] Managed heartbeat обнаруживает crash, восстанавливает процесс и корректно останавливается вместе с Worker.
 - [ ] Длительный render работает через job ID, progress, result и cancel.
 - [ ] Windows CI собирает worker executable; Windows E2E создаёт проект, рендерит MP4, проверяет артефакт и завершает процесс.
 - [ ] Все новые документы и пользовательские интерфейсы синхронизированы RU/EN.
@@ -76,4 +77,4 @@ The current PyInstaller `oleg.spec` builds only the GUI application. Ship a dedi
 
 The MCP surface is intentionally small: initialize, tools/list, video.invoke, ping, shutdown and exit. Stdout is JSON-RPC only; diagnostics go to stderr. Long renders now use a persistent job API (submit/job ID/stage-level progress/status/result), so Core returns quickly while the child renders in a background thread. Cancellation uses a shared event checked at subprocess boundaries; on Windows the MCP worker is assigned to a kill-on-close Job Object so Node/FFmpeg descendants are reaped with it; taskkill /T /F is the renderer's cooperative-cancel fallback. Job records are persisted; queued/running jobs found after worker restart are marked interrupted, never successful. Only one render is admitted at a time for the shared renderer/workspace. Resume from a checkpoint is not yet supported.
 
-Acceptance gates are listed above. Implemented in the current feature branch: a restricted MCP stdio worker server, a Core-side EngineManager adapter, source-mode child-process launch, capability allowlist, request/correlation propagation, per-call timeout bounds, health probe, managed restart behavior, transient process cleanup, persistent render jobs, stage-level progress, cooperative cancellation, interrupted-job recovery marking, dedicated PyInstaller spec, and Windows CI packaging/handshake steps. Not yet implemented or accepted: periodic heartbeat monitoring, checkpoint-based render resume, restricted-token security sandboxing (the Windows Job Object is used only for process-tree cleanup, not privilege reduction), and full packaged MP4 E2E. The worker is a separate process under the same Windows user token; it is not a security sandbox. Tests have been added but remain unverified until CI runners execute them.
+Acceptance gates are listed above. Implemented in the current feature branch: a restricted MCP stdio worker server, a Core-side EngineManager adapter, source-mode child-process launch, capability allowlist, request/correlation propagation, per-call timeout bounds, health probe, periodic managed heartbeat with crash recovery, transient process cleanup, persistent render jobs, stage-level progress, cooperative cancellation, interrupted-job recovery marking, dedicated PyInstaller spec, and Windows CI packaging/handshake steps. Not yet implemented or accepted: checkpoint-based render resume, restricted-token security sandboxing (the Windows Job Object is used only for process-tree cleanup, not privilege reduction), and full packaged MP4 E2E. The worker is a separate process under the same Windows user token; it is not a security sandbox. Tests have been added but remain unverified until CI runners execute them.
