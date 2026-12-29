@@ -39,6 +39,25 @@ class ToolExecutionError(ValueError):
 class ToolRegistry:
     """Allow-list of local, low-risk tools exposed to the language model."""
 
+    # Live observations and reads must be refreshed even when the model repeats
+    # an identical call identity. Only side-effect-safe terminal results are cached.
+    _NON_CACHEABLE_TOOLS = frozenset({
+        "get_current_datetime", "desktop_agent_status", "video_engine_status",
+        "desktop_observe", "uiax_engine_status", "uiax_process_list", "uiax_select_window",
+        "uiax_inspect", "uiax_get_text", "inspect_explainer_video_project",
+        "list_explainer_video_projects", "get_explainer_video_guide",
+        "list_explainer_video_styles", "get_explainer_video_style",
+        "inspect_explainer_video_scenarios", "validate_explainer_video_storyboard",
+        "read_explainer_video_project_file", "search_notes", "list_agent_tasks",
+        "list_windows", "inspect_window_controls", "inspect_controlled_browser_page",
+        "list_controlled_browser_elements", "figma_engine_status", "figma_rest_get_file",
+        "figma_get_document_summary", "list_skills", "google_workspace_status",
+        "google_calendar_list_events", "gmail_search_messages", "photoshop_engine_status",
+        "inspect_agent_plan", "list_workspace_files", "read_workspace_file",
+        "search_workspace_text", "check_python_syntax", "workspace_git_status",
+        "workspace_git_diff", "get_workspace_directory",
+    })
+
     def __init__(
         self, db: Database, task_engine: "TaskEngine", event_bus: EventBus,
         security: SecurityManager | None = None, windows: WindowsControl | None = None,
@@ -952,6 +971,10 @@ class ToolRegistry:
     ) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             raise ToolExecutionError("Аргументы инструмента должны быть объектом.")
+        if not isinstance(correlation_id, str) or not correlation_id.strip() or len(correlation_id) > 256:
+            raise ToolExecutionError("Идентификатор корреляции должен быть непустой строкой длиной не более 256 символов.")
+        if isinstance(call_index, bool) or not isinstance(call_index, int) or call_index < 0:
+            raise ToolExecutionError("Индекс вызова инструмента должен быть неотрицательным целым числом.")
         allowed_names = {item["function"]["name"] for item in self._schemas}
         if name not in allowed_names:
             self.security.record_audit(
@@ -987,7 +1010,7 @@ class ToolRegistry:
 
         canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         call_fingerprint = hashlib.sha256(
-            f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
+            f"{correlation_id}:{call_index}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
         # Avoid duplicate side effects if a model repeats the same call within one agent run.
         if call_fingerprint in self._completed_calls:
@@ -1488,9 +1511,13 @@ class ToolRegistry:
             audit_reason, correlation_id,
             {"argument_keys": sorted(str(key) for key in arguments)},
         )
-        if len(self._completed_calls) >= 256:
-            self._completed_calls.pop(next(iter(self._completed_calls)))
-        self._completed_calls[call_fingerprint] = dict(result)
+        # Cache only successful terminal results. Live observations and
+        # transient/failed outcomes remain refreshable and retryable; a failed
+        # call must never evict a valid successful entry.
+        if audit_decision == "completed" and name not in self._NON_CACHEABLE_TOOLS:
+            if len(self._completed_calls) >= 256:
+                self._completed_calls.pop(next(iter(self._completed_calls)))
+            self._completed_calls[call_fingerprint] = dict(result)
         return result
 
     def shutdown(self) -> None:
