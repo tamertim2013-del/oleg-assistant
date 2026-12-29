@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,160 @@ class VideoEngineError(RuntimeError):
 class VideoRenderCancelled(VideoEngineError):
     """A render job was cooperatively cancelled at a subprocess boundary."""
 
+
+def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
+    """Return validated even-pixel output dimensions from a renderer score."""
+    size = score.get("size")
+    presets = {
+        "9:16": (1080, 1920), "4:5": (1080, 1350),
+        "1:1": (1080, 1080), "16:9": (1920, 1080),
+    }
+    if isinstance(size, str):
+        dimensions = presets.get(size)
+        if dimensions is None:
+            raise ValueError("Unknown aspect-ratio preset.")
+        return dimensions
+    if not isinstance(size, list) or len(size) != 2:
+        raise ValueError("Output size must be a supported ratio or a two-item pixel-size list.")
+    width, height = size
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value % 2 for value in (width, height)):
+        raise ValueError("Output dimensions must be positive even integers.")
+    return width, height
+
+
+def _score_captions_enabled(score: dict[str, Any]) -> bool:
+    return score.get("captions") is not False
+
+
+
+def _clear_stale_subtitle_artifact(project: Path) -> None:
+    """Remove only this project's generated SRT when captions are disabled."""
+    subtitle = project / f"{project.name}.srt"
+    if subtitle.is_symlink():
+        raise VideoEngineError("Файл субтитров не может быть символической ссылкой.")
+    if not subtitle.exists():
+        return
+    if not subtitle.is_file():
+        raise VideoEngineError("Путь выходных субтитров должен быть обычным файлом.")
+    try:
+        subtitle.unlink()
+    except OSError as exc:
+        raise VideoEngineError(f"Не удалось удалить устаревший SRT: {exc}") from exc
+
+
+def _validate_narration_artifacts(voice_path: Path, words_path: Path) -> dict[str, Any]:
+    """Validate the real WAV container and ensure word timestamps fit its timeline."""
+    if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path)):
+        raise VideoEngineError("Озвученный ролик не содержит корректные WAV и метаданные синхронизации.")
+    try:
+        with wave.open(str(voice_path), "rb") as reader:
+            channels = reader.getnchannels()
+            sample_width = reader.getsampwidth()
+            sample_rate = reader.getframerate()
+            frame_count = reader.getnframes()
+            compression = reader.getcomptype()
+            payload_bytes = len(reader.readframes(frame_count))
+            wav_duration = frame_count / sample_rate if sample_rate > 0 else 0.0
+    except (OSError, EOFError, wave.Error) as exc:
+        raise VideoEngineError(f"Файл дикторской речи не является корректным WAV: {exc}") from exc
+    if (channels != 1 or sample_width != 2 or sample_rate != 22050 or compression != "NONE"
+        or frame_count <= 0 or payload_bytes != frame_count * channels * sample_width or not math.isfinite(wav_duration)):
+        raise VideoEngineError("WAV дикторской речи должен быть полным mono PCM 16-bit / 22050 Hz.")
+    try:
+        metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
+        duration = float(metadata.get("duration") or 0)
+        words = metadata.get("words")
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны.") from exc
+    tolerance = max(0.01, 1.0 / sample_rate)
+    if not isinstance(metadata, dict) or not isinstance(words, list) or not words or not math.isfinite(duration) or duration <= 0 or abs(duration - wav_duration) > tolerance:
+        raise VideoEngineError("Длительность WAV не совпадает с метаданными синхронизации.")
+    previous_end = 0.0
+    for index, word in enumerate(words, start=1):
+        if not isinstance(word, dict) or not isinstance(word.get("w"), str) or not word["w"].strip():
+            raise VideoEngineError(f"Некорректное слово в метаданных синхронизации: позиция {index}.")
+        start, end = word.get("start"), word.get("end")
+        if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+            or not math.isfinite(float(start)) or not math.isfinite(float(end))
+            or start < 0 or end <= start or start < previous_end - 0.02 or end > wav_duration + tolerance):
+            raise VideoEngineError(f"Временные метки слова {index} выходят за границы WAV или нарушают порядок.")
+        previous_end = float(end)
+    return metadata
+
+
+def _validate_subtitle_artifact(srt_path: Path, words_metadata: dict[str, Any], max_duration: float) -> None:
+    """Require the current SRT to cover the same ordered words as voice alignment."""
+    if srt_path.is_symlink() or not srt_path.is_file() or srt_path.stat().st_size == 0:
+        raise VideoEngineError("Не создан актуальный SRT-файл запрошенных субтитров.")
+    try:
+        content = srt_path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
+    except (OSError, UnicodeError) as exc:
+        raise VideoEngineError(f"Не удалось прочитать SRT: {exc}") from exc
+    blocks = [block for block in re.split(r"\n{2,}", content) if block.strip()]
+    expected_words = [word.get("w") for word in words_metadata.get("words", []) if isinstance(word, dict)]
+    actual_words: list[str] = []
+    previous_end = 0.0
+
+    def parse_timestamp(value: str) -> float | None:
+        match = re.fullmatch(r"(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})", value)
+        if not match:
+            return None
+        hours, minutes, seconds, millis = (int(part) for part in match.groups())
+        return hours * 3600 + minutes * 60 + seconds + millis / 1000
+
+    if not blocks or not expected_words:
+        raise VideoEngineError("SRT или список синхронизированных слов пуст.")
+    for index, block in enumerate(blocks, start=1):
+        lines = block.splitlines()
+        if len(lines) != 3 or lines[0].strip() != str(index):
+            raise VideoEngineError(f"Некорректный блок SRT №{index}.")
+        timing = re.fullmatch(r"(\S+)\s+-->\s+(\S+)", lines[1].strip())
+        if not timing:
+            raise VideoEngineError(f"Некорректный таймкод SRT №{index}.")
+        start = parse_timestamp(timing.group(1))
+        end = parse_timestamp(timing.group(2))
+        if (start is None or end is None or start < previous_end - 0.001
+            or end <= start or end > max_duration + 0.01):
+            raise VideoEngineError(f"Таймкод SRT №{index} выходит за границы или нарушает порядок.")
+        caption_words = lines[2].strip().split()
+        if not caption_words:
+            raise VideoEngineError(f"Пустой текст SRT №{index}.")
+        actual_words.extend(caption_words)
+        previous_end = end
+    if actual_words != expected_words:
+        raise VideoEngineError("Текст SRT не совпадает с актуальным порядком слов из words.json.")
+
+
+def _validate_final_audio_stream(
+    audio_stream: dict[str, Any], expected_duration: float, *, minimum_duration: float = 0.0,
+) -> float:
+    """Validate ffprobe's final MP4 audio stream and its coverage of the timeline."""
+    if not isinstance(audio_stream, dict):
+        raise VideoEngineError("В итоговом MP4 отсутствует корректная аудиодорожка.")
+    codec = audio_stream.get("codec_name")
+    try:
+        duration = float(audio_stream.get("duration") or 0)
+        sample_rate = int(audio_stream.get("sample_rate") or 0)
+        channels = int(audio_stream.get("channels") or 0)
+    except (TypeError, ValueError, OverflowError):
+        duration, sample_rate, channels = 0.0, 0, 0
+    tolerance = max(0.1, 1.0 / 30.0 + 0.02)
+    if (not isinstance(codec, str) or not codec.strip()
+        or not math.isfinite(duration) or duration <= 0
+        or sample_rate <= 0 or channels <= 0
+        or not math.isfinite(expected_duration) or expected_duration <= 0
+        or duration > expected_duration + tolerance
+        or duration + tolerance < minimum_duration):
+        raise VideoEngineError(
+            "Аудиодорожка MP4 имеет некорректный кодек/параметры или не покрывает ожидаемую длительность."
+        )
+    return duration
+
+def _score_has_sound_cues(score: dict[str, Any]) -> bool:
+    cues = score.get("cues")
+    return isinstance(cues, list) and any(
+        isinstance(cue, dict) and bool(cue.get("sound")) for cue in cues
+    )
 
 class VideoEngine:
     FORMATS = {"9:16", "4:5", "1:1", "16:9", "3:2", "2:3", "4:3", "3:4"}
@@ -61,32 +216,117 @@ class VideoEngine:
         self.voice_script = Path(__file__).resolve().parent / "voice_pipeline.py"
         self._video_encoder_cache: str | None = None
 
+    def _encoder_patch_is_applied(self) -> bool:
+        """The pinned upstream script must honor the locally verified LGPL encoder."""
+        try:
+            source = (self.film_dir / "film.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return (
+            'const codecArgs = encoder === "h264_mf"' in source
+            and "...codecArgs" in source
+            and 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in source
+            and "...filterArgs" in source
+            and 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in source
+            and 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in source
+            and "const qualityLevels = {" in source
+            and 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in source
+            and "t: (firstFrame + i) / film.fps" in source
+            and 'outFile(dir, "render_segments", segmentId + ".mp4")' in source
+        )
+
+
+    def _caption_disable_patch_is_applied(self) -> bool:
+        """The pinned score parser must preserve an explicit captions=false choice."""
+        try:
+            source = (self.film_dir / "score.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return 'phrases: score.captions === false ? [] : phrases(words, score.captions || {}),' in source
+
+
+    def _probe_runtime_command(
+        self, args: list[str], *, cwd: Path, timeout: int = 8,
+        extra_env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        env = os.environ.copy()
+        env["PATH"] = str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+        if extra_env:
+            env.update(extra_env)
+        try:
+            result = subprocess.run(
+                args, cwd=str(cwd), env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            output = ((result.stdout or "") + (result.stderr or "")).strip()
+            return {"ok": result.returncode == 0, "output": output[-500:], "returncode": result.returncode}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": f"Timed out after {timeout}s", "returncode": None}
+        except OSError as exc:
+            return {"ok": False, "output": str(exc)[:500], "returncode": None}
+
+
     def status(self) -> dict[str, Any]:
         models = self.data_dir / "models"
         piper = models / "piper" / "ru_RU-dmitri-medium.onnx"
         whisper = models / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
         snapshots = list(whisper.glob("*")) if whisper.is_dir() else []
         checks = {
-            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs")),
+            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs", "score.mjs")),
             "voice_pipeline": self.voice_script.is_file(),
             "voice_python": self.video_python.is_file(),
             "node26": self.node.is_file(),
             "ffmpeg": (self.ffmpeg_bin / "ffmpeg.exe").is_file(),
             "ffprobe": (self.ffmpeg_bin / "ffprobe.exe").is_file(),
             "canvas": (self.canvas_cache / "node_modules" / "@napi-rs" / "canvas").is_dir(),
+            "ffmpeg_encoder_patch": self._encoder_patch_is_applied(),
+            "caption_disable_patch": self._caption_disable_patch_is_applied(),
             "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
             "whisper_small": any(p.is_dir() for p in snapshots),
         }
-        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+        runtime_env = {
+            "PATH": str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + os.environ.get("PATH", ""),
+        }
+        node_probe = self._probe_runtime_command([str(self.node), "--version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffmpeg_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffprobe_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffprobe.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        canvas_probe = self._probe_runtime_command(
+            [str(self.node), "-e", "const c=require('@napi-rs/canvas'); const x=c.createCanvas(16,16); if(x.width!==16) process.exit(2); console.log('canvas-ok')"],
+            cwd=self.canvas_cache,
+            extra_env={**runtime_env, "CANVAS_PATH": str(self.canvas_cache)},
+        ) if checks["canvas"] and node_probe["ok"] else {"ok": False, "output": "Canvas directory or Node.js runtime unavailable", "returncode": None}
+        encoder = self._video_encoder() if ffmpeg_probe["ok"] else "unavailable"
+        checks.update({
+            "node_runtime": node_probe["ok"],
+            "ffmpeg_runtime": ffmpeg_probe["ok"],
+            "ffprobe_runtime": ffprobe_probe["ok"],
+            "canvas_runtime": canvas_probe["ok"],
+            "video_encoder_available": encoder != "unavailable",
+        })
+        core_keys = (
+            "source_repo", "node26", "ffmpeg", "ffprobe", "canvas",
+            "node_runtime", "ffmpeg_runtime", "ffprobe_runtime", "canvas_runtime",
+            "video_encoder_available", "ffmpeg_encoder_patch", "caption_disable_patch",
+        )
         core_ready = all(checks[key] for key in core_keys)
         voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
+        diagnostics = {
+            "node": node_probe["output"], "ffmpeg": ffmpeg_probe["output"],
+            "ffprobe": ffprobe_probe["output"], "canvas": canvas_probe["output"],
+        }
         return {
             "success": core_ready and voice_ready, "ready_for_silent_video": core_ready,
             "ready_for_narrated_video": core_ready and voice_ready, "checks": checks,
+            "runtime_diagnostics": diagnostics,
             "runtime_root": str(self.runtime_root), "projects_dir": str(self.projects_dir),
-            "runtime": "Node.js 26 permission sandbox + FFmpeg + optional local Piper/Whisper",
-            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны."),
+            "runtime": "Node.js 26 permission sandbox + LGPL FFmpeg + Canvas + optional local Piper/Whisper",
+            "video_encoder": encoder,
+            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны. Подробности находятся в runtime_diagnostics."),
         }
+
+    @staticmethod
+
 
     @staticmethod
     def _slug(value: str) -> str:
@@ -505,12 +745,13 @@ export default k => {
         timeout: int = 900,
         *,
         cancel_event: Any = None,
+        env_overrides: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         if cancel_event is not None and cancel_event.is_set():
             raise VideoRenderCancelled("Рендер отменён пользователем.")
         try:
             process = subprocess.Popen(
-                args, cwd=str(self.film_dir), env=self._env(),
+                args, cwd=str(self.film_dir), env={**self._env(), **(env_overrides or {})},
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
