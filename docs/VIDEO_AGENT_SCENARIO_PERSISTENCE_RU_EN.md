@@ -44,6 +44,22 @@ previous = store.load("project-123", revision=revision - 1)
 - Сохранение/восстановление покрыто тестами, но тесты должны быть запущены в CI и на Windows до объявления slice проверенным.
 - Существующий render queue/worker не заменяется этим хранилищем: persistence сценария и persistence render jobs остаются разными ответственностями.
 
+
+
+### Сервис сценарной сессии
+
+`ScenarioPlanSession` связывает операции планирования с сохранением: `create` создаёт и сохраняет план, `select` и `revise` создают новые ревизии, `load` восстанавливает последнюю подтверждённую ревизию из `head.json`. Это исключает случайное восстановление orphan-файла, если процесс прервался после записи ревизии, но до обновления head.
+
+```python
+from pathlib import Path
+from app.agents.video import ScenarioPlanSession, ScenarioPlanStore
+
+session = ScenarioPlanSession(ScenarioPlanStore(Path("project-data/scenarios")))
+plan, revision = session.create("project-123", topic, planner)
+plan, revision = session.select("project-123", option_index=1)
+plan, revision = session.load("project-123")
+```
+
 ## EN
 
 ### Purpose
