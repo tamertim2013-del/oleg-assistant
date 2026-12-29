@@ -1110,3 +1110,14 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added a regression test for a hash-valid artifact whose dimensions do not match the queued job. Existing positive reconciliation and tamper-rejection tests remain in place.
 - 🟡 Tests remain authored but not runner-executed. Windows end-to-end First Render acceptance remains pending; the queue is still single-process by contract.
 - RU: восстановление теперь сверяет не только SHA-256, но и профиль конкретного задания. Старый MP4 с другим разрешением, частотой кадров, длительностью, кодеком или отсутствующими обязательными аудио/субтитрами не будет ошибочно принят за результат текущего задания.
+
+
+### Bounded retry and persistent diagnostics / Ограниченные повторы и постоянная диагностика
+
+- 🟢 Added a configurable automatic attempt ceiling (default: 3). Repeated interrupted-worker recovery cannot requeue a job indefinitely; once the budget is exhausted, the job becomes terminally failed with an explicit diagnostic.
+- 🟢 A job that exhausts its retry budget no longer blocks later queued jobs. An explicit user retry resets the attempt counter while preserving the prior diagnostic history.
+- 🟢 Render jobs now persist a bounded history (last 100 events) covering enqueue, attempt start, failure, interruption, completion and manual retry. Existing JSON records without a history field remain readable.
+- 🟢 Added regression coverage for retry exhaustion, recovery transitions, manual retry reset, legacy-record compatibility and invalid retry configuration.
+- 🟡 Tests are authored but still require runner-backed execution. The queue remains single-process; this change does not claim cross-process locking or live Windows render acceptance.
+
+- RU: добавлен лимит автоматических попыток (по умолчанию 3), чтобы аварийно прерванные задания не возвращались в очередь бесконечно. Исчерпавшее лимит задание переводится в терминальную ошибку и не блокирует следующие задания. Ручной повтор сбрасывает счётчик попыток, но сохраняет историю. История ограничена последними 100 событиями; старые JSON-записи без нового поля продолжают читаться.
