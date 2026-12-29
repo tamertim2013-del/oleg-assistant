@@ -464,6 +464,7 @@ class FirstRenderApplication:
                 output_path,
                 remotion_command=[str(node), *permission_flags, str(npx_cli)],
                 ffmpeg_command=str(ffmpeg),
+                video_encoder="h264_mf",
                 runner=sandboxed_runner,
                 **kwargs,
             )
