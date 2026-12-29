@@ -136,7 +136,7 @@ def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "source_branch = $script:SourceBranch" in script
     assert "git worktree add --detach" in helper
-    assert "OlegAssistant\\source-workspaces" in helper
+    assert r"OlegAssistant\source-workspaces" in helper
     assert "known pinned Video Agent patch" in helper
     assert "worktree status" in helper.lower() or "status --porcelain" in helper
 
@@ -148,3 +148,9 @@ def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
     assert "Invoke-UIAXProvisioning -Root $buildRoot" in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "Invoke-FullBuild -Root $repoRoot" not in script
+
+
+def test_oleg_core_build_install_is_non_editable() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'pip install --disable-pip-version-check $coreSpec' in script
+    assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
