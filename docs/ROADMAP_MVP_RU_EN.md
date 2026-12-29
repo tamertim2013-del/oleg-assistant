@@ -1026,3 +1026,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added fail-closed contract assertions for MP4/H.264, 1920×1080, 30 FPS, narration audio, embedded subtitles, measured narration duration and independent SHA-256 verification. Added the test to both local acceptance selection and the cross-platform CI command/path filter.
 - 🟡 This is static regression coverage only. It does not prove PowerShell execution, test execution, Piper synthesis or a real Remotion MP4. No end-to-end acceptance status is changed by this commit.
 - RU: добавлена статическая регрессионная защита связки PowerShell → VideoEngine → Piper → First Render smoke → CI. Реальный Windows-рендер остаётся обязательным отдельным критерием приёмки.
+
+
+### Windows deployment path: real First Render acceptance / Windows-развёртывание: реальная приёмка First Render
+
+- 🟢 Added `scripts/provision_piper_dmitri_model.ps1`: downloads the Dmitri medium ONNX model and config from a pinned Piper voice repository revision, validates the model's exact byte size and SHA-256, parses the JSON config, stages both files before publishing, and preserves incomplete/incompatible existing model pairs instead of overwriting them.
+- 🟢 The Windows render workflow now provisions the isolated Python 3.12 Piper runtime and the pinned model/config before executing `scripts/video_agent_first_render_smoke.py` against the real FirstRenderApplication → durable queue → Piper → Remotion → FFmpeg/ffprobe path.
+- 🟢 The Windows workflow uploads the First Render report and render workspace as an artifact even when the smoke step fails; the cross-platform contract test now protects the provisioning and workflow wiring.
+- 🟢 Added the model provisioner and runtime setup scripts to the workflow path filters. Updated the Windows job to install the project package as well as pytest before running the integration path.
+- 🟡 Deployment execution is not yet verified: this commit only makes the real acceptance path executable by CI. A successful runner, Piper synthesis, browser bootstrap, Remotion render and verified MP4 are still required. No CI pass is claimed.
+- RU: устранён разрыв между тестированием старого Video Agent и нового First Render: Windows job теперь готовит Node/FFmpeg, изолированный Piper runtime и проверенную модель Dmitri, затем запускает именно новый Remotion smoke. Отчёт и артефакты сохраняются даже при ошибке smoke.
