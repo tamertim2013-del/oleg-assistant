@@ -527,3 +527,76 @@ def test_first_render_runtime_status_probes_configured_isolated_piper_python(tmp
     assert calls == [[str(voice_python.resolve()), "-c", calls[0][2]]]
     assert "from piper_tts import PiperVoice" in calls[0][2]
     assert status["checks"]["piper_runtime"] is True
+
+
+def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, monkeypatch):
+    import subprocess
+    import app.agents.video.application as application_module
+
+    node_dir = tmp_path / "runtime" / "node26"
+    npm_bin = node_dir / "node_modules" / "npm" / "bin"
+    npm_bin.mkdir(parents=True)
+    node = node_dir / "node.exe"
+    node.write_bytes(b"node")
+    (npm_bin / "npm-cli.js").write_text("", encoding="utf-8")
+    (npm_bin / "npx-cli.js").write_text("", encoding="utf-8")
+    ffmpeg_bin = tmp_path / "runtime" / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    (ffmpeg_bin / "ffmpeg.exe").write_bytes(b"ffmpeg")
+    (ffmpeg_bin / "ffprobe.exe").write_bytes(b"ffprobe")
+
+    workspace = tmp_path / "workspace"
+    project_dir = workspace / "videos" / "first-render" / "npm-config-test"
+    project_dir.mkdir(parents=True)
+    app = FirstRenderApplication(
+        tmp_path / "data",
+        workspace,
+        renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin),
+    )
+    output_path = project_dir / "output" / "final.mp4"
+    app.render_store.enqueue(
+        "npm-config-job",
+        project_dir=project_dir,
+        output_path=output_path,
+        duration_frames=240,
+        fps=30,
+        width=1920,
+        height=1080,
+    )
+
+    install_calls = []
+
+    def fake_subprocess_run(command, **kwargs):
+        install_calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(application_module.subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(
+        application_module,
+        "render_remotion_project",
+        lambda *args, **kwargs: SimpleNamespace(output_path=output_path),
+    )
+
+    def fake_worker(store, *, render, probe):
+        render(
+            project_dir,
+            output_path,
+            duration_frames=240,
+            fps=30,
+            width=1920,
+            height=1080,
+        )
+        return SimpleNamespace(job=SimpleNamespace(status="render-invoked"))
+
+    monkeypatch.setattr(application_module, "run_next_render_job", fake_worker)
+    result = app.run_next_job()
+
+    assert result.job.status == "render-invoked"
+    assert len(install_calls) == 1
+    env = install_calls[0][1]["env"]
+    user_config = Path(env["npm_config_userconfig"])
+    global_config = Path(env["npm_config_globalconfig"])
+    assert user_config != global_config
+    assert user_config.is_file() and global_config.is_file()
+    assert user_config.parent == project_dir
+    assert global_config.parent == project_dir
