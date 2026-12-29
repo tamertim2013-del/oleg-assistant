@@ -642,11 +642,13 @@ def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp
         "select_explainer_video_scenario",
         "validate_explainer_video_storyboard",
         "generate_explainer_video_animation_code",
+        "read_explainer_video_project_file",
     }
     assert expected <= names
     assert names <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["inspect_explainer_video_scenarios"]["risk"] == "safe"
     assert SecurityManager.TOOL_POLICIES["validate_explainer_video_storyboard"]["risk"] == "safe"
     assert SecurityManager.TOOL_POLICIES["generate_explainer_video_animation_code"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["read_explainer_video_project_file"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"
