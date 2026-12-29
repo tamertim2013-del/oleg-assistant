@@ -24,7 +24,7 @@ class VideoRenderCancelled(VideoEngineError):
 
 
 class VideoEngine:
-    FORMATS = {"9:16", "4:5", "1:1", "16:9"}
+    FORMATS = {"9:16", "4:5", "1:1", "16:9", "3:2", "2:3", "4:3", "3:4"}
 
     def __init__(
         self, workspace_dir: Path, data_dir: Path, project_root: Path | None = None,
@@ -145,9 +145,18 @@ class VideoEngine:
             raise VideoEngineError("score.json должен содержать JSON-объект.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
-        aspect_ratio = score.get("size") if isinstance(score, dict) else None
+        frame_size = score.get("size") if isinstance(score, dict) else None
+        if isinstance(frame_size, str):
+            valid_frame_size = frame_size in self.FORMATS
+        elif isinstance(frame_size, list) and len(frame_size) == 2:
+            valid_frame_size = all(
+                type(value) is int and 320 <= value <= 7680 and value % 2 == 0
+                for value in frame_size
+            )
+        else:
+            valid_frame_size = False
         fps = score.get("fps") if isinstance(score, dict) else None
-        if aspect_ratio not in self.FORMATS or isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
+        if not valid_frame_size or isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
             raise VideoEngineError("score.json содержит неподдерживаемый формат кадра или FPS.")
         if animation_plan != VideoScenarioManager._animation_plan(scenario, score):
             raise VideoEngineError("animation_plan.json не соответствует выбранной раскадровке или настройкам проекта.")
@@ -329,6 +338,7 @@ export default k => {
             score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
             raise VideoEngineError("Не удалось прочитать корректный score.json.") from exc
+        original_score_bytes = score_path.read_bytes()
         if not isinstance(score, dict):
             raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
 
@@ -345,9 +355,34 @@ export default k => {
         try:
             temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(score_path)
-        except OSError as exc:
+            package_path = project / "scenarios.json"
+            selected_path = project / "selected_scenario.json"
+            plan_path = project / "animation_plan.json"
+            if selected_path.is_file():
+                if any(path.is_symlink() for path in (package_path, selected_path, plan_path)):
+                    raise VideoEngineError("Файлы сценарного плана не могут быть символическими ссылками.")
+                package = json.loads(package_path.read_text(encoding="utf-8"))
+                selected = json.loads(selected_path.read_text(encoding="utf-8"))
+                options = package.get("options") if isinstance(package, dict) else None
+                scenario_id = selected.get("scenario_id") if isinstance(selected, dict) else None
+                scenario = next((item for item in options if isinstance(item, dict) and item.get("id") == scenario_id), None) if isinstance(options, list) else None
+                if scenario is None:
+                    raise VideoEngineError("Не удалось обновить animation_plan.json: выбранный сценарий не найден.")
+                plan = VideoScenarioManager._animation_plan(scenario, score)
+                plan_temp = plan_path.with_name("animation_plan.json.tmp")
+                plan_temp.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                plan_temp.replace(plan_path)
+        except Exception as exc:
             temporary.unlink(missing_ok=True)
-            raise VideoEngineError(f"Не удалось сохранить настройки экспорта: {exc}") from exc
+            restore = score_path.with_name("score.json.restore.tmp")
+            try:
+                restore.write_bytes(original_score_bytes)
+                restore.replace(score_path)
+            finally:
+                restore.unlink(missing_ok=True)
+            if isinstance(exc, VideoEngineError):
+                raise
+            raise VideoEngineError(f"Не удалось согласованно сохранить настройки экспорта и сценарный план: {exc}") from exc
         return {
             "success": True,
             "project_id": project.name,
