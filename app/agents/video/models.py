@@ -49,6 +49,7 @@ class StoryboardVariant:
     audience: str
     target_duration_seconds: int
     scenes: tuple[SceneSpec, ...]
+    music_mood: str = "off"
     variant_id: str = field(default_factory=lambda: str(uuid4()))
 
     def __post_init__(self) -> None:
@@ -58,6 +59,8 @@ class StoryboardVariant:
             raise ValueError("a storyboard must contain between 1 and 120 scenes")
         validate_video_duration(self.target_duration_seconds)
         validate_video_duration(sum(scene.duration_seconds for scene in self.scenes))
+        if self.music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+            raise ValueError("unsupported storyboard music mood")
 
 
 @dataclass(frozen=True, slots=True)
