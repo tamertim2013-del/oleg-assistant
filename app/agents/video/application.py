@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import asdict
 from uuid import uuid4
 from typing import Any
 
@@ -45,17 +46,8 @@ class FirstRenderApplication:
             "success": True,
             "plan_id": plan_id,
             "revision": revision,
-            "analysis": plan.analysis.__dict__ if hasattr(plan.analysis, "__dict__") else {
-                name: getattr(plan.analysis, name)
-                for name in plan.analysis.__dataclass_fields__
-            },
-            "options": [
-                {
-                    name: getattr(option, name)
-                    for name in option.__dataclass_fields__
-                }
-                for option in plan.options
-            ],
+            "analysis": asdict(plan.analysis),
+            "options": [asdict(option) for option in plan.options],
         }
 
     def select_and_enqueue(
