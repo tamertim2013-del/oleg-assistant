@@ -429,6 +429,8 @@ class CoordinatedResourceManager:
             await asyncio.to_thread(self.store.cancel_waiter, ticket, self.owner_id)
             raise
 
+        parent = asyncio.current_task()
+        heartbeat = asyncio.create_task(self._renew(shared_lease_id, parent))
         try:
             remaining = None if deadline is None else max(0.001, deadline - time.monotonic())
             local_lease = await self.local_manager.acquire(
@@ -437,11 +439,14 @@ class CoordinatedResourceManager:
                 priority=priority,
             )
         except BaseException:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
             await asyncio.to_thread(
                 self.store.release, shared_lease_id, self.owner_id
             )
             raise
 
-        parent = asyncio.current_task()
-        heartbeat = asyncio.create_task(self._renew(shared_lease_id, parent))
         return CoordinatedResourceLease(self, local_lease, shared_lease_id, heartbeat)
