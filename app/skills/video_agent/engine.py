@@ -1391,6 +1391,8 @@ export default k => {
         checkpoint.mark("audio_mix", "running")
         mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600, cancel_event=cancel_event)
         video_path = project / f"{project.name}.mp4"
+        if video_path.is_symlink():
+            raise VideoEngineError("Итоговый MP4 не может быть символической ссылкой.")
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
             no_narration = not score.get("lines")
@@ -1404,7 +1406,7 @@ export default k => {
                 and "true peak -Infinity" in mix_output
             )
             picture_path = project / "look" / "picture.mp4"
-            if not silent_without_audio or not picture_path.is_file():
+            if not silent_without_audio or picture_path.is_symlink() or not picture_path.is_file():
                 raise VideoEngineError("Сборка MP4/звука не прошла проверку: " + mix_output[-4000:])
             video_only = self._run([
                 str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
@@ -1418,6 +1420,8 @@ export default k => {
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
         checkpoint.mark("audio_mix", "completed")
         poster = project / "poster.jpg"
+        if poster.is_symlink():
+            raise VideoEngineError("Постер не может быть символической ссылкой.")
         self._report_progress(progress_callback, 92, "Создание постера и проверка MP4")
         checkpoint.mark("output_probe", "running")
         poster_result = self._run([
@@ -1440,9 +1444,7 @@ export default k => {
         video_info = _validate_video_output_metadata(
             metadata, score, video_path, expected_duration=expected_duration,
         )
-        video_stream = video_info["video_stream"]
         audio_stream = video_info["audio_stream"]
-        fmt = metadata["format"]
         if has_narration or has_sound_cues:
             _validate_final_audio_stream(
                 audio_stream, expected_duration,
