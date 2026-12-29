@@ -52,14 +52,23 @@ class CoordinatedOllamaProvider:
 
     async def _heartbeat(self, lease_id: str, parent: asyncio.Task, *, eviction: bool) -> None:
         renew = self.store.renew_eviction if eviction else self.store.renew
+        failures = 0
         while True:
             await asyncio.sleep(self.lease_ttl_seconds / 3)
-            renewed = await asyncio.to_thread(
-                renew, lease_id, self.owner_id, self.lease_ttl_seconds
-            )
+            try:
+                renewed = await asyncio.to_thread(
+                    renew, lease_id, self.owner_id, self.lease_ttl_seconds
+                )
+            except Exception:
+                failures += 1
+                if failures < 2:
+                    continue
+                parent.cancel()
+                return
             if not renewed:
                 parent.cancel()
                 return
+            failures = 0
 
     async def generate(self, model: str, request, profile):
         lease_id = str(uuid4())
@@ -82,6 +91,9 @@ class CoordinatedOllamaProvider:
                 await asyncio.to_thread(self.store.release, lease_id, self.owner_id)
             raise
         parent = asyncio.current_task()
+        if parent is None:
+            await asyncio.to_thread(self.store.release, lease_id, self.owner_id)
+            raise RuntimeError("Model lease must be acquired inside an asyncio task")
         heartbeat = asyncio.create_task(self._heartbeat(lease_id, parent, eviction=False))
         try:
             return await self.provider.generate(model, request, profile)
@@ -116,6 +128,11 @@ class CoordinatedOllamaProvider:
                 f"Model {model} is active in another Oleg process; eviction was blocked"
             )
         parent = asyncio.current_task()
+        if parent is None:
+            await asyncio.to_thread(
+                self.store.release_eviction, lease_id, self.owner_id
+            )
+            raise RuntimeError("Model eviction must run inside an asyncio task")
         heartbeat = asyncio.create_task(self._heartbeat(lease_id, parent, eviction=True))
         try:
             return await self.provider.unload_model(model)
