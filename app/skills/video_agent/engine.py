@@ -381,6 +381,7 @@ class VideoEngine:
                 return encoder
         return "unavailable"
 
+    @staticmethod
     def _require_selected_scenario(project: Path) -> str | None:
         package_path = project / "scenarios.json"
         if package_path.is_symlink():
