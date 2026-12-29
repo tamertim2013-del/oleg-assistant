@@ -188,3 +188,6 @@ The preparation workflow now also accepts `voiceover_data_dir` directly. When su
 - The worker uses Node.js/npm from Oleg's bundled runtime, installs Remotion project dependencies on first render, and invokes bundled FFmpeg/FFprobe by absolute paths. Final MP4 acceptance requires audio and subtitle stream gates.
 - Added application-facade contract tests and support for an explicit Node+npx CLI command prefix.
 - Important: selection creates the queued render job, but the MP4 is produced only after the separate “Run First Render” action. Windows acceptance and CI execution are still pending.
+
+
+**Runtime hardening / Дополнительная защита runtime:** narrated WAV duration measurement now receives the absolute bundled `ffprobe.exe` path from the existing VideoEngine runtime; it no longer relies on a global PATH lookup. Failed render jobs can be explicitly retried from the desktop render control; retry increments the attempt count and requeues only that failed job.
