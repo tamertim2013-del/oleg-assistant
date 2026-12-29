@@ -208,12 +208,16 @@ class FirstRenderApplication:
             env = os.environ.copy()
             env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
             env.pop("NODE_OPTIONS", None)
+            npm_cache = project_dir / ".npm-cache"
+            env["npm_config_cache"] = str(npm_cache)
+            env["npm_config_userconfig"] = os.devnull
+            env["npm_config_globalconfig"] = os.devnull
             def runner(command, **run_kwargs):
                 return subprocess.run(command, env=env, **run_kwargs)
 
             if not (project_dir / "node_modules" / "remotion").is_dir():
                 install = runner(
-                    [str(node), str(npm_cli), "install", "--no-audit", "--no-fund"],
+                    [str(node), str(npm_cli), "install", "--ignore-scripts", "--no-audit", "--no-fund"],
                     cwd=str(project_dir), capture_output=True, text=True,
                     timeout=900, check=False,
                 )
@@ -221,7 +225,7 @@ class FirstRenderApplication:
                     details = (install.stderr or install.stdout or "npm install failed").strip()
                     raise RuntimeError("Remotion dependency installation failed: " + details[-3000:])
 
-            npm_cache = Path(env.get("npm_config_cache") or (Path.home() / "AppData" / "Local" / "npm-cache"))
+            npm_cache = Path(env["npm_config_cache"])
             permission_flags = build_node_permission_flags(
                 project_dir, node.parent, ffmpeg_bin, npm_cache,
             )
