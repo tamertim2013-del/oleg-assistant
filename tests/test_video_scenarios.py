@@ -82,6 +82,7 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     project_guide = (project_dir / "PROJECT.md").read_text(encoding="utf-8")
     assert "2–5 distinct scenario alternatives" in project_guide
     assert "OLEG_VIDEO_SCENARIO_ID" in project_guide
+    assert "animation_plan.json" in project_guide
     assert json.loads((project_dir / "selected_scenario.json").read_text(encoding="utf-8"))["scenario_id"] == "story-b"
     assert json.loads((project_dir / "storyboard.json").read_text(encoding="utf-8"))["id"] == "story-b"
     animation_plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
