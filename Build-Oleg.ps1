@@ -136,7 +136,7 @@ function Invoke-GitUpdate {
 function Get-Python312 {
     $launcher = Get-CommandPath "py.exe"
     if ($launcher) {
-        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" 2>&1 | Out-Host
+        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, \"64-bit Python is required\"" 2>&1 | Out-Host
         Assert-NativeSuccess "Python 3.12 launcher check"
         return (& $launcher -3.12 -c "import sys; print(sys.executable)").Trim()
     }
@@ -417,6 +417,7 @@ function Invoke-PackagedRuntimeVerification {
         "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
         "Олег/_internal/tools/deskdive/deskdive.exe",
         "Олег/_internal/tools/deskdive/deskdive.manifest.json",
+        "Олег/_internal/app/skills/video_agent/voice_pipeline.py",
         "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py",
         "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
         "Олег/_internal/scripts/provision_video_bundle.ps1",
