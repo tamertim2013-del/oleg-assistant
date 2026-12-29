@@ -90,7 +90,7 @@ def test_render_supports_bundled_node_and_npx_cli_prefix(tmp_path: Path):
 
     def runner(command, **kwargs):
         commands.append(command)
-        output = Path(command[7]) if command[:2] == prefix else Path(command[-1])
+        output = Path(command[6]) if command[:2] == prefix else Path(command[-1])
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"rendered")
         return CompletedProcess(command, 0, "", "")
