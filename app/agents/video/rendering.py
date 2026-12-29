@@ -139,6 +139,7 @@ def render_remotion_project(
 
     concat_file = work_root / "segments.txt"
     concat_file.write_text("\n".join(_concat_quote(path) for path in segment_paths) + "\n", encoding="utf-8")
+    subtitle_file = root / "subtitles.srt"
     ffmpeg = [
         ffmpeg_command,
         "-hide_banner",
@@ -149,6 +150,19 @@ def render_remotion_project(
         "0",
         "-i",
         str(concat_file),
+    ]
+    if subtitle_file.is_file() and subtitle_file.stat().st_size > 0:
+        # MP4 uses the mov_text subtitle codec. Keep video/audio from the
+        # concatenated render and add the SRT as a selectable subtitle stream.
+        ffmpeg.extend([
+            "-i", str(subtitle_file),
+            "-map", "0:v:0",
+            "-map", "0:a?",
+            "-map", "1:0",
+            "-c:s", "mov_text",
+            "-metadata:s:s:0", "language=rus",
+        ])
+    ffmpeg.extend([
         "-c:v",
         "libx264",
         "-preset",
@@ -162,7 +176,7 @@ def render_remotion_project(
         "-movflags",
         "+faststart",
         str(destination),
-    ]
+    ])
     _run(ffmpeg, cwd=root, timeout_seconds=timeout_seconds, runner=runner)
     if not destination.is_file() or destination.stat().st_size <= 0:
         raise RenderCommandError("FFmpeg did not create a non-empty final MP4")
