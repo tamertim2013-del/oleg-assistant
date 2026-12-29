@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -155,6 +156,39 @@ def _aspect_ratio(width: int, height: int) -> str:
     return f"{width // divisor}:{height // divisor}"
 
 
+def _hash_artifact_file(path: Path, root: Path) -> tuple[Path, str]:
+    """Hash one generated artifact with bounded memory and mutation detection."""
+    candidate = Path(path)
+    if candidate.is_symlink():
+        raise ValueError(f"artifact cannot be a symbolic link: {candidate}")
+    resolved = candidate.resolve()
+    try:
+        relative = resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"artifact escapes project directory: {candidate}") from exc
+    if not resolved.is_file():
+        raise FileNotFoundError(f"generated artifact is missing: {candidate}")
+    digest = hashlib.sha256()
+    byte_count = 0
+    with resolved.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+            byte_count += len(chunk)
+        after = os.fstat(stream.fileno())
+    current = resolved.stat()
+    if (
+        byte_count <= 0
+        or byte_count != before.st_size
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or current.st_size != after.st_size
+        or current.st_mtime_ns != after.st_mtime_ns
+    ):
+        raise ValueError(f"artifact changed while its integrity hash was calculated: {candidate}")
+    return relative, digest.hexdigest()
+
+
 def build_artifact_manifest(
     project: VideoProject,
     files: dict[str, Path],
@@ -164,14 +198,7 @@ def build_artifact_manifest(
     entries: dict[str, dict[str, str]] = {}
     root = output_dir.resolve()
     for role, path in files.items():
-        resolved = path.resolve()
-        try:
-            relative = resolved.relative_to(root)
-        except ValueError as exc:
-            raise ValueError(f"artifact escapes project directory: {path}") from exc
-        if not resolved.is_file():
-            raise FileNotFoundError(f"generated artifact is missing: {path}")
-        digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        relative, digest = _hash_artifact_file(path, root)
         entries[role] = {"path": relative.as_posix(), "sha256": digest}
     segments = build_render_segments(project.duration_seconds)
     return {
