@@ -162,3 +162,37 @@ def test_first_render_application_retries_only_failed_jobs(tmp_path):
     assert retried["status"] == "queued"
     assert retried["attempts"] == 1
     assert app.job_status("retry-job")["status"] == "queued"
+
+
+def test_first_render_enqueue_is_idempotent_for_saved_storyboard_revision(tmp_path, monkeypatch):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    created = app.create_plan("Idempotent first render", "fake-model", planner=FakeScenarioPlanner())
+    calls = []
+
+    def fake_prepare(plan, project_dir, store, **kwargs):
+        calls.append(kwargs["job_id"])
+        project_dir.mkdir(parents=True, exist_ok=True)
+        job = store.enqueue(
+            kwargs["job_id"], project_dir=project_dir,
+            output_path=kwargs["output_path"], duration_frames=240,
+            fps=30, width=1920, height=1080,
+        )
+        return (
+            SimpleNamespace(project_id="compiled-project"),
+            {},
+            job,
+        )
+
+    monkeypatch.setattr(
+        "app.agents.video.application.prepare_and_enqueue_selected_video",
+        fake_prepare,
+    )
+    first = app.select_and_enqueue(
+        created["plan_id"], 0, "fake-model",
+        storyboard_planner=FakeStoryboardPlanner(),
+    )
+    second = app.enqueue_saved_storyboard(created["plan_id"])
+
+    assert first["job"]["job_id"] == second["job"]["job_id"]
+    assert second["already_enqueued"] is True
+    assert calls == [first["job"]["job_id"]]
