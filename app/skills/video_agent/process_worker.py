@@ -25,6 +25,7 @@ VIDEO_CAPABILITIES = (
     "video.scenario.inspect",
     "video.scenario.select",
     "video.scenario.validate",
+    "video.animation.generate",
 )
 
 
