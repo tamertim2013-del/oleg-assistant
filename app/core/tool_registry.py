@@ -659,7 +659,7 @@ class ToolRegistry:
                     "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:5", "3:2", "2:3", "4:3", "3:4", "custom"]},
                     "resolution": {"type": "string", "enum": ["480p", "720p", "1080p", "1440p", "2160p", "custom"]},
                     "fps": {"type": "integer", "enum": [24, 25, 30, 50, 60]},
-                    "output_container": {"type": "string", "enum": ["mp4", "webm", "mov"]},
+                    "output_container": {"type": "string", "enum": ["mp4"]},
                     "quality_preset": {"type": "string", "enum": ["draft", "standard", "high", "maximum"]},
                     "custom_width": {"type": "integer", "minimum": 320, "maximum": 7680},
                     "custom_height": {"type": "integer", "minimum": 320, "maximum": 7680}
