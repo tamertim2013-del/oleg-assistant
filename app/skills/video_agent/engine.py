@@ -141,6 +141,8 @@ class VideoEngine:
         scenario = next((item for item in options if isinstance(item, dict) and item.get("id") == selected_id), None) if isinstance(options, list) else None
         if scenario is None:
             raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
+        if not isinstance(score, dict):
+            raise VideoEngineError("score.json должен содержать JSON-объект.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
         aspect_ratio = score.get("size") if isinstance(score, dict) else None
