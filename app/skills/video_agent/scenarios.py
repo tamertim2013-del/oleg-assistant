@@ -126,7 +126,6 @@ class VideoScenarioManager:
     def save(self, project_id: str, package: Any) -> dict[str, Any]:
         project = self._project(project_id)
         validated = self._validate_package(package)
-        selected = project / "selected_scenario.json"
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
@@ -153,7 +152,15 @@ class VideoScenarioManager:
             return {"success": True, "project_id": project.name, "status": "not_created", "options": []}
         package = json.loads(path.read_text(encoding="utf-8"))
         selected_path = project / "selected_scenario.json"
-        selected = json.loads(selected_path.read_text(encoding="utf-8")) if selected_path.is_file() and not selected_path.is_symlink() else None
+        selected = None
+        if selected_path.is_file() and not selected_path.is_symlink():
+            try:
+                candidate = json.loads(selected_path.read_text(encoding="utf-8"))
+                candidate_id = candidate.get("scenario_id") if isinstance(candidate, dict) else None
+                if any(isinstance(option, dict) and option.get("id") == candidate_id for option in package.get("options", [])):
+                    selected = candidate
+            except (OSError, json.JSONDecodeError):
+                selected = None
         return {"success": True, "project_id": project.name, "status": "selected" if selected else "awaiting_selection",
                 "options": package["options"], "selected": selected}
 
