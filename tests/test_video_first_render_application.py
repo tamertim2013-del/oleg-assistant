@@ -9,6 +9,8 @@ import pytest
 from app.agents.video.application import FirstRenderApplication
 from app.agents.video.models import SceneSpec
 from app.agents.video.planning import ScenarioOption, TopicAnalysis
+from app.agents.video.models import StoryboardVariant, VideoProject
+from app.agents.video.workflow import build_artifact_manifest
 from app.skills.video_agent.runtime import VideoAgentEngine
 
 
@@ -351,3 +353,56 @@ def test_first_render_history_survives_application_restart(tmp_path):
     assert restored["jobs"][0]["job_id"] == "restart-job"
     assert restored["jobs"][0]["status"] == "queued"
     assert restored["jobs"][0]["output_path"].endswith("output/final.mp4")
+
+
+
+def _manifest_test_project() -> VideoProject:
+    return VideoProject(
+        theme="Manifest integrity",
+        selected_variant=StoryboardVariant(
+            title="Manifest test",
+            creative_direction="documentary",
+            audience="General audience",
+            target_duration_seconds=2,
+            scenes=(SceneSpec("Scene", "Visual", "Narration", 2),),
+        ),
+    )
+
+
+def test_artifact_manifest_hashes_large_files_with_stable_relative_paths(tmp_path):
+    import hashlib
+
+    artifact = tmp_path / "voiceover.wav"
+    payload = (b"oleg-video-artifact" * 150000)
+    artifact.write_bytes(payload)
+    manifest = build_artifact_manifest(
+        _manifest_test_project(), {"audio_001": artifact}, tmp_path
+    )
+    entry = manifest["artifacts"]["audio_001"]
+    assert entry["path"] == "voiceover.wav"
+    assert entry["sha256"] == hashlib.sha256(payload).hexdigest()
+
+
+def test_artifact_manifest_rejects_symlinked_artifact(tmp_path):
+    artifact = tmp_path / "real.wav"
+    artifact.write_bytes(b"voice")
+    link = tmp_path / "linked.wav"
+    try:
+        link.symlink_to(artifact)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    with pytest.raises(ValueError, match="symbolic link"):
+        build_artifact_manifest(
+            _manifest_test_project(), {"audio_001": link}, tmp_path
+        )
+
+
+def test_artifact_manifest_rejects_artifact_outside_project(tmp_path):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    outside = tmp_path / "outside.wav"
+    outside.write_bytes(b"voice")
+    with pytest.raises(ValueError, match="escapes project directory"):
+        build_artifact_manifest(
+            _manifest_test_project(), {"audio_001": outside}, project_dir
+        )
