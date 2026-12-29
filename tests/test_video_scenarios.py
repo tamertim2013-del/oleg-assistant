@@ -104,6 +104,11 @@ def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> 
     with pytest.raises(VideoScenarioError, match="complete storyboard schema"):
         engine.save_scenarios(project_id, incomplete)
 
+    narration_mismatch = _package()
+    narration_mismatch["options"][0]["narration"] += "\nAn unassigned narration line."
+    with pytest.raises(VideoScenarioError, match="must exactly match"):
+        engine.save_scenarios(project_id, narration_mismatch)
+
 
 def test_render_is_blocked_until_scenario_choice(tmp_path: Path) -> None:
     engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
