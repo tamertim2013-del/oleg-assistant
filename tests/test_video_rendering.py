@@ -9,6 +9,7 @@ from app.agents.video.rendering import (
     RenderCommandError,
     probe_video_file,
     render_remotion_project,
+    validate_srt_file,
 )
 
 
@@ -101,3 +102,69 @@ def test_probe_video_rejects_undefined_frame_rate(tmp_path: Path):
 
     with pytest.raises(RenderCommandError, match="incomplete or invalid"):
         probe_video_file(video, runner=runner)
+
+
+
+def test_validate_srt_accepts_scene_aligned_cues_and_utf8_bom(tmp_path: Path):
+    subtitles = tmp_path / "subtitles.srt"
+    subtitles.write_text(
+        "\ufeff1\n00:00:00,000 --> 00:00:02,000\nПервая сцена.\n\n"
+        "2\n00:00:02,000 --> 00:00:05,000\nВторая сцена.\n",
+        encoding="utf-8",
+    )
+    assert validate_srt_file(subtitles, duration_seconds=5.0) == 2
+
+
+@pytest.mark.parametrize(
+    "content, message",
+    [
+        ("1\n00:00:00,000 --> 00:00:99,000\nТекст\n", "invalid SRT timestamp"),
+        ("1\n00:00:02,000 --> 00:00:01,000\nТекст\n", "non-positive duration"),
+        ("1\n00:00:00,000 --> 00:00:03,000\nПервый\n\n"
+         "2\n00:00:02,500 --> 00:00:04,000\nВторой\n", "overlaps"),
+        ("1\n00:00:00,000 --> 00:00:06,000\nЗа пределами\n", "exceeds the video duration"),
+        ("1\n00:00:00,000 --> 00:00:01,000\n   \n", "empty text"),
+        ("2\n00:00:00,000 --> 00:00:01,000\nНеверный индекс\n", "invalid index"),
+    ],
+)
+def test_validate_srt_rejects_invalid_cue_timeline(tmp_path: Path, content: str, message: str):
+    subtitles = tmp_path / "subtitles.srt"
+    subtitles.write_text(content, encoding="utf-8")
+    with pytest.raises(RenderCommandError, match=message):
+        validate_srt_file(subtitles, duration_seconds=5.0)
+
+
+def test_render_rejects_invalid_subtitles_before_starting_renderer(tmp_path: Path):
+    root = make_project(tmp_path / "project")
+    (root / "subtitles.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:12,000\nToo long\n", encoding="utf-8"
+    )
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        raise AssertionError("render commands must not start for invalid subtitles")
+
+    with pytest.raises(RenderCommandError, match="exceeds the video duration"):
+        render_remotion_project(
+            root, Path("final.mp4"), duration_frames=300, fps=30,
+            width=1920, height=1080, runner=runner,
+        )
+    assert calls == []
+
+
+def test_validate_srt_rejects_symlink_and_oversized_file(tmp_path: Path):
+    target = tmp_path / "target.srt"
+    target.write_text("1\n00:00:00,000 --> 00:00:01,000\nText\n", encoding="utf-8")
+    link = tmp_path / "link.srt"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    with pytest.raises(RenderCommandError, match="symbolic link"):
+        validate_srt_file(link, duration_seconds=5.0)
+
+    oversized = tmp_path / "oversized.srt"
+    oversized.write_bytes(b" " * (10 * 1024 * 1024 + 1))
+    with pytest.raises(RenderCommandError, match="10 MiB"):
+        validate_srt_file(oversized, duration_seconds=5.0)
