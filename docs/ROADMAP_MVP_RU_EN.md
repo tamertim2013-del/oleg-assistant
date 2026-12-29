@@ -810,7 +810,7 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 First Render now has its own readiness report for Node/npm/npx, FFmpeg/FFprobe and Piper model/config. It no longer depends on legacy Canvas/Whisper/source-patch checks that are irrelevant to the Remotion route.
 - 🟢 Desktop UI preserves the selected scenario index across the worker boundary, shows generated storyboard scenes after selection, and routes the render button to the new queue.
 - 🟡 The latest Video Agent and Oleg CI jobs still terminate with empty step arrays and no logs; no test execution is confirmed.
-- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 95%, render 70%, TTS 90%, subtitles 85%, core integration 90%; overall MVP ≈65%, verified execution 0%.
+- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 97%, render 70%, TTS 90%, subtitles 85%, core integration 93%; overall MVP ≈66%, verified execution 0%.
 
 
 ## First Render — durable queue history / История очереди First Render
@@ -820,3 +820,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 
 
 - Queue recovery increment / Прирост очереди: durable First Render history is now queryable through a bounded, status-filtered safe tool and survives application reconstruction. This improves queue observability and core agent integration; the new restart test is authored but awaits CI execution. Implementation estimate raised from 62% to 65%; verified acceptance remains 0%.
+
+
+## Desktop queue recovery and history / Восстановление очереди в desktop UI
+
+- RU: при открытии Video Studio фоновая диагностика теперь загружает последние 20 задач First Render из durable queue. Олег восстанавливает активную queued/running/failed задачу, поэтому после перезапуска интерфейс снова знает её ID и состояние; повтор ошибки использует существующий retry path. В Video Studio добавлена панель истории с ID, статусом, числом попыток, временем обновления, ошибкой и путём результата. Сценарии без API истории сохраняют обратную совместимость. Добавлены worker-тесты восстановления и fallback. Тесты ещё ожидают CI.
+- EN: opening Video Studio now loads the latest 20 jobs from the durable First Render queue in the background. Oleg restores the active queued/running/failed job, so the desktop UI regains its job ID and status after restart; failed jobs continue through the existing retry path. The studio now displays job ID, status, attempts, update time, error and output path. Engines without the history API remain backward-compatible. Worker tests cover restoration and fallback; CI execution is pending.
+
+- Desktop recovery increment / Прирост desktop-восстановления: implementation estimate **66%** (previously 65%); verified acceptance remains **0%** because Actions jobs still fail before exposing any step logs and no MP4 has been produced/inspected.
