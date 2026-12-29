@@ -741,6 +741,37 @@ function Invoke-FullBuild {
 
     $runtimeAssets = Invoke-PackagedRuntimeVerification -Root $Root -DistRoot $distRoot
 
+    $registeredComponents = @(
+        foreach ($component in @($registry.modules)) {
+            $componentState = "not-selected"
+            if ($component.enabled -ne $true) {
+                $componentState = "disabled"
+            } else {
+                switch ([string]$component.kind) {
+                    "pyinstaller_spec" { $componentState = "built-separately" }
+                    "python_package" { $componentState = "installed-in-build-environment" }
+                    "in_process" { $componentState = "included-in-core-source" }
+                    "android_gradle" { $componentState = "not-selected-for-windows-build" }
+                    "runtime_bundle" {
+                        switch ([string]$component.handler) {
+                            "video" { $componentState = $script:RuntimeProvisioningStatus }
+                            "deskdive" { $componentState = $script:DeskDiveProvisioningStatus }
+                            "uiax" { $componentState = $script:UIAXProvisioningStatus }
+                        }
+                    }
+                }
+            }
+            [ordered]@{
+                id = [string]$component.id
+                display_name = [string]$component.display_name
+                kind = [string]$component.kind
+                enabled = [bool]$component.enabled
+                platforms = @($component.platforms)
+                state = $componentState
+            }
+        }
+    )
+
     $manifest = [ordered]@{
         product = [string]$registry.product
         build_id = $stamp
@@ -749,6 +780,7 @@ function Invoke-FullBuild {
         source_commit = (& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
         python_version = (& $script:PythonPath --version 2>&1 | Out-String).Trim()
         registry_schema_version = $registry.schema_version
+        registered_components = @($registeredComponents)
         video_runtime_status = $script:RuntimeProvisioningStatus
         deskdive_runtime_status = $script:DeskDiveProvisioningStatus
         uiax_runtime_status = $script:UIAXProvisioningStatus
