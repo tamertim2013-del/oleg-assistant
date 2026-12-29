@@ -384,19 +384,42 @@ class CoordinatedResourceManager:
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         waiter_ttl = max(60.0, (timeout_seconds or 3600.0) + 60.0)
-        ticket = await asyncio.to_thread(
-            self.store.enqueue, request, self.owner_id, priority, waiter_ttl
+        enqueue_task = asyncio.create_task(
+            asyncio.to_thread(
+                self.store.enqueue, request, self.owner_id, priority, waiter_ttl
+            )
         )
+        try:
+            ticket = await asyncio.shield(enqueue_task)
+        except asyncio.CancelledError:
+            ticket = await enqueue_task
+            await asyncio.to_thread(self.store.cancel_waiter, ticket, self.owner_id)
+            raise
         deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
         shared_lease_id: str | None = None
         try:
             while shared_lease_id is None:
-                shared_lease_id = await asyncio.to_thread(
-                    self.store.try_acquire,
-                    ticket,
-                    self.owner_id,
-                    self.lease_ttl_seconds,
+                acquire_task = asyncio.create_task(
+                    asyncio.to_thread(
+                        self.store.try_acquire,
+                        ticket,
+                        self.owner_id,
+                        self.lease_ttl_seconds,
+                    )
                 )
+                try:
+                    shared_lease_id = await asyncio.shield(acquire_task)
+                except asyncio.CancelledError:
+                    acquired_during_cancel = await acquire_task
+                    if acquired_during_cancel is not None:
+                        await asyncio.to_thread(
+                            self.store.release, acquired_during_cancel, self.owner_id
+                        )
+                    else:
+                        await asyncio.to_thread(
+                            self.store.cancel_waiter, ticket, self.owner_id
+                        )
+                    raise
                 if shared_lease_id is not None:
                     break
                 if deadline is not None and time.monotonic() >= deadline:
