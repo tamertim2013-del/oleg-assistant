@@ -462,14 +462,14 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
 | Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 90% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 25% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 35% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
 | **Video Agent MVP overall / Video Agent MVP в целом** | **42%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
-- Draft PR [#54](https://github.com/tamertim2013-del/oleg-assistant/pull/54), based on Core PR #47: scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, stale-code invalidation, and scenario-ID binding for both film.mjs and sound.mjs. Historical divergent PR #48 remains Draft and untouched.
+- Draft PR [#54](https://github.com/tamertim2013-del/oleg-assistant/pull/54), based on Core PR #47: scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, deterministic animation_plan.json scene timelines, stale-code invalidation, and scenario-ID binding for both film.mjs and sound.mjs. Historical divergent PR #48 remains Draft and untouched.
 - Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
 - Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
 - GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
