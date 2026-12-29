@@ -151,8 +151,8 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | 🟢 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | CI #96 provisioned Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 with SHA-256 verification; packaged runtime checks, pre-package and post-package Video Agent renders passed |
 | 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
 | 🟢 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | CI #96 PyInstaller build passed; packaged runtime contents verified; post-package Video Agent render passed against _internal; frozen Олег.exe alive for 15 seconds; bilingual concept comparison included; ZIP/SHA artifact #17973681337 uploaded |
-| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Unified migration PR #61 now includes scenario-bound Canvas compositions for data, city, nature, people, space, abstract, technology/AI, transport, industry, finance, biology and product scenes, with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
-| 🟡 | Original sound design and music bed / Звуковые эффекты и музыкальная подложка | Scenario-bound procedural effects plus optional original music moods (calm/bright/pulse/cinematic) are generated through the pinned sound API; narration windows automatically duck the bed. Music defaults to off for backward compatibility. Real mix, loudness, masking and listening QA remain open. |
+| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Unified migration PR #61 now includes scenario-bound Canvas compositions for data, city, nature, people, space, abstract, technology/AI, transport, industry, finance, biology and product scenes. Camera directions now interpret English/Russian push-in, pull-out, pan, tilt, orbit, tracking, handheld and static commands. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
+| 🟡 | Original sound design and music bed / Звуковые эффекты и музыкальная подложка | Scenario-bound procedural effects plus optional original music moods (calm/bright/pulse/cinematic) are generated through the pinned sound API; music defaults to off. Narration ducking now attenuates the bed to 18% of base gain with a 280 ms look-ahead and 550 ms recovery. Real mix, loudness, masking and listening QA remain open. |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -655,6 +655,13 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 ### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
 
 Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
+
+### 2026-12-29 — Camera direction and narration-safe mix / Движение камеры и микс без маскировки речи
+
+- Canvas camera commands now recognize English and Russian push-in, pull-out, pan, tilt, orbit, tracking, handheld and static directions. The generated animation maps them to zoom, translation, rotation and deterministic shake.
+- Music ducking now reaches 18% of base gain during speech (about 15 dB attenuation), with a 280 ms pre-roll and 550 ms smooth recovery.
+- Added regression coverage for Russian camera directions and exact ducking envelope values. Code and tests are authored; JavaScript syntax, actual frames, mix and Windows acceptance remain pending.
+- Implementation estimate: camera interpretation 55%, speech-safe mix 60%; verified acceptance for this slice remains 0%.
 
 ### 2026-12-29 — Music and semantic visual expansion / Музыка и расширение визуальной семантики
 
