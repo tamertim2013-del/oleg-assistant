@@ -87,3 +87,17 @@ def test_windows_deployment_checks_all_powershell_provisioners_and_uses_setup_py
     assert "-PythonExecutable (Get-Command python).Source" in windows_job
     assert "[string]$PythonExecutable" in provisioner
     assert "Configured Python executable does not exist" in provisioner
+
+
+def test_first_render_smoke_persists_diagnostics_for_runtime_preflight_failures():
+    smoke = read_repo_file("scripts/video_agent_first_render_smoke.py")
+    report_init = smoke.index('"stage": "bootstrap"')
+    runtime_resolution = smoke.index('report["stage"] = "runtime_resolution"')
+    runtime_validation = smoke.index('_require_file(path, label)')
+    guarded_try = smoke.index("    try:", smoke.index("def main() -> int:"))
+    report_persist = smoke.index("        persist_report()", runtime_validation)
+    assert report_init < guarded_try < runtime_resolution < runtime_validation < report_persist
+    assert 'report["stage"] = "failed"' in smoke
+    assert 'report["error"] = f"{type(exc).__name__}: {exc}"' in smoke
+    assert 'first-render-remotion-report.json' in smoke
+    assert "unable to persist First Render acceptance report" in smoke
