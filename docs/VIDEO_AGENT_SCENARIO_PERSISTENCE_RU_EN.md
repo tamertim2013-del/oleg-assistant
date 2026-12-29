@@ -143,3 +143,14 @@ probe_video_file() теперь возвращает число subtitle streams
 probe_video_file() now reports the subtitle-stream count from ffprobe. The render worker requires an embedded subtitle stream whenever a non-empty project subtitles.srt exists; otherwise the job fails instead of being marked completed. Tests cover mov_text detection and both negative/positive worker-gate paths. This does not replace real MP4 playback validation.
 
 **Verification / Проверка:** tests are authored and included in CI; execution and real Windows media validation remain pending.
+
+
+### Local Piper TTS adapter / Подключение локального Piper TTS
+
+#### RU
+Добавлен `PiperVoiceoverProvider` в `app/agents/video/voiceover.py`. Он использует уже существующее изолированное окружение Video Agent (`piper-tts==1.9.2`) и тот же формат модели, что и проверенный legacy voice pipeline: файл ONNX и соседний `.onnx.json` (например, `models/piper/ru_RU-dmitri-medium.onnx`). Модель загружается лениво и переиспользуется экземпляром provider; WAV записывается во временный файл, проверяется как непустой WAV и атомарно перемещается в целевой путь. Для тестов loader внедряется, поэтому CI не требует скачивать голосовую модель.
+Это реальный provider, а не заглушка. Но автоматический выбор пути модели и передача provider из Oleg core в workflow пока не подключены: вызывающая сторона должна создать `PiperVoiceoverProvider(model_path)` и передать его в `prepare_selected_video` / `prepare_and_enqueue_selected_video`. Для измерения длительности следует отдельно передать `probe_audio_duration`. Наличие Piper-модели на конкретной машине и end-to-end воспроизведение нового pipeline ещё не подтверждены этим PR.
+
+#### EN
+Added a concrete `PiperVoiceoverProvider` in `app/agents/video/voiceover.py`. It uses the existing isolated Video Agent runtime (`piper-tts==1.9.2`) and the model layout already used by the legacy voice pipeline: an ONNX model plus its adjacent `.onnx.json` (for example, `models/piper/ru_RU-dmitri-medium.onnx`). The model is loaded lazily and cached by the provider instance; WAV output is written to a temporary file, validated as a non-empty WAV, then atomically moved to the requested path. Tests inject the loader, so CI does not need to download a voice model.
+This is a concrete provider, not a stub. However, automatic model-path resolution and construction/injection from Oleg core are not wired yet: the caller must create `PiperVoiceoverProvider(model_path)` and pass it to `prepare_selected_video` / `prepare_and_enqueue_selected_video`. Pass `probe_audio_duration` separately to record measured durations. Piper model presence on a specific machine and end-to-end playback through this new pipeline are not confirmed by this PR.
