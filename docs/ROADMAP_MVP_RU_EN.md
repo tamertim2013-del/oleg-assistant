@@ -685,3 +685,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added SQLite/Knowledge Graph and Semantic Knowledge Extractor sources to the build registry.
 - 🟡 Selective Video Agent real-render migration from PR #43; safe build-worktree retention/cleanup; Android Gradle packaging; final PowerShell/pytest/PyInstaller and Windows acceptance.
 - Acceptance: 0% for the new Deploy/Rollback actions until they are actually run on Windows.
+
+
+### Remaining selective migration / Остаток выборочной миграции
+- 🟡 Video Agent real-render (PR #43): adapt the segmented renderer/checkpoint/cache and encoder patch to the current engine; no blind merge.
+- 🟡 RHVoice follow-up and Android Companion deltas: reconcile source/runtime contracts and add acceptance gates.
+- 🟡 Release-candidate manifest adapter: only after Build Manifest mapping and evidence-backed acceptance gates are defined.
+- 🟢 Separate installer PR #53 was deliberately folded into the single Build-Oleg entry point rather than adding a second user-facing script.
