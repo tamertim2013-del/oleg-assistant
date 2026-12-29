@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import uuid4
-from threading import Lock
+from threading import Condition, get_ident
 
 
 @dataclass(slots=True)
@@ -24,16 +24,31 @@ class EventBus:
     def __init__(self) -> None:
         self._handlers: dict[str, list[Callable[[AppEvent], None]]] = {}
         self._seen: set[str] = set()
-        self._lock = Lock()
+        # event_id -> publishing thread. In-flight IDs are not acknowledged as delivered.
+        self._in_flight: dict[str, int] = {}
+        self._condition = Condition()
 
     def subscribe(self, event_type: str, handler: Callable[[AppEvent], None]) -> None:
-        self._handlers.setdefault(event_type, []).append(handler)
+        with self._condition:
+            self._handlers.setdefault(event_type, []).append(handler)
 
     def publish(self, event: AppEvent) -> bool:
-        with self._lock:
+        """Publish once; concurrent duplicates wait for the first attempt to settle.
+
+        Returns False only after a successful prior delivery (or for a recursive
+        same-thread publication), never merely because another thread is handling it.
+        If that attempt fails, one waiting publisher takes over and retries delivery.
+        """
+        publisher_thread = get_ident()
+        with self._condition:
+            while event.event_id in self._in_flight:
+                # Avoid deadlocking if a subscriber recursively republishes its own event.
+                if self._in_flight[event.event_id] == publisher_thread:
+                    return False
+                self._condition.wait()
             if event.event_id in self._seen:
                 return False
-            self._seen.add(event.event_id)
+            self._in_flight[event.event_id] = publisher_thread
             specific_handlers = list(self._handlers.get(event.event_type, []))
             wildcard_handlers = list(self._handlers.get("*", []))
         try:
@@ -42,8 +57,13 @@ class EventBus:
             for handler in wildcard_handlers:
                 handler(event)
         except Exception:
-            # A failed subscriber must not poison the event ID: durable producers may retry.
-            with self._lock:
-                self._seen.discard(event.event_id)
+            # Release the claim so a waiting durable producer can retry the event.
+            with self._condition:
+                self._in_flight.pop(event.event_id, None)
+                self._condition.notify_all()
             raise
+        with self._condition:
+            self._in_flight.pop(event.event_id, None)
+            self._seen.add(event.event_id)
+            self._condition.notify_all()
         return True
