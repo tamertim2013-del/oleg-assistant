@@ -1073,3 +1073,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added a regression assertion for the existing-installation path, preventing a malformed or out-of-range config from being treated as a healthy runtime.
 - 🟡 This is a source-level hardening change. PowerShell execution and the Windows First Render acceptance workflow remain unverified; no new test pass or MP4 acceptance is claimed.
 - RU: исправлена асимметрия между новой и уже установленной моделью: существующая пара теперь также отклоняется при частоте дискретизации вне диапазона 8–192 кГц. Тест защищает этот путь от регрессии.
+
+
+### 2026-12-29 — Render queue interrupted-write recovery / Восстановление очереди после прерывания записи
+
+- 🟢 Hardened the durable JSON queue against a process crash during an atomic job-record write: a leftover single-link staging file is safely removed before the next write.
+- 🟢 Symlinked and hard-linked staging paths remain fail-closed; the queue does not unlink a path that could affect an external hard-link target.
+- 🟢 Added a regression test covering an orphaned partial staging file and successful subsequent enqueue.
+- 🟡 Cross-process coordination remains outside the current single-process queue contract. CI execution and real Windows render acceptance are still pending.
+- RU: очередь теперь восстанавливается после оставшегося временного файла, созданного при аварийном завершении записи задания. Удаляется только обычный файл с одной ссылкой; символические и жёсткие ссылки по-прежнему отклоняются.
