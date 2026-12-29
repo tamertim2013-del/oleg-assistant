@@ -106,7 +106,7 @@ def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
     assert "video_agent_sound_smoke.py" in script
     assert "Invoke-VideoAgentRuntimeSmoke -Root $buildRoot" in script
     assert "video_runtime_smoke_status" in script
-    assert "\\x08" not in script
+    assert chr(8) not in script
     assert "function Invoke-UIAXProvisioning" in script
     assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
     assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
