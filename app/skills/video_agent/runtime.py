@@ -87,6 +87,10 @@ class VideoAgentEngine:
         """Retry queue preparation from an already persisted storyboard without another LLM call."""
         return self.first_render.enqueue_saved_storyboard(plan_id)
 
+    def list_first_render_jobs(self, *, status: str | None = None, limit: int = 50) -> dict[str, Any]:
+        """List durable render history, including jobs restored after an app restart."""
+        return self.first_render.list_jobs(status=status, limit=limit)
+
     def retry_first_render_job(self, job_id: str) -> dict[str, Any]:
         return self.first_render.retry_job(job_id)
 
