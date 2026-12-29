@@ -110,12 +110,7 @@ class ModelCoordinationStore:
                     db.execute(
                         """INSERT INTO model_leases
                            (lease_id, owner_id, model, created_at, updated_at, expires_at)
-                           VALUES (?, ?, ?, ?, ?, ?)
-                           ON CONFLICT(lease_id) DO UPDATE SET
-                             owner_id=excluded.owner_id,
-                             model=excluded.model,
-                             updated_at=excluded.updated_at,
-                             expires_at=excluded.expires_at""",
+                           VALUES (?, ?, ?, ?, ?, ?)""",
                         (lease_id, owner_id, model, now, now, now + ttl_seconds),
                     )
                     return
@@ -152,7 +147,6 @@ class ModelCoordinationStore:
                 (lease_id, owner_id),
             )
             return cursor.rowcount == 1
-
 
     def acquire_eviction(
         self, model: str, lease_id: str, owner_id: str, ttl_seconds: float
