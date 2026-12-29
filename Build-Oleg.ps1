@@ -422,9 +422,9 @@ function Invoke-DeskDiveProvisioning {
 function Invoke-UIAXProvisioning {
     param([string]$Root)
 
-    $sidecar = Join-Path $Root "tools\\uiax\\uiax-server.exe"
-    $setup = Join-Path $Root "scripts\\setup_uiax.ps1"
-    $smoke = Join-Path $Root "scripts\\smoke_uiax_mcp.py"
+    $sidecar = Join-Path $Root "tools\uiax\uiax-server.exe"
+    $setup = Join-Path $Root "scripts\setup_uiax.ps1"
+    $smoke = Join-Path $Root "scripts\smoke_uiax_mcp.py"
     if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) {
         throw "UIA-X MCP smoke script is missing: $smoke"
     }
@@ -534,7 +534,7 @@ function Invoke-PackagedRuntimeVerification {
         Assert-NativeSuccess "Packaged DeskDive MCP smoke test"
 
         $env:UIAX_BACKEND = "mock"
-        $packagedUIAX = Join-Path $coreInternal "tools\\uiax\\uiax-server.exe"
+        $packagedUIAX = Join-Path $coreInternal "tools\uiax\uiax-server.exe"
         Write-Step "Smoke-testing packaged UIA-X MCP initialize and required tool discovery"
         & $script:PythonPath $smokeUIAX --executable $packagedUIAX 2>&1 | Out-Host
         Assert-NativeSuccess "Packaged UIA-X MCP smoke test"
@@ -667,11 +667,12 @@ function Invoke-FullBuild {
         registry_schema_version = $registry.schema_version
         video_runtime_status = $script:RuntimeProvisioningStatus
         deskdive_runtime_status = $script:DeskDiveProvisioningStatus
+        uiax_runtime_status = $script:UIAXProvisioningStatus
         components = @($components.ToArray())
         executables = @($files.ToArray())
         bundled_executables = @($bundledFiles.ToArray())
         runtime_assets = @($runtimeAssets)
-        runtime_note = "Video runtime provisioning status is recorded separately. A successful PyInstaller build alone is not a verified Windows release or GUI/worker acceptance."
+        runtime_note = "Video, DeskDive and UIA-X runtime provisioning statuses are recorded separately. A successful PyInstaller build alone is not a verified Windows release or GUI/worker acceptance."
     }
     $manifestPath = Join-Path $script:BuildRoot "build-manifest.json"
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
