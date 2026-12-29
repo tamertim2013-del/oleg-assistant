@@ -4,6 +4,8 @@ from pathlib import Path
 from dataclasses import asdict
 import os
 import subprocess
+import sys
+import json
 import tempfile
 from uuid import uuid4
 from typing import Any
@@ -48,10 +50,18 @@ def build_node_permission_flags(
 class FirstRenderApplication:
     """Application facade for the new persisted scenario → storyboard → render queue path."""
 
-    def __init__(self, data_dir: Path, workspace_dir: Path, renderer: Any | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        workspace_dir: Path,
+        renderer: Any | None = None,
+        *,
+        runtime_runner: Any = subprocess.run,
+    ) -> None:
         self.data_dir = Path(data_dir).expanduser().resolve()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve()
         self.renderer = renderer
+        self.runtime_runner = runtime_runner
         self.plan_store = ScenarioPlanStore(self.data_dir / "video-agent-scenarios")
         self.render_store = RenderJobStore(self.data_dir / "video-agent-render-queue")
         # Recover abandoned jobs once per application lifetime, not before every
@@ -71,37 +81,89 @@ class FirstRenderApplication:
             raise RuntimeError("First Render project path escapes the configured workspace.")
         return resolved
 
+    def _runtime_command_status(self, command: list[str]) -> tuple[bool, str]:
+        """Execute one bounded version/import probe without a shell."""
+        try:
+            result = self.runtime_runner(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return False, "timed out after 8 seconds"
+        except OSError as exc:
+            return False, f"could not start: {exc}"
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout or "no diagnostic output").strip()
+            return False, details[-500:]
+        version = (result.stdout or result.stderr or "ok").strip().splitlines()
+        return True, (version[0][:160] if version else "ok")
+
     def runtime_status(self) -> dict[str, Any]:
         checks = {
             "node": False, "npm_cli": False, "npx_cli": False,
             "ffmpeg": False, "ffprobe": False,
-            "piper_model": False, "piper_config": False,
+            "piper_model": False, "piper_config": False, "piper_runtime": False,
         }
+        diagnostics: dict[str, str] = {}
         if self.renderer is not None:
             node_value = getattr(self.renderer, "node", None)
             ffmpeg_value = getattr(self.renderer, "ffmpeg_bin", None)
             if node_value and ffmpeg_value:
                 node = Path(node_value)
                 ffmpeg_bin = Path(ffmpeg_value)
-                checks.update({
-                    "node": node.is_file(),
-                    "npm_cli": (node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js").is_file(),
-                    "npx_cli": (node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js").is_file(),
-                    "ffmpeg": (ffmpeg_bin / "ffmpeg.exe").is_file(),
-                    "ffprobe": (ffmpeg_bin / "ffprobe.exe").is_file(),
-                })
+                npm_cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+                npx_cli = node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js"
+                ffmpeg = ffmpeg_bin / "ffmpeg.exe"
+                ffprobe = ffmpeg_bin / "ffprobe.exe"
+                candidates = {
+                    "node": (node, [str(node), "--version"]),
+                    "npm_cli": (npm_cli, [str(node), str(npm_cli), "--version"]),
+                    "npx_cli": (npx_cli, [str(node), str(npx_cli), "--version"]),
+                    "ffmpeg": (ffmpeg, [str(ffmpeg), "-version"]),
+                    "ffprobe": (ffprobe, [str(ffprobe), "-version"]),
+                }
+                for name, (binary, command) in candidates.items():
+                    if binary.is_symlink() or not binary.is_file():
+                        diagnostics[name] = "missing or symbolic-link runtime file"
+                        continue
+                    checks[name], diagnostics[name] = self._runtime_command_status(command)
         model = self.data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
-        checks["piper_model"] = model.is_file() and not model.is_symlink()
+        checks["piper_model"] = model.is_file() and not model.is_symlink() and model.stat().st_size > 0 if model.exists() else False
         config = model.with_suffix(".onnx.json")
-        checks["piper_config"] = config.is_file() and not config.is_symlink()
+        if config.is_file() and not config.is_symlink():
+            try:
+                config_data = json.loads(config.read_text(encoding="utf-8"))
+                checks["piper_config"] = isinstance(config_data, dict) and bool(config_data)
+            except (OSError, UnicodeError, ValueError):
+                checks["piper_config"] = False
+        piper_probe = (
+            "import importlib.util,sys; "
+            "sys.exit(0 if any(importlib.util.find_spec(n) for n in ('piper_tts','piper')) else 1)"
+        )
+        checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
+            [sys.executable, "-c", piper_probe]
+        )
+        if not checks["piper_model"]:
+            diagnostics["piper_model"] = "model missing, empty or symbolic link"
+        if not checks["piper_config"]:
+            diagnostics["piper_config"] = "model config missing, invalid JSON or not an object"
+        ready = all(checks.values())
         return {
             "checks": checks,
-            "ready_for_narrated_video": all(checks.values()),
-            "verification_scope": "file_presence_only",
-            "execution_verified": False,
+            "diagnostics": diagnostics,
+            "ready_for_narrated_video": ready,
+            "verification_scope": "executed_binary_version_and_python_import_checks",
+            "execution_verified": ready,
             "readiness_note": (
-                "Required runtime files are present; actual Node/npm/FFmpeg/FFprobe/Piper "
-                "execution has not been smoke-tested in this process."
+                "Node/npm/npx/FFmpeg/FFprobe version commands and Piper runtime import succeeded; "
+                "Piper model/config files are present and valid JSON. A real narrated MP4 is still "
+                "required for end-to-end acceptance."
+                if ready else
+                "One or more runtime execution, Piper import, model or config checks failed. "
+                "See diagnostics; file presence alone does not make the renderer ready."
             ),
             "renderer": "Remotion / Node.js 26 permission sandbox",
             "voice": "Piper Dmitri",
