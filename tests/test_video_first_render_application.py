@@ -302,3 +302,32 @@ def test_first_render_runtime_readiness_does_not_depend_on_legacy_engine_checks(
 
     assert status["ready_for_narrated_video"] is True
     assert all(status["checks"].values())
+
+
+def test_first_render_lists_durable_jobs_newest_first_and_filters_status(tmp_path):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    project_dir = tmp_path / "workspace" / "project"
+    project_dir.mkdir(parents=True)
+    for job_id in ("first-job", "second-job"):
+        app.render_store.enqueue(
+            job_id, project_dir=project_dir, output_path=Path("output") / f"{job_id}.mp4",
+            duration_frames=240, fps=30, width=1920, height=1080,
+        )
+    app.render_store.claim_next()
+    app.render_store.fail("first-job", "Synthetic failure")
+
+    all_jobs = app.list_jobs(limit=10)
+    failed_jobs = app.list_jobs(status="failed")
+
+    assert all_jobs["success"] is True
+    assert all_jobs["total"] == 2
+    assert [job["job_id"] for job in all_jobs["jobs"]] == ["second-job", "first-job"]
+    assert failed_jobs["count"] == 1
+    assert failed_jobs["jobs"][0]["error"] == "Synthetic failure"
+    assert failed_jobs["jobs"][0]["attempts"] == 1
+
+
+def test_first_render_job_history_rejects_unbounded_limits(tmp_path):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    with pytest.raises(ValueError, match="between 1 and 200"):
+        app.list_jobs(limit=201)
