@@ -993,18 +993,15 @@ def test_first_render_tool_dispatch_uses_configured_model_and_gates_actual_rende
             self.calls.append(("render",))
             raise AssertionError("render must not run before explicit approval")
 
-    class FakeEngineManager:
-        def start(self, name):
-            assert name == "video-agent"
-            return True
-
-        def health(self, name):
-            return {"message": "runtime unavailable"}
+    from app.core.engine_manager import EngineManager
+    manager = EngineManager(base.event_bus)
+    manager.start = lambda name: name == "video-agent"
+    manager.health = lambda name: {"message": "runtime unavailable"}
 
     video = FakeVideoEngine()
     tools = ToolRegistry(
         db, base.task_engine, base.event_bus, base.security,
-        engine_manager=FakeEngineManager(), video_engine=video,
+        engine_manager=manager, video_engine=video,
     )
 
     planned = tools.execute(
