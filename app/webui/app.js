@@ -1546,6 +1546,7 @@
     const statusLabels = {
       idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
       plan: 'Создание сценариев…', scenarios_ready: 'Сценарии готовы',
+      select_first_render: 'Подготовка раскадровки…', first_render_queued: 'Ожидает рендера', first_render: 'Рендер First Render…',
       create: 'Создание…', create_scenario: 'Сборка проекта…',
       project_created: 'Проект создан', render: 'Рендер…',
       rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
@@ -1558,8 +1559,13 @@
     $('videoPlanBtn').textContent = state.video.busy && state.video.status === 'plan' ? 'Готовлю варианты…' : 'Создать 3 сценария';
     $('videoCreateBtn').textContent = state.video.busy && ['create', 'create_scenario'].includes(state.video.status)
       ? 'Создаётся…' : (state.video.selected_scenario ? 'Создать проект из выбранного сценария' : 'Создать пустой проект');
-    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id || !(state.video.runtime || {}).ready_for_silent_video;
-    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
+    const hasFirstRenderJob = !!state.video.first_render_job_id;
+    const renderReady = hasFirstRenderJob
+      ? !!(state.video.runtime || {}).ready_for_narrated_video
+      : !!(state.video.runtime || {}).ready_for_silent_video;
+    $('videoRenderBtn').disabled = !!state.video.busy || (!state.video.project_id && !hasFirstRenderJob) || !renderReady;
+    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering', 'run_first_render'].includes(state.video.status)
+      ? 'Рендер выполняется…' : (hasFirstRenderJob ? 'Запустить First Render' : 'Запустить рендер');
 
     const analysis = state.video.analysis || {};
     const analysisHost = $('videoTopicAnalysis');
@@ -1784,7 +1790,9 @@
       state.bridge?.generateVideoScenarios(topic);
     });
     $('videoCreateBtn')?.addEventListener('click', () => {
-      if (state.video.selected_scenario) {
+      if (state.video.plan_id && Number.isInteger(state.video.selected_scenario_index) && state.video.selected_scenario_index >= 0) {
+        state.bridge?.selectVideoScenarioForFirstRender(state.video.plan_id, state.video.selected_scenario_index);
+      } else if (state.video.selected_scenario) {
         state.bridge?.createVideoProjectFromScenario(
           $('videoTitle').value, $('videoAspect').value, $('videoResolution').value,
           $('videoFps').value, $('videoQuality').value, JSON.stringify(state.video.selected_scenario)
