@@ -106,6 +106,25 @@ jobs:
             $parseErrors | Format-List | Out-String | Write-Error
             exit 1
           }
+      - name: Validate PowerShell provisioning scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "./Build-Oleg.ps1",
+            "./scripts/provision_video_bundle.ps1",
+            "./scripts/setup_video_runtime.ps1",
+            "./scripts/provision_piper_dmitri_model.ps1"
+          )
+          foreach ($scriptPath in $scripts) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $scriptPath), [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              Write-Error ("PowerShell parse failure in " + $scriptPath)
+              $parseErrors | Format-List | Out-String | Write-Error
+              exit 1
+            }
+          }
       - name: Run encoder compatibility contract tests
         run: python -m pytest -q tests/test_video_agent_encoder.py
       - name: Provision pinned local Node, LGPL FFmpeg and Canvas runtime
@@ -113,7 +132,7 @@ jobs:
         run: ./scripts/provision_video_bundle.ps1 -Target Repo
       - name: Provision pinned Piper voice runtime
         shell: pwsh
-        run: ./scripts/setup_video_runtime.ps1
+        run: ./scripts/setup_video_runtime.ps1 -PythonExecutable (Get-Command python).Source
       - name: Provision pinned Piper Dmitri model
         shell: pwsh
         run: ./scripts/provision_piper_dmitri_model.ps1 -Target AppData
