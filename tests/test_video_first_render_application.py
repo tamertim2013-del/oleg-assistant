@@ -622,6 +622,7 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     assert "--allow-net" in browser_command
     assert "--allow-net" in browser_kwargs["env"]["NODE_OPTIONS"]
     render_command = render_calls[0]["remotion_command"]
+    assert render_calls[0]["video_encoder"] == "h264_mf"
     assert "--allow-net" not in render_command
     render_env = install_calls[2][1]["env"]
     assert "--allow-net" not in render_env["NODE_OPTIONS"]
