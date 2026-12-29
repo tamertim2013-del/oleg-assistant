@@ -42,8 +42,9 @@ provider = OllamaProvider(activity_registry=activity)
 ```
 
 Every cooperating process must use the same local database path. Active leases are renewed
-while a request is running and expire after a crash. Lifecycle eviction reads the combined
-local/shared active-model set and fails closed if the coordination database cannot be read.
+while a request is running and expire after a crash. Lifecycle eviction acquires an atomic
+per-model fence only when no active lease exists; new requests wait until eviction finishes.
+Coordination database failures fail closed.
 
 This protects models from eviction by another cooperating Oleg process. It does not yet
 serialize all generations across processes, share RAM/VRAM reservations, or observe direct
