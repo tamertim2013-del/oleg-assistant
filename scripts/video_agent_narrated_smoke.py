@@ -43,7 +43,17 @@ def main() -> int:
             + json.dumps(status, ensure_ascii=False)
         )
     if status.get("video_encoder") != "h264_mf":
-        raise SystemExit(f"Expected the pinned LGPL h264_mf encoder, got {status.get('video_encoder')!r}")
+        diagnostics = {
+            "engine_module": str(Path(__import__("app.skills.video_agent.engine", fromlist=["VideoEngine"]).__file__).resolve()),
+            "engine_class": f"{engine.__class__.__module__}.{engine.__class__.__qualname__}",
+            "status_keys": sorted(status.keys()),
+            "status": status,
+            "ffmpeg_path": str((repo_root / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").resolve()),
+        }
+        raise SystemExit(
+            "Expected the pinned LGPL h264_mf encoder. Runtime diagnostic: "
+            + json.dumps(diagnostics, ensure_ascii=False, default=str)
+        )
 
     created = engine.create_project(
         "Oleg Narrated Video Smoke",
