@@ -10,7 +10,7 @@ Build-Oleg.ps1 — единая накопительная точка входа
 
 - Oleg Core: oleg.spec.
 - Video Agent process worker: video_agent_worker.spec.
-- Python 3.12 x64 and repository-declared build/voice/automation extras.
+- Python 3.12 x64 and repository-declared build/voice/automation/dev extras.
 - Automated pytest run unless -SkipTests is explicitly supplied.
 - Timestamped build output and SHA-256 manifest under %LOCALAPPDATA%\OlegAssistant\builds.
 - Build logs under %LOCALAPPDATA%\OlegAssistant\logs.
@@ -20,7 +20,7 @@ Build-Oleg.ps1 — единая накопительная точка входа
 
 - Windows 10/11 x64 (Windows 11 is the target platform).
 - Windows PowerShell 5.1 or PowerShell 7+.
-- Git with an upstream-tracking branch for -Action Update.
+- Git; an upstream-tracking branch is additionally required for -Action Update.
 - Python 3.12 x64 and Python Launcher (py.exe).
 - Network access to the configured Python package index.
 
