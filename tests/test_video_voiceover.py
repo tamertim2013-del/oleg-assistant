@@ -295,3 +295,49 @@ def test_selected_workflow_auto_injects_ffprobe_for_piper(monkeypatch, tmp_path:
 
     assert captured["provider"] is provider
     assert captured["duration_probe"] is probe_audio_duration
+
+
+def test_piper_provider_uses_isolated_video_python_when_configured(tmp_path: Path):
+    import wave
+    from subprocess import CompletedProcess
+    from app.agents.video.voiceover import PiperVoiceoverProvider
+
+    model = tmp_path / "models" / "ru_RU-dmitri-medium.onnx"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"model")
+    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+    isolated_python = tmp_path / "video-python.exe"
+    isolated_python.write_bytes(b"python")
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append((command, kwargs))
+        output = Path(command[-1])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(output), "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(22050)
+            writer.writeframes(b"\\x00\\x00" * 2205)
+        return CompletedProcess(command, 0, "", "")
+
+    provider = PiperVoiceoverProvider.from_data_dir(
+        tmp_path,
+        python_executable=isolated_python,
+        runner=runner,
+    )
+    output = provider.synthesize(
+        "Проверка изолированного Piper",
+        tmp_path / "output" / "voice.wav",
+        voice_name="Dmitri",
+        language="ru",
+    )
+
+    assert output.is_file()
+    assert calls[0][0][0] == str(isolated_python.resolve())
+    assert calls[0][0][1] == "-c"
+    assert "from piper_tts import PiperVoice" in calls[0][0][2]
+    assert calls[0][1]["timeout"] == 300
+    with wave.open(str(output), "rb") as reader:
+        assert reader.getframerate() == 22050
+        assert reader.getnframes() == 2205
