@@ -1,6 +1,6 @@
 {
   "name": "video_agent",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Создание и рендер обучающих и объясняющих видео через локальный Video Agent runtime.",
   "entrypoint": "app.skills.video_agent.runtime.VideoAgentEngine",
   "tools": [
@@ -11,6 +11,7 @@
     "inspect_explainer_video_scenarios",
     "save_explainer_video_scenarios",
     "validate_explainer_video_storyboard",
+    "generate_explainer_video_animation_code",
     "write_explainer_video_project_file",
     "render_explainer_video",
     "inspect_explainer_video_project",
