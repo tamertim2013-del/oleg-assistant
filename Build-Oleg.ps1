@@ -417,6 +417,7 @@ function Invoke-PackagedRuntimeVerification {
         "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
         "Олег/_internal/tools/deskdive/deskdive.exe",
         "Олег/_internal/tools/deskdive/deskdive.manifest.json",
+        "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py",
         "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
         "Олег/_internal/scripts/provision_video_bundle.ps1",
         "Олег/_internal/scripts/setup_video_runtime.ps1",
