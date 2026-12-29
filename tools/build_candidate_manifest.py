@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         path = args.manifest.resolve()
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
         result = validate_manifest(payload, path.parent)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if args.require_accepted and result["acceptance_status"] != "accepted":
