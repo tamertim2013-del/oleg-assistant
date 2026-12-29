@@ -95,33 +95,37 @@ class ModelLifecycleManager:
             unloaded: list[str] = []
             unload_errors: list[str] = []
             for candidate in candidates:
-                unload_error: str | None = None
-                try:
-                    await self.provider.unload_model(candidate.name)
-                except (OSError, RuntimeError, ValueError) as exc:
-                    unload_error = str(exc)
+                async with self.activity_registry.eviction_guard(candidate.name) as can_evict:
+                    if not can_evict:
+                        continue
 
-                snapshot, running = await self._read_state(
-                    f"reconcile model state after unloading {candidate.name}"
-                )
-                remaining_names = {item.name for item in running}
-                if candidate.name not in remaining_names:
-                    unloaded.append(candidate.name)
-                elif unload_error is None:
-                    unload_error = "Ollama acknowledged unload but model remains loaded"
+                    unload_error: str | None = None
+                    try:
+                        await self.provider.unload_model(candidate.name)
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        unload_error = str(exc)
 
-                if unload_error is not None:
-                    unload_errors.append(f"{candidate.name}: {unload_error}")
-
-                available = self.monitor.resource_manager.snapshot()
-                if self._fits(available, required):
-                    return ModelPreparation(
-                        model_was_loaded,
-                        True,
-                        tuple(unloaded),
-                        snapshot,
-                        tuple(unload_errors),
+                    snapshot, running = await self._read_state(
+                        f"reconcile model state after unloading {candidate.name}"
                     )
+                    remaining_names = {item.name for item in running}
+                    if candidate.name not in remaining_names:
+                        unloaded.append(candidate.name)
+                    elif unload_error is None:
+                        unload_error = "Ollama acknowledged unload but model remains loaded"
+
+                    if unload_error is not None:
+                        unload_errors.append(f"{candidate.name}: {unload_error}")
+
+                    available = self.monitor.resource_manager.snapshot()
+                    if self._fits(available, required):
+                        return ModelPreparation(
+                            model_was_loaded,
+                            True,
+                            tuple(unloaded),
+                            snapshot,
+                            tuple(unload_errors),
+                        )
 
             return ModelPreparation(
                 model_was_loaded,
