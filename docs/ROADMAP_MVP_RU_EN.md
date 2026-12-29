@@ -668,3 +668,20 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - `Build-Oleg.ps1` now installs `oleg_core[dev]` and runs the package's nested test suite after the main repository tests.
 - This is module consolidation, not verified runtime integration: wiring the shared SQLite stores into the desktop composition root, centralizing the telemetry publisher, executing pytest, and Windows multi-process acceptance remain pending.
 - Tests are not reported as passing until actually executed; previous GitHub Actions attempts failed before job steps were created. No Windows acceptance is claimed.
+
+
+## Unified Windows build entry point / Единая точка сборки Windows
+
+### RU
+- 🟢 Единая пользовательская точка входа Build-Oleg.ps1; реестр компонентов v2; dependency DAG; runtime provisioning через dispatcher; сборка в detached worktree.
+- 🟢 Добавлены действия Deploy и Rollback: тестовый gate, проверка SHA-256 Build Manifest, staging и резервная копия предыдущего каталога приложения перед заменой.
+- 🟢 В реестр добавлены SQLite/Knowledge Graph и Semantic Knowledge Extractor.
+- 🟡 Избирательная миграция Video Agent real-render из PR #43; очистка/retention build worktrees; Android Gradle packaging; окончательная проверка PowerShell/pytest/PyInstaller и Windows acceptance.
+- Acceptance: 0% для новых Deploy/Rollback действий до фактического запуска на Windows.
+
+### EN
+- 🟢 Single user-facing Build-Oleg.ps1 entry point; Build Registry v2; dependency DAG; registry-dispatched runtime provisioning; detached-worktree builds.
+- 🟢 Added Deploy and Rollback: test gate, Build Manifest SHA-256 verification, staging, and backup of the previous application directory before replacement.
+- 🟢 Added SQLite/Knowledge Graph and Semantic Knowledge Extractor sources to the build registry.
+- 🟡 Selective Video Agent real-render migration from PR #43; safe build-worktree retention/cleanup; Android Gradle packaging; final PowerShell/pytest/PyInstaller and Windows acceptance.
+- Acceptance: 0% for the new Deploy/Rollback actions until they are actually run on Windows.
