@@ -122,12 +122,12 @@ function Invoke-GitUpdate {
         }
         $upstream = (& $git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($upstream)) { throw "The current branch has no upstream. Configure its tracking branch before -Action Update." }
-        $backupName = "backup/pre-oleg-update-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+        $backupName = "backup/pre-oleg-update-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
         & $git branch $backupName HEAD
         Assert-NativeSuccess "Local pre-update backup branch creation"
-        & $git fetch --prune
+        & $git fetch --prune 2>&1 | Out-Host
         Assert-NativeSuccess "Git fetch"
-        & $git pull --ff-only
+        & $git pull --ff-only 2>&1 | Out-Host
         Assert-NativeSuccess "Fast-forward-only source update"
         Write-Host ("Source updated on branch {0}; local backup: {1}" -f $branch, $backupName) -ForegroundColor Green
     }
@@ -207,6 +207,7 @@ function Invoke-VideoRuntimeProvisioning {
         " M skills/make/scripts/render.mjs"
     )
     $parentSubmoduleStatus = (& $git -C $Root submodule status -- third_party/explainer-video 2>&1 | Out-String).Trim()
+    Assert-NativeSuccess "Pinned explainer-video submodule revision check"
     if ($parentSubmoduleStatus.StartsWith("U")) {
         throw "Explainer-video submodule has a merge conflict; resolve it before building."
     }
