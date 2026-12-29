@@ -340,7 +340,7 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Before code generation, validation checks cue IDs, timestamps, visual descriptions and sound text against the selected scenario. Modified or removed cues block generation.
 - sound.mjs creates original local effects through the pinned upstream sound-engine API: impacts, clicks, whooshes, water/rain, rustles, chimes, electronic signals and generic procedural events. Deterministic seeds, envelopes, filters, resonators and room/reverb are used; no finished audio files are downloaded.
 - Explicit silent/none/no sound requests do not create cues and do not require an audio stream.
-- Music-bed generation, automatic tempo matching and more advanced ducking/mixing remain separate follow-up work. Actual sound mixing and listening still require runtime acceptance.
+- Music-bed generation is now implemented as an optional procedural mood layer; narration ducking uses a stronger 18% gain floor with a 280 ms look-ahead and 550 ms recovery. Actual sound mixing, loudness and listening still require runtime acceptance.
 
 
 ## Music moods and semantic visual generation / Музыкальные настроения и семантическая визуализация
@@ -356,3 +356,16 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - Other moods use procedural chords/pads, bass and a motif synthesized through the pinned sound API. Music is ducked during narration windows from the scene timeline.
 - The semantic visual generator adds six domains: technology, transport, industry, finance, biology and product objects. Scenario validation and explicit selection remain mandatory before code generation.
 - This extends the first Canvas composition; it is not a full 3D/photorealistic generator. Visual QA and listening still require a real render.
+
+
+## Cinematic camera directions / Режиссёрские команды камеры
+
+### RU
+- camera понимает русские и английские команды: наезд/push-in, отъезд/pull-out, панорама влево/вправо, наклон вверх/вниз, облёт/orbit, сопровождение/tracking, съёмка с рук/handheld и статичный кадр/static.
+- Они управляют масштабом, сдвигом, вращением и детерминированной микротряской. Это повышает выразительность сцен без сетевых ресурсов и внешних ассетов.
+- Canvas 2D остаётся первым этапом; полноценная 3D-камера и физически корректная оптика не заявляются.
+
+### EN
+- The camera field understands English and Russian commands: push-in, pull-out, pan left/right, tilt up/down, orbit, tracking, handheld and static.
+- These commands control scale, translation, rotation and deterministic micro-shake, adding scene direction without network resources or external assets.
+- Canvas 2D is the current stage; a full 3D camera rig and physically based optics are not claimed.
