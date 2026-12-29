@@ -28,7 +28,11 @@ if ((Test-Path -LiteralPath $modelPath) -or (Test-Path -LiteralPath $configPath)
         $existingHash = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
         $existingConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $existingBytes = (Get-Item -LiteralPath $modelPath).Length
-        if ($existingHash -eq $expectedModelSha256 -and $existingBytes -eq $expectedModelBytes -and $existingConfig -is [System.Management.Automation.PSCustomObject]) {
+        $existingSampleRate = 0
+        if ($null -ne $existingConfig -and $null -ne $existingConfig.audio) {
+            $existingSampleRate = [int]$existingConfig.audio.sample_rate
+        }
+        if ($existingHash -eq $expectedModelSha256 -and $existingBytes -eq $expectedModelBytes -and $existingConfig -is [System.Management.Automation.PSCustomObject] -and $existingSampleRate -gt 0) {
             $validExisting = $true
         }
     }
@@ -57,8 +61,12 @@ try {
         throw "Piper model integrity check failed. Expected $expectedModelBytes bytes / $expectedModelSha256; got $actualBytes / $actualHash."
     }
     $config = Get-Content -LiteralPath $stagedConfig -Raw | ConvertFrom-Json
-    if ($null -eq $config -or $config -isnot [System.Management.Automation.PSCustomObject] -or $config.audio.sample_rate -lt 1) {
-        throw "Downloaded Piper model config is not a valid voice configuration."
+    $sampleRate = 0
+    if ($null -ne $config -and $null -ne $config.audio) {
+        $sampleRate = [int]$config.audio.sample_rate
+    }
+    if ($null -eq $config -or $config -isnot [System.Management.Automation.PSCustomObject] -or $sampleRate -lt 8000 -or $sampleRate -gt 192000) {
+        throw "Downloaded Piper model config is not a valid voice configuration with a supported audio.sample_rate."
     }
 
     # Publish each file only after both downloads and validation succeed.
