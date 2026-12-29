@@ -317,3 +317,105 @@ def test_worker_refuses_to_remove_hardlinked_stale_manifest_temp_file(tmp_path):
     assert not result.succeeded
     assert "not safe to remove" in result.job.error
     assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
+
+
+def test_application_reconciles_manifest_when_worker_crashes_before_queue_completion(tmp_path):
+    import hashlib
+    from app.agents.video.application import FirstRenderApplication
+
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    project = workspace / "videos" / "first-render" / "plan-123"
+    project.mkdir(parents=True)
+    output = project / "result.mp4"
+    output.write_bytes(b"verified artifact left before queue completion")
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    verification = {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "video_codec": "h264",
+        "duration_seconds": 10.0,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 30.0,
+        "audio_streams": 1,
+        "subtitle_streams": 1,
+        "artifact_size_bytes": output.stat().st_size,
+        "sha256": digest,
+    }
+    store = RenderJobStore(data_dir / "video-agent-render-queue")
+    store.enqueue(
+        "fr-plan-123-1",
+        project_dir=project,
+        output_path=Path("result.mp4"),
+        duration_frames=300,
+        fps=30,
+        width=1920,
+        height=1080,
+    )
+    store.claim_next()
+    (project / "artifact_manifest.json").write_text(
+        json.dumps({
+            "production_status": "rendered",
+            "render_status": "completed",
+            "artifacts": {
+                "final_video": {
+                    "path": "result.mp4",
+                    "sha256": digest,
+                    "size_bytes": output.stat().st_size,
+                }
+            },
+            "render_acceptance": verification,
+        }),
+        encoding="utf-8",
+    )
+
+    app = FirstRenderApplication(data_dir, workspace)
+
+    assert len(app.reconciled_jobs) == 1
+    assert app.reconciled_jobs[0].status == "completed"
+    assert app.recovered_jobs == ()
+    assert app.render_store.get("fr-plan-123-1").verification == verification
+
+
+def test_application_does_not_reconcile_manifest_when_artifact_hash_changed(tmp_path):
+    import hashlib
+    from app.agents.video.application import FirstRenderApplication
+
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    project = workspace / "videos" / "first-render" / "plan-456"
+    project.mkdir(parents=True)
+    output = project / "result.mp4"
+    output.write_bytes(b"original artifact")
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    verification = {"sha256": digest, "artifact_size_bytes": output.stat().st_size}
+    store = RenderJobStore(data_dir / "video-agent-render-queue")
+    store.enqueue(
+        "fr-plan-456-1",
+        project_dir=project,
+        output_path=Path("result.mp4"),
+        duration_frames=300,
+        fps=30,
+        width=1920,
+        height=1080,
+    )
+    store.claim_next()
+    (project / "artifact_manifest.json").write_text(
+        json.dumps({
+            "render_status": "completed",
+            "artifacts": {"final_video": {
+                "path": "result.mp4",
+                "sha256": digest,
+                "size_bytes": output.stat().st_size,
+            }},
+            "render_acceptance": verification,
+        }),
+        encoding="utf-8",
+    )
+    output.write_bytes(b"tampered artifact")
+
+    app = FirstRenderApplication(data_dir, workspace)
+
+    assert app.reconciled_jobs == ()
+    assert len(app.recovered_jobs) == 1
+    assert app.render_store.get("fr-plan-456-1").status == "queued"
