@@ -84,3 +84,32 @@ def test_worker_persists_render_exceptions_for_retry(tmp_path):
 def test_worker_returns_none_for_empty_queue(tmp_path):
     store = RenderJobStore(tmp_path / "queue")
     assert run_next_render_job(store) is None
+
+
+def test_worker_rejects_missing_embedded_subtitle_when_srt_exists(tmp_path):
+    store, project = setup_job(tmp_path)
+    (project / "subtitles.srt").write_text(
+        "1\\n00:00:00,000 --> 00:00:10,000\\nCaption\\n", encoding="utf-8"
+    )
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0)
+
+    result = run_next_render_job(store, render=fake_render, probe=probe)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "missing the expected MP4 subtitle stream" in result.job.error
+
+
+def test_worker_completes_when_expected_subtitle_stream_is_present(tmp_path):
+    store, project = setup_job(tmp_path)
+    (project / "subtitles.srt").write_text(
+        "1\\n00:00:00,000 --> 00:00:10,000\\nCaption\\n", encoding="utf-8"
+    )
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 1)
+
+    result = run_next_render_job(store, render=fake_render, probe=probe)
+    assert result.succeeded
+    assert result.probe.subtitle_streams == 1
