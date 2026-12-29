@@ -40,10 +40,10 @@ def _engine():
             return _ENGINE
         from app.skills.video_agent.runtime import VideoAgentEngine
 
-    install_root = Path(os.environ.get("OLEG_VIDEO_INSTALL_ROOT") or Path(sys.executable).resolve().parent)
-    workspace = Path(os.environ.get("OLEG_VIDEO_WORKSPACE") or install_root / "workspace")
-    data_dir = Path(os.environ.get("OLEG_VIDEO_DATA_DIR") or Path.home() / ".oleg_assistant")
-    runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT") or install_root)
+        install_root = Path(os.environ.get("OLEG_VIDEO_INSTALL_ROOT") or Path(sys.executable).resolve().parent)
+        workspace = Path(os.environ.get("OLEG_VIDEO_WORKSPACE") or install_root / "workspace")
+        data_dir = Path(os.environ.get("OLEG_VIDEO_DATA_DIR") or Path.home() / ".oleg_assistant")
+        runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT") or install_root)
         _ENGINE = VideoAgentEngine(
             install_root,
             workspace_dir=workspace,
@@ -51,7 +51,6 @@ def _engine():
             runtime_root=runtime_root,
         )
         return _ENGINE
-
 
 def _tool_result(params: dict[str, Any]) -> dict[str, Any]:
     if params.get("name") != TOOL_NAME:
