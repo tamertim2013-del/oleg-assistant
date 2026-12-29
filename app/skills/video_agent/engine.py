@@ -438,8 +438,21 @@ class VideoEngine:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
             raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9.")
-        if isinstance(target_duration, bool) or not isinstance(target_duration, int) or not 1 <= target_duration <= 180:
-            raise VideoEngineError("Целевая длительность должна быть целым числом от 1 до 180 секунд.")
+        from app.agents.video.duration_policy import build_render_segments, validate_video_duration
+        try:
+            validate_video_duration(target_duration)
+        except ValueError as exc:
+            raise VideoEngineError(str(exc)) from exc
+        render_segments = build_render_segments(target_duration)
+        if aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}:
+            renderer_size: str | list[int] = aspect_ratio
+        else:
+            from app.agents.video.visual_style import AspectRatio, Resolution, VideoOutputSettings
+            profile = VideoOutputSettings(
+                aspect_ratio=AspectRatio(aspect_ratio),
+                resolution=Resolution.FULL_HD,
+            )
+            renderer_size = [profile.width, profile.height]
         if len(narration) > 8000:
             raise VideoEngineError("Текст озвучки не должен превышать 8000 символов.")
         self.projects_dir.mkdir(parents=True, exist_ok=True)
@@ -448,7 +461,7 @@ class VideoEngine:
         project.mkdir(parents=False, exist_ok=False)
         lines = [{"text": line.strip(), "gap": 0.25} for line in narration.splitlines() if line.strip()]
         score: dict[str, Any] = {
-            "size": aspect_ratio,
+            "size": renderer_size,
             "fps": 30,
             "blur": 5,
             "captions": {"chars": 24, "most": 5},
@@ -462,6 +475,26 @@ class VideoEngine:
             score["duration"] = float(target_duration)
             score["captions"] = False
         (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
+        render_plan = {
+            "schema_version": 1,
+            "duration_seconds": target_duration,
+            "segment_seconds": 300,
+            "execution_status": "tracked_per_quality",
+            "executions": {},
+            "segments": [
+                {
+                    "index": segment.index,
+                    "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds,
+                    "duration_seconds": segment.duration_seconds,
+                    "status": "pending",
+                }
+                for segment in render_segments
+            ],
+        }
+        (project / "render_plan.json").write_text(
+            json.dumps(render_plan, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         starter = '''// Oleg Video Agent starter scene. Replace this with the storyboard animation.
 // This file runs only inside the explainer-video Node permission worker.
 export default k => {
@@ -491,13 +524,14 @@ export default k => {
         (project / "film.mjs").write_text(starter, encoding="utf-8")
         (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
         (project / "PROJECT.md").write_text(
-            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Scenario workflow\n- Prepare 2–5 distinct scenario alternatives with complete 2–12-scene storyboards.\n- Save them as scenarios.json and wait for the user's explicit selection.\n- Validate the selected storyboard before writing animation code.\n- When scenarios.json exists, the first line of both film.mjs and sound.mjs must be // OLEG_VIDEO_SCENARIO_ID: <scenario_id>.\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `storyboard.json` / `storyboard.md`: selected storyboard.\n- `animation_plan.json`: derived scene timeline with exact start/end times.\n- `film.mjs`: original animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Scenario workflow\n- Prepare 2–5 distinct scenario alternatives with complete 2–12-scene storyboards.\n- Save them as scenarios.json and wait for the user's explicit selection.\n- Validate the selected storyboard before writing animation code.\n- When scenarios.json exists, the first line of both film.mjs and sound.mjs must be // OLEG_VIDEO_SCENARIO_ID: <scenario_id>.\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `render_plan.json`: planned five-minute segments plus per-quality execution and reuse status.\n- `storyboard.json` / `storyboard.md`: selected storyboard.\n- `animation_plan.json`: derived scene timeline with exact start/end times.\n- `film.mjs`: original animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
             encoding="utf-8",
         )
         return {
             "success": True, "project_id": project_id, "project_path": str(project),
-            "files": ["score.json", "film.mjs", "sound.mjs", "PROJECT.md"],
+            "files": ["score.json", "render_plan.json", "film.mjs", "sound.mjs", "PROJECT.md"],
             "narration_lines": len(lines),
+            "render_plan": render_plan,
             "next": "Изучи PROJECT.md и score.json. Подготовь 2–5 альтернатив с полными раскадровками, сохрани их и дождись явного выбора пользователя. После выбора вызови validate_explainer_video_storyboard и продолжай только при ready=true. Затем создай film.mjs и sound.mjs с маркером выбранного scenario_id, проверь результат и запроси отдельное подтверждение перед финальным рендером.",
         }
 
@@ -1326,16 +1360,56 @@ export default k => {
             raise VideoEngineError("Видеопроект не найден.")
         score_path = project / "score.json"
         score = json.loads(score_path.read_text(encoding="utf-8-sig")) if score_path.is_file() else {}
+        render_plan = None
+        render_state = None
+        render_progress_error = None
+        plan_path = project / "render_plan.json"
+        if plan_path.is_file() and not plan_path.is_symlink():
+            try:
+                render_plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+                if not isinstance(render_plan, dict):
+                    raise ValueError("render_plan.json must contain an object.")
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                render_progress_error = f"render_plan.json: {exc}"
+        try:
+            from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+            render_state = RenderCheckpointStore(project).snapshot()
+        except (OSError, ValueError, RuntimeError) as exc:
+            detail = f"render_state.json: {exc}"
+            render_progress_error = f"{render_progress_error}; {detail}" if render_progress_error else detail
+        storyboard_summary = None
+        storyboard_path = project / "storyboard.json"
+        if storyboard_path.is_file() and not storyboard_path.is_symlink():
+            try:
+                storyboard_data = json.loads(storyboard_path.read_text(encoding="utf-8-sig"))
+                scenario = storyboard_data.get("scenario", {}) if isinstance(storyboard_data, dict) else {}
+                scenes = scenario.get("scenes", []) if isinstance(scenario, dict) else []
+                storyboard_summary = {
+                    "title": scenario.get("title", ""),
+                    "scene_count": len(scenes) if isinstance(scenes, list) else 0,
+                    "target_duration_seconds": storyboard_data.get("target_duration_seconds"),
+                    "animation_mode": storyboard_data.get("animation_mode", ""),
+                }
+            except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+                storyboard_summary = {"error": "storyboard.json is invalid"}
         video = project / f"{project.name}.mp4"
         return {
             "success": True, "project_id": project.name, "project_path": str(project),
             "files": sorted(p.name for p in project.iterdir() if p.is_file()),
             "narration_lines": len(score.get("lines") or []),
             "aspect_ratio": score.get("size"),
+            "fps": score.get("fps", 30),
+            "output_profile": score.get("oleg_output"),
+            "storyboard": storyboard_summary,
+            "render_plan": render_plan,
+            "render_state": render_state,
+            "render_progress_error": render_progress_error,
             "rendered": video.is_file(),
             "video_path": str(video) if video.is_file() else None,
             "video_size_bytes": video.stat().st_size if video.is_file() else None,
         }
+
+
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         self.projects_dir.mkdir(parents=True, exist_ok=True)
