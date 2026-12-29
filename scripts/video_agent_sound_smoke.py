@@ -112,7 +112,7 @@ def main() -> int:
             raise SystemExit(f"Generated {source_name} failed Node syntax validation: " + syntax.get("output", "")[-3000:])
     if not sound_source.startswith("// OLEG_VIDEO_SCENARIO_ID: sound-smoke-a\n"):
         raise SystemExit("Generated sound.mjs is not bound to the selected scenario.")
-    if "s.put(generated.sound" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source or "function musicSample(t)" not in sound_source or "duckAt(t)" not in sound_source:
+    if "s.put(generated.sound" not in sound_source or "cue:oleg_music_bed" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source or "function musicSample(t)" not in sound_source or "duckAt(t)" not in sound_source:
         raise SystemExit("Generated sound.mjs does not contain the expected procedural synthesis pipeline.")
 
     result = engine.render_project(project_id, quality="draft", generate_voice=False)
