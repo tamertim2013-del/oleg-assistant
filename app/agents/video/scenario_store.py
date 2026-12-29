@@ -159,6 +159,20 @@ class ScenarioPlanStore:
             revision,
         )
 
+    def current_revision(self, project_id: str) -> int:
+        """Return the committed head revision, ignoring any orphan revision files."""
+        head_path = self._project_dir(project_id) / "head.json"
+        try:
+            head = json.loads(head_path.read_text(encoding="utf-8"))
+            if head.get("schema_version") != _SCHEMA_VERSION:
+                raise ValueError("unsupported scenario plan schema version")
+            revision = head["revision"]
+            if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+                raise ValueError("invalid scenario plan head revision")
+            return revision
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError("scenario plan does not have a readable head revision") from exc
+
     def list_revisions(self, project_id: str) -> tuple[int, ...]:
         revisions_dir = self._project_dir(project_id) / "revisions"
         if not revisions_dir.exists():
@@ -188,10 +202,7 @@ class ScenarioPlanSession:
         return plan, revision
 
     def load(self, project_id: str) -> tuple[TopicScenarioPlan, int]:
-        revisions = self.store.list_revisions(project_id)
-        if not revisions:
-            raise ValueError("scenario plan does not exist")
-        revision = revisions[-1]
+        revision = self.store.current_revision(project_id)
         return self.store.load(project_id, revision=revision), revision
 
     def select(self, project_id: str, option_index: int) -> tuple[TopicScenarioPlan, int]:
