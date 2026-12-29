@@ -15,6 +15,7 @@ Build-Oleg.ps1 — единая накопительная точка входа
 - Python 3.12 x64 and repository-declared build/voice/automation/dev extras.
 - FullBuild and Update run pytest unless -SkipTests is explicitly supplied; Build skips pytest but still provisions and smoke-tests the Video Agent runtime.
 - FullBuild/Build/Update initialize the pinned explainer-video submodule, apply the encoder patch idempotently, verify Node.js 26.15.1, LGPL FFmpeg and Canvas, provision the isolated Video Agent voice runtime, and run a short silent MP4 smoke render.
+- The same default path downloads DeskDive v0.5.2 only after verifying its pinned archive SHA-256, stages it with a retained rollback copy, and runs an actual MCP initialize/tools-list smoke check before Core packaging.
 - Existing runtime directories are retained as timestamped rollback backups when replacement is necessary.
 - Timestamped build output and SHA-256 manifest under %LOCALAPPDATA%\OlegAssistant\builds.
 - Build logs under %LOCALAPPDATA%\OlegAssistant\logs.
@@ -84,7 +85,7 @@ For an advanced build that intentionally omits runtime setup, pass -SkipVideoRun
 - Windows execution has not yet been performed for this new script.
 - PyInstaller builds, GUI startup, packaged worker startup, render approval and real video rendering must be accepted on the target Windows PC.
 - The script produces a build candidate; it does not claim a verified release or perform an in-place application upgrade.
-- DeskDive runtime packaging and the final installer/atomic activation path remain separate release gates.
+- The DeskDive executable is packaged and MCP-smoke-tested, but full desktop observe/act scenarios, GUI readiness, installer/atomic activation and rollback remain separate release gates.
 - Installer version metadata in the existing Inno Setup file must be aligned with the release version before installer packaging is enabled.
 
 Новый скрипт пока не запускался в Windows. Необходимо проверить PyInstaller-сборки, запуск GUI и Worker, подтверждение рендера и реальный видеорендер на целевом ПК. Скрипт создаёт кандидат сборки, но не объявляет релиз проверенным и не обновляет приложение на месте. Перед включением установщика нужно согласовать версию в существующем Inno Setup-файле.
