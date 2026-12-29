@@ -10,7 +10,7 @@ from app.agents.video.duration_policy import build_render_segments
 from app.agents.video.models import VideoProject
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicScenarioPlan, create_topic_scenario_plan
 from app.agents.video.production import write_video_project
-from app.agents.video.voiceover import VoiceoverProvider
+from app.agents.video.voiceover import PiperVoiceoverProvider, VoiceoverProvider, probe_audio_duration
 from app.agents.video.visual_style import VideoOutputSettings
 
 
@@ -67,11 +67,14 @@ def prepare_selected_video(
     if voiceover_provider is not None:
         from app.agents.video.voiceover import generate_voiceover_assets
 
+        duration_probe = voiceover_duration_probe
+        if duration_probe is None and isinstance(voiceover_provider, PiperVoiceoverProvider):
+            duration_probe = probe_audio_duration
         generated = generate_voiceover_assets(
             project,
             voiceover_provider,
             output_dir / "voiceover_assets",
-            duration_probe=voiceover_duration_probe,
+            duration_probe=duration_probe,
         )
         voiceover_files = {
             index: generated[f"scene_{index:03d}"]
