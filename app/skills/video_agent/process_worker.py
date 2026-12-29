@@ -21,6 +21,9 @@ VIDEO_CAPABILITIES = (
     "video.job.submit",
     "video.job.status",
     "video.job.cancel",
+    "video.scenario.save",
+    "video.scenario.inspect",
+    "video.scenario.select",
 )
 
 
