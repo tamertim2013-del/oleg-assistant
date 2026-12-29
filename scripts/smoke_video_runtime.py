@@ -7,7 +7,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+IMPORT_ROOT = Path(os.environ.get("OLEG_VIDEO_PROJECT_ROOT", str(ROOT))).expanduser().resolve()
+sys.path.insert(0, str(IMPORT_ROOT))
+if IMPORT_ROOT != ROOT:
+    sys.path.insert(1, str(ROOT))
 os.environ.setdefault("MOTION_BLUR", "0")
 
 from app.skills.video_agent.engine import VideoEngine  # noqa: E402
