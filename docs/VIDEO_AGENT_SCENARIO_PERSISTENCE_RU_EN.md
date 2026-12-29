@@ -163,3 +163,6 @@ This is a concrete provider, not a stub. However, automatic model-path resolutio
 
 #### EN
 Added `PiperVoiceoverProvider.from_data_dir(data_dir)`, resolving the same model path used by the existing `VideoEngine`: `data_dir/models/piper/ru_RU-dmitri-medium.onnx` (normally `%LOCALAPPDATA%/OlegAssistant/models/piper/ru_RU-dmitri-medium.onnx`). This avoids duplicate voice models and a separately configured model path. In `prepare_selected_video`, a Piper provider automatically uses the ffprobe-backed `probe_audio_duration` unless the caller supplies another probe. The Oleg core only needs to construct the provider from its existing `data_dir` and inject it into the workflow. Added a shared-path resolution test; real synthesis and render still await CI/Windows smoke verification.
+
+
+**Additional contract test / Дополнительный контрактный тест:** the workflow test verifies that a `PiperVoiceoverProvider` automatically receives `probe_audio_duration` when no custom probe is supplied. This confirms the default integration seam at unit-test level; execution remains pending a working CI runner.
