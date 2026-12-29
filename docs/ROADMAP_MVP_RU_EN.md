@@ -1013,3 +1013,7 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Python 3.12 x64 + pytest validation now runs inside the acceptance report's guarded execution block, so a failed Python prerequisite is recorded in the timestamped JSON report rather than aborting before report creation.
 - 🟡 Latest workflow execution evidence is pending; Windows PowerShell parsing and the actual Remotion render remain unverified on a functioning runner or target PC.
 
+### Piper acceptance compatibility / Совместимость проверки Piper
+
+- 🟢 The canonical PowerShell acceptance probe now uses the same supported Piper import resolution as the application (piper_tts.PiperVoice, falling back to piper.PiperVoice) instead of assuming one package namespace.
+- 🟡 This is a static compatibility correction. The isolated runtime still must be exercised on Windows, including actual model load, WAV synthesis and the complete Remotion render; no runtime pass is claimed.
