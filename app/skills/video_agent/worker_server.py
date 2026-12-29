@@ -14,6 +14,7 @@ CAPABILITIES = {
     "video.guide",
     "video.project.create",
     "video.project.write",
+    "video.project.read",
     "video.project.inspect",
     "video.project.list",
     "video.render",
@@ -24,6 +25,7 @@ CAPABILITIES = {
     "video.scenario.inspect",
     "video.scenario.select",
     "video.scenario.validate",
+    "video.animation.generate",
 }
 
 
@@ -115,7 +117,7 @@ def main() -> int:
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "oleg-video-agent-worker", "version": "0.6.0"},
+                    "serverInfo": {"name": "oleg-video-agent-worker", "version": "0.7.0"},
                 },
             })
             continue

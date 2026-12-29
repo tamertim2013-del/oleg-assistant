@@ -9,6 +9,7 @@ from app.core.paths import get_data_dir
 from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 from app.skills.video_agent.jobs import VideoRenderJobManager
 from app.skills.video_agent.scenarios import VideoScenarioManager
+from app.skills.video_agent.animation_codegen import VideoAnimationCodeGenerator
 
 
 class VideoAgentEngine:
@@ -34,13 +35,14 @@ class VideoAgentEngine:
         )
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.6.0",
+            version="0.7.0",
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
-                "video.project.inspect", "video.project.list", "video.render",
+                "video.project.inspect", "video.project.list", "video.project.read", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
                 "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
+                "video.animation.generate",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
@@ -48,6 +50,7 @@ class VideoAgentEngine:
         self._started = False
         self.jobs = VideoRenderJobManager(self, self.data_dir)
         self.scenarios = VideoScenarioManager(self.renderer)
+        self.animation_codegen = VideoAnimationCodeGenerator(self.renderer, self.scenarios)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -86,6 +89,9 @@ class VideoAgentEngine:
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
+
+    def read_project_file(self, project_id: str, file_name: str) -> dict[str, Any]:
+        return self.renderer.read_project_file(project_id, file_name)
 
     def render_project(
         self,
@@ -132,6 +138,9 @@ class VideoAgentEngine:
 
     def validate_scenario(self, project_id: str) -> dict[str, Any]:
         return self.scenarios.validate(project_id)
+
+    def generate_animation_code(self, project_id: str) -> dict[str, Any]:
+        return self.animation_codegen.generate(project_id)
 
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         result = self.renderer.inspect_project(project_id)
@@ -187,6 +196,14 @@ class VideoAgentEngine:
             if set(arguments) != {"project_id"}:
                 raise ValueError("Invalid video.scenario.validate arguments.")
             return self.validate_scenario(arguments["project_id"])
+        if capability == "video.animation.generate":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.animation.generate arguments.")
+            return self.generate_animation_code(arguments["project_id"])
+        if capability == "video.project.read":
+            if set(arguments) != {"project_id", "file_name"}:
+                raise ValueError("Invalid video.project.read arguments.")
+            return self.read_project_file(arguments["project_id"], arguments["file_name"])
         if capability == "video.project.write":
             if set(arguments) != {"project_id", "file_name", "content"}:
                 raise ValueError("Invalid video.project.write arguments.")

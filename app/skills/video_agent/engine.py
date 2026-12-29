@@ -251,6 +251,33 @@ export default k => {
         }
 
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
+    PROJECT_READ_ALLOWLIST = PROJECT_FILE_ALLOWLIST | {
+        "PROJECT.md", "scenarios.json", "selected_scenario.json",
+        "storyboard.json", "storyboard.md", "animation_plan.json",
+    }
+
+    def read_project_file(self, project_id: str, file_name: str) -> dict[str, Any]:
+        if file_name not in self.PROJECT_READ_ALLOWLIST:
+            raise VideoEngineError("Запрещено читать этот файл видеопроекта.")
+        project = self._project_path(project_id)
+        if not project.is_dir() or project.is_symlink():
+            raise VideoEngineError("Папка видеопроекта недоступна или является символической ссылкой.")
+        target = project / file_name
+        if target.is_symlink() or target.resolve().parent != project.resolve():
+            raise VideoEngineError("Чтение по символическим ссылкам и за пределами проекта запрещено.")
+        if not target.is_file():
+            raise VideoEngineError("Файл видеопроекта не найден.")
+        size = target.stat().st_size
+        if size > 250_000:
+            raise VideoEngineError("Файл видеопроекта превышает лимит чтения 250 КБ.")
+        try:
+            content = target.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            raise VideoEngineError("Файл проекта должен быть корректным UTF-8 текстом.") from exc
+        return {
+            "success": True, "project_id": project.name, "file_name": file_name,
+            "bytes_read": size, "content": content,
+        }
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         if file_name not in self.PROJECT_FILE_ALLOWLIST:

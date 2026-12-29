@@ -94,7 +94,7 @@ class VideoScenarioManager:
                 })
             if total_duration > 180:
                 raise VideoScenarioError(f"Scenario {scenario_id} exceeds the 180-second renderer limit.")
-            narration = self._text(raw.get("narration"), "scenario.narration", 8000)
+            narration = self._text(raw.get("narration", ""), "scenario.narration", 8000, required=False)
             narration_lines = [line.strip() for line in narration.splitlines() if line.strip()]
             scene_narration_lines = [
                 line.strip()

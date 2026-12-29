@@ -15,6 +15,7 @@ VIDEO_CAPABILITIES = (
     "video.guide",
     "video.project.create",
     "video.project.write",
+    "video.project.read",
     "video.project.inspect",
     "video.project.list",
     "video.render",
@@ -25,6 +26,7 @@ VIDEO_CAPABILITIES = (
     "video.scenario.inspect",
     "video.scenario.select",
     "video.scenario.validate",
+    "video.animation.generate",
 )
 
 
@@ -85,7 +87,7 @@ class VideoAgentProcessWorker:
         self.heartbeat_interval = max(2.0, min(float(heartbeat_interval), 300.0))
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.6.0",
+            version="0.7.0",
             runtime="process",
             capabilities=VIDEO_CAPABILITIES,
             optional=True,
