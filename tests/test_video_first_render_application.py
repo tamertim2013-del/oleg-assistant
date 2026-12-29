@@ -235,10 +235,13 @@ def test_remotion_node_permission_flags_scope_filesystem_and_process_access(tmp_
     flags = build_node_permission_flags(project, node, ffmpeg, npm_cache, temp)
 
     assert "--permission" in flags
-    read_flag = next(value for value in flags if value.startswith("--allow-fs-read="))
-    write_flag = next(value for value in flags if value.startswith("--allow-fs-write="))
-    read_paths = read_flag.split("=", 1)[1].split(",")
-    write_paths = write_flag.split("=", 1)[1].split(",")
+    read_flags = [value for value in flags if value.startswith("--allow-fs-read=")]
+    write_flags = [value for value in flags if value.startswith("--allow-fs-write=")]
+    read_paths = [value.split("=", 1)[1] for value in read_flags]
+    write_paths = [value.split("=", 1)[1] for value in write_flags]
+    assert len(read_flags) == 5
+    assert len(write_flags) == 3
+    assert all("," not in value for value in read_paths + write_paths)
     assert str(project.resolve()) in read_paths
     assert str(node.resolve()) in read_paths
     assert str(ffmpeg.resolve()) in read_paths
