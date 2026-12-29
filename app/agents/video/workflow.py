@@ -13,13 +13,13 @@ from app.agents.video.visual_style import VideoOutputSettings
 
 
 def plan_video_from_topic(theme: str, planner: ScenarioPlanner) -> TopicScenarioPlan:
-    """Analyze a topic and return alternatives; this stage never renders or bills."""
+    """Analyze a topic and return narrative alternatives; this stage never renders or bills."""
     return create_topic_scenario_plan(theme, planner)
 
 
 def prepare_selected_video(
     plan: TopicScenarioPlan,
-    option_index: int,
+    option_index: int | None = None,
     output_dir: Path,
     *,
     language: str = "ru",
@@ -29,15 +29,18 @@ def prepare_selected_video(
     output_settings: VideoOutputSettings | None = None,
     visual_style_id: str = "cinematic_3d",
 ) -> tuple[VideoProject, dict[str, Path]]:
-    """Compile only the user's selected storyboard into a reproducible project.
-
-    No paid asset generation, TTS call, or final render is started here.
-    """
+    """Compile a selected concept only after a storyboard has been attached."""
+    if option_index is None:
+        option_index = plan.selected_option_index
+        if option_index is None:
+            raise RuntimeError("no scenario has been selected by the user")
     if not isinstance(option_index, int) or isinstance(option_index, bool):
         raise TypeError("option_index must be an integer")
     if not 0 <= option_index < len(plan.options):
         raise IndexError("selected scenario does not exist")
     option = plan.options[option_index]
+    if not option.has_storyboard:
+        raise RuntimeError("storyboard stage is not complete; selected scenario cannot be compiled yet")
     if output_settings is not None:
         fps = output_settings.fps
         width = output_settings.width
@@ -121,7 +124,7 @@ def plan_video_with_local_ollama(
     *,
     client: Any | None = None,
 ) -> TopicScenarioPlan:
-    """Convenience entry point for local topic analysis and storyboard generation."""
+    """Convenience entry point for local topic analysis and scenario writing."""
     from app.agents.video.ollama_planner import OllamaScenarioPlanner
 
     return plan_video_from_topic(theme, OllamaScenarioPlanner(model, client=client))
