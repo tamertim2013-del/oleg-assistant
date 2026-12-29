@@ -1068,6 +1068,11 @@ export default k => {
                 raise VideoEngineError("Рендер заблокирован: sound.mjs не привязан к выбранному сценарию.")
         score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         has_narration = bool(score.get("lines"))
+        has_sound_cues = _score_has_sound_cues(score)
+        captions_enabled = _score_captions_enabled(score)
+        expected_duration = float(score.get("duration") or 0)
+        voice_duration = 0.0
+        words_metadata: dict[str, Any] | None = None
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
@@ -1087,6 +1092,18 @@ export default k => {
             ], timeout=240, cancel_event=cancel_event)
             if voice["returncode"] != 0:
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+            words_metadata = _validate_narration_artifacts(
+                project / "audio" / "voice.wav", project / "audio" / "words.json",
+            )
+            voice_duration = float(words_metadata["duration"])
+            if expected_duration > 0 and expected_duration + 0.01 < voice_duration:
+                raise VideoEngineError("Длительность таймлайна короче WAV дикторской речи: голос будет обрезан.")
+            if expected_duration <= 0:
+                expected_duration = voice_duration
+        else:
+            from app.skills.video_agent.voice_pipeline import _clear_stale_voice_artifacts
+            _clear_stale_voice_artifacts(project)
+        _clear_stale_subtitle_artifact(project)
         self._report_progress(progress_callback, 12, "Озвучка подготовлена")
         checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         if not (project / "sound.mjs").is_file():
@@ -1169,18 +1186,34 @@ export default k => {
         ], timeout=60, cancel_event=cancel_event)
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-            "format=duration,size:stream=codec_type,width,height", "-of", "json", str(video_path),
+            "format=duration,size:stream=codec_type,codec_name,width,height,duration,sample_rate,channels",
+            "-of", "json", str(video_path),
         ], timeout=30, cancel_event=cancel_event)
-        metadata: dict[str, Any] = {}
-        if probe["returncode"] == 0:
-            try:
-                metadata = json.loads(probe["output"])
-            except json.JSONDecodeError:
-                metadata = {}
+        if probe["returncode"] != 0:
+            raise VideoEngineError("ffprobe не смог проверить итоговый MP4: " + probe["output"][-2000:])
+        try:
+            metadata = json.loads(probe["output"])
+        except json.JSONDecodeError as exc:
+            raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.") from exc
         streams = metadata.get("streams", [])
-        video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
-        audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        video_stream = next((item for item in streams if item.get("codec_type") == "video"), {})
+        audio_stream = next((item for item in streams if item.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
+        if not video_stream or int(video_stream.get("width") or 0) <= 0 or int(video_stream.get("height") or 0) <= 0:
+            raise VideoEngineError("Итоговый MP4 не содержит корректный видеопоток.")
+        if has_narration or has_sound_cues:
+            _validate_final_audio_stream(
+                audio_stream, expected_duration,
+                minimum_duration=voice_duration if has_narration else 0.0,
+            )
+        if has_narration and generate_voice:
+            subtitle_path = project / f"{project.name}.srt"
+            if captions_enabled:
+                if words_metadata is None:
+                    raise VideoEngineError("Отсутствуют метаданные слов для проверки субтитров.")
+                _validate_subtitle_artifact(subtitle_path, words_metadata, expected_duration)
+            elif subtitle_path.exists():
+                raise VideoEngineError("Субтитры отключены, но после рендера остался SRT-файл.")
         if cancel_event is not None and cancel_event.is_set():
             raise VideoRenderCancelled("Рендер отменён пользователем.")
         self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
