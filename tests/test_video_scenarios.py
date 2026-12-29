@@ -114,8 +114,10 @@ def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Pa
     saved = scenarios.save(project_id, package)
     assert saved["options"][0]["id"] == "scenario-one"
     selected = scenarios.select(project_id, "scenario-one")
-    assert selected["selected_scenario"]["music_mood"] == "cinematic"
-    plan = json.loads((Path(engine.workspace_dir) / "videos" / project_id / "animation_plan.json").read_text(encoding="utf-8"))
+    project_dir = Path(engine.workspace_dir) / "videos" / project_id
+    storyboard = json.loads((project_dir / "storyboard.json").read_text(encoding="utf-8"))
+    assert storyboard["music_mood"] == "cinematic"
+    plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
     assert plan["music_mood"] == "cinematic"
     assert "**Music mood:** cinematic" in (Path(engine.workspace_dir) / "videos" / project_id / "storyboard.md").read_text(encoding="utf-8")
 
