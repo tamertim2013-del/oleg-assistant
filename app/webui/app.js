@@ -106,6 +106,18 @@
   }
 
   function showToast(title, message = '') {
+    if (/ошибк|не удалось|failed|failure|exception/i.test(String(title || ''))) {
+      const details = String(message || title || 'Операция завершилась ошибкой.');
+      const traceMatch = details.match(/File ["']([^"']+)["'], line (\d+)/);
+      openErrorDialog({
+        code: 'APP-OPERATION-ERROR',
+        message: details,
+        stack: details,
+        file: traceMatch?.[1],
+        line: traceMatch?.[2]
+      }, String(title || 'Ошибка приложения'));
+      return;
+    }
     const toast = el('div', 'toast');
     toast.appendChild(el('strong', '', title));
     if (message) toast.appendChild(el('small', '', message));
