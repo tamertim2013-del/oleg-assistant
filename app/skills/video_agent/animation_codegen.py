@@ -414,13 +414,19 @@ export default s => {{
         sound = self._sound_source(plan)
         music, music_enabled = self._music_source(plan)
         if music_enabled:
-            music_body = music.split("export default s => {", 1)[1].rsplit("};", 1)[0]
+            music_header, music_body = music.split("export default s => {", 1)
+            music_declarations = music_header.split("\n", 1)[1]
+            sound = sound.replace(
+                "const EVENTS = ",
+                music_declarations + "\nconst EVENTS = ",
+                1,
+            )
             sound = sound.replace(
                 "export default s => {\n  for (const event of EVENTS) {",
-                "export default s => {" + music_body + "\n  for (const event of EVENTS) {"
+                "export default s => {" + music_body.rsplit("};", 1)[0] + "\n  for (const event of EVENTS) {"
             )
-            if sound == self._sound_source(plan):
-                raise VideoAnimationCodeError("Could not compose the procedural music bed into sound.mjs.")
+            if "const MUSIC =" not in sound or "function musicSample(t)" not in sound or sound == self._sound_source(plan):
+                raise VideoAnimationCodeError("Could not compose the complete procedural music bed into sound.mjs.")
         targets = (project / "film.mjs", project / "sound.mjs")
         for target in targets:
             if target.is_symlink() or (target.exists() and not target.is_file()):
