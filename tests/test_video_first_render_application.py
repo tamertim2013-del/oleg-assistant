@@ -574,11 +574,13 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(application_module.subprocess, "run", fake_subprocess_run)
-    monkeypatch.setattr(
-        application_module,
-        "render_remotion_project",
-        lambda *args, **kwargs: SimpleNamespace(output_path=output_path),
-    )
+    render_calls = []
+
+    def fake_render(*args, **kwargs):
+        render_calls.append(kwargs)
+        return SimpleNamespace(output_path=output_path)
+
+    monkeypatch.setattr(application_module, "render_remotion_project", fake_render)
 
     def fake_worker(store, *, render, probe):
         render(
@@ -595,7 +597,7 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     result = app.run_next_job()
 
     assert result.job.status == "render-invoked"
-    assert len(install_calls) == 1
+    assert len(install_calls) == 2  # npm install, then one-time browser provisioning
     env = install_calls[0][1]["env"]
     user_config = Path(env["npm_config_userconfig"])
     global_config = Path(env["npm_config_globalconfig"])
@@ -603,3 +605,11 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     assert user_config.is_file() and global_config.is_file()
     assert user_config.parent == project_dir
     assert global_config.parent == project_dir
+
+    browser_command, browser_kwargs = install_calls[1]
+    assert browser_command[-3:] == ["remotion", "browser", "ensure"]
+    assert "--allow-net" in browser_command
+    assert "--allow-net" in browser_kwargs["env"]["NODE_OPTIONS"]
+    render_command = render_calls[0]["remotion_command"]
+    assert "--allow-net" not in render_command
+    assert "--allow-net" not in env["NODE_OPTIONS"]
