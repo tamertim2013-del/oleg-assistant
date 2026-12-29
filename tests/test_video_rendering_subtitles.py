@@ -71,8 +71,8 @@ def test_ffprobe_video_metadata_counts_embedded_subtitle_stream(tmp_path: Path):
     def runner(command, **kwargs):
         return CompletedProcess(
             command, 0,
-            '{"format":{"duration":"2.0"},"streams":['
-            '{"codec_type":"video","codec_name":"h264","width":1920,"height":1080},'
+            '{"format":{"duration":"2.0","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":['
+            '{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"30/1"},'
             '{"codec_type":"audio","codec_name":"aac"},'
             '{"codec_type":"subtitle","codec_name":"mov_text"}]}',
             "",
