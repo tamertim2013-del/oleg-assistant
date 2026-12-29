@@ -717,3 +717,26 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 RHVoice follow-up and Android Companion deltas: reconcile source/runtime contracts and add acceptance gates.
 - 🟡 Release-candidate manifest adapter: only after Build Manifest mapping and evidence-backed acceptance gates are defined.
 - 🟢 Separate installer PR #53 was deliberately folded into the single Build-Oleg entry point rather than adding a second user-facing script.
+
+
+### 2026-12-29 — Piper integration into First Render workflow / Подключение Piper к First Render
+
+#### RU
+- 🟢 Добавлен `PiperVoiceoverProvider`, использующий существующий локальный runtime `piper-tts==1.9.2` и ONNX-модель Дмитрия.
+- 🟢 `from_data_dir(data_dir)` разрешает тот же путь модели, что и legacy VideoEngine: `data_dir/models/piper/ru_RU-dmitri-medium.onnx`.
+- 🟢 `prepare_selected_video` и `prepare_and_enqueue_selected_video` принимают `voiceover_data_dir`; workflow сам создаёт Piper provider и автоматически включает ffprobe duration probe.
+- 🟢 Добавлены контрактные тесты генерации WAV, повторного использования модели, разрешения общего пути и автоматического подключения duration probe.
+- 🟢 Path filter Video Agent workflow дополнен тестом MP4 subtitle mux.
+- 🟡 Подключение вызова workflow из desktop composition root, выполнение тестов, реальный озвученный Remotion render и воспроизведение MP4.
+- PR #67 остаётся Draft. Последние Actions jobs для текущего head созданы, но Windows/render jobs завершаются до появления steps, а другие jobs остаются queued; тестовый запуск не засчитан.
+- Оценка реализации этого направления: Piper adapter 90%, workflow integration seam 65%, end-to-end core integration 30%; verification 0%.
+
+#### EN
+- 🟢 Added `PiperVoiceoverProvider` using the existing local `piper-tts==1.9.2` runtime and Dmitri ONNX voice model.
+- 🟢 `from_data_dir(data_dir)` resolves the same model path as the legacy VideoEngine: `data_dir/models/piper/ru_RU-dmitri-medium.onnx`.
+- 🟢 `prepare_selected_video` and `prepare_and_enqueue_selected_video` accept `voiceover_data_dir`; the workflow constructs Piper and automatically enables the ffprobe duration probe.
+- 🟢 Added contract tests for WAV generation, provider reuse, shared model path resolution and automatic duration-probe injection.
+- 🟢 Added the MP4 subtitle mux test to the Video Agent workflow path filter.
+- 🟡 Wire the workflow invocation into the desktop composition root, execute tests, render a real narrated Remotion video and play back the resulting MP4.
+- PR #67 remains Draft. Actions checks for the current head have been created, but Windows/render jobs terminate before publishing steps while other jobs remain queued; no test run is counted as passed.
+- Implementation estimate for this slice: Piper adapter 90%, workflow integration seam 65%, end-to-end core integration 30%; verification 0%.
