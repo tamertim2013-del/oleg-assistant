@@ -1338,7 +1338,8 @@ class MainWindow(QMainWindow):
             self.video_agent_state = {
                 "status": "completed" if succeeded else "failed",
                 "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or (result.get("job") or {}).get("error") or "First Render не прошёл проверку.",
-                "first_render_job_id": (result.get("job") or {}).get("job_id", ""),
+                "first_render_job_id": "" if succeeded else (result.get("job") or {}).get("job_id", ""),
+                "last_first_render_job_id": (result.get("job") or {}).get("job_id", ""),
                 "first_render_job_status": (result.get("job") or {}).get("status", ""),
                 "result": result,
             }
