@@ -54,11 +54,16 @@ function Get-BuildRegistry {
     $modules = @($registry.modules | Where-Object { $_.enabled -eq $true })
     if ($modules.Count -eq 0) { throw "Build registry contains no enabled modules." }
     $seen = @{}
+    $seenExecutables = @{}
     foreach ($module in $modules) {
         if ([string]$module.id -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid build module id: $($module.id)" }
         if ($seen.ContainsKey([string]$module.id)) { throw "Duplicate build module id: $($module.id)" }
         $seen[[string]$module.id] = $true
+        if ([string]::IsNullOrWhiteSpace([string]$module.display_name)) { throw "Build module $($module.id) must declare a display_name." }
         if ($module.kind -ne "pyinstaller_spec") { throw "Unsupported build module kind '$($module.kind)' for $($module.id)." }
+        $executableKey = ([string]$module.expected_executable).Replace("/", "\").ToLowerInvariant()
+        if ($seenExecutables.ContainsKey($executableKey)) { throw "Duplicate expected executable path in build registry: $($module.expected_executable)" }
+        $seenExecutables[$executableKey] = $true
         foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
             if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
                 throw "Unsafe or empty relative path in build registry for module $($module.id): $relative"
