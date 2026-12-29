@@ -101,6 +101,10 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
 
 def test_generator_creates_mood_based_music_bed_with_narration_ducking(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "calm"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
     result = generator.generate(created["project_id"])
     project = Path(created["project_path"])
     sound = (project / "sound.mjs").read_text(encoding="utf-8")
