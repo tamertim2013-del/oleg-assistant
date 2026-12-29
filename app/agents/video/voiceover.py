@@ -3,10 +3,65 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import json
+import subprocess
 from pathlib import Path
 from typing import Callable, Protocol
 
 from app.agents.video.models import VideoProject
+
+
+VoiceoverCommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+class VoiceoverProbeError(RuntimeError):
+    """ffprobe could not provide a valid audio duration."""
+
+
+def probe_audio_duration(
+    audio_path: Path,
+    *,
+    ffprobe_command: str = "ffprobe",
+    timeout_seconds: int = 30,
+    runner: VoiceoverCommandRunner = subprocess.run,
+) -> float:
+    """Return a positive audio duration in seconds using ffprobe JSON output."""
+    path = Path(audio_path)
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise FileNotFoundError(f"audio asset is missing or empty: {path}")
+    if timeout_seconds < 1:
+        raise ValueError("timeout_seconds must be positive")
+    command = [
+        ffprobe_command, "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=duration:format=duration", "-of", "json", str(path),
+    ]
+    try:
+        result = runner(
+            command, cwd=str(path.parent.resolve()), capture_output=True,
+            text=True, timeout=timeout_seconds, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise VoiceoverProbeError(f"ffprobe timed out after {timeout_seconds}s") from exc
+    except OSError as exc:
+        raise VoiceoverProbeError(f"could not start ffprobe: {exc}") from exc
+    if result.returncode != 0:
+        details = (result.stderr or result.stdout or "no command output").strip()
+        raise VoiceoverProbeError(f"ffprobe failed ({result.returncode}): {details[-2000:]}")
+    try:
+        data = json.loads(result.stdout)
+        streams = data.get("streams", [])
+        raw_duration = next(
+            (item.get("duration") for item in streams if item.get("duration") not in (None, "N/A")),
+            None,
+        )
+        if raw_duration is None:
+            raw_duration = data.get("format", {}).get("duration")
+        duration = float(raw_duration)
+    except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise VoiceoverProbeError("ffprobe returned incomplete or invalid audio metadata") from exc
+    if not math.isfinite(duration) or duration <= 0:
+        raise VoiceoverProbeError("ffprobe reported a non-positive or non-finite audio duration")
+    return duration
 
 
 SUPPORTED_AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac", ".ogg"}
