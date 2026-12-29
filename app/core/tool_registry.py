@@ -855,7 +855,9 @@ class ToolRegistry:
             f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
         # Avoid duplicate side effects if a model repeats the same call within one agent run.
-        if call_fingerprint in self._completed_calls:
+        # Job status is deliberately uncached: repeated polling in one agent
+        # run must observe fresh progress rather than replaying a stale snapshot.
+        if name != "get_video_render_job_status" and call_fingerprint in self._completed_calls:
             return dict(self._completed_calls[call_fingerprint])
 
         if name == "get_current_datetime":
@@ -1263,9 +1265,10 @@ class ToolRegistry:
             audit_reason, correlation_id,
             {"argument_keys": sorted(str(key) for key in arguments)},
         )
-        if len(self._completed_calls) >= 256:
-            self._completed_calls.pop(next(iter(self._completed_calls)))
-        self._completed_calls[call_fingerprint] = dict(result)
+        if name != "get_video_render_job_status":
+            if len(self._completed_calls) >= 256:
+                self._completed_calls.pop(next(iter(self._completed_calls)))
+            self._completed_calls[call_fingerprint] = dict(result)
         return result
 
     def shutdown(self) -> None:
