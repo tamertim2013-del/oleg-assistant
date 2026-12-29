@@ -17,6 +17,8 @@ $script:PythonPath = $null
 $script:RuntimeProvisioningStatus = "not-run"
 $script:DeskDiveProvisioningStatus = "not-run"
 $script:UIAXProvisioningStatus = "not-run"
+$script:SourceBranch = $null
+$script:SourceCommit = $null
 
 function Write-Step {
     param([string]$Message)
@@ -652,7 +654,7 @@ function Invoke-FullBuild {
         product = [string]$registry.product
         build_id = $stamp
         created_utc = (Get-Date).ToUniversalTime().ToString("o")
-        source_branch = (& git -C $Root branch --show-current 2>$null | Out-String).Trim()
+        source_branch = $script:SourceBranch
         source_commit = (& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
         python_version = (& $script:PythonPath --version 2>&1 | Out-String).Trim()
         registry_schema_version = $registry.schema_version
@@ -722,19 +724,29 @@ try {
             Write-Step "Safely updating the current Git branch"
             Invoke-GitUpdate -Root $repoRoot
         }
-        Initialize-BuildEnvironment -Root $repoRoot
+        $workspaceHelper = Join-Path $repoRoot "scripts\windows\Build-Oleg.Workspace.ps1"
+        if (-not (Test-Path -LiteralPath $workspaceHelper -PathType Leaf)) {
+            throw "Isolated build workspace helper is missing: $workspaceHelper"
+        }
+        . $workspaceHelper
+        $workspace = New-OlegBuildWorkspace -SourceRoot $repoRoot
+        $script:SourceBranch = $workspace.Branch
+        $script:SourceCommit = $workspace.Commit
+        $buildRoot = $workspace.Path
+        Write-Host ("Build workspace: {0}" -f $buildRoot) -ForegroundColor DarkGray
+        Initialize-BuildEnvironment -Root $buildRoot
         if ($Action -eq "Prepare") {
-            Write-Host "Build environment is ready. No application files were built or installed." -ForegroundColor Green
+            Write-Host "Isolated build environment is prepared and retained for this source commit. No application files were built or installed." -ForegroundColor Green
         } else {
             if ($Action -eq "FullBuild" -or $Action -eq "Update") {
-                Invoke-ProjectTests -Root $repoRoot
+                Invoke-ProjectTests -Root $buildRoot
             } elseif ($Action -eq "Build") {
                 Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
             }
-            Invoke-VideoRuntimeProvisioning -Root $repoRoot
-            Invoke-DeskDiveProvisioning -Root $repoRoot
-            Invoke-UIAXProvisioning -Root $repoRoot
-            Invoke-FullBuild -Root $repoRoot
+            Invoke-VideoRuntimeProvisioning -Root $buildRoot
+            Invoke-DeskDiveProvisioning -Root $buildRoot
+            Invoke-UIAXProvisioning -Root $buildRoot
+            Invoke-FullBuild -Root $buildRoot
         }
     }
     Write-Host ""
