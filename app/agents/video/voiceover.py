@@ -144,6 +144,12 @@ class PiperVoiceoverProvider:
         temporary = destination.with_name(f".{destination.stem}.piper-tmp.wav")
         if temporary.exists() or temporary.is_symlink():
             raise FileExistsError(f"Refusing to overwrite Piper temporary output: {temporary}")
+        model = self.model_path
+        if model.is_symlink() or not model.is_file():
+            raise FileNotFoundError(f"Piper voice model is missing or unsafe: {model}")
+        config = model.with_suffix(".onnx.json")
+        if config.is_symlink() or not config.is_file():
+            raise FileNotFoundError(f"Piper voice model config is missing or unsafe: {config}")
         try:
             use_isolated_python = (
                 self.voice_loader is None
