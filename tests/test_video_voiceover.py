@@ -243,3 +243,48 @@ def test_piper_provider_from_data_dir_uses_legacy_oleg_model_location(tmp_path: 
 
     provider = PiperVoiceoverProvider.from_data_dir(tmp_path)
     assert provider.model_path == (tmp_path / "models" / "piper" / "ru_RU-dmitri-medium.onnx").resolve()
+
+
+def test_selected_workflow_auto_injects_ffprobe_for_piper(monkeypatch, tmp_path: Path):
+    from app.agents.video import workflow
+    from app.agents.video.planning import ScenarioOption, TopicAnalysis, TopicScenarioPlan
+    from app.agents.video.models import SceneSpec
+    from app.agents.video.voiceover import PiperVoiceoverProvider, probe_audio_duration
+
+    scene = SceneSpec("Открытие", "Рассвет над городом", "Город просыпается.", 3)
+    option = ScenarioOption(
+        title="Город",
+        premise="История города",
+        creative_direction="cinematic",
+        audience="Широкая аудитория",
+        script="Город просыпается.",
+        narration="Город просыпается.",
+        target_duration_seconds=3,
+        scenes=(scene,),
+    )
+    plan = TopicScenarioPlan(
+        TopicAnalysis("Город", "Рассказать о городе", "Широкая аудитория", "Город развивается", "Вдохновляющий", "cinematic", 3),
+        (option,),
+        selected_option_index=0,
+    )
+    provider = PiperVoiceoverProvider(tmp_path / "models" / "ru.onnx")
+    captured = {}
+
+    def fake_generate(project, supplied_provider, output_dir, *, duration_probe=None, **kwargs):
+        captured["provider"] = supplied_provider
+        captured["duration_probe"] = duration_probe
+        output_dir.mkdir(parents=True, exist_ok=True)
+        audio = output_dir / "scene_001.wav"
+        audio.write_bytes(b"audio")
+        manifest = output_dir / "voiceover_manifest.json"
+        manifest.write_text("{}", encoding="utf-8")
+        return {"scene_001": audio, "manifest": manifest}
+
+    monkeypatch.setattr("app.agents.video.voiceover.generate_voiceover_assets", fake_generate)
+    monkeypatch.setattr(workflow, "write_video_project", lambda *args, **kwargs: {"audio_001": tmp_path / "placeholder"})
+    monkeypatch.setattr(workflow, "build_artifact_manifest", lambda *args, **kwargs: {"schema_version": 1})
+
+    workflow.prepare_selected_video(plan, output_dir=tmp_path / "project", voiceover_provider=provider)
+
+    assert captured["provider"] is provider
+    assert captured["duration_probe"] is probe_audio_duration
