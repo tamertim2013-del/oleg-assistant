@@ -1,6 +1,6 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Last updated / Обновлено:** 2026-12-28
+**Last updated / Обновлено:** 2026-12-29
 **Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
 **DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
