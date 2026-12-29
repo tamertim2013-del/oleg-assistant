@@ -156,6 +156,9 @@ function Invoke-VideoRuntimeProvisioning {
     $git = Get-CommandPath "git.exe"
     if (-not $git) { $git = Get-CommandPath "git" }
     if (-not $git) { throw "Git is required to initialize and patch the pinned Video Agent submodule." }
+    $childShell = Get-CommandPath "pwsh.exe"
+    if (-not $childShell) { $childShell = Get-CommandPath "powershell.exe" }
+    if (-not $childShell) { throw "PowerShell executable was not found for isolated runtime setup scripts." }
 
     $submodule = Join-Path $Root "third_party\explainer-video"
     $filmEntry = Join-Path $submodule "skills\make\scripts\film\film.mjs"
@@ -231,8 +234,8 @@ function Invoke-VideoRuntimeProvisioning {
         $provisioner = Join-Path $Root "scripts\provision_video_bundle.ps1"
         if (-not (Test-Path -LiteralPath $provisioner -PathType Leaf)) { throw "Video runtime provisioner is missing: $provisioner" }
         Write-Step "Provisioning pinned Node.js, LGPL FFmpeg and Canvas runtimes"
-        & $provisioner -Target Repo
-        if ($LASTEXITCODE -ne 0) { throw "Video runtime bundle provisioning failed with exit code $LASTEXITCODE." }
+        & $childShell -NoProfile -ExecutionPolicy Bypass -File $provisioner -Target Repo
+        Assert-NativeSuccess "Video runtime bundle provisioning"
     } else {
         Write-Host "Pinned Node.js, FFmpeg and Canvas runtimes already pass preflight; download/provisioning skipped." -ForegroundColor Green
     }
@@ -240,8 +243,8 @@ function Invoke-VideoRuntimeProvisioning {
     $voiceSetup = Join-Path $Root "scripts\setup_video_runtime.ps1"
     if (-not (Test-Path -LiteralPath $voiceSetup -PathType Leaf)) { throw "Video Agent voice runtime setup script is missing: $voiceSetup" }
     Write-Step "Checking/installing the isolated pinned Video Agent voice runtime"
-    & $voiceSetup
-    if ($LASTEXITCODE -ne 0) { throw "Video Agent voice runtime setup failed with exit code $LASTEXITCODE." }
+    & $childShell -NoProfile -ExecutionPolicy Bypass -File $voiceSetup
+    Assert-NativeSuccess "Video Agent voice runtime setup"
 
     $smoke = Join-Path $Root "scripts\smoke_video_runtime.py"
     if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Video Agent runtime smoke test is missing: $smoke" }
