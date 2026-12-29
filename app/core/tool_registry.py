@@ -585,7 +585,7 @@ class ToolRegistry:
             {"type": "function", "function": {
                 "name": "uiax_process_list",
                 "description": "Перечислить видимые процессы и окна через UIA-X. Только чтение.",
-                "parameters": {"type": "object", "properties": {"visible_only": {"type": "boolean", "default": true}}, "required": [], "additionalProperties": false},
+                "parameters": {"type": "object", "properties": {"visible_only": {"type": "boolean", "default": True}}, "required": [], "additionalProperties": false},
             }},
             {"type": "function", "function": {
                 "name": "uiax_select_window",
@@ -626,7 +626,7 @@ class ToolRegistry:
                 "description": "Выполнить один щелчок мышью по координатам экрана. Всегда требует подтверждения.",
                 "parameters": {"type": "object", "properties": {
                     "x": {"type": "integer"}, "y": {"type": "integer"},
-                    "double": {"type": "boolean", "default": false},
+                    "double": {"type": "boolean", "default": False},
                     "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"}},
                     "required": ["x", "y"], "additionalProperties": false},
             }},
