@@ -6,6 +6,7 @@ import pytest
 from oleg_core.model_activity import ModelActivityRegistry
 from oleg_core.model_coordination import ModelCoordinationBusy, ModelCoordinationStore
 
+
 @pytest.mark.asyncio
 async def test_activity_is_shared_between_registry_instances(tmp_path):
     database = tmp_path / "shared-models.sqlite3"
@@ -107,7 +108,6 @@ def test_release_requires_matching_owner(tmp_path):
     assert store.active_models() == frozenset()
 
 
-
 @pytest.mark.asyncio
 async def test_active_lease_prevents_eviction_guard(tmp_path):
     database = tmp_path / "active-lease.sqlite3"
@@ -160,3 +160,17 @@ def test_eviction_fence_rejects_new_lease_until_released(tmp_path):
     assert store.release_eviction("eviction-1", "owner-a") is True
     store.acquire("model-a", "request-1", "owner-b", 30, wait_timeout_seconds=0)
     assert store.active_models() == frozenset({"model-a"})
+
+
+
+@pytest.mark.asyncio
+async def test_schedule_timeout_applies_while_waiting_for_eviction_fence(tmp_path):
+    database = tmp_path / "schedule-timeout.sqlite3"
+    evictor = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+    requester = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+
+    async with evictor.eviction_guard("locked-model") as acquired:
+        assert acquired is True
+        with pytest.raises(ModelCoordinationBusy):
+            async with requester.schedule("locked-model", timeout_seconds=0.01):
+                pytest.fail("request must wait for the eviction fence")
