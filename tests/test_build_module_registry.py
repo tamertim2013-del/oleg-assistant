@@ -169,6 +169,7 @@ def test_registry_covers_runtime_packages_and_in_process_agents() -> None:
     assert modules["knowledge-and-task-engine"]["kind"] == "in_process"
     assert modules["android-companion"]["kind"] == "android_gradle"
     assert modules["android-companion"]["enabled"] is False
+    assert "declared-but-disabled-pending-gradle-target" in (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
 
 
 def test_registry_runtime_handlers_are_dispatched_by_build_orchestrator() -> None:
@@ -193,4 +194,4 @@ def test_build_manifest_records_all_registered_component_kinds() -> None:
     assert "$registeredComponents = @(" in script
     assert "registered_components = @($registeredComponents)" in script
     assert '"included-in-core-source"' in script
-    assert '"not-selected-for-windows-build"' in script
+    assert '"declared-but-disabled-pending-gradle-target"' in script
