@@ -1563,7 +1563,7 @@
         ? 'Подготавливаю…' : (state.video.selected_scenario ? 'Подготовить раскадровку и очередь' : 'Создать пустой проект'));
     const hasFirstRenderJob = !!state.video.first_render_job_id;
     const renderReady = hasFirstRenderJob
-      ? !!(state.video.runtime || {}).ready_for_narrated_video
+      ? !!(state.video.first_render_runtime || {}).ready_for_narrated_video
       : !!(state.video.runtime || {}).ready_for_silent_video;
     $('videoRenderBtn').disabled = !!state.video.busy || (!state.video.project_id && !hasFirstRenderJob) || !renderReady;
     $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering', 'run_first_render'].includes(state.video.status)
