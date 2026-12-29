@@ -181,3 +181,27 @@ def test_scenario_session_rejects_duplicate_project_creation(tmp_path):
 
     with pytest.raises(RuntimeError, match="revision conflict"):
         session.create("project-004", "Другой проект", FakePlanner())
+
+
+def test_scenario_session_uses_committed_head_not_orphan_revision_files(tmp_path):
+    from app.agents.video.scenario_store import ScenarioPlanSession
+
+    store = ScenarioPlanStore(tmp_path)
+    session = ScenarioPlanSession(store)
+    original, revision = session.create("project-005", "Город будущего", FakePlanner())
+    orphan = tmp_path / "project-005" / "revisions" / "000002.json"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "project_id": "project-005",
+            "revision": 2,
+            "plan": store._plan_to_dict(make_plan(selected=1)),
+        }),
+        encoding="utf-8",
+    )
+
+    restored, current = session.load("project-005")
+
+    assert revision == current == 1
+    assert restored == original
