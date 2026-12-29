@@ -55,3 +55,17 @@ def test_no_provisioner_installation_happens_before_staging_and_smoke_checks() -
     assert install_start > node_stage
     assert install_start > ffmpeg_stage
     assert install_start > canvas_stage
+
+
+def test_video_voice_runtime_is_staged_verified_and_only_then_installed() -> None:
+    setup = SCRIPT.parents[1] / "setup_video_runtime.ps1"
+    script = setup.read_text(encoding="utf-8")
+
+    assert "video-python.stage-" in script
+    assert "Video Agent voice runtime verification failed" in script
+    assert "Move-Item -LiteralPath $stageVenv -Destination $venv" in script
+    assert script.index("Video Agent voice runtime verification failed") < script.index("Move-Item -LiteralPath $stageVenv -Destination $venv")
+    assert "finally {" in script
+    assert "Remove-Item -LiteralPath $stageVenv -Recurse -Force" in script
+    assert "return" in script
+    assert "exit 0" not in script
