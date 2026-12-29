@@ -54,6 +54,7 @@ class SecurityManager:
         "plan_first_render_video": {"risk": "sensitive", "decision": "Анализ темы и сохранение трёх сценарных концепций в локальном хранилище First Render"},
         "select_first_render_video_scenario": {"risk": "sensitive", "decision": "Фиксация выбора пользователя, генерация storyboard и постановка озвученного проекта в render queue"},
         "enqueue_saved_first_render_video": {"risk": "sensitive", "decision": "Повторная постановка ранее сохранённого storyboard без нового LLM-вызова"},
+        "list_first_render_video_jobs": {"risk": "safe", "decision": "Чтение локальной истории render queue First Render для восстановления и мониторинга"},
         "first_render_video_job_status": {"risk": "safe", "decision": "Чтение состояния локальной задачи First Render"},
         "retry_first_render_video_job": {"risk": "sensitive", "decision": "Повторная постановка только завершившейся ошибкой задачи First Render"},
         "run_first_render_video_job": {"risk": "dangerous", "decision": "Выполнение локального Remotion render с озвучкой и проверкой MP4; требуется одноразовое подтверждение"},
