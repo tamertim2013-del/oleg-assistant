@@ -274,3 +274,31 @@ def test_first_render_rejects_symlinked_workspace_subdirectory(tmp_path):
         assert "symbolic link" in str(exc)
     else:
         raise AssertionError("symlinked workspace path must be rejected")
+
+
+def test_first_render_runtime_readiness_does_not_depend_on_legacy_engine_checks(tmp_path):
+    node_dir = tmp_path / "runtime" / "node26"
+    npm_bin = node_dir / "node_modules" / "npm" / "bin"
+    npm_bin.mkdir(parents=True)
+    node = node_dir / "node.exe"
+    (npm_bin / "npm-cli.js").write_text("", encoding="utf-8")
+    (npm_bin / "npx-cli.js").write_text("", encoding="utf-8")
+    node.write_bytes(b"node")
+    ffmpeg_bin = tmp_path / "runtime" / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    (ffmpeg_bin / "ffmpeg.exe").write_bytes(b"ffmpeg")
+    (ffmpeg_bin / "ffprobe.exe").write_bytes(b"ffprobe")
+    data_dir = tmp_path / "data"
+    model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"model")
+    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+
+    app = FirstRenderApplication(
+        data_dir, tmp_path / "workspace",
+        renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin),
+    )
+    status = app.runtime_status()
+
+    assert status["ready_for_narrated_video"] is True
+    assert all(status["checks"].values())
