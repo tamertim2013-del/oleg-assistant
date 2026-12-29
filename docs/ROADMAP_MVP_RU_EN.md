@@ -1054,3 +1054,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added contract coverage for the explicit interpreter path and the provisioning-script parser gate.
 - 🟡 Windows runner execution remains unverified until a job receives a runner and produces step logs.
 - RU: убрана неоднозначность выбора Python в Windows runner; синтаксис всех скриптов развёртывания теперь проверяется до установки зависимостей и рендера.
+
+
+### Deployment diagnostics and Piper configuration validation / Диагностика развёртывания и проверка Piper
+
+- 🟢 Reworked the First Render live smoke so its JSON report is initialized before runtime discovery and all runtime preflight, application initialization, planning, Piper preparation, render and artifact-verification stages are inside the guarded execution path.
+- 🟢 The smoke now records the failing stage and exception in `first-render-remotion-report.json` even when Node, npm, FFmpeg, FFprobe, isolated Python, Piper model/config or application initialization fails. Report writes use a temporary sibling followed by atomic replacement; report-write failure returns a distinct exit code 2 and prints the diagnostic to stderr.
+- 🟢 Piper model provisioning now validates `audio.sample_rate` in the supported 8–192 kHz range for both pre-existing and newly downloaded configs, in addition to the pinned model size and SHA-256. Invalid/incomplete existing model pairs remain untouched for diagnosis.
+- 🟢 Added contract guards for early-failure report persistence and Piper sample-rate validation.
+- 🟡 These are source-level changes and authored tests. Windows/Ubuntu runner jobs must still execute to confirm PowerShell parsing, Python tests, Piper synthesis and the real Remotion MP4.
+- RU: устранена слепая зона диагностики — ошибки до старта рендера теперь также должны оставлять JSON-отчёт с точным этапом сбоя. Установщик Piper дополнительно проверяет частоту дискретизации конфигурации, чтобы не публиковать некорректную пару модель/JSON.
