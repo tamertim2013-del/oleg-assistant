@@ -336,3 +336,30 @@ At HEAD `f02df82baf2d0129e59ce5ae8f729c35043b6072`:
 - PR #60 is Draft/open, mergeable, based on `dev/4.3.0-dev29-core-baseline`; compare shows 750 commits ahead, 0 behind, 204 changed files.
 
 These are Git-tree and static-structure checks only. They do not execute Python tests, parse PowerShell with the Windows parser, run PyInstaller, or prove runtime behavior.
+
+
+---
+
+## 12. Unified entry point and transactional deployment / Единая точка входа и транзакционное развёртывание
+
+### RU
+- Build-Oleg.ps1 остаётся единственной пользовательской точкой входа. Внутренние PowerShell/Python helpers вызываются оркестратором и не являются отдельными пользовательскими установщиками.
+- Добавлены действия Deploy и Rollback. Deploy проходит через подготовку среды, тестовый gate, provisioning зарегистрированных runtime-компонентов, PyInstaller, проверку SHA-256 по Build Manifest и только затем заменяет каталог приложения.
+- Перед заменой текущая версия копируется в %LOCALAPPDATA%\OlegAssistant\install-backups. Сначала готовится staging-каталог на том же диске, затем выполняется directory swap; при ошибке выполняется попытка вернуть прежний каталог.
+- Rollback восстанавливает последнюю сохранённую версию для того же InstallPath. Резервные копии не удаляются автоматически. Пользовательские данные в AppData не затрагиваются.
+- Для Deploy и Rollback требуется явный InstallPath; путь не угадывается и не меняется автоматически. Пример:
+  ./Build-Oleg.ps1 -Action Deploy -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- Реестр сборки дополнен исходниками SQLite/Knowledge Graph и Semantic Knowledge Extractor. В текущей линии уже присутствуют UI визуального графа, семантические предложения связей с ручным подтверждением и guardrails DAG-задач; PR #16/#18 не копировались вслепую поверх более новых реализаций.
+- PR #43 (Video Agent real-render) остаётся отдельной divergent-веткой с mergeable=false; перенос его сегментного рендера, checkpoint/cache и Windows Media Foundation изменений требует отдельной пофайловой сверки.
+
+### EN
+- Build-Oleg.ps1 remains the only user-facing entry point. Internal PowerShell/Python helpers are orchestrated by it and are not separate user installers.
+- Added Deploy and Rollback actions. Deploy runs environment preparation, the test gate, registered runtime provisioning, PyInstaller, Build Manifest SHA-256 verification, and only then replaces the application directory.
+- Before replacement, the current version is copied to %LOCALAPPDATA%\OlegAssistant\install-backups. A staging directory is prepared on the same volume before the directory swap; failures trigger an attempt to restore the previous directory.
+- Rollback restores the latest saved version for the same InstallPath. Backups are not automatically deleted. AppData user data is left untouched.
+- Deploy and Rollback require an explicit InstallPath; no install location is guessed or silently changed. Example:
+  ./Build-Oleg.ps1 -Action Deploy -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- The build registry now enumerates SQLite/Knowledge Graph and Semantic Knowledge Extractor sources. The current line already contains the visual graph UI, evidence-backed relationship suggestions requiring manual approval, and task DAG guardrails; PR #16/#18 were not blindly copied over newer implementations.
+- PR #43 (Video Agent real-render) remains a divergent branch with mergeable=false; its segmented renderer, checkpoint/cache and Windows Media Foundation changes require a separate file-by-file migration review.
+
+Verification status: committed implementation and static assertions only. PowerShell parsing, pytest execution, PyInstaller, deploy/rollback on Windows and installed-app acceptance remain unverified while the Windows PC is offline and CI jobs fail before step execution.
