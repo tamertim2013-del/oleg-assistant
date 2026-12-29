@@ -1,6 +1,6 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Last updated / Обновлено:** 2026-12-28
+**Last updated / Обновлено:** 2026-12-29
 **Active integration branch / Активная ветка интеграции:** `dev/4.3.0-dev29-video-agent-full` (based on DEV28 / на основе DEV28)
 **DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
 **DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
@@ -151,6 +151,8 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | 🟢 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | CI #96 provisioned Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 with SHA-256 verification; packaged runtime checks, pre-package and post-package Video Agent renders passed |
 | 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
 | 🟢 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | CI #96 PyInstaller build passed; packaged runtime contents verified; post-package Video Agent render passed against _internal; frozen Олег.exe alive for 15 seconds; bilingual concept comparison included; ZIP/SHA artifact #17973681337 uploaded |
+| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Dedicated Draft branch feat/video-agent-animation-codegen. VideoAnimationCodeGenerator reads only a validated selected scenario and canonical animation_plan.json, creates scenario-bound film.mjs / sound.mjs, and produces animated Canvas compositions for data, city, nature, people, space and abstract scenes with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
+| 🟡 | Original sound design from storyboard cues / Оригинальный звуковой дизайн по cues раскадровки | Scene sound cues remain in animation_plan.json; first codegen pass deliberately writes a silent, scenario-bound sound module until the pinned renderer sound API is verified. Original effects, mix and audio QA remain open. |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -509,3 +511,144 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 **EN:** PR #28 changes no runtime code and is not the gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
 - **RU:** UI-проверка размера Skill/Plugin manifest теперь считает фактические UTF-8 bytes, а не Unicode characters. Oversized multibyte update отклоняется до отмены активных Agent Plans. Добавлены два параметризованных UI regression сценария (Skill/Plugin); тесты не запускались.
 - **EN:** Skill/Plugin UI manifest size validation now measures actual UTF-8 bytes rather than Unicode characters. Oversized multibyte updates are rejected before active Agent Plans are cancelled. Added two parameterized UI regression scenarios (Skill/Plugin); tests have not been executed.
+
+
+## 29 Dec 2026 — Video Agent scenario workflow progress / Прогресс сценарного контура Video Agent
+
+> Percentages below separate implementation from verification. Code completion is an engineering estimate; acceptance changes only after tests, integration and target-runtime evidence. / Проценты разделяют реализацию и проверку. Реализация — инженерная оценка; приёмка меняется только после тестов, интеграции и подтверждения на целевой среде.
+
+| Workstream / Направление | Implementation / Реализация | Verified acceptance / Подтверждённая приёмка | Status / Статус |
+|---|---:|---:|---|
+| Video Agent process worker, lifecycle and job transport / Процесс Worker, жизненный цикл и транспорт задач | 75% | 18% | 🟡 |
+| Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
+| Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
+| Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 55% | 0% | 🟡 |
+| Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
+| Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **46%** | **18%** | 🟡 |
+
+### Delivered in this update / Реализовано в этом обновлении
+
+- Draft PR [#48](https://github.com/tamertim2013-del/oleg-assistant/pull/48): scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, stale-code invalidation, and scenario-ID binding for film.mjs before rendering.
+- Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
+- Draft PR [#55](https://github.com/tamertim2013-del/oleg-assistant/pull/55): cumulative Windows build/update orchestrator, with the module registry, Video Agent/DeskDive runtime provisioning and packaged-runtime smoke checks.
+- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts. The first sound module remains intentionally silent; tests and render acceptance are pending.
+- Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
+- GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
+- Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
+
+### Next exit gates / Следующие критерии выхода
+
+1. Run focused scenario tests and the existing Video Agent regression suite on an available runner.
+2. Verify Core → WorkerGateway → process worker → scenario store round-trip, including restart/recovery.
+3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
+4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
+
+
+
+---
+
+## 2026-12-29 — Cumulative Windows build and update orchestrator / Единый накопительный сборщик и обновлятор Windows
+
+**Active implementation branch / Активная ветка:** feat/oleg-cumulative-build-orchestrator  
+**Backup / Резервная точка:** backup/pre-oleg-build-orchestrator (snapshot of Video Agent PR #54 HEAD before this work).  
+**Pull requests preserved / Существующие PR сохранены:** #47 and #54 remain Draft and unmerged; no rebase, retarget or merge was performed.
+
+### Architecture decision / Архитектурное решение
+
+**RU:** Пользовательская точка входа должна оставаться одной на всём жизненном цикле Олега. Главный файл Build-Oleg.ps1 постепенно накапливает сборочные этапы ядра и всех подключаемых модулей. Внутренние setup/spec/build-файлы отдельных модулей допустимы, но пользователь не должен запускать их по отдельности. Каждый новый модуль добавляется в главный оркестратор и эту дорожную карту.
+
+**EN:** Keep one user-facing entry point throughout Oleg's lifecycle. The root Build-Oleg.ps1 accumulates build stages for Core and every registered module. Internal setup/spec/build files are allowed, but users should not need to invoke them independently. Every new module must be registered in the orchestrator and this roadmap.
+
+### Current implementation / Текущая реализация
+
+| Status | Work item / Задача | Implementation / Реализация | Verified acceptance / Проверенная приёмка | Comment / Комментарий |
+|---|---|---:|---:|---|
+| 🟡 | Root PowerShell orchestrator / Главный PowerShell-скрипт | 75% | 0% | Build-Oleg.ps1 validates the module registry, provisions Video Agent and DeskDive runtimes, builds Worker before Core, verifies bundled assets and hashes, and runs packaged silent MP4, Worker process-health and DeskDive MCP smoke tests. Build skips pytest; FullBuild/Update are test-gated by default. Static review only; not executed on Windows. |
+| 🟡 | Safe source update / Безопасное обновление исходников | 65% | 0% | Update requires upstream tracking and a clean worktree except the exact known two-file Video Agent encoder patch. It creates a local backup branch and uses fast-forward-only pull; when the pinned submodule changes, only that known patch is reversed before submodule sync and reapplied afterward. No branch switching, rebase or force reset. Git behavior still needs a Windows run. |
+| 🟡 | Core + Video Agent build integration / Сборка ядра и Video Agent | 75% | 0% | Registry orders Worker before Core, stages the Worker folder into ignored tools/video-agent-worker, and oleg.spec collects it into Core. The script checks the embedded Worker and voice_pipeline.py, then launches the packaged Worker and validates health. Actual PyInstaller output/startup are still unverified. |
+| 🟡 | Runtime provisioning orchestration / Оркестрация подготовки runtime | 75% | 0% | Default build initializes/synchronizes the pinned submodule, applies the encoder patch idempotently, verifies/provisions Node.js 26.15.1, LGPL FFmpeg, Canvas, isolated voice runtime and checksum-pinned DeskDive v0.5.2. It then verifies critical packaged asset hashes and runs silent MP4, packaged Worker-health and DeskDive MCP smoke tests. Windows execution remains pending. |
+| 🟡 | Atomic install, upgrade and rollback / Атомарная установка, обновление и откат | 10% | 0% | Intentionally not enabled. Current script creates a build candidate only. Existing Inno Setup metadata still references an older dev version; do not silently install over the user's current application. |
+| 🟡 | Future module registry / Реестр будущих модулей | 70% | 0% | build-modules.json v1 is committed with Core and Video Agent Worker entries. PowerShell validates schema version, unique IDs, supported kind, safe relative paths, declared Python extras and existing spec files; tests/test_build_module_registry.py checks the registry against pyproject/spec files. Future packaging kinds and runtime provisioning handlers remain open. |
+
+### Script entry points / Команды
+
+- .\Build-Oleg.ps1 -Action FullBuild — tests and builds the current checkout without pulling source.
+- .\Build-Oleg.ps1 -Action Update — safely fast-forwards the current clean branch, then tests and builds.
+- .\Build-Oleg.ps1 -Action Prepare — prepares the isolated build environment.
+- .\Build-Oleg.ps1 -Action Verify — checks the latest candidate manifest and executable SHA-256 values.
+
+### Explicit limitations / Явные ограничения
+
+- **Not yet a one-command installed upgrade:** current scope ends with a timestamped build candidate. Activation, installer versioning, user-data migration checks and automatic rollback remain unfinished.
+- **No runtime provisioning in this slice:** external Video Agent runtime downloads are not triggered automatically.
+- **No Windows acceptance claimed:** the new PowerShell script has not been executed on the target PC; no build, tests, GUI launch or render is claimed from this commit.
+- **No changes to existing installation:** the script does not stop Oleg, overwrite the installed application, or delete user data.
+
+### Next gates / Следующие критерии выхода
+
+1. Static PowerShell review and syntax validation using an available PowerShell parser.
+2. Run the new registry tests and the full test suite on an available runner.
+3. First Windows run of Prepare and FullBuild; fix dependency/spec issues.
+4. Build and verify every enabled registry module; run Core and Worker smoke tests.
+5. Consolidate runtime provisioning with pinned versions, checksums, license notices and rollback.
+6. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
+7. Connect every future module through build-modules.json and this same orchestrator; do not create a second user-facing build script.
+
+**Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP is currently estimated at 46% implementation / 18% verified acceptance after the animation code-generation and Core tool-registration slice. Acceptance remains unchanged because the new tests and renderer flow have not run.
+
+
+### 2026-12-29 incremental hardening / Дополнительная доработка
+
+- Draft PR #55 — cumulative Windows build orchestrator: https://github.com/tamertim2013-del/oleg-assistant/pull/55 . Includes build-modules.json v1. The script no longer hardcodes only two PyInstaller invocations: it validates and iterates enabled registry entries, verifies expected executable outputs, and writes module IDs/names into the SHA-256 manifest.
+- Added tests/test_build_module_registry.py to check declared Python extras against pyproject.toml, unique/safe module IDs and paths, existing spec files, PyInstaller executable names and current Core/Video Agent registrations. Tests are authored, not executed.
+- Build is now the packaging-only action; FullBuild and Update run pytest by default (unless -SkipTests is explicitly supplied). This makes the action semantics explicit.
+- The module registry is currently specific to Windows PyInstaller packaging. Android, service/runtime provisioning and future non-PyInstaller packaging kinds require their own explicit handlers before they can be marked supported.
+- No PowerShell parser run, Windows execution, PyInstaller output, CI test result or GUI/Worker/render acceptance is claimed.
+
+
+### 2026-12-29 — Worker/Core packaging dependency and runtime orchestration / Связка Worker/Core и оркестрация runtime
+
+- Static integration review found that Core searches for the packaged Worker at _internal/tools/video-agent-worker/video-agent-worker.exe, while the initial orchestrator built Worker as a sibling folder after Core. This would have produced a candidate whose Core could not locate the Worker.
+- Fixed the dependency order in build-modules.json: Video Agent Worker is built first, staged into tools/video-agent-worker with a timestamped previous-copy backup, then included by oleg.spec in the Core package. The manifest now checks the standalone and embedded Worker executables and SHA-256 values.
+- The default Build/FullBuild/Update path now initializes the pinned explainer-video submodule, applies the checked-in encoder patch idempotently, validates/provisions pinned Node.js/FFmpeg/Canvas, installs the isolated Video Agent voice runtime and runs the silent MP4 smoke test before PyInstaller.
+- Runtime provisioning skips downloads when all pinned assets pass preflight. The explicit -SkipVideoRuntimeProvisioning escape hatch records skipped-by-user in the manifest and must not be used to claim a complete Video Agent package.
+- Runtime and staged Worker replacements retain timestamped backup folders; no current installed Oleg application is overwritten. Update explicitly permits only the known encoder patch inside the pinned submodule and synchronizes a changed submodule revision by reversing/reapplying that patch; unrelated local changes still block updates.
+- Added registry tests for Worker-before-Core ordering and the Core spec's Worker collection path. Tests remain authored, not executed. No PowerShell parser, Windows build, GUI startup, packaged Worker handshake or real end-to-end acceptance is claimed.
+
+
+### 2026-12-29 — DeskDive runtime joins the single build pipeline / DeskDive включён в единый конвейер сборки
+
+- Added a pinned DeskDive v0.5.2 provisioning step to Build-Oleg.ps1 using the same release archive SHA-256 already defined in the Windows CI workflow.
+- The installer stages the executable and a local manifest, retains a timestamped previous runtime on replacement, and avoids downloading again when version, archive hash and executable hash all match.
+- Added scripts/smoke_deskdive_mcp.py: it launches DeskDive through the real DeskDiveEngine adapter, performs MCP initialize and tools/list, and requires desktop_observe, desktop_act and session_stop before the runtime is accepted.
+- The Core PyInstaller spec already collects tools/deskdive when provisioned; added a registry/build test asserting this package hook remains present.
+- Default Build/FullBuild/Update now run both the silent Video Agent MP4 smoke and the DeskDive MCP handshake before PyInstaller. The manifest records separate Video runtime and DeskDive runtime statuses.
+- Tests and smoke scripts are authored but not executed. No DeskDive GUI observation/action, Windows packaging, app launch or user acceptance is claimed.
+
+
+### 2026-12-29 — Packaged-runtime acceptance chain / Цепочка проверки упакованного runtime
+
+- Added post-PyInstaller package checks for Node.js, LGPL FFmpeg/ffprobe/license, Canvas, DeskDive, the pinned explainer-video source, setup assets and runtime licensing/user-handoff documentation. Each critical asset is recorded in build-manifest.json with size and SHA-256; Verify checks these alongside standalone and embedded executables.
+- Added scripts/smoke_video_worker_process.py. It starts the actual packaged Worker through VideoAgentProcessWorker, performs MCP initialize/tools/list/ping through the adapter, requests runtime health, and requires a live process in RUNNING state.
+- The post-package pipeline now runs three separate checks against packaged assets: silent MP4 render using packaged Node/FFmpeg/Canvas, packaged Worker process health, and DeskDive MCP initialize/tools/list.
+- Static review also found voice_pipeline.py was not explicitly collected by video_agent_worker.spec even though the Worker engine references it by runtime file path. Added it to Worker data collection and added a test plus packaged-file hash check.
+- Added x64 Python validation to the main orchestrator. Windows PowerShell parsing and all newly authored tests/smoke checks remain unexecuted; no Windows package or acceptance is claimed.
+
+
+### 2026-12-29 — Storyboard-to-animation code generation / Генерация анимации из раскадровки
+
+- Created a dedicated branch feat/video-agent-animation-codegen from the current Video Agent Worker candidate and a pre-change backup branch backup/pre-animation-codegen-20261229. This keeps the code-generation stream separate from the cumulative Windows build orchestrator and avoids rewriting the existing PR branches.
+- Added VideoAnimationCodeGenerator: it refuses to run until scenario selection and canonical storyboard validation both pass; it verifies the selected scenario ID, contiguous finite scene timings, duration, aspect ratio and FPS before producing code.
+- The first deterministic Canvas 2D pass builds a complete film.mjs timeline with per-scene visual motif selection (data, city, nature, people, space or abstract), animated shapes, subtle camera pans/zoom, title cards, progress indicators and k.caption()-based synchronized captions.
+- film.mjs and sound.mjs are written as a guarded pair with the selected scenario marker. Symlink targets are rejected and failed writes attempt to restore the previous pair. No network, external process or arbitrary file access is introduced by the generated source.
+- Added video.animation.generate and video.project.read to the Video Agent runtime, Worker and MCP capability allowlists. Core now exposes generate_explainer_video_animation_code and read_explainer_video_project_file; the latter reads only an allowlisted UTF-8 project file (250 KiB cap) and is audited as sensitive.
+- Added focused tests for successful generation, explicit-selection gating, tampered animation-plan rejection, symlink protection and capability parity. Tests are authored, not run; JavaScript syntax, renderer execution, visual quality and Windows acceptance are not claimed.
+- The sound module is intentionally silent in this first pass. Storyboard sound cues are retained; actual original sound design waits for a verified renderer sound API rather than relying on guessed methods.
+- Updated scripts/smoke_video_runtime.py to create two silent storyboard alternatives, select and validate one, invoke the packaged VideoAnimationCodeGenerator, and render the resulting film.mjs. In the packaged build path it launches the frozen Worker executable over MCP, performs scenario save/select/validate, invokes the packaged code generator, reads back film.mjs, renders a silent MP4 and requires frame QA to pass. The script is authored but has not been executed.
+
+
+### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
+
+Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
