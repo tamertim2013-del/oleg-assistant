@@ -20,3 +20,33 @@ capacity on normal exit, exceptions and cancellation.
 The configured budget is an application policy, **not a live hardware probe**. A Windows
 telemetry adapter must measure available system RAM and NVIDIA VRAM and update policy
 before Oleg can make hardware-aware decisions. Model sizes are estimates, not guarantees.
+
+## Cross-process model protection (optional)
+
+When more than one Oleg process can use the same local Ollama server, configure a shared
+SQLite lease store and pass its registry to the provider:
+
+```python
+from pathlib import Path
+
+from oleg_core import ModelActivityRegistry, ModelCoordinationStore, OllamaProvider
+
+coordination = ModelCoordinationStore(
+    Path(app_data_dir) / "runtime" / "model-coordination.sqlite3"
+)
+activity = ModelActivityRegistry(
+    coordination_store=coordination,
+    lease_ttl_seconds=120,
+)
+provider = OllamaProvider(activity_registry=activity)
+```
+
+Every cooperating process must use the same local database path. Active leases are renewed
+while a request is running and expire after a crash. Lifecycle eviction reads the combined
+local/shared active-model set and fails closed if the coordination database cannot be read.
+
+This protects models from eviction by another cooperating Oleg process. It does not yet
+serialize all generations across processes, share RAM/VRAM reservations, or observe direct
+Ollama clients that bypass Oleg. Keep the SQLite file on a local disk, not a network share
+or cloud-synced folder. Windows multi-process acceptance and desktop composition-root
+wiring are still required before enabling this by default.
