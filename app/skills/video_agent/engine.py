@@ -233,10 +233,10 @@ export default k => {
         selected_scenario_id = None
         if file_name in {"film.mjs", "sound.mjs"}:
             selected_scenario_id = self._require_selected_scenario(project)
-        if file_name == "film.mjs" and selected_scenario_id:
+        if file_name in {"film.mjs", "sound.mjs"} and selected_scenario_id:
             marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
             if marker not in content.splitlines():
-                raise VideoEngineError("film.mjs должен содержать маркер выбранного сценария: " + marker)
+                raise VideoEngineError(f"{file_name} должен содержать маркер выбранного сценария: " + marker)
         target = project / file_name
         if target.is_symlink() or target.resolve().parent != project.resolve():
             raise VideoEngineError("Запись по символическим ссылкам и за пределами проекта запрещена.")
@@ -385,6 +385,11 @@ export default k => {
             marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
             if marker not in scene_path.read_text(encoding="utf-8").splitlines():
                 raise VideoEngineError("Рендер заблокирован: film.mjs не привязан к выбранному сценарию.")
+            sound_path = project / "sound.mjs"
+            if sound_path.is_symlink() or not sound_path.is_file():
+                raise VideoEngineError("Рендер заблокирован: sound.mjs отсутствует или является символической ссылкой.")
+            if marker not in sound_path.read_text(encoding="utf-8").splitlines():
+                raise VideoEngineError("Рендер заблокирован: sound.mjs не привязан к выбранному сценарию.")
         score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         has_narration = bool(score.get("lines"))
         if has_narration and not generate_voice:
