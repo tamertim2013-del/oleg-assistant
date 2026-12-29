@@ -128,3 +128,15 @@ def test_real_video_worker_server_exposes_only_video_invoke(tmp_path: Path) -> N
         assert worker.health().state in {EngineState.RUNNING, EngineState.DEGRADED}
     finally:
         worker.stop()
+
+
+def test_unmanaged_capability_call_reaps_its_temporary_process(tmp_path: Path) -> None:
+    worker = make_worker(tmp_path)
+    result = worker.invoke(
+        "video.project.list",
+        {"limit": 1},
+        request_id="request-transient",
+        correlation_id="run-transient",
+    )
+    assert result["capability"] == "video.project.list"
+    assert worker.health().details["process_alive"] is False
