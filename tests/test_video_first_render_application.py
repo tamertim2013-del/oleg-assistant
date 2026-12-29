@@ -570,7 +570,10 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     install_calls = []
 
     def fake_subprocess_run(command, **kwargs):
-        install_calls.append((command, kwargs))
+        captured = dict(kwargs)
+        if "env" in captured:
+            captured["env"] = dict(captured["env"])
+        install_calls.append((command, captured))
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(application_module.subprocess, "run", fake_subprocess_run)
