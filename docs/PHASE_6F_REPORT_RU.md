@@ -49,6 +49,8 @@ provider = OllamaProvider(activity_registry=activity)
 - Освобождение lease после отмены корутины.
 - Удаление просроченной lease и запрет её повторного продления.
 - Запрет освобождения lease с чужим owner ID.
+- Запрет eviction при уже активной lease.
+- Атомарная блокировка новых leases на время eviction и корректное ожидание после снятия fence.
 
 **Граница проверки:** тесты написаны, но до запуска CI не считаются пройденными. Реальная многопроцессная проверка на Windows и подключение общего пути в desktop composition root ещё не выполнены.
 
@@ -74,7 +76,7 @@ This phase adds a SQLite-backed `ModelCoordinationStore` with expiring leases, o
 
 All processes targeting the same local Ollama server must use the same local AppData SQLite path. The store is optional and must be wired into the desktop composition root. The file should not be placed on a network share or cloud-synced folder.
 
-Tests cover cross-registry visibility, heartbeat renewal, cancellation cleanup, expiry pruning, and owner-scoped release. They are authored but have not yet been executed by CI.
+Tests cover cross-registry visibility, heartbeat renewal, cancellation cleanup, expiry pruning, owner-scoped release, refusal to evict an active model, and atomic blocking of new leases during eviction. They are authored but have not yet been executed by CI.
 
 This phase does not provide a global cross-process generation queue, shared RAM/VRAM reservations, or visibility into direct Ollama clients that bypass Oleg. Windows multi-process acceptance and composition-root integration remain pending.
 
