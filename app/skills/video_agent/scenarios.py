@@ -389,4 +389,6 @@ class VideoScenarioManager:
         self._atomic_json(project / "selected_scenario.json", selection)
         return {"success": True, "project_id": project.name, "status": "selected",
                 "selected_scenario": selection, "storyboard_path": str(storyboard_path),
-                "next": "Now generate original film.mjs and sound.mjs from storyboard.json/storyboard.md, then inspect and request explicit approval before rendering."}
+                "animation_plan_path": str(project / "animation_plan.json"),
+                "scene_count": len(scenario["scenes"]), "duration_seconds": scenario["duration_seconds"],
+                "next": "Validate the storyboard and animation_plan.json. Only when ready=true, generate scenario-bound film.mjs and sound.mjs, then request separate approval before rendering."}
