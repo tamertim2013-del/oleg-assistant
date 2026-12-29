@@ -309,6 +309,14 @@ class VideoScenarioManager:
                 actual_lines = score.get("lines") if isinstance(score, dict) else None
                 actual_text = [line.get("text") for line in actual_lines] if isinstance(actual_lines, list) and all(isinstance(line, dict) for line in actual_lines) else None
                 duration = score.get("duration") if isinstance(score, dict) else None
+                aspect_ratio = score.get("size") if isinstance(score, dict) else None
+                fps = score.get("fps") if isinstance(score, dict) else None
+                checks["project_settings"] = (
+                    aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}
+                    and isinstance(fps, int) and not isinstance(fps, bool) and 1 <= fps <= 120
+                )
+                if not checks["project_settings"]:
+                    errors.append("score.json contains unsupported aspect ratio or FPS settings.")
                 checks["narration_handoff"] = actual_text == expected_lines
                 checks["duration_matches"] = isinstance(duration, (int, float)) and not isinstance(duration, bool) and abs(float(duration) - float(scenario["duration_seconds"])) < 0.001
                 if not checks["narration_handoff"]:
