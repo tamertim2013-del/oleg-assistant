@@ -337,6 +337,27 @@
   </div>
 </div>
 
+<dialog class="reminder-dialog app-form-dialog" id="appFormDialog" aria-labelledby="appFormTitle">
+  <form class="reminder-form" id="appForm">
+    <div class="reminder-dialog-heading"><h2 id="appFormTitle">Форма</h2><button class="secondary-action" type="button" id="appFormClose" aria-label="Закрыть форму">×</button></div>
+    <div id="appFormFields" class="app-form-fields"></div>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="appFormCancel">Отмена</button><button class="primary-action" type="submit" id="appFormSubmit">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog class="reminder-dialog error-dialog" id="errorDialog" aria-labelledby="errorDialogTitle">
+  <div class="reminder-form">
+    <div class="reminder-dialog-heading"><h2 id="errorDialogTitle">Ошибка Олега</h2><button class="secondary-action" type="button" id="errorDialogClose">×</button></div>
+    <div class="error-summary"><span id="errorCode">UI-UNHANDLED</span><strong id="errorMessage">Произошла ошибка.</strong></div>
+    <dl class="error-details">
+      <dt>Файл</dt><dd id="errorFile">Не определён</dd>
+      <dt>Строка / позиция</dt><dd id="errorLine">Не определена</dd>
+      <dt>Источник</dt><dd id="errorSource">Интерфейс</dd>
+    </dl>
+    <label for="errorStack">Трассировка и диагностические данные</label>
+    <textarea id="errorStack" class="error-stack" rows="8" readonly></textarea>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="errorCopyBtn">Скопировать диагностику</button><button class="primary-action" type="button" id="errorDialogOk">Закрыть</button></div>
+  </div>
+</dialog>
 <dialog class="reminder-dialog" id="reminderDialog" aria-labelledby="reminderDialogTitle">
   <form class="reminder-form" id="reminderForm">
     <div class="reminder-dialog-heading"><h2 id="reminderDialogTitle">Новое напоминание</h2><button class="secondary-action" type="button" id="reminderCancelBtn" aria-label="Закрыть форму">×</button></div>
