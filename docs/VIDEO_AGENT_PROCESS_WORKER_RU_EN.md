@@ -1,0 +1,79 @@
+# Video Agent Process Worker — Architecture Decision / Архитектурное решение
+
+**Status / Статус:** approved technical direction for implementation; no process worker code is claimed by this document.
+**Parent / Родительская линия:** `feat/core-worker-gateway-video-agent` (PR #47)
+**Implementation branch / Ветка реализации:** `feat/video-agent-process-worker`
+
+## RU — Решение
+
+### 1. Транспорт
+
+Использовать существующий `app.core.mcp_stdio.McpStdioClient` как транспорт отдельного процесса: JSON-RPC over stdio, handshake, correlation по request ID, bounded message size и управляемое завершение.
+
+Не использовать `ManagedProcess` как RPC-транспорт: он намеренно направляет stdin/stdout/stderr в DEVNULL и не предоставляет двусторонний канал. Не создавать второй собственный JSONL-протокол.
+
+### 2. Граница процессов
+
+Core остаётся доверенным владельцем:
+- SecurityManager и решений allow / approval_required / denied;
+- WorkerGateway и allowlist capability;
+- EngineManager lifecycle;
+- пользовательского approval перед опасным render;
+- общей БД, секретов, задач и аудита.
+
+Video Worker получает только минимальный набор путей к своему workspace/data и один узкий MCP tool `video.invoke` (capability + JSON arguments + request/correlation IDs). Не передавать в дочерний процесс объект SecurityManager, соединение с БД, токены интеграций или произвольный доступ к ToolRegistry.
+
+Родительский WorkerGateway обязан проверить authorization, регистрацию worker, capability manifest и JSON payload limits **до** отправки IPC. Дочерний процесс повторно проверяет точный allowlist capability и форму аргументов. Worker не принимает собственные решения о правах пользователя.
+
+### 3. Упаковка Windows
+
+Текущий `oleg.spec` собирает только `app/main.py` в приложение `Олег.exe`; он не определяет отдельный worker entrypoint. Поэтому процессная изоляция должна поставляться как отдельный executable, например:
+
+`tools/video-agent-worker/video-agent-worker.exe`
+
+Нужен отдельный PyInstaller spec/build target для worker, с теми же версиями Python/runtime и контролируемым набором модулей. Worker должен находить Node/FFmpeg/Canvas относительно install root, а не текущей рабочей директории. Не запускать второй экземпляр GUI приложения в режиме worker и не полагаться на наличие системного Python у пользователя.
+
+### 4. MCP contract
+
+Минимальный протокол:
+- `initialize` / `notifications/initialized` — handshake;
+- `tools/list` — только объявленный `video.invoke`;
+- `tools/call(video.invoke)` — один capability-вызов;
+- `ping` — liveness;
+- `shutdown` / `exit` — штатное завершение.
+
+Stdout зарезервирован только для JSON-RPC. Диагностика — stderr. Все сообщения ограничены по размеру. Неправильный JSON, неожиданный tool name, неизвестная capability, некорректная структура ответа или падение процесса должны переводить вызов в контролируемую ошибку, а не возвращать частичный успех.
+
+### 5. Долгие задачи, отмена и восстановление
+
+Не блокировать Core/UI на длительном render. Отдельный следующий срез должен ввести job API: submit → job ID → progress/status → result. Прогресс передавать структурированными MCP notifications или polling; не парсить произвольные строки stderr как события.
+
+Отмена должна иметь два уровня:
+1. cooperative cancel для job, если renderer поддерживает безопасную отмену;
+2. terminate/kill дочернего процесса как аварийный fallback с пометкой job как interrupted/failed, а не completed.
+
+Heartbeat/ping и проверка PID должны выявлять зависший или упавший Worker. Restart выполняется только через EngineManager; не создавать второй supervisor внутри ToolRegistry. Незавершённый render после crash не объявлять успешным — при старте нужна сверка project/job manifest и артефактов.
+
+### 6. Критерии приёмки
+
+- [ ] Worker запускается отдельным процессом на Windows из packaged build без системного Python.
+- [ ] Handshake, capability dispatch и JSON schema проверены unit + integration tests.
+- [ ] Core блокирует неавторизованный render до IPC.
+- [ ] Worker не видит Core DB, credentials или произвольные инструменты.
+- [ ] Timeout, crash, malformed stdout и forced termination возвращают контролируемую ошибку.
+- [ ] EngineManager корректно start/health/stop/restart; shutdown не закрывает общие ресурсы при незавершённом Worker.
+- [ ] Длительный render работает через job ID, progress, result и cancel.
+- [ ] Windows CI собирает worker executable; Windows E2E создаёт проект, рендерит MP4, проверяет артефакт и завершает процесс.
+- [ ] Все новые документы и пользовательские интерфейсы синхронизированы RU/EN.
+
+## EN — Decision
+
+Use the existing `McpStdioClient` as the sole process transport (JSON-RPC over stdio). Do not use `ManagedProcess` for RPC because it redirects all standard streams to DEVNULL; do not introduce a competing custom JSONL protocol.
+
+Core remains the only trusted security and orchestration boundary: SecurityManager, WorkerGateway, EngineManager, approvals, shared database, credentials, task state and audit. The child receives only its workspace/data paths and a narrow `video.invoke` MCP tool. The parent validates authorization, worker registration, capability allowlist and payload limits before IPC; the child independently validates capability and argument shape.
+
+The current PyInstaller `oleg.spec` builds only the GUI application. Ship a dedicated `video-agent-worker.exe` using a separate spec/build target; do not spawn another GUI instance or rely on system Python. Resolve Node/FFmpeg/Canvas relative to the installation root.
+
+The MCP surface is intentionally small: initialize, tools/list, video.invoke, ping, shutdown and exit. Stdout is JSON-RPC only; diagnostics go to stderr. Long renders must move to a job API (submit/job ID/progress/status/result) rather than blocking Core/UI. Cancellation is cooperative where possible, with process termination as an emergency fallback. EngineManager remains the sole lifecycle supervisor; interrupted jobs after a crash must never be reported as successful.
+
+Acceptance gates are listed above. This document records the implementation direction; it does not claim that process isolation, job progress, cancellation, restart recovery, packaging or Windows E2E have been implemented.
