@@ -857,9 +857,6 @@ function Invoke-VideoAgentAcceptance {
     $python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
     if (-not $python) { $python = Get-Python312 }
     $python = (Resolve-Path -LiteralPath $python).Path
-    & $python -c "import sys, pytest; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'; print('PYTEST_RUNTIME_OK', sys.version.split()[0])" 2>&1 | Out-Host
-    Assert-NativeSuccess "First Render Python 3.12 + pytest environment check"
-
     $report = [ordered]@{
         schema_version = 1
         acceptance = "Oleg Video Agent local acceptance"
@@ -892,6 +889,9 @@ function Invoke-VideoAgentAcceptance {
 
     Push-Location $Root
     try {
+        & $python -c "import sys, pytest; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'; print('PYTEST_RUNTIME_OK', sys.version.split()[0])" 2>&1 | Out-Host
+        Assert-NativeSuccess "First Render Python 3.12 + pytest environment check"
+
         if (Test-Path -LiteralPath (Join-Path $Root ".git")) {
             $git = Get-CommandPath "git.exe"
             if (-not $git) { $git = Get-CommandPath "git" }
