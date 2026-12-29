@@ -26,7 +26,6 @@ class ModelCoordinationStore:
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.database, timeout=10)
-        db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA busy_timeout=10000")
         return db
 
@@ -44,6 +43,7 @@ class ModelCoordinationStore:
 
     def _initialize(self) -> None:
         with self._connection() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS model_leases (
                     lease_id TEXT PRIMARY KEY,
