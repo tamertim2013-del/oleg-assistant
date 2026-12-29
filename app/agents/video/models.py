@@ -49,8 +49,8 @@ class StoryboardVariant:
     audience: str
     target_duration_seconds: int
     scenes: tuple[SceneSpec, ...]
-    music_mood: str = "off"
     variant_id: str = field(default_factory=lambda: str(uuid4()))
+    music_mood: str = "off"
 
     def __post_init__(self) -> None:
         if not self.title.strip() or not self.creative_direction.strip():
