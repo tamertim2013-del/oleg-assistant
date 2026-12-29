@@ -164,6 +164,115 @@ class VideoScenarioManager:
         return {"success": True, "project_id": project.name, "status": "selected" if selected else "awaiting_selection",
                 "options": package["options"], "selected": selected}
 
+    def validate(self, project_id: str) -> dict[str, Any]:
+        """Validate the selected storyboard and its narration hand-off before code generation."""
+        project = self._project(project_id)
+        errors: list[str] = []
+        checks: dict[str, bool] = {}
+
+        package_path = project / "scenarios.json"
+        selected_path = project / "selected_scenario.json"
+        storyboard_path = project / "storyboard.json"
+        markdown_path = project / "storyboard.md"
+        score_path = project / "score.json"
+        for path in (package_path, selected_path, storyboard_path, markdown_path, score_path):
+            if path.is_symlink():
+                errors.append(f"{path.name} must not be a symbolic link.")
+
+        package: dict[str, Any] | None = None
+        scenario: dict[str, Any] | None = None
+        selected_id: str | None = None
+        if not errors and package_path.is_file():
+            try:
+                raw_package = json.loads(package_path.read_text(encoding="utf-8"))
+                package = self._validate_package({
+                    "version": raw_package.get("version"),
+                    "options": raw_package.get("options"),
+                })
+                checks["scenario_package"] = True
+            except (OSError, json.JSONDecodeError, AttributeError, VideoScenarioError) as exc:
+                errors.append(f"Scenario package is invalid: {exc}")
+                checks["scenario_package"] = False
+        else:
+            checks["scenario_package"] = False
+            errors.append("Scenario alternatives have not been saved.")
+
+        if package is not None and selected_path.is_file():
+            try:
+                selected = json.loads(selected_path.read_text(encoding="utf-8"))
+                selected_id = selected.get("scenario_id") if isinstance(selected, dict) else None
+                scenario = next((item for item in package["options"] if item["id"] == selected_id), None)
+                checks["explicit_selection"] = scenario is not None
+                if scenario is None:
+                    errors.append("No valid explicit scenario selection is recorded.")
+            except (OSError, json.JSONDecodeError):
+                checks["explicit_selection"] = False
+                errors.append("The saved scenario selection cannot be read.")
+        else:
+            checks["explicit_selection"] = False
+            errors.append("The user has not selected a scenario.")
+
+        if scenario is not None and storyboard_path.is_file():
+            try:
+                storyboard = json.loads(storyboard_path.read_text(encoding="utf-8"))
+                checks["storyboard_matches_selection"] = storyboard == scenario
+                if storyboard != scenario:
+                    errors.append("storyboard.json does not match the selected scenario.")
+            except (OSError, json.JSONDecodeError):
+                checks["storyboard_matches_selection"] = False
+                errors.append("storyboard.json is invalid or unreadable.")
+        else:
+            checks["storyboard_matches_selection"] = False
+            errors.append("storyboard.json is missing.")
+
+        if scenario is not None and markdown_path.is_file():
+            try:
+                markdown = markdown_path.read_text(encoding="utf-8")
+                checks["storyboard_markdown"] = bool(markdown.strip()) and scenario["title"] in markdown
+                if not checks["storyboard_markdown"]:
+                    errors.append("storyboard.md is empty or does not identify the selected scenario.")
+            except OSError:
+                checks["storyboard_markdown"] = False
+                errors.append("storyboard.md is unreadable.")
+        else:
+            checks["storyboard_markdown"] = False
+            errors.append("storyboard.md is missing.")
+
+        if scenario is not None and score_path.is_file():
+            try:
+                score = json.loads(score_path.read_text(encoding="utf-8"))
+                expected_lines = [line.strip() for line in scenario["narration"].splitlines() if line.strip()]
+                actual_lines = score.get("lines") if isinstance(score, dict) else None
+                actual_text = [line.get("text") for line in actual_lines] if isinstance(actual_lines, list) and all(isinstance(line, dict) for line in actual_lines) else None
+                duration = score.get("duration") if isinstance(score, dict) else None
+                checks["narration_handoff"] = actual_text == expected_lines
+                checks["duration_matches"] = isinstance(duration, (int, float)) and not isinstance(duration, bool) and abs(float(duration) - float(scenario["duration_seconds"])) < 0.001
+                if not checks["narration_handoff"]:
+                    errors.append("score.json narration does not match the selected scenario.")
+                if not checks["duration_matches"]:
+                    errors.append("score.json duration does not match the selected storyboard.")
+            except (OSError, json.JSONDecodeError):
+                checks["narration_handoff"] = False
+                checks["duration_matches"] = False
+                errors.append("score.json is invalid or unreadable.")
+        else:
+            checks["narration_handoff"] = False
+            checks["duration_matches"] = False
+            errors.append("score.json is missing.")
+
+        return {
+            "success": True,
+            "project_id": project.name,
+            "ready": not errors,
+            "status": "ready_for_animation_code" if not errors else "blocked",
+            "selected_scenario_id": selected_id,
+            "scene_count": len(scenario["scenes"]) if scenario else 0,
+            "duration_seconds": scenario["duration_seconds"] if scenario else None,
+            "checks": checks,
+            "errors": errors,
+            "next": "Generate original film.mjs and sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
+        }
+
     def select(self, project_id: str, scenario_id: str) -> dict[str, Any]:
         project = self._project(project_id)
         scenario_id = self._text(scenario_id, "scenario_id", 48)
