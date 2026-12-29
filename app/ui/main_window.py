@@ -251,6 +251,16 @@ class DeveloperCommandWorker(QThread):
             self.failed.emit(str(exc))
 
 
+def _merge_first_render_job_history(history: list[dict], completed_job: dict, *, limit: int = 20) -> list[dict]:
+    """Upsert a terminal job into the newest-first desktop history."""
+    job_id = str(completed_job.get("job_id") or "")
+    if not job_id:
+        return list(history[:limit])
+    merged = [job for job in history if job.get("job_id") != job_id]
+    merged.insert(0, completed_job)
+    return merged[:limit]
+
+
 class VideoAgentWorker(QThread):
     completed = Signal(str)
     failed = Signal(str)
@@ -1384,11 +1394,10 @@ class MainWindow(QMainWindow):
             succeeded = result.get("success") is True
             completed_job = result.get("job") or {}
             completed_job_id = completed_job.get("job_id", "")
-            history = list(self.video_agent_state.get("first_render_jobs", []))
-            if completed_job_id:
-                history = [job for job in history if job.get("job_id") != completed_job_id]
-                history.insert(0, completed_job)
-                history = history[:20]
+            history = _merge_first_render_job_history(
+                list(self.video_agent_state.get("first_render_jobs", [])),
+                completed_job,
+            )
             self.video_agent_state = {
                 "status": "completed" if succeeded else "failed",
                 "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or completed_job.get("error") or "First Render не прошёл проверку.",
