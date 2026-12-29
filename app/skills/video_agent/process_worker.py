@@ -87,6 +87,7 @@ class VideoAgentProcessWorker:
         self._client: McpStdioClient | None = None
         self._lock = threading.RLock()
         self._invoke_lock = threading.Lock()
+        self._managed = False
         self._last_error = ""
         self._last_server_info: dict[str, Any] = {}
 
@@ -139,6 +140,17 @@ class VideoAgentProcessWorker:
         )
 
     def start(self) -> None:
+        # EngineManager owns the persistent process lifetime.
+        with self._lock:
+            self._managed = True
+        try:
+            self._ensure_process()
+        except Exception:
+            with self._lock:
+                self._managed = False
+            raise
+
+    def _ensure_process(self) -> None:
         stale_client = None
         with self._lock:
             if self._client is not None and self._client.pid is not None:
@@ -166,12 +178,17 @@ class VideoAgentProcessWorker:
             self._last_error = ""
             self._client = client
 
-    def stop(self) -> None:
+    def _discard_process(self) -> None:
         with self._lock:
             client = self._client
             self._client = None
         if client is not None:
             client.close()
+
+    def stop(self) -> None:
+        with self._lock:
+            self._managed = False
+        self._discard_process()
 
     def health(self) -> EngineHealth:
         with self._lock:
@@ -228,16 +245,16 @@ class VideoAgentProcessWorker:
         if not isinstance(correlation_id, str) or len(correlation_id) > 128:
             raise ValueError("Invalid Video Worker trace identifiers.")
 
-        # Non-render tools may be called while EngineManager still considers
-        # this optional engine REGISTERED. In that case use a short-lived
-        # process and always reap it; only EngineManager.start() owns a
-        # persistent process across calls (notably for rendering).
+        # Calls made outside EngineManager's explicit start/stop window use
+        # a short-lived process. Managed calls may restart a crashed child but
+        # keep ownership with EngineManager.
         with self._invoke_lock:
             with self._lock:
                 client = self._client
-            transient = client is None or client.pid is None
-            if transient:
-                self.start()
+                managed = self._managed
+            transient = not managed
+            if client is None or client.pid is None:
+                self._ensure_process()
             try:
                 with self._lock:
                     client = self._client
@@ -271,10 +288,11 @@ class VideoAgentProcessWorker:
                 return result
             except (McpTransportError, OSError) as exc:
                 self._last_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+                self._discard_process()
                 raise VideoWorkerProcessError(self._last_error) from exc
             finally:
                 if transient:
-                    self.stop()
+                    self._discard_process()
 
     @staticmethod
     def _extract_text(response: Mapping[str, Any]) -> str:
