@@ -309,3 +309,18 @@ def test_queue_accepts_valid_legacy_job_record_without_verification(tmp_path):
     _write_raw_job(queue_dir, "video-001", payload)
     store = RenderJobStore(queue_dir)
     assert store.get("video-001").verification is None
+
+
+
+def test_queue_recovers_orphaned_single_link_staging_file_after_interrupted_write(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir(exist_ok=True)
+    stale_temp = queue_dir / "video-001.json.tmp"
+    stale_temp.write_text('{"partial":', encoding="utf-8")
+
+    job = enqueue(store, project)
+
+    assert job.status == "queued"
+    assert store.get("video-001").status == "queued"
+    assert not stale_temp.exists()
