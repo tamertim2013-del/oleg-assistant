@@ -197,6 +197,7 @@ class VideoProbe:
     height: int
     video_codec: str
     audio_streams: int
+    subtitle_streams: int = 0
 
 
 def probe_video_file(
@@ -233,4 +234,5 @@ def probe_video_file(
     if duration <= 0 or width <= 0 or height <= 0:
         raise RenderCommandError("ffprobe reported invalid duration or dimensions")
     audio_count = sum(stream.get("codec_type") == "audio" for stream in streams)
-    return VideoProbe(duration, width, height, codec, audio_count)
+    subtitle_count = sum(stream.get("codec_type") == "subtitle" for stream in streams)
+    return VideoProbe(duration, width, height, codec, audio_count, subtitle_count)
