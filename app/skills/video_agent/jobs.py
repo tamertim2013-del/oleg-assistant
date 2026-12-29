@@ -137,7 +137,7 @@ class VideoRenderJobManager:
             "success": True,
             "job_id": job_id,
             "status": "queued",
-            "message": "Рендер поставлен в очередь. Проверяй статус по job_id.",
+            "message": "Рендер запущен как фоновая задача. Проверяй статус по job_id.",
         }
 
     def _update(self, job_id: str, **changes: Any) -> None:
