@@ -971,3 +971,17 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - Standard build/update/deploy modes still require a Git checkout; this exception is limited to acceptance-only mode. Snapshot reports explicitly record that branch/commit metadata is unavailable.
 - RU: устранена блокировка отдельного ZIP-снимка исходников: режим приёмки допускает отсутствие `.git`, но только после проверки полного набора исходников и тестов. Обычная сборка и обновление по-прежнему требуют Git checkout.
 - Static code review only. Windows PowerShell execution, focused tests and narrated MP4 remain unverified.
+
+
+### 2026-12-29 — Isolated Piper integration and real First Render Remotion acceptance / Изолированный Piper и реальная приёмка First Render Remotion
+
+- 🟢 Local Windows acceptance has now verified the **legacy** narrated VideoEngine path: 120 contract tests passed, 7 skipped; a real 8-second MP4 was produced and ffprobe confirmed H.264, 1920×1080, 30 FPS, audio stream and the local SRT sidecar. Encoder: `h264_mf`. This is valid legacy-pipeline evidence only; it does **not** prove the new FirstRenderApplication queue.
+- 🟢 First Render now injects the existing isolated Video Agent Python executable into `PiperVoiceoverProvider` when the renderer exposes it. This avoids assuming that Piper is installed in the main Oleg Python environment; the same shared Dmitri model under `%LOCALAPPDATA%/OlegAssistant/models/piper` is reused.
+- 🟢 Added a subprocess-backed Piper synthesis path with bounded execution, explicit model/config/executable validation and WAV validation. The in-process cached loader remains available for environments where Piper is installed in the main interpreter.
+- 🟢 Added regression coverage for isolated Piper invocation and the First Render composition-root injection.
+- 🟢 Added `scripts/video_agent_first_render_smoke.py`: deterministic scenario/storyboard fixtures exercise persisted three-concept planning, explicit selection, durable queue enqueue, real local Piper synthesis, Remotion rendering, MP4 muxing and worker ffprobe acceptance. The planner fixture is deterministic; it does not claim to validate Ollama's creative output.
+- 🟢 Extended the single canonical `Build-Oleg.ps1 -VideoAgentAcceptance` entry point to run both the legacy narrated smoke and the separate real First Render Remotion smoke. No second installer or build orchestrator was introduced.
+- 🟡 The new isolated-Piper and Remotion acceptance changes are committed but have **not yet been executed on the target Windows machine**. The next acceptance must confirm the new Remotion MP4 contains H.264 video, expected dimensions/FPS, narration audio and an embedded `mov_text` subtitle stream; the worker must persist the completed status, manifest and SHA-256.
+- 🔴 PR #67 remains Draft and must not be merged until the focused tests and new First Render Remotion acceptance pass on Windows (and CI runner execution is available).
+
+**Evidence boundary / Граница подтверждений:** legacy narrated MP4 acceptance is locally verified; new Remotion queue acceptance remains pending. Contract tests authored for isolated Piper integration are not counted as passed until the next Windows run.
