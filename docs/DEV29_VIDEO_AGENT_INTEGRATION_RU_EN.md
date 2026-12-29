@@ -83,7 +83,7 @@ Core-адаптация в Draft PR #47 добавляет инструмент�
 
 Added in clean integration Draft PR #54 (the older diverged PR #48 is left unchanged):
 - Version 1.0 scenario package with 2–5 alternatives; each option contains 2–12 scenes and required directing fields.
-- Scenario persistence, explicit user selection, and materialization into selected_scenario.json, storyboard.json, storyboard.md, and score.json.
+- Scenario persistence, explicit user selection, and materialization into selected_scenario.json, storyboard.json, storyboard.md, animation_plan.json (deterministic scene start/end timeline), and score.json.
 - A read-only validator checks the selected scenario ID, JSON/Markdown storyboard integrity, narration hand-off, and duration.
 - Writing film.mjs/sound.mjs and rendering are blocked when the persisted selection, storyboard, or score.json disagree.
 - Both film.mjs and sound.mjs must contain the exact selected scenario ID marker; starter placeholders and code from another option cannot pass the gate.
