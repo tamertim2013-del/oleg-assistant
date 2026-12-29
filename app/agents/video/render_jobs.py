@@ -108,6 +108,13 @@ class RenderJobStore:
             raise ValueError("render job and temporary records cannot be symbolic links")
         if not temp.resolve().is_relative_to(self.queue_dir):
             raise ValueError("render job temporary path escapes queue directory")
+        # A hard crash can leave the atomic-write staging file behind. Recover
+        # only an ordinary, single-link file; never unlink a symlink or a
+        # hard-linked path that could be protecting an external target.
+        if temp.exists():
+            if not temp.is_file() or temp.stat().st_nlink != 1:
+                raise ValueError("stale render job temporary record is not safe to remove")
+            temp.unlink()
         try:
             with temp.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(asdict(job), stream, ensure_ascii=False, indent=2, sort_keys=True)
