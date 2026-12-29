@@ -180,7 +180,7 @@ def main() -> int:
         "quality_check_passed": result["quality_check_passed"],
         "selected_scenario": selected["selected_scenario"],
         "runtime": {"encoder": status["video_encoder"], "checks": status["checks"]},
-        "note": "This proves scenario-bound procedural sound generation, sound-engine execution, MP4 muxing and ffprobe audio-stream detection. It does not claim subjective listening acceptance.",
+        "note": "This proves scenario-bound procedural sound generation, narration-window ducking configuration, MP4 audio muxing, ffprobe stream detection and finite unclipped mean/peak levels. It does not claim subjective listening or speech-masking acceptance.",
     }
     report_path = output_dir / "sound-render-report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
