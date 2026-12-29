@@ -1,0 +1,38 @@
+name: CI runner allocation diagnostic
+
+on:
+  push:
+    branches:
+      - "diag/runner-probe-20261229"
+
+permissions:
+  contents: read
+
+jobs:
+  probe-ubuntu-slim:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Runner allocation succeeded
+        run: |
+          echo "RUNNER_PROBE_OK"
+          uname -a
+
+  probe-ubuntu-standard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Runner allocation succeeded
+        run: |
+          echo "RUNNER_PROBE_OK"
+          uname -a
+
+  probe-windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Runner allocation succeeded
+        shell: pwsh
+        run: |
+          Write-Output "RUNNER_PROBE_OK"
+          Get-ComputerInfo | Select-Object WindowsProductName, OsVersion
