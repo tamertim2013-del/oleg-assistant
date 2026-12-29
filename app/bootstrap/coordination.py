@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 from oleg_core import (
     CoordinatedResourceManager,
+    GenerationRequest,
+    GenerationResult,
     HardwareMonitor,
     HardwareMonitorService,
     ModelCoordinationBusy,
@@ -19,6 +23,7 @@ from oleg_core import (
     ResourceBudget,
     ResourceManager,
     ResourceRequest,
+    RunningModel,
     SharedResourceStore,
 )
 
@@ -44,7 +49,7 @@ class CoordinatedOllamaProvider:
     async def list_models(self) -> tuple[str, ...]:
         return await self.provider.list_models()
 
-    async def list_running_models(self):
+    async def list_running_models(self) -> tuple[RunningModel, ...]:
         return await self.provider.list_running_models()
 
     async def health(self) -> bool:
@@ -70,7 +75,9 @@ class CoordinatedOllamaProvider:
                 return
             failures = 0
 
-    async def generate(self, model: str, request, profile):
+    async def generate(
+        self, model: str, request: GenerationRequest, profile: ModelProfile
+    ) -> GenerationResult:
         lease_id = str(uuid4())
         acquire_task = asyncio.create_task(asyncio.to_thread(
             self.store.acquire,
@@ -102,7 +109,7 @@ class CoordinatedOllamaProvider:
             await asyncio.gather(heartbeat, return_exceptions=True)
             await asyncio.to_thread(self.store.release, lease_id, self.owner_id)
 
-    async def unload_model(self, model: str):
+    async def unload_model(self, model: str) -> Mapping[str, Any]:
         lease_id = str(uuid4())
         acquire_task = asyncio.create_task(asyncio.to_thread(
             self.store.acquire_eviction,
