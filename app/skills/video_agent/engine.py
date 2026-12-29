@@ -338,34 +338,42 @@ export default k => {
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Видеодвижок не готов: " + ", ".join(missing))
+        self._report_progress(progress_callback, 1, "Проверка проекта и runtime")
         if has_narration and generate_voice:
+            self._report_progress(progress_callback, 5, "Подготовка локальной озвучки")
             voice = self._run([
                 str(self.video_python), str(self.voice_script),
                 "--project", str(project), "--models", str(self.data_dir / "models"),
-            ], timeout=240)
+            ], timeout=240, cancel_event=cancel_event)
             if voice["returncode"] != 0:
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+        self._report_progress(progress_callback, 12, "Озвучка подготовлена")
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
 
         node = str(self.node)
-        times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90)
+        self._report_progress(progress_callback, 16, "Расчёт временной шкалы")
+        times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90, cancel_event=cancel_event)
         if times["returncode"] != 0:
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
 
-        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900)
+        self._report_progress(progress_callback, 25, "Черновой рендер кадров")
+        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900, cancel_event=cancel_event)
         if draft["returncode"] != 0:
             raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
-        checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900)
+        self._report_progress(progress_callback, 55, "Проверка качества кадров")
+        checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900, cancel_event=cancel_event)
         quality_ok = checks["returncode"] == 0
         if quality == "final" and quality_ok:
-            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200)
+            self._report_progress(progress_callback, 68, "Финальный рендер изображения")
+            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200, cancel_event=cancel_event)
             if final_picture["returncode"] != 0:
                 raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
         elif quality == "final" and not quality_ok:
             quality = "draft"
 
-        mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600)
+        self._report_progress(progress_callback, 82, "Сборка MP4 и аудио")
+        mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600, cancel_event=cancel_event)
         video_path = project / f"{project.name}.mp4"
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
@@ -386,21 +394,22 @@ export default k => {
                 str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
                 "-i", str(picture_path), "-map", "0:v:0", "-c:v", "copy", "-an",
                 "-movflags", "+faststart", str(video_path),
-            ], timeout=120)
+            ], timeout=120, cancel_event=cancel_event)
             if video_only["returncode"] != 0:
                 raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
         if not video_path.is_file() or video_path.stat().st_size < 2048:
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
         poster = project / "poster.jpg"
+        self._report_progress(progress_callback, 92, "Создание постера и проверка MP4")
         poster_result = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
-        ], timeout=60)
+        ], timeout=60, cancel_event=cancel_event)
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
             "format=duration,size:stream=codec_type,width,height", "-of", "json", str(video_path),
-        ], timeout=30)
+        ], timeout=30, cancel_event=cancel_event)
         metadata: dict[str, Any] = {}
         if probe["returncode"] == 0:
             try:
@@ -411,6 +420,7 @@ export default k => {
         video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
+        self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
         return {
             "success": True,
             "project_id": project.name,
