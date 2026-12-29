@@ -421,6 +421,42 @@ function New-CandidateManifest {
 }
 
 
+function Invoke-VideoAgentRuntimeSmoke {
+    param([string]$Root)
+    if ($SkipVideoRuntimeProvisioning) {
+        $script:VideoAgentSmokeStatus = "skipped-by-user"
+        $script:VideoAgentSmokeReport = $null
+        Write-Host "Video Agent runtime smoke skipped by explicit -SkipVideoRuntimeProvisioning; this candidate is not a verified Video Agent build." -ForegroundColor Yellow
+        return
+    }
+
+    $silentScript = Join-Path $Root "scripts\video_agent_render_smoke.py"
+    $soundScript = Join-Path $Root "scripts\video_agent_sound_smoke.py"
+    foreach ($path in @($silentScript, $soundScript)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required Video Agent runtime smoke script is missing: $path"
+        }
+    }
+
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $smokeRoot = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\smoke-runs") $stamp
+    $silentOutput = Join-Path $smokeRoot "silent"
+    $soundOutput = Join-Path $smokeRoot "sound"
+    New-Item -ItemType Directory -Force -Path $silentOutput, $soundOutput | Out-Null
+
+    Write-Step "Running integrated Video Agent silent MP4 smoke"
+    & $script:PythonPath $silentScript --output-dir $silentOutput 2>&1 | Out-Host
+    Assert-NativeSuccess "Video Agent silent MP4 smoke"
+
+    Write-Step "Running integrated Video Agent procedural sound and MP4 audio smoke"
+    & $script:PythonPath $soundScript --output-dir $soundOutput 2>&1 | Out-Host
+    Assert-NativeSuccess "Video Agent procedural sound smoke"
+
+    $script:VideoAgentSmokeStatus = "passed"
+    $script:VideoAgentSmokeReport = $smokeRoot
+    Write-Host ("Video Agent runtime smoke reports: {0}" -f $smokeRoot) -ForegroundColor Green
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -568,6 +604,8 @@ function Invoke-FullBuild {
         dependency_order = @($registry.windows_build_order | ForEach-Object { [string]$_.id })
         registered_components = @($registeredComponents)
         video_runtime_status = $script:RuntimeProvisioningStatus
+        video_runtime_smoke_status = [string]$script:VideoAgentSmokeStatus
+        video_runtime_smoke_report = [string]$script:VideoAgentSmokeReport
         deskdive_runtime_status = $script:DeskDiveProvisioningStatus
         uiax_runtime_status = $script:UIAXProvisioningStatus
         components = @($components.ToArray())
@@ -793,6 +831,7 @@ try {
                 Write-Host "Build action skips pytest. Use FullBuild, Update or Deploy for test-gated builds." -ForegroundColor Yellow
             }
             Invoke-RegisteredRuntimeProvisioning -Root $buildRoot
+            Invoke-VideoAgentRuntimeSmoke -Root $buildRoot
             Invoke-FullBuild -Root $buildRoot
             if ($Action -eq "Deploy" -or ($Action -eq "Update" -and -not [string]::IsNullOrWhiteSpace($InstallPath))) { Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath }
         }
