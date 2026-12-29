@@ -1017,3 +1017,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 
 - 🟢 The canonical PowerShell acceptance probe now uses the same supported Piper import resolution as the application (piper_tts.PiperVoice, falling back to piper.PiperVoice) instead of assuming one package namespace.
 - 🟡 This is a static compatibility correction. The isolated runtime still must be exercised on Windows, including actual model load, WAV synthesis and the complete Remotion render; no runtime pass is claimed.
+
+
+### First Render acceptance contract guard / Регрессионная защита контракта First Render
+
+- 🟢 Added a source-level regression test that checks the canonical `Build-Oleg.ps1 -VideoAgentAcceptance` entry point invokes the new Remotion smoke, passes the shared Oleg data directory, captures the native exit code and requires a `verified` JSON report.
+- 🟢 The contract test checks that Build-Oleg, VideoEngine and the live smoke resolve the isolated Python runtime and Piper model through the same Oleg data-directory layout.
+- 🟢 Added fail-closed contract assertions for MP4/H.264, 1920×1080, 30 FPS, narration audio, embedded subtitles, measured narration duration and independent SHA-256 verification. Added the test to both local acceptance selection and the cross-platform CI command/path filter.
+- 🟡 This is static regression coverage only. It does not prove PowerShell execution, test execution, Piper synthesis or a real Remotion MP4. No end-to-end acceptance status is changed by this commit.
+- RU: добавлена статическая регрессионная защита связки PowerShell → VideoEngine → Piper → First Render smoke → CI. Реальный Windows-рендер остаётся обязательным отдельным критерием приёмки.
