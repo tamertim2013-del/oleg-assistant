@@ -1606,6 +1606,23 @@
           row.appendChild(el('small', '', 'Попытки: ' + Number(job.attempts || 0) + ' · Обновлено: ' + (job.updated_at || '—')));
           if (job.error) row.appendChild(el('small', '', 'Ошибка: ' + job.error));
           if (job.output_path) row.appendChild(el('small', '', 'Выходной файл: ' + job.output_path));
+          const verification = job.verification;
+          if (job.status === 'completed' && verification) {
+            const sizeMb = (Number(verification.artifact_size_bytes || 0) / (1024 * 1024)).toFixed(2);
+            row.appendChild(el(
+              'small',
+              'video-render-verification',
+              'Проверка MP4: ' + verification.width + '×' + verification.height
+                + ' · ' + Number(verification.frame_rate || 0).toFixed(2) + ' FPS'
+                + ' · ' + String(verification.video_codec || '').toUpperCase()
+                + ' · аудио: ' + Number(verification.audio_streams || 0)
+                + ' · субтитры: ' + Number(verification.subtitle_streams || 0)
+                + ' · ' + sizeMb + ' МБ'
+            ));
+            if (verification.sha256) {
+              row.appendChild(el('small', '', 'SHA-256: ' + verification.sha256));
+            }
+          }
           historyHost.appendChild(row);
         });
       }
