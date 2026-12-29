@@ -1005,3 +1005,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 Changes are committed to PR #67. Static review only: PowerShell parsing, focused pytest execution and the real Windows Remotion render have not yet been confirmed. GitHub Actions jobs on the latest commits still terminate before runner steps are created.
 - RU: убрана обязательная зависимость новой приёмки от старого Whisper/Canvas/submodule-конвейера; First Render проверяется напрямую, с отдельным подтверждением технического профиля MP4 и независимой сверкой SHA-256. Выполнение на Windows ещё требуется.
 
+### Acceptance reliability and CI syntax gates / Надёжность отчёта и синтаксические проверки CI
+
+- 🟢 Acceptance test selection now includes queue-adapter and renderer contract suites; source-snapshot validation requires those same suites.
+- 🟢 The snapshot path no longer requires the legacy narrated smoke script.
+- 🟢 CI now compiles the First Render live smoke script on Linux and parses the canonical PowerShell orchestrator on Windows before render provisioning.
+- 🟢 Python 3.12 x64 + pytest validation now runs inside the acceptance report's guarded execution block, so a failed Python prerequisite is recorded in the timestamped JSON report rather than aborting before report creation.
+- 🟡 Latest workflow execution evidence is pending; Windows PowerShell parsing and the actual Remotion render remain unverified on a functioning runner or target PC.
+
