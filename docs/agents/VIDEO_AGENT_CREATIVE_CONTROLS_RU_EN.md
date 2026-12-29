@@ -341,3 +341,18 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - sound.mjs creates original local effects through the pinned upstream sound-engine API: impacts, clicks, whooshes, water/rain, rustles, chimes, electronic signals and generic procedural events. Deterministic seeds, envelopes, filters, resonators and room/reverb are used; no finished audio files are downloaded.
 - Explicit silent/none/no sound requests do not create cues and do not require an audio stream.
 - Music-bed generation, automatic tempo matching and more advanced ducking/mixing remain separate follow-up work. Actual sound mixing and listening still require runtime acceptance.
+
+
+## Music moods and semantic visual generation / Музыкальные настроения и семантическая визуализация
+
+### RU
+- В сценарной альтернативе есть контролируемый music_mood: off, calm, bright, pulse, cinematic. При off подложка не генерируется.
+- Остальные варианты используют процедурные аккорды/пэды, бас и мотив, синтезированные через закреплённый sound API. Музыка приглушается в интервалах дикторской речи по таймлайну сцен.
+- Семантический визуальный генератор дополнен шестью доменами: technology, transport, industry, finance, biology, product. Сценарий по-прежнему проходит валидацию и явный выбор до генерации кода.
+- Это расширение первой Canvas-композиции, не замена полноценному 3D/фотореалистичному генератору. Визуальный QA и прослушивание требуют реального рендера.
+
+### EN
+- A storyboard alternative now has a controlled music_mood: off, calm, bright, pulse or cinematic. The bed is not generated when set to off.
+- Other moods use procedural chords/pads, bass and a motif synthesized through the pinned sound API. Music is ducked during narration windows from the scene timeline.
+- The semantic visual generator adds six domains: technology, transport, industry, finance, biology and product objects. Scenario validation and explicit selection remain mandatory before code generation.
+- This extends the first Canvas composition; it is not a full 3D/photorealistic generator. Visual QA and listening still require a real render.
