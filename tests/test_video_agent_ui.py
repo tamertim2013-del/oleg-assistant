@@ -204,3 +204,18 @@ def test_video_agent_status_worker_keeps_compatibility_without_history_api():
     result = run_worker(VideoAgentWorker(LegacyEngine(), "status"))
     assert result["ready_for_silent_video"] is True
     assert result["first_render_jobs"] == []
+
+def test_video_agent_status_worker_keeps_runtime_available_when_history_fails():
+    class HistoryFailureEngine:
+        def status(self):
+            return {"ready_for_silent_video": True, "message": "runtime ready", "checks": {"ffmpeg_runtime": True}}
+
+        def list_first_render_jobs(self, *, status=None, limit=50):
+            raise RuntimeError("queue database is temporarily locked")
+
+    result = run_worker(VideoAgentWorker(HistoryFailureEngine(), "status"))
+    assert result["ready_for_silent_video"] is True
+    assert result["message"] == "runtime ready"
+    assert result["first_render_jobs"] == []
+    assert result["first_render_history_error"] == "queue database is temporarily locked"
+
