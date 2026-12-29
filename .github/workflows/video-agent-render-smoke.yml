@@ -46,6 +46,7 @@ on:
       - "tests/test_video_rendering_subtitles.py"
       - "tests/test_video_first_render_application.py"
       - "tests/test_tool_registry.py"
+      - "tests/fixtures/tool_registry_schemas.json"
       - "app/agents/video/models.py"
       - "app/ui/main_window.py"
       - "app/ui/web_bridge.py"
