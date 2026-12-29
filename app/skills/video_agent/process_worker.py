@@ -91,7 +91,7 @@ class VideoAgentProcessWorker:
         )
         self._client: McpStdioClient | None = None
         self._lock = threading.RLock()
-        self._invoke_lock = threading.Lock()
+        self._invoke_lock = threading.RLock()
         self._managed = False
         self._last_error = ""
         self._last_server_info: dict[str, Any] = {}
@@ -127,12 +127,13 @@ class VideoAgentProcessWorker:
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
         candidate.mkdir(parents=True, exist_ok=True)
-        with self._lock:
-            self.workspace_dir = candidate
-            client = self._client
-            self._client = None
-        if client is not None:
-            client.close()
+        with self._invoke_lock:
+            with self._lock:
+                self.workspace_dir = candidate
+                client = self._client
+                self._client = None
+            if client is not None:
+                client.close()
         return candidate
 
     def _new_client(self) -> McpStdioClient:
@@ -145,15 +146,17 @@ class VideoAgentProcessWorker:
         )
 
     def start(self) -> None:
-        # EngineManager owns the persistent process lifetime.
-        with self._lock:
-            self._managed = True
-        try:
-            self._ensure_process()
-        except Exception:
+        # Serialize lifecycle transitions with tool calls; EngineManager owns
+        # the persistent process lifetime.
+        with self._invoke_lock:
             with self._lock:
-                self._managed = False
-            raise
+                self._managed = True
+            try:
+                self._ensure_process()
+            except Exception:
+                with self._lock:
+                    self._managed = False
+                raise
 
     def _ensure_process(self) -> None:
         stale_client = None
@@ -191,52 +194,65 @@ class VideoAgentProcessWorker:
             client.close()
 
     def stop(self) -> None:
-        with self._lock:
-            self._managed = False
-        self._discard_process()
+        with self._invoke_lock:
+            with self._lock:
+                self._managed = False
+            self._discard_process()
 
     def health(self) -> EngineHealth:
-        with self._lock:
-            client = self._client
-            last_error = self._last_error
-        if client is None or client.pid is None:
-            if client is not None:
-                # Closing the stale MCP client also closes its Windows Job
-                # Object, reaping any surviving renderer descendants.
-                self._discard_process()
-            return EngineHealth(
-                state=EngineState.DEGRADED if last_error else EngineState.STOPPED,
-                checked_at=self._now(),
-                message=last_error or "Video Worker process is not running.",
-                details={"process_alive": False, "process_tree_managed": False, "pid": None, "server_info": self._last_server_info},
-            )
-        try:
-            result = self.invoke(
-                "video.runtime_preflight", {}, request_id="health-check", correlation_id="engine-health",
-            )
-            state_value = str(result.get("state", "degraded"))
-            state = EngineState.RUNNING if state_value == EngineState.RUNNING.value else EngineState.DEGRADED
-            return EngineHealth(
-                state=state,
-                checked_at=self._now(),
-                message=str(result.get("message") or ""),
-                details={
-                    "process_alive": True,
-                    "process_tree_managed": client.process_tree_managed,
-                    "pid": client.pid,
-                    "server_info": self._last_server_info,
-                    "runtime": result.get("details", {}),
-                },
-            )
-        except Exception as exc:
-            message = f"Video Worker health check failed: {type(exc).__name__}: {str(exc)[:350]}"
-            self._last_error = message
-            return EngineHealth(
-                state=EngineState.DEGRADED,
-                checked_at=self._now(),
-                message=message,
-                details={"process_alive": client.pid is not None, "process_tree_managed": client.process_tree_managed, "pid": client.pid},
-            )
+        with self._invoke_lock:
+            with self._lock:
+                client = self._client
+                last_error = self._last_error
+            if client is None or client.pid is None:
+                if client is not None:
+                    # Closing the stale MCP client also closes its Windows Job
+                    # Object, reaping any surviving renderer descendants.
+                    self._discard_process()
+                return EngineHealth(
+                    state=EngineState.DEGRADED if last_error else EngineState.STOPPED,
+                    checked_at=self._now(),
+                    message=last_error or "Video Worker process is not running.",
+                    details={
+                        "process_alive": False,
+                        "process_tree_managed": False,
+                        "pid": None,
+                        "server_info": self._last_server_info,
+                    },
+                )
+            try:
+                result = self.invoke(
+                    "video.runtime_preflight", {},
+                    request_id="health-check",
+                    correlation_id="engine-health",
+                )
+                state_value = str(result.get("state", "degraded"))
+                state = EngineState.RUNNING if state_value == EngineState.RUNNING.value else EngineState.DEGRADED
+                return EngineHealth(
+                    state=state,
+                    checked_at=self._now(),
+                    message=str(result.get("message") or ""),
+                    details={
+                        "process_alive": True,
+                        "process_tree_managed": client.process_tree_managed,
+                        "pid": client.pid,
+                        "server_info": self._last_server_info,
+                        "runtime": result.get("details", {}),
+                    },
+                )
+            except Exception as exc:
+                message = f"Video Worker health check failed: {type(exc).__name__}: {str(exc)[:350]}"
+                self._last_error = message
+                return EngineHealth(
+                    state=EngineState.DEGRADED,
+                    checked_at=self._now(),
+                    message=message,
+                    details={
+                        "process_alive": client.pid is not None,
+                        "process_tree_managed": client.process_tree_managed,
+                        "pid": client.pid,
+                    },
+                )
 
     def invoke(
         self,
