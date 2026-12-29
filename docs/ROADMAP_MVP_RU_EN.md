@@ -463,16 +463,18 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Video Agent process worker, lifecycle and job transport / Процесс Worker, жизненный цикл и транспорт задач | 75% | 18% | 🟡 |
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
-| Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 90% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 25% | 0% | 🟡 |
+| Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 55% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
-| **Video Agent MVP overall / Video Agent MVP в целом** | **42%** | **18%** | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **46%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
 - Draft PR [#48](https://github.com/tamertim2013-del/oleg-assistant/pull/48): scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, stale-code invalidation, and scenario-ID binding for film.mjs before rendering.
 - Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
+- Draft PR [#55](https://github.com/tamertim2013-del/oleg-assistant/pull/55): cumulative Windows build/update orchestrator, with the module registry, Video Agent/DeskDive runtime provisioning and packaged-runtime smoke checks.
+- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing. The first sound module remains intentionally silent; tests and render acceptance are pending.
 - Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
 - GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
 - Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
@@ -535,7 +537,7 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 6. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
 7. Connect every future module through build-modules.json and this same orchestrator; do not create a second user-facing build script.
 
-**Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP remains at the last recorded 42% implementation / 18% verified acceptance until new implementation and evidence justify a change.
+**Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP is currently estimated at 46% implementation / 18% verified acceptance after the animation code-generation and Core tool-registration slice. Acceptance remains unchanged because the new tests and renderer flow have not run.
 
 
 ### 2026-12-29 incremental hardening / Дополнительная доработка
@@ -585,3 +587,8 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - Added video.animation.generate to the Video Agent runtime, Worker and MCP capability allowlists, and registered generate_explainer_video_animation_code in the Video Agent manifest (version 1.2.0 / runtime 0.7.0).
 - Added focused tests for successful generation, explicit-selection gating, tampered animation-plan rejection, symlink protection and capability parity. Tests are authored, not run; JavaScript syntax, renderer execution, visual quality and Windows acceptance are not claimed.
 - The sound module is intentionally silent in this first pass. Storyboard sound cues are retained; actual original sound design waits for a verified renderer sound API rather than relying on guessed methods.
+
+
+### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
+
+Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
