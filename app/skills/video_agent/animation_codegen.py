@@ -414,15 +414,13 @@ export default s => {{
         sound = self._sound_source(plan)
         music, music_enabled = self._music_source(plan)
         if music_enabled:
+            music_body = music.split("export default s => {", 1)[1].rsplit("};", 1)[0]
             sound = sound.replace(
-                'export default s => {{\n  for (const event of EVENTS) {{',
-                'export default s => {{\n  const bed = s.make(MUSIC.duration, musicSample);\n  const softened = s.filter(bed, "low", 5200, 0.7);\n  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "0", MUSIC.level);\n  for (const event of EVENTS) {{'
-            ) if False else sound
-            music_body = music.split("export default s => {{", 1)[1].rsplit("}};", 1)[0]
-            sound = sound.replace(
-                "export default s => {{\n  for (const event of EVENTS) {{",
-                "export default s => {{" + music_body + "\n  for (const event of EVENTS) {{"
+                "export default s => {\n  for (const event of EVENTS) {",
+                "export default s => {" + music_body + "\n  for (const event of EVENTS) {"
             )
+            if sound == self._sound_source(plan):
+                raise VideoAnimationCodeError("Could not compose the procedural music bed into sound.mjs.")
         targets = (project / "film.mjs", project / "sound.mjs")
         for target in targets:
             if target.is_symlink() or (target.exists() and not target.is_file()):
