@@ -907,6 +907,31 @@ function Invoke-VideoAgentAcceptance {
         $report.contract_tests.status = if ($testExit -eq 0) { "passed" } else { "failed" }
         if ($testExit -ne 0) { throw "First Render contract tests failed with exit code $testExit." }
 
+        # A clean clone does not contain initialized submodule contents or the
+        # repository-local Node/FFmpeg/Canvas bundle. Prepare these prerequisites
+        # through the same cumulative build orchestrator before running the smoke.
+        $filmScript = Join-Path $Root "third_party\explainer-video\skills\make\scripts\film\film.mjs"
+        if (-not (Test-Path -LiteralPath $filmScript -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $Root ".git"))) {
+                throw "The source snapshot has no initialized explainer-video submodule. Use a Git checkout and run git submodule update --init --recursive."
+            }
+            $git = Get-CommandPath "git.exe"
+            if (-not $git) { $git = Get-CommandPath "git" }
+            if (-not $git) { throw "Git is required to initialize the pinned explainer-video submodule." }
+            Write-Step "Initializing the pinned explainer-video Git submodule"
+            & $git -C $Root submodule update --init --recursive 2>&1 | Out-Host
+            Assert-NativeSuccess "explainer-video submodule initialization"
+        }
+        if (-not (Test-Path -LiteralPath $filmScript -PathType Leaf)) {
+            throw "Pinned explainer-video source is still missing after submodule initialization: $filmScript"
+        }
+
+        Write-Step "Provisioning pinned Node.js 26, LGPL FFmpeg, Canvas and checking voice runtime"
+        Invoke-VideoRuntimeProvisioning -Root $Root
+        if ($script:RuntimeProvisioningStatus -ne "passed") {
+            throw "Video runtime provisioning is required for narrated MP4 acceptance; status: $script:RuntimeProvisioningStatus"
+        }
+
         $smokeScript = Join-Path $Root "scripts\video_agent_narrated_smoke.py"
         if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
             throw "Narrated Video Agent smoke script is missing: $smokeScript"
