@@ -94,6 +94,9 @@ def create_runtime_foundation(
     memory_manager = MemoryManager(db)
     task_engine = TaskEngine(db, bus)
     security_manager = SecurityManager(db, bus)
+    core_coordination = create_core_coordination_services(
+        resolved_data_dir, db, model_name
+    )
 
     return RuntimeFoundation(
         data_dir=resolved_data_dir,
