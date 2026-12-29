@@ -32,6 +32,7 @@ def prepare_selected_video(
     visual_style_id: str = "cinematic_3d",
     voiceover_provider: "VoiceoverProvider | None" = None,
     voiceover_duration_probe: Any | None = None,
+    voiceover_data_dir: Path | None = None,
 ) -> tuple[VideoProject, dict[str, Path]]:
     """Compile a selected concept only after a storyboard has been attached."""
     if output_dir is None:
@@ -53,6 +54,10 @@ def prepare_selected_video(
         height = output_settings.height
     if not visual_style_id.strip():
         raise ValueError("visual_style_id cannot be empty")
+    if voiceover_provider is not None and voiceover_data_dir is not None:
+        raise ValueError("provide either voiceover_provider or voiceover_data_dir, not both")
+    if voiceover_data_dir is not None:
+        voiceover_provider = PiperVoiceoverProvider.from_data_dir(voiceover_data_dir)
     project = VideoProject(
         theme=plan.analysis.theme,
         selected_variant=option.to_storyboard_variant(),
@@ -107,6 +112,7 @@ def prepare_and_enqueue_selected_video(
     output_path: Path | str = Path("output/final.mp4"),
     voiceover_provider: "VoiceoverProvider | None" = None,
     voiceover_duration_probe: Any | None = None,
+    voiceover_data_dir: Path | None = None,
 ) -> tuple[VideoProject, dict[str, Path], "RenderJob"]:
     """Compile the selected storyboard and enqueue it for the existing render worker.
 
@@ -131,6 +137,7 @@ def prepare_and_enqueue_selected_video(
         visual_style_id=visual_style_id,
         **({"voiceover_provider": voiceover_provider} if voiceover_provider is not None else {}),
         **({"voiceover_duration_probe": voiceover_duration_probe} if voiceover_duration_probe is not None else {}),
+        **({"voiceover_data_dir": voiceover_data_dir} if voiceover_data_dir is not None else {}),
     )
     job = enqueue_video_project_render(
         project,
