@@ -1103,7 +1103,7 @@ export default k => {
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
             "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
             "-of", "json", str(picture_path),
-        ], timeout=30)
+        ], timeout=30, cancel_event=cancel_event)
         if assembled_probe["returncode"] != 0:
             raise VideoEngineError("ffprobe не смог проверить собранную видеодорожку.")
         try:
