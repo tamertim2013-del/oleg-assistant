@@ -160,7 +160,7 @@ class VideoScenarioManager:
             "status": validated["status"],
             "option_count": len(validated["options"]),
             "options": [{"id": item["id"], "title": item["title"], "hook": item["hook"],
-                         "summary": item["summary"], "duration_seconds": item["duration_seconds"]}
+                         "summary": item["summary"], "duration_seconds": item["duration_seconds"], "music_mood": item["music_mood"]}
                         for item in validated["options"]],
             "next": "Present all scenario options to the user and wait for an explicit choice. Do not generate film.mjs or render yet.",
         }
