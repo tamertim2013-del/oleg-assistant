@@ -1036,3 +1036,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added the model provisioner and runtime setup scripts to the workflow path filters. Updated the Windows job to install the project package as well as pytest before running the integration path.
 - 🟡 Deployment execution is not yet verified: this commit only makes the real acceptance path executable by CI. A successful runner, Piper synthesis, browser bootstrap, Remotion render and verified MP4 are still required. No CI pass is claimed.
 - RU: устранён разрыв между тестированием старого Video Agent и нового First Render: Windows job теперь готовит Node/FFmpeg, изолированный Piper runtime и проверенную модель Dmitri, затем запускает именно новый Remotion smoke. Отчёт и артефакты сохраняются даже при ошибке smoke.
+
+
+### Windows H.264 encoder compatibility / Совместимость H.264-кодировщика Windows
+
+- 🟢 Found and fixed a deployment-blocking mismatch: the pinned Windows FFmpeg bundle is LGPL and validates the `h264_mf` Media Foundation encoder, while the new First Render final mux previously hard-coded GPL `libx264`.
+- 🟢 `render_remotion_project` now supports an explicit, allow-listed `video_encoder` choice. The First Render Windows composition selects `h264_mf` and uses its compatible quality/pixel-format options; the portable default remains `libx264` for other callers.
+- 🟢 Added tests for the h264_mf FFmpeg command line, unsupported encoder rejection and composition-root encoder selection.
+- 🟡 Actual Media Foundation encode capability still requires the Windows runner smoke; encoder presence is not treated as proof of a successful encode.
+- RU: устранено противоречие между лицензированным FFmpeg runtime и фактической командой финальной сборки MP4. Теперь новый конвейер использует присутствующий в поставляемом Windows runtime кодировщик h264_mf, а не отсутствующий libx264.
