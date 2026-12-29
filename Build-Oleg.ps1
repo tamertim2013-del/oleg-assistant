@@ -92,7 +92,7 @@ function Get-BuildRegistry {
                 $seenExecutables[$executableKey] = $true
                 foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
                     if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe or empty relative path in build registry for module $id: $relative"
+                        throw "Unsafe or empty relative path in build registry for module ${id}: $relative"
                     }
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path $Root $module.spec) -PathType Leaf)) {
@@ -107,7 +107,7 @@ function Get-BuildRegistry {
                 if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
                     $bundlePath = [string]$module.bundle_into_core
                     if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe bundle_into_core path for module $id: $bundlePath"
+                        throw "Unsafe bundle_into_core path for module ${id}: $bundlePath"
                     }
                 }
             }
@@ -119,10 +119,10 @@ function Get-BuildRegistry {
             "python_package" {
                 $relative = [string]$module.path
                 if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
-                    throw "Unsafe Python package path for module $id: $relative"
+                    throw "Unsafe Python package path for module ${id}: $relative"
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Root $relative) "pyproject.toml") -PathType Leaf)) {
-                    throw "Python package project metadata is missing for module $id: $relative"
+                    throw "Python package project metadata is missing for module ${id}: $relative"
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$module.package_name)) { throw "Python package module $id must declare package_name." }
                 foreach ($extra in @($module.extras)) {
@@ -135,7 +135,7 @@ function Get-BuildRegistry {
                 foreach ($relative in $sources) {
                     $path = [string]$relative
                     if ([string]::IsNullOrWhiteSpace($path) -or [IO.Path]::IsPathRooted($path) -or $path -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe source path for in-process component $id: $path"
+                        throw "Unsafe source path for in-process component ${id}: $path"
                     }
                     if (-not (Test-Path -LiteralPath (Join-Path $Root $path))) {
                         throw "Source path for in-process component $id is missing: $path"
@@ -152,7 +152,7 @@ function Get-BuildRegistry {
                     throw "Unsafe Android artifact path for module $id."
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path $Root $projectDir) -PathType Container)) {
-                    throw "Android project directory is missing for module $id: $projectDir"
+                    throw "Android project directory is missing for module ${id}: $projectDir"
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$module.gradle_task)) { throw "Android module $id must declare gradle_task." }
             }
