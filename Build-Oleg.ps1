@@ -875,13 +875,12 @@ function Invoke-VideoAgentAcceptance {
             "tests/test_first_render_worker_recovery.py",
             "tests/test_tool_registry.py"
         ) }
-        narrated_render = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
         first_render_remotion = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
         result = "failed"
         notes = @(
             "This mode does not build, install, deploy, or modify the Oleg executable.",
-            "The legacy narrated smoke validates the integrated VideoEngine / explainer-video path.",
-            "The separate First Render smoke validates FirstRenderApplication, durable queue, isolated Piper, Remotion render, MP4 audio/subtitle streams and ffprobe acceptance."
+            "This acceptance targets the new First Render pipeline only; legacy VideoEngine/Whisper acceptance is deliberately separate.",
+            "The First Render smoke validates FirstRenderApplication, durable queue, isolated Piper, Remotion render, MP4 audio/subtitle streams and ffprobe acceptance."
         )
         report_path = (Join-Path $acceptanceRoot "acceptance-report.json")
     }
@@ -908,86 +907,25 @@ function Invoke-VideoAgentAcceptance {
         $report.contract_tests.status = if ($testExit -eq 0) { "passed" } else { "failed" }
         if ($testExit -ne 0) { throw "First Render contract tests failed with exit code $testExit." }
 
-        # A clean clone does not contain initialized submodule contents or the
-        # repository-local Node/FFmpeg/Canvas bundle. Prepare these prerequisites
-        # through the same cumulative build orchestrator before running the smoke.
-        $filmScript = Join-Path $Root "third_party\explainer-video\skills\make\scripts\film\film.mjs"
-        if (-not (Test-Path -LiteralPath $filmScript -PathType Leaf)) {
-            if (-not (Test-Path -LiteralPath (Join-Path $Root ".git"))) {
-                throw "The source snapshot has no initialized explainer-video submodule. Use a Git checkout and run git submodule update --init --recursive."
-            }
-            $git = Get-CommandPath "git.exe"
-            if (-not $git) { $git = Get-CommandPath "git" }
-            if (-not $git) { throw "Git is required to initialize the pinned explainer-video submodule." }
-            Write-Step "Initializing the pinned explainer-video Git submodule"
-            # Windows PowerShell 5.1 can promote native stderr text (including
-            # Git's informational "registered for path" line) to a terminating
-            # ErrorRecord when ErrorActionPreference is Stop. Capture both native
-            # streams through Start-Process and judge success by the real exit code.
-            $submoduleLogRoot = Join-Path ([IO.Path]::GetTempPath()) ("oleg-submodule-" + [guid]::NewGuid().ToString("N"))
-            $submoduleStdout = $submoduleLogRoot + ".stdout.log"
-            $submoduleStderr = $submoduleLogRoot + ".stderr.log"
-            try {
-                $gitArguments = @(
-                    "-C",
-                    ('"{0}"' -f $Root),
-                    "submodule",
-                    "update",
-                    "--init",
-                    "--recursive",
-                    "--progress"
-                )
-                $gitProcess = Start-Process -FilePath $git -ArgumentList $gitArguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $submoduleStdout -RedirectStandardError $submoduleStderr
-                if (Test-Path -LiteralPath $submoduleStdout -PathType Leaf) {
-                    Get-Content -LiteralPath $submoduleStdout | Out-Host
-                }
-                if (Test-Path -LiteralPath $submoduleStderr -PathType Leaf) {
-                    Get-Content -LiteralPath $submoduleStderr | Out-Host
-                }
-                if ($gitProcess.ExitCode -ne 0) {
-                    throw ("explainer-video submodule initialization failed with exit code {0}." -f $gitProcess.ExitCode)
-                }
-            }
-            finally {
-                Remove-Item -LiteralPath $submoduleStdout, $submoduleStderr -Force -ErrorAction SilentlyContinue
-            }
+        # First Render has no dependency on the legacy explainer-video submodule,
+        # Canvas or Whisper. Reuse the pinned Node/FFmpeg bundle and Piper model only.
+        $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
+        $voicePython = Join-Path $dataDir "tools\\video-python\\Scripts\\python.exe"
+        $requiredRuntime = @(
+            (Join-Path $Root "tools\\node26\\node.exe"),
+            (Join-Path $Root "tools\\ffmpeg\\bin\\ffmpeg.exe"),
+            (Join-Path $Root "tools\\ffmpeg\\bin\\ffprobe.exe"),
+            $voicePython,
+            (Join-Path $dataDir "models\\piper\\ru_RU-dmitri-medium.onnx"),
+            (Join-Path $dataDir "models\\piper\\ru_RU-dmitri-medium.onnx.json")
+        )
+        $missingRuntime = @($requiredRuntime | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+        if ($missingRuntime.Count -gt 0) {
+            throw ("First Render runtime prerequisites are missing. Run the cumulative Oleg build/update to provision the pinned runtime, then retry. Missing: " + ($missingRuntime -join "; "))
         }
-        if (-not (Test-Path -LiteralPath $filmScript -PathType Leaf)) {
-            throw "Pinned explainer-video source is still missing after submodule initialization: $filmScript"
-        }
-
-        Write-Step "Provisioning pinned Node.js 26, LGPL FFmpeg, Canvas and checking voice runtime"
-        Invoke-VideoRuntimeProvisioning -Root $Root
-        if ($script:RuntimeProvisioningStatus -ne "passed") {
-            throw "Video runtime provisioning is required for narrated MP4 acceptance; status: $script:RuntimeProvisioningStatus"
-        }
-
-        $smokeScript = Join-Path $Root "scripts\video_agent_narrated_smoke.py"
-        if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
-            throw "Narrated Video Agent smoke script is missing: $smokeScript"
-        }
-        Write-Step "Running a real local Piper + Whisper narrated MP4 smoke"
-        & $python $smokeScript --output-dir $artifactRoot --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant") 2>&1 | Out-Host
-        $smokeExit = $LASTEXITCODE
-        if ($smokeExit -ne 0) { throw "Narrated MP4 smoke failed with exit code $smokeExit." }
-
-        $smokeReportPath = Join-Path $artifactRoot "narrated-render-report.json"
-        if (-not (Test-Path -LiteralPath $smokeReportPath -PathType Leaf)) {
-            throw "Narrated render did not produce its acceptance report: $smokeReportPath"
-        }
-        $smokeReport = Get-Content -LiteralPath $smokeReportPath -Raw | ConvertFrom-Json
-        if ($smokeReport.status -ne "verified") { throw "Narrated render report is not verified." }
-        $mp4Path = [string]$smokeReport.video_path
-        if (-not (Test-Path -LiteralPath $mp4Path -PathType Leaf)) { throw "Verified MP4 is missing: $mp4Path" }
-        $mp4Item = Get-Item -LiteralPath $mp4Path
-        if ($mp4Item.Length -lt 2048) { throw "Verified MP4 is unexpectedly small." }
-        $hash = (Get-FileHash -LiteralPath $mp4Path -Algorithm SHA256).Hash.ToLowerInvariant()
-
-        $report.narrated_render.status = "verified"
-        $report.narrated_render.report = $smokeReportPath
-        $report.narrated_render.mp4 = $mp4Path
-        $report.narrated_render.sha256 = $hash
-        $report.narrated_render.size_bytes = $mp4Item.Length
+        Write-Step "Checking the isolated Piper runtime used by First Render"
+        & $voicePython -c "from piper_tts import PiperVoice; assert callable(PiperVoice.load); print('PIPER_LOADER_OK')" 2>&1 | Out-Host
+        Assert-NativeSuccess "First Render Piper runtime loader check"
 
         $firstRenderSmokeScript = Join-Path $Root "scripts\video_agent_first_render_smoke.py"
         if (-not (Test-Path -LiteralPath $firstRenderSmokeScript -PathType Leaf)) {
@@ -1035,8 +973,8 @@ function Invoke-VideoAgentAcceptance {
     }
 
     Write-Host "Video Agent local acceptance passed." -ForegroundColor Green
-    Write-Host ("MP4: {0}" -f $report.narrated_render.mp4)
-    Write-Host ("SHA-256: {0}" -f $report.narrated_render.sha256)
+    Write-Host ("First Render MP4: {0}" -f $report.first_render_remotion.mp4)
+    Write-Host ("SHA-256: {0}" -f $report.first_render_remotion.sha256)
 }
 
 function Invoke-FullBuild {
