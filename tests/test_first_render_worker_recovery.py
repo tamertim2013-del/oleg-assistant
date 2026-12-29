@@ -69,3 +69,28 @@ def test_first_render_runtime_readiness_does_not_claim_execution_was_verified(tm
     assert status["ready_for_narrated_video"] is True
     assert status["verification_scope"] == "file_presence_only"
     assert status["execution_verified"] is False
+
+
+def test_first_render_status_and_history_expose_persisted_verification(tmp_path):
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    project = workspace / "videos" / "first-render" / "plan"
+    project.mkdir(parents=True)
+    app = FirstRenderApplication(data_dir, workspace)
+    _enqueue(app.render_store, project, "fr-verified-job")
+    app.render_store.claim_next()
+    evidence = {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "video_codec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 30.0,
+        "audio_streams": 1,
+        "subtitle_streams": 1,
+        "artifact_size_bytes": 1024,
+        "sha256": "a" * 64,
+    }
+    app.render_store.complete("fr-verified-job", verification=evidence)
+
+    assert app.job_status("fr-verified-job")["verification"] == evidence
+    assert app.list_jobs()["jobs"][0]["verification"] == evidence
