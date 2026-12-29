@@ -334,6 +334,9 @@ class VideoScenarioManager:
                     errors.append("score.json narration does not match the selected scenario.")
                 if not checks["duration_matches"]:
                     errors.append("score.json duration does not match the selected storyboard.")
+                checks["music_mood_matches"] = score.get("music_mood", "off") == scenario.get("music_mood", "off")
+                if not checks["music_mood_matches"]:
+                    errors.append("score.json music mood does not match the selected storyboard.")
                 raw_cues = score.get("cues", []) if isinstance(score, dict) else []
                 cues_well_formed = isinstance(raw_cues, list) and all(isinstance(cue, dict) for cue in raw_cues)
                 actual_sound_cues = [
@@ -440,6 +443,7 @@ class VideoScenarioManager:
             cursor += duration
         score["lines"] = [{"text": line.strip(), "gap": 0.25} for line in scenario["narration"].splitlines() if line.strip()]
         score["duration"] = float(scenario["duration_seconds"])
+        score["music_mood"] = scenario.get("music_mood", "off")
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
         score["cues"] = cues
         self._atomic_json(score_path, score)
