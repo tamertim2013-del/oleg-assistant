@@ -77,7 +77,7 @@ class VideoAgentProcessWorker:
         self.render_timeout = max(self.request_timeout, min(float(render_timeout), 900.0))
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.3.0",
+            version="0.4.0",
             runtime="process",
             capabilities=VIDEO_CAPABILITIES,
             optional=True,
