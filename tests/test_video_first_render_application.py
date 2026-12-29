@@ -455,3 +455,46 @@ def test_artifact_manifest_rejects_artifact_outside_project(tmp_path):
         build_artifact_manifest(
             _manifest_test_project(), {"audio_001": outside}, project_dir
         )
+
+
+def test_first_render_uses_existing_isolated_voice_python(tmp_path, monkeypatch):
+    from app.agents.video.voiceover import PiperVoiceoverProvider
+
+    ffmpeg_bin = tmp_path / "tools" / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    (ffmpeg_bin / "ffprobe.exe").write_bytes(b"binary")
+    voice_python = tmp_path / "tools" / "video-python" / "Scripts" / "python.exe"
+    voice_python.parent.mkdir(parents=True)
+    voice_python.write_bytes(b"python")
+    app = FirstRenderApplication(
+        tmp_path / "data",
+        tmp_path / "workspace",
+        renderer=SimpleNamespace(ffmpeg_bin=ffmpeg_bin, video_python=voice_python),
+    )
+    created = app.create_plan("Isolated Piper integration", "fake-model", planner=FakeScenarioPlanner())
+    captured = {}
+
+    def fake_prepare(plan, project_dir, store, **kwargs):
+        captured.update(kwargs)
+        return (
+            SimpleNamespace(project_id="compiled-project"),
+            {"source": project_dir / "source.tsx"},
+            SimpleNamespace(
+                job_id=kwargs["job_id"], status="queued", attempts=0,
+                output_path=str(project_dir / "output" / "final.mp4"),
+            ),
+        )
+
+    monkeypatch.setattr(
+        "app.agents.video.application.prepare_and_enqueue_selected_video",
+        fake_prepare,
+    )
+    app.select_and_enqueue(
+        created["plan_id"], 0, "fake-model",
+        storyboard_planner=FakeStoryboardPlanner(),
+    )
+
+    provider = captured["voiceover_provider"]
+    assert isinstance(provider, PiperVoiceoverProvider)
+    assert provider.python_executable == voice_python.resolve()
+    assert "voiceover_data_dir" not in captured
