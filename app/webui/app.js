@@ -1584,6 +1584,27 @@
       );
     } else analysisHost.hidden = true;
 
+    const historyHost = $('videoRenderHistory');
+    if (historyHost) {
+      historyHost.replaceChildren();
+      const history = Array.isArray(state.video.first_render_jobs) ? state.video.first_render_jobs : [];
+      if (!history.length) {
+        historyHost.appendChild(el('div', 'empty-state-card', 'Сохранённых задач First Render пока нет.'));
+      } else {
+        historyHost.appendChild(el('strong', '', 'История First Render · ' + history.length + ' последних задач'));
+        history.forEach(job => {
+          const row = el('article', 'video-project-item');
+          const heading = el('div', 'video-project-heading');
+          heading.append(el('strong', '', job.job_id || 'Задача без ID'), el('span', 'video-state-pill', job.status || 'unknown'));
+          row.appendChild(heading);
+          row.appendChild(el('small', '', 'Попытки: ' + Number(job.attempts || 0) + ' · Обновлено: ' + (job.updated_at || '—')));
+          if (job.error) row.appendChild(el('small', '', 'Ошибка: ' + job.error));
+          if (job.output_path) row.appendChild(el('small', '', 'Выходной файл: ' + job.output_path));
+          historyHost.appendChild(row);
+        });
+      }
+    }
+
     const scenarioHost = $('videoScenarioOptions');
     scenarioHost.replaceChildren();
     const options = Array.isArray(state.video.scenario_options) ? state.video.scenario_options : [];
