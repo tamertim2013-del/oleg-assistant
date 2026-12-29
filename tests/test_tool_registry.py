@@ -538,6 +538,7 @@ def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path)
     assert {
         "video_engine_status", "get_explainer_video_guide", "create_explainer_video_project",
         "write_explainer_video_project_file", "render_explainer_video",
+        "get_video_render_job_status", "cancel_video_render_job",
         "inspect_explainer_video_project", "list_explainer_video_projects",
     } <= names
 
@@ -631,3 +632,39 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
                   correlation_id="skills-disable", call_index=1)
     with pytest.raises(ToolExecutionError, match="отключён"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+def test_video_render_job_status_polling_is_not_cached(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+
+    class FakeGateway:
+        def __init__(self):
+            self.calls = 0
+
+        def invoke(self, call, *, authorization):
+            self.calls += 1
+            return SimpleNamespace(result={
+                "job_id": call.arguments["job_id"],
+                "status": "running",
+                "progress": self.calls * 10,
+            })
+
+    gateway = FakeGateway()
+    tools.video_engine = object()
+    tools.worker_gateway = gateway
+    arguments = {"job_id": "video-" + "a" * 32}
+
+    first = tools.execute(
+        "get_video_render_job_status", arguments,
+        correlation_id="same-render-poll", call_index=1,
+    )
+    second = tools.execute(
+        "get_video_render_job_status", arguments,
+        correlation_id="same-render-poll", call_index=1,
+    )
+
+    assert first["progress"] == 10
+    assert second["progress"] == 20
+    assert gateway.calls == 2

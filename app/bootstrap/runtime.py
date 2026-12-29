@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
+from typing import Any
 
 from app.core.agent_runtime import AgentRuntime
 from app.core.agent_orchestrator import AgentOrchestrator
@@ -18,6 +20,7 @@ from app.core.task_engine import TaskEngine
 from app.core.tool_registry import ToolRegistry
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.process_worker import VideoAgentProcessWorker
 
 
 @dataclass(slots=True)
@@ -31,7 +34,7 @@ class RuntimeFoundation:
     bus: EventBus
     engine_manager: EngineManager
     deskdive_engine: DeskDiveEngine
-    video_agent_engine: VideoAgentEngine
+    video_agent_engine: Any
     conversation_id: str
     model_name: str
     memory_manager: MemoryManager
@@ -75,7 +78,34 @@ def create_runtime_foundation(
         working_directory=resolved_install_dir,
         request_timeout=45.0,
     )
-    video_agent_engine = VideoAgentEngine(resolved_install_dir)
+    worker_executable = resolved_install_dir / "_internal" / "tools" / "video-agent-worker" / "video-agent-worker.exe"
+    if not worker_executable.is_file():
+        worker_executable = resolved_install_dir / "tools" / "video-agent-worker" / "video-agent-worker.exe"
+    if worker_executable.is_file() or not getattr(sys, "frozen", False):
+        runtime_candidates = (
+            resolved_install_dir / "_internal",
+            resolved_install_dir,
+            resolved_data_dir,
+        )
+        runtime_root = next(
+            (
+                candidate for candidate in runtime_candidates
+                if (candidate / "tools" / "node26" / "node.exe").is_file()
+                or (candidate / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").is_file()
+            ),
+            resolved_install_dir,
+        )
+        video_agent_engine = VideoAgentProcessWorker(
+            resolved_install_dir,
+            workspace_dir=resolved_data_dir / "workspace",
+            data_dir=resolved_data_dir,
+            runtime_root=runtime_root,
+            executable=worker_executable if worker_executable.is_file() else None,
+        )
+    else:
+        # Compatibility fallback for older portable builds that predate the
+        # dedicated worker bundle. New candidate builds must include the EXE.
+        video_agent_engine = VideoAgentEngine(resolved_install_dir, data_dir=resolved_data_dir)
     engine_manager.register(deskdive_engine)
     engine_manager.register(video_agent_engine)
 

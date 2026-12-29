@@ -83,7 +83,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     monkeypatch.setattr(engine, "status", lambda: {"checks": {key: True for key in ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")}})
     calls = []
 
-    def fake_run(args, timeout=900):
+    def fake_run(args, timeout=900, *, cancel_event=None):
         command = [str(part) for part in args]
         calls.append(command)
         if any(part.endswith("mix.mjs") for part in command):

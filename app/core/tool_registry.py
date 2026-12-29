@@ -24,6 +24,7 @@ from app.skills import __path__ as skills_package_path
 from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 from app.skills.video_agent.runtime import VideoAgentEngine
+from app.skills.video_agent.process_worker import VideoAgentProcessWorker
 from app.skills.video_agent.engine import VideoEngineError
 from app.skills.figma.engine import FigmaEngine, FigmaEngineError
 from app.skills.photoshop.engine import PhotoshopEngine, PhotoshopEngineError
@@ -44,7 +45,7 @@ class ToolRegistry:
         automation: DesktopAutomation | None = None,
         engine_manager: EngineManager | None = None,
         deskdive_engine: DeskDiveEngine | None = None,
-        video_engine: VideoAgentEngine | None = None,
+        video_engine: VideoAgentEngine | VideoAgentProcessWorker | None = None,
     ) -> None:
         self.db = db
         self.task_engine = task_engine
@@ -615,11 +616,23 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "render_explainer_video",
-                "description": "Запустить локальный рендер через Node.js 26 permission sandbox, проверить кадры, смешать локальную озвучку и собрать MP4/SRT/poster. Требует отдельного подтверждения пользователя.",
+                "description": "Запустить асинхронный локальный рендер через Node.js 26 permission sandbox. Возвращает job_id; проверяй прогресс через get_video_render_job_status. Требует отдельного подтверждения пользователя.",
                 "parameters": {"type": "object", "required": ["project_id"], "properties": {
                     "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
                     "quality": {"type": "string", "enum": ["draft", "final"], "default": "final"},
                     "generate_voice": {"type": "boolean", "default": True}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "get_video_render_job_status",
+                "description": "Получить состояние, процент прогресса, текущий этап и итог render job по job_id.",
+                "parameters": {"type": "object", "required": ["job_id"], "properties": {
+                    "job_id": {"type": "string", "minLength": 1, "maxLength": 64}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "cancel_video_render_job",
+                "description": "Запросить безопасную отмену локального рендера по job_id. Остановка применяется на ближайшей границе процесса рендера.",
+                "parameters": {"type": "object", "required": ["job_id"], "properties": {
+                    "job_id": {"type": "string", "minLength": 1, "maxLength": 64}}, "additionalProperties": False},
             }},
             {"type": "function", "function": {
                 "name": "inspect_explainer_video_project",
@@ -872,7 +885,9 @@ class ToolRegistry:
             f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
         # Avoid duplicate side effects if a model repeats the same call within one agent run.
-        if call_fingerprint in self._completed_calls:
+        # Job status is deliberately uncached: repeated polling in one agent
+        # run must observe fresh progress rather than replaying a stale snapshot.
+        if name != "get_video_render_job_status" and call_fingerprint in self._completed_calls:
             return dict(self._completed_calls[call_fingerprint])
 
         if name == "get_current_datetime":
@@ -957,8 +972,20 @@ class ToolRegistry:
                 health = self.engine_manager.health("video-agent")
                 raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
             result = self._invoke_video_worker(
-                "video.render",
+                "video.job.submit",
                 {"project_id": project_id, "quality": quality, "generate_voice": generate_voice},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "get_video_render_job_status":
+            job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+            result = self._invoke_video_worker(
+                "video.job.status", {"job_id": job_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "cancel_video_render_job":
+            job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+            result = self._invoke_video_worker(
+                "video.job.cancel", {"job_id": job_id},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "inspect_explainer_video_project":
@@ -1296,9 +1323,10 @@ class ToolRegistry:
             audit_reason, correlation_id,
             {"argument_keys": sorted(str(key) for key in arguments)},
         )
-        if len(self._completed_calls) >= 256:
-            self._completed_calls.pop(next(iter(self._completed_calls)))
-        self._completed_calls[call_fingerprint] = dict(result)
+        if name != "get_video_render_job_status":
+            if len(self._completed_calls) >= 256:
+                self._completed_calls.pop(next(iter(self._completed_calls)))
+            self._completed_calls[call_fingerprint] = dict(result)
         return result
 
     def shutdown(self) -> None:
