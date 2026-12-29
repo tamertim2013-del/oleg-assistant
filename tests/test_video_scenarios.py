@@ -8,6 +8,8 @@ import pytest
 from app.skills.video_agent.runtime import VideoAgentEngine
 from app.skills.video_agent.engine import VideoEngineError
 from app.skills.video_agent.scenarios import VideoScenarioError
+from app.skills.video_agent.process_worker import VIDEO_CAPABILITIES
+from app.skills.video_agent.worker_server import CAPABILITIES as SERVER_CAPABILITIES
 
 
 def _package() -> dict:
@@ -58,7 +60,10 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     project = engine.create_project("Scenario workflow")
     project_id = project["project_id"]
 
-    saved = engine.save_scenarios(project_id, _package())
+    saved = engine.invoke(
+        "video.scenario.save", {"project_id": project_id, "package": _package()},
+        request_id="scenario-save", correlation_id="video-run",
+    )
     assert saved["status"] == "awaiting_selection"
     assert saved["option_count"] == 2
 
@@ -68,7 +73,10 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     with pytest.raises(VideoEngineError, match="до выбора запрещена"):
         engine.renderer.write_project_file(project_id, "film.mjs", "export default () => () => {};")
 
-    selected = engine.select_scenario(project_id, "story-b")
+    selected = engine.invoke(
+        "video.scenario.select", {"project_id": project_id, "scenario_id": "story-b"},
+        request_id="scenario-select", correlation_id="video-run",
+    )
     assert selected["status"] == "selected"
     project_dir = workspace / "videos" / project_id
     assert json.loads((project_dir / "selected_scenario.json").read_text(encoding="utf-8"))["scenario_id"] == "story-b"
@@ -98,3 +106,10 @@ def test_render_is_blocked_until_scenario_choice(tmp_path: Path) -> None:
 
     with pytest.raises(VideoEngineError, match="пользователь ещё не выбрал"):
         engine.renderer.render_project(project_id)
+
+
+def test_video_runtime_and_process_worker_share_the_same_capability_contract(tmp_path: Path) -> None:
+    engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
+    assert set(engine.manifest.capabilities) == set(VIDEO_CAPABILITIES)
+    assert set(VIDEO_CAPABILITIES) == SERVER_CAPABILITIES
+    assert {"video.scenario.save", "video.scenario.inspect", "video.scenario.select"}.issubset(SERVER_CAPABILITIES)
