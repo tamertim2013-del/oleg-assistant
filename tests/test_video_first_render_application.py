@@ -144,3 +144,21 @@ def test_first_render_uses_bundled_ffprobe_for_voiceover_duration(tmp_path, monk
     assert captured["voiceover_duration_probe"] is not None
     assert captured["voiceover_duration_probe"](tmp_path / "sample.wav") == 2.5
     assert calls[0][1] == str(ffprobe)
+
+
+def test_first_render_application_retries_only_failed_jobs(tmp_path):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    project_dir = tmp_path / "workspace" / "project"
+    project_dir.mkdir(parents=True)
+    app.render_store.enqueue(
+        "retry-job", project_dir=project_dir, output_path=Path("output/final.mp4"),
+        duration_frames=240, fps=30, width=1920, height=1080,
+    )
+    app.render_store.claim_next()
+    app.render_store.fail("retry-job", "Synthetic render failure")
+
+    retried = app.retry_job("retry-job")
+
+    assert retried["status"] == "queued"
+    assert retried["attempts"] == 1
+    assert app.job_status("retry-job")["status"] == "queued"
