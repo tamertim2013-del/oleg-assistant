@@ -57,11 +57,16 @@ def _safe_artifact_path(root: Path, value: Any) -> Path:
     relative = Path(raw)
     if relative.is_absolute() or ".." in relative.parts:
         raise ManifestError(f"artifact path must stay inside the candidate root: {raw}")
-    target = (root / relative).resolve()
     resolved_root = root.resolve()
+    current = resolved_root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ManifestError(f"artifact path must not traverse symbolic links: {raw}")
+    target = current.resolve()
     if target != resolved_root and resolved_root not in target.parents:
         raise ManifestError(f"artifact path escapes candidate root: {raw}")
-    if target.is_symlink() or not target.is_file():
+    if not target.is_file():
         raise ManifestError(f"artifact file does not exist or is not a regular file: {raw}")
     return target
 
