@@ -55,6 +55,19 @@ class FirstRenderApplication:
         self.plan_store = ScenarioPlanStore(self.data_dir / "video-agent-scenarios")
         self.render_store = RenderJobStore(self.data_dir / "video-agent-render-queue")
 
+    def _safe_project_dir(self, path: Path) -> Path:
+        candidate = Path(path)
+        workspace = self.workspace_dir.resolve()
+        current = candidate
+        while current != workspace and current != current.parent:
+            if current.is_symlink():
+                raise RuntimeError(f"First Render project path contains a symbolic link: {current}")
+            current = current.parent
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(workspace):
+            raise RuntimeError("First Render project path escapes the configured workspace.")
+        return resolved
+
     def create_plan(
         self,
         topic: str,
@@ -111,7 +124,9 @@ class FirstRenderApplication:
             raise RuntimeError("The selected scenario has no saved storyboard yet.")
 
         revision = self.plan_store.current_revision(plan_id)
-        project_dir = self.workspace_dir / "videos" / "first-render" / plan_id
+        project_dir = self._safe_project_dir(
+            self.workspace_dir / "videos" / "first-render" / plan_id
+        )
         job_id = f"fr-{plan_id}-{revision}"
         try:
             existing = self.render_store.get(job_id)
@@ -205,6 +220,20 @@ class FirstRenderApplication:
             raise RuntimeError("First Render runtime is incomplete: " + ", ".join(missing))
 
         def render(project_dir: Path, output_path: Path, **kwargs):
+            project_dir = self._safe_project_dir(project_dir)
+            output_path = Path(output_path)
+            if not output_path.is_absolute():
+                output_path = project_dir / output_path
+            if not output_path.resolve().is_relative_to(project_dir):
+                raise RuntimeError("First Render output path escapes the project directory.")
+            for protected in (
+                project_dir / "package.json",
+                project_dir / "node_modules",
+                project_dir / ".npm-cache",
+                project_dir / ".render_work",
+            ):
+                if protected.is_symlink():
+                    raise RuntimeError(f"First Render protected path cannot be a symbolic link: {protected}")
             env = os.environ.copy()
             env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
             env.pop("NODE_OPTIONS", None)
