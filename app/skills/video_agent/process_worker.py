@@ -49,6 +49,7 @@ class VideoAgentProcessWorker:
         args: Sequence[str] | None = None,
         request_timeout: float = 60.0,
         render_timeout: float = 900.0,
+        health_timeout: float = 10.0,
     ) -> None:
         self.install_root = Path(install_root).expanduser().resolve()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else self.install_root / "workspace"
@@ -75,6 +76,7 @@ class VideoAgentProcessWorker:
                 self.args = ("-u", "-m", "app.skills.video_agent.worker_server")
         self.request_timeout = max(0.5, min(float(request_timeout), 900.0))
         self.render_timeout = max(self.request_timeout, min(float(render_timeout), 900.0))
+        self.health_timeout = max(0.5, min(float(health_timeout), 60.0))
         self.manifest = EngineManifest(
             name="video-agent",
             version="0.4.0",
@@ -276,7 +278,11 @@ class VideoAgentProcessWorker:
                         "request_id": request_id,
                         "correlation_id": correlation_id,
                     },
-                    timeout=self.render_timeout if capability == "video.render" else self.request_timeout,
+                    timeout=(
+                        self.render_timeout if capability == "video.render"
+                        else self.health_timeout if capability == "video.runtime_preflight"
+                        else self.request_timeout
+                    ),
                 )
                 if response.get("isError") is True:
                     raise VideoWorkerProcessError(
