@@ -1069,11 +1069,8 @@ class ToolRegistry:
             "enqueue_saved_first_render_video", "first_render_video_job_status",
             "retry_first_render_video_job", "run_first_render_video_job",
         }:
-            if self.video_engine is None or self.engine_manager is None:
-                raise ToolExecutionError("Video Agent или EngineManager не зарегистрирован.")
-            if not self.engine_manager.start("video-agent"):
-                health = self.engine_manager.health("video-agent")
-                raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
+            if self.video_engine is None:
+                raise ToolExecutionError("Video Agent не зарегистрирован.")
             if name == "plan_first_render_video":
                 topic = self._require_text(arguments.get("topic"), "topic", 2000)
                 model = str(self.db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
