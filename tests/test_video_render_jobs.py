@@ -68,7 +68,6 @@ def test_queue_rejects_invalid_ids_and_frame_counts(tmp_path):
                       duration_frames=0, fps=30, width=640, height=360)
 
 # Additional worker lifecycle coverage from the Video Agent process-worker stream.
-from __future__ import annotations
 
 import json
 import threading
@@ -199,3 +198,25 @@ def test_render_manager_rejects_concurrent_jobs_for_shared_renderer(tmp_path: Pa
         manager.submit("project-second")
     renderer.release.set()
     assert _wait_for(manager, submitted["job_id"], {"completed"})["status"] == "completed"
+
+
+
+def test_queue_rejects_symlinked_job_records(tmp_path):
+    store, project = make_store(tmp_path)
+    enqueue(store, project)
+    queue_dir = tmp_path / "queue"
+    record = queue_dir / "video-002.json"
+    record.symlink_to(queue_dir / "video-001.json")
+    with pytest.raises(ValueError, match="symbolic link"):
+        store.get("video-002")
+
+
+def test_queue_rejects_symlinked_atomic_write_target(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    external = tmp_path / "outside.json"
+    external.write_text("{}", encoding="utf-8")
+    (queue_dir / "video-001.json.tmp").symlink_to(external)
+    with pytest.raises(ValueError, match="symbolic links"):
+        enqueue(store, project)
+    assert external.read_text(encoding="utf-8") == "{}"
