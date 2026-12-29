@@ -154,3 +154,21 @@ def test_storyboard_validation_requires_selection_and_all_capability_layers_matc
     assert set(engine.manifest.capabilities) == set(VIDEO_CAPABILITIES)
     assert set(VIDEO_CAPABILITIES) == SERVER_CAPABILITIES
     assert "video.scenario.validate" in SERVER_CAPABILITIES
+
+
+def test_replacing_scenario_options_invalidates_previous_selection_and_storyboard(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Scenario replacement")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    assert (project_dir / "selected_scenario.json").is_file()
+
+    replacement = _package()
+    replacement["options"][0]["id"] = "new-story"
+    engine.save_scenarios(project_id, replacement)
+
+    assert not (project_dir / "selected_scenario.json").exists()
+    assert not (project_dir / "storyboard.json").exists()
+    assert engine.validate_scenario(project_id)["ready"] is False
