@@ -144,7 +144,7 @@ class FirstRenderApplication:
             " from piper_tts import PiperVoice\n"
             "except ImportError:\n"
             " from piper import PiperVoice\n"
-            "assert callable(getattr(PiperVoice, 'load', None))"
+            "assert callable(PiperVoice.load)"
         )
         checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
             [sys.executable, "-c", piper_probe]
@@ -158,12 +158,12 @@ class FirstRenderApplication:
             "checks": checks,
             "diagnostics": diagnostics,
             "ready_for_narrated_video": ready,
-            "verification_scope": "executed_binary_version_and_python_import_checks",
-            "execution_verified": ready,
+            "verification_scope": "runtime_execution_checks_only",
+            "execution_verified": False,
             "readiness_note": (
-                "Node/npm/npx/FFmpeg/FFprobe version commands and Piper runtime import succeeded; "
-                "Piper model/config files are present and valid JSON. A real narrated MP4 is still "
-                "required for end-to-end acceptance."
+                "Runtime executables and Piper import checks succeeded; model/config files are valid. "
+                "This verifies runtime readiness only; a real narrated MP4 is still required "
+                "before execution can be marked verified."
                 if ready else
                 "One or more runtime execution, Piper import, model or config checks failed. "
                 "See diagnostics; file presence alone does not make the renderer ready."
