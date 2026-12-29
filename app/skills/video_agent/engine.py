@@ -775,6 +775,239 @@ export default k => {
                     raise VideoEngineError(f"Этап видеорендера превысил лимит {timeout} секунд.")
         return {"returncode": process.returncode, "output": (output or "")[-12000:]}
 
+    def _render_segment_set(
+        self, project: Path, score: dict[str, Any], *, quality: str,
+        render_env: dict[str, str], cancel_event: Any = None, progress_callback: Any = None,
+    ) -> dict[str, Any]:
+        """Render or safely reuse independently encoded absolute-time segments."""
+        from app.agents.video.duration_policy import build_render_segments
+        from app.skills.video_agent.render_segments import (
+            SegmentArtifactError, build_segment_fingerprint, file_sha256, project_source_digest,
+            read_segment_metadata, renderer_source_digest, update_render_plan, validate_segment_probe, write_concat_manifest, write_segment_metadata,
+        )
+
+        try:
+            width, height = _score_dimensions(score)
+        except ValueError as exc:
+            raise VideoEngineError(f"Некорректные размеры сегмента в score.json: {exc}") from exc
+        fps = score.get("fps", 30)
+        if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
+            raise VideoEngineError("FPS в score.json должен быть положительным целым числом.")
+        duration = float(score.get("duration") or 0)
+        if duration <= 0:
+            # Narrated films receive their final duration from audio/words.json.
+            words_path = project / "audio" / "words.json"
+            if words_path.is_file():
+                words = json.loads(words_path.read_text(encoding="utf-8-sig"))
+                duration = float(words.get("duration") or 0)
+        if not math.isfinite(duration) or duration <= 0:
+            raise VideoEngineError("Длительность таймлайна для сегментного рендера должна быть конечной и положительной.")
+
+        encoder = os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER") or os.environ.get("FFMPEG_VIDEO_ENCODER") or render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
+        codec = "mpeg4" if encoder == "mpeg4" else "h264"
+        node_identity = self._run([str(self.node), "--version"], timeout=15, cancel_event=cancel_event)
+        ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15)
+        if node_identity["returncode"] != 0 or ffmpeg_identity["returncode"] != 0:
+            raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
+        try:
+            renderer_digest = renderer_source_digest(
+                self.third_party, ("scripts/film", "fonts")
+            )
+            canvas_digest = renderer_source_digest(
+                self.canvas_cache / "node_modules", ("@napi-rs",)
+            )
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось подтвердить исходники видеорендерера: {exc}") from exc
+        renderer_revision = (
+            "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
+            + "|" + renderer_digest
+            + "|" + canvas_digest
+            + "|" + node_identity["output"].strip()
+            + "|" + ffmpeg_identity["output"]
+        )
+        try:
+            source_digest = project_source_digest(project)
+            frame_aligned_duration = int(duration * fps + 1e-9) / fps
+            if frame_aligned_duration <= 0:
+                raise SegmentArtifactError("Timeline is shorter than one output frame.")
+            segments = build_render_segments(frame_aligned_duration)
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
+
+        update_render_plan(
+            project / "render_plan.json", quality, "running",
+            segment_count=len(segments), rendered_segments=0, reused_segments=0,
+            planned_segments=[
+                {
+                    "index": item.index, "start_seconds": item.start_seconds,
+                    "end_seconds": item.end_seconds, "duration_seconds": item.duration_seconds,
+                    "status": "pending",
+                }
+                for item in segments
+            ],
+        )
+        output_dir = project / "render_segments"
+        if output_dir.is_symlink():
+            raise VideoEngineError("Каталог сегментов не может быть символической ссылкой.")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        results: list[dict[str, Any]] = []
+        rendered = reused = 0
+        node = str(self.node)
+        for segment in segments:
+            segment_id = f"{quality}-{segment.index:04d}"
+            video_path = output_dir / f"{segment_id}.mp4"
+            metadata_path = output_dir / f"{segment_id}.json"
+            # Never turn an unsafe cache path into a cache miss: the renderer
+            # must not be allowed to write through a pre-existing symlink.
+            if video_path.is_symlink() or metadata_path.is_symlink():
+                raise VideoEngineError(f"Путь артефакта сегмента {segment.index} является символической ссылкой.")
+            fingerprint = build_segment_fingerprint(
+                project_digest=source_digest, renderer_revision=renderer_revision,
+                segment_index=segment.index, start_seconds=segment.start_seconds,
+                end_seconds=segment.end_seconds, width=width, height=height, fps=fps,
+                quality=quality, encoder=encoder,
+            )
+            expected_duration = segment.duration_seconds
+            media: dict[str, Any] | None = None
+            was_reused = False
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index, segment_status="running",
+                start_seconds=segment.start_seconds, end_seconds=segment.end_seconds,
+            )
+            try:
+                saved = read_segment_metadata(metadata_path, expected_fingerprint=fingerprint)
+                if saved.get("status") != "completed" or saved.get("file_name") != video_path.name:
+                    raise SegmentArtifactError("Segment metadata does not describe a completed expected artifact.")
+                if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
+                    raise SegmentArtifactError("Segment MP4 is missing or too small.")
+                probe = self._run([
+                    str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels",
+                    "-of", "json", str(video_path),
+                ], timeout=30, cancel_event=cancel_event)
+                if probe["returncode"] != 0:
+                    raise SegmentArtifactError("ffprobe could not read the cached segment.")
+                media = validate_segment_probe(
+                    json.loads(probe["output"]), duration_seconds=expected_duration,
+                    width=width, height=height, fps=fps, video_codec=codec,
+                    audio_expected=False,
+                )
+                if saved.get("file_size_bytes") != video_path.stat().st_size:
+                    raise SegmentArtifactError("Cached segment file size changed.")
+                if saved.get("sha256") != file_sha256(video_path):
+                    raise SegmentArtifactError("Cached segment content hash changed.")
+                reused += 1
+                was_reused = True
+            except (SegmentArtifactError, OSError, json.JSONDecodeError, TypeError, ValueError):
+                command = [
+                    node, str(self.film_dir / "film.mjs"), "video", str(project),
+                    f"--from={segment.start_seconds:.9f}",
+                    f"--to={segment.end_seconds:.9f}",
+                    f"--segment={segment_id}",
+                ]
+                if quality == "draft":
+                    command.append("--draft")
+                result = self._run(command, timeout=max(900, int(expected_duration * 30)), cancel_event=cancel_event, env_overrides=render_env)
+                if result["returncode"] != 0:
+                    raise VideoEngineError(
+                        f"Рендер сегмента {segment.index}/{len(segments)} не удался: {result['output'][-3000:]}"
+                    )
+                if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
+                    raise VideoEngineError(f"Сегмент {segment.index} не создал корректный MP4.")
+                probe = self._run([
+                    str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+                    "-of", "json", str(video_path),
+                ], timeout=30)
+                if probe["returncode"] != 0:
+                    raise VideoEngineError(f"ffprobe не смог проверить сегмент {segment.index}.")
+                try:
+                    media = validate_segment_probe(
+                        json.loads(probe["output"]), duration_seconds=expected_duration,
+                        width=width, height=height, fps=fps, video_codec=codec,
+                        audio_expected=False,
+                    )
+                except (SegmentArtifactError, json.JSONDecodeError) as exc:
+                    raise VideoEngineError(f"Сегмент {segment.index} не прошёл проверку: {exc}") from exc
+                artifact_sha256 = file_sha256(video_path)
+                write_segment_metadata(metadata_path, {
+                    "fingerprint": fingerprint, "status": "completed",
+                    "sha256": artifact_sha256,
+                    "segment_index": segment.index, "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds, "file_name": video_path.name,
+                    "file_size_bytes": video_path.stat().st_size, "media": media,
+                    "renderer_revision": renderer_revision, "encoder": encoder,
+                })
+                rendered += 1
+            results.append({
+                "index": segment.index, "start_seconds": segment.start_seconds,
+                "end_seconds": segment.end_seconds, "path": str(video_path),
+                "reused": was_reused,
+            })
+            self._report_progress(
+                progress_callback,
+                25 + int(40 * segment.index / max(1, len(segments))),
+                f"Сегмент {segment.index}/{len(segments)} готов",
+            )
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index,
+                segment_status="reused" if was_reused else "completed",
+                file_name=video_path.name, file_size_bytes=video_path.stat().st_size,
+                sha256=file_sha256(video_path),
+            )
+
+        concat_list = output_dir / f"{quality}-concat.txt"
+        try:
+            write_concat_manifest(concat_list, [item["path"] for item in results])
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось безопасно подготовить сборку сегментов: {exc}") from exc
+        look_dir = project / "look"
+        if look_dir.is_symlink():
+            raise VideoEngineError("Каталог look не может быть символической ссылкой.")
+        look_dir.mkdir(parents=True, exist_ok=True)
+        picture_path = look_dir / "picture.mp4"
+        if picture_path.is_symlink():
+            raise VideoEngineError("picture.mp4 не может быть символической ссылкой.")
+        assembled = self._run([
+            str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-map", "0:v:0", "-c:v", "copy", "-an", "-movflags", "+faststart",
+            str(picture_path),
+        ], timeout=max(120, int(duration * 2)), cancel_event=cancel_event)
+        if assembled["returncode"] != 0 or not picture_path.is_file() or picture_path.is_symlink() or picture_path.stat().st_size < 2048:
+            raise VideoEngineError("Не удалось собрать проверенные сегменты в полную видеодорожку: " + assembled["output"][-3000:])
+        assembled_probe = self._run([
+            str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+            "-of", "json", str(picture_path),
+        ], timeout=30)
+        if assembled_probe["returncode"] != 0:
+            raise VideoEngineError("ffprobe не смог проверить собранную видеодорожку.")
+        try:
+            assembled_media = validate_segment_probe(
+                json.loads(assembled_probe["output"]),
+                duration_seconds=frame_aligned_duration,
+                width=width, height=height, fps=fps, video_codec=codec,
+                audio_expected=False,
+            )
+        except (SegmentArtifactError, json.JSONDecodeError) as exc:
+            raise VideoEngineError(f"Собранная видеодорожка не прошла проверку: {exc}") from exc
+        update_render_plan(
+            project / "render_plan.json", quality, "completed",
+            segment_count=len(segments), rendered_segments=rendered,
+            reused_segments=reused, assembled_path=str(picture_path),
+            duration_seconds=frame_aligned_duration,
+        )
+        return {
+            "path": str(picture_path), "segments": results,
+            "rendered_segments": rendered, "reused_segments": reused,
+            "output": assembled["output"],
+            "assembled_media": assembled_media,
+        }
+
+
     def render_project(
         self,
         project_id: str,
