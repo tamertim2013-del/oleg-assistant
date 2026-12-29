@@ -220,3 +220,19 @@ def test_queue_rejects_symlinked_atomic_write_target(tmp_path):
     with pytest.raises(ValueError, match="symbolic links"):
         enqueue(store, project)
     assert external.read_text(encoding="utf-8") == "{}"
+
+
+
+def test_queue_never_truncates_hardlinked_temp_target(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    external = tmp_path / "external.json"
+    external.write_text('{"keep":"intact"}', encoding="utf-8")
+    try:
+        (queue_dir / "video-001.json.tmp").hardlink_to(external)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable on this platform")
+
+    with pytest.raises(FileExistsError):
+        enqueue(store, project)
+    assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
