@@ -1045,3 +1045,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added tests for the h264_mf FFmpeg command line, unsupported encoder rejection and composition-root encoder selection.
 - 🟡 Actual Media Foundation encode capability still requires the Windows runner smoke; encoder presence is not treated as proof of a successful encode.
 - RU: устранено противоречие между лицензированным FFmpeg runtime и фактической командой финальной сборки MP4. Теперь новый конвейер использует присутствующий в поставляемом Windows runtime кодировщик h264_mf, а не отсутствующий libx264.
+
+
+### Deployment failure prevention: explicit Python and PowerShell validation / Профилактика ошибок развёртывания
+
+- 🟢 `setup_video_runtime.ps1` now accepts an explicit Python executable. The Windows workflow passes the interpreter installed by `actions/setup-python`, avoiding reliance on whether the hosted runner exposes a separate `py.exe` launcher.
+- 🟢 Windows CI parses all four PowerShell entry/provisioning scripts before running them: the cumulative build orchestrator, Node/FFmpeg provisioner, isolated Piper runtime setup and pinned Piper model provisioner.
+- 🟢 Added contract coverage for the explicit interpreter path and the provisioning-script parser gate.
+- 🟡 Windows runner execution remains unverified until a job receives a runner and produces step logs.
+- RU: убрана неоднозначность выбора Python в Windows runner; синтаксис всех скриптов развёртывания теперь проверяется до установки зависимостей и рендера.
