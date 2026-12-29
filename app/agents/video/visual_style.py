@@ -71,7 +71,7 @@ class VideoOutputSettings:
         if self.custom_width is not None:
             for name, value in (("custom_width", self.custom_width), ("custom_height", self.custom_height)):
                 if isinstance(value, bool) or not isinstance(value, int) or value < 320 or value > 3840 or value % 2:
-                    raise ValueError(f"{name} must be an even integer between 320 and 7680")
+                    raise ValueError(f"{name} must be an even integer between 320 and 3840")
         if self.aspect_ratio == AspectRatio.CUSTOM and self.custom_width is None:
             raise ValueError("custom aspect ratio requires custom_width and custom_height")
         if self.resolution == Resolution.CUSTOM and self.custom_width is None:
