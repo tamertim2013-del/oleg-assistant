@@ -498,3 +498,32 @@ def test_first_render_uses_existing_isolated_voice_python(tmp_path, monkeypatch)
     assert isinstance(provider, PiperVoiceoverProvider)
     assert provider.python_executable == voice_python.resolve()
     assert "voiceover_data_dir" not in captured
+
+
+def test_first_render_runtime_status_probes_configured_isolated_piper_python(tmp_path):
+    from subprocess import CompletedProcess
+
+    voice_python = tmp_path / "video-python.exe"
+    voice_python.write_bytes(b"python")
+    data_dir = tmp_path / "data"
+    model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"model")
+    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        return CompletedProcess(command, 0, "piper-runtime-ok", "")
+
+    app = FirstRenderApplication(
+        data_dir,
+        tmp_path / "workspace",
+        renderer=SimpleNamespace(video_python=voice_python),
+        runtime_runner=runner,
+    )
+    status = app.runtime_status()
+
+    assert calls == [[str(voice_python.resolve()), "-c", calls[0][2]]]
+    assert "from piper_tts import PiperVoice" in calls[0][2]
+    assert status["checks"]["piper_runtime"] is True
