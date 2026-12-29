@@ -1228,6 +1228,12 @@ class MainWindow(QMainWindow):
         if not model:
             self.web_bridge.toastRequested.emit("Модель Ollama не выбрана", "Сначала подключи локальную языковую модель.")
             return
+        options = self.video_agent_state.get("scenario_options", [])
+        self.video_agent_state = {
+            **self.video_agent_state,
+            "selected_scenario_index": index,
+            "selected_scenario": options[index] if index < len(options) else None,
+        }
         self._start_video_agent_worker("select_first_render", {
             "plan_id": value,
             "option_index": index,
