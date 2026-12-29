@@ -903,3 +903,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - Fixed a late `from __future__ import annotations` import that made `tests/test_video_render_jobs.py` syntactically invalid; queue tests are selected by the workflow path filter and pytest command.
 
 **Progress / Прогресс:** First Render implementation estimate **79% (+7 percentage points)**, up from 72%. Verified acceptance remains **0%**: GitHub Actions still fails before steps are created (`steps=null`); no runner-backed test result or real narrated MP4 has been confirmed. Do not merge until both are obtained.
+
+
+### 2026-12-29 — Subtitle preflight and timeline integrity / Предварительная проверка субтитров и целостности тайминга
+
+- 🟢 Added strict SRT preflight before any Remotion render command: UTF-8/BOM handling, cue numbering and structure, timestamp syntax, positive durations, non-overlap, non-empty text, video-duration bounds, symlink rejection and a 10 MiB input ceiling.
+- 🟢 Invalid subtitle files now fail before expensive rendering begins, rather than surfacing only during final FFmpeg muxing.
+- 🟢 Added contract tests for valid Russian UTF-8 subtitles, malformed timestamps, inverted intervals, overlapping cues, cues beyond the video, empty text, invalid numbering, symlinks, oversized input and early render abort.
+- 🟡 CI execution and a real Windows MP4 with an embedded mov_text subtitle stream remain unverified until a runner starts and the desktop is reachable.
