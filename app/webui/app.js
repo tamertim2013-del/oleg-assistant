@@ -1546,7 +1546,7 @@
     const statusLabels = {
       idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
       plan: 'Создание сценариев…', scenarios_ready: 'Сценарии готовы',
-      select_first_render: 'Подготовка раскадровки…', first_render_queued: 'Ожидает рендера', first_render: 'Рендер First Render…',
+      select_first_render: 'Подготовка раскадровки…', first_render_queued: 'Ожидает рендера', first_render: 'Рендер First Render…', run_first_render: 'Рендер First Render…',
       create: 'Создание…', create_scenario: 'Сборка проекта…',
       project_created: 'Проект создан', render: 'Рендер…',
       rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
