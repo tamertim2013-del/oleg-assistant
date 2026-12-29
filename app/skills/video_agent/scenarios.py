@@ -326,6 +326,26 @@ class VideoScenarioManager:
                     errors.append("score.json narration does not match the selected scenario.")
                 if not checks["duration_matches"]:
                     errors.append("score.json duration does not match the selected storyboard.")
+                raw_cues = score.get("cues", []) if isinstance(score, dict) else []
+                actual_sound_cues = [
+                    cue for cue in raw_cues
+                    if isinstance(cue, dict) and str(cue.get("id", "")).startswith("oleg_scene_")
+                ] if isinstance(raw_cues, list) else None
+                expected_sound_cues = []
+                cursor = 0.0
+                for index, scene in enumerate(scenario["scenes"], start=1):
+                    scene_duration = float(scene["duration_seconds"])
+                    if self._sound_requested(scene.get("sound")):
+                        expected_sound_cues.append({
+                            "id": f"oleg_scene_{index:03d}",
+                            "at": round(cursor + min(0.12, scene_duration * 0.08), 3),
+                            "see": scene["visual"][:500],
+                            "sound": scene["sound"],
+                        })
+                    cursor += scene_duration
+                checks["sound_cues_match_plan"] = actual_sound_cues == expected_sound_cues
+                if not checks["sound_cues_match_plan"]:
+                    errors.append("score.json sound cues do not match the selected storyboard.")
             except (OSError, json.JSONDecodeError):
                 checks["narration_handoff"] = False
                 checks["duration_matches"] = False
@@ -360,7 +380,7 @@ class VideoScenarioManager:
             "duration_seconds": scenario["duration_seconds"] if scenario else None,
             "checks": checks,
             "errors": errors,
-            "next": "Generate original film.mjs and sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
+            "next": "Generate original film.mjs and procedural sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
         }
 
     @staticmethod
