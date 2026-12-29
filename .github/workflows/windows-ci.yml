@@ -163,6 +163,20 @@ jobs:
           python -m pip install -e ".[voice,automation]"
           python -m pip install "pyinstaller>=6.10,<7"
 
+      - name: Build dedicated Video Agent Worker executable
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean video_agent_worker.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = "dist/video-agent-worker"
+          $destination = "tools/video-agent-worker"
+          if (!(Test-Path -LiteralPath "$source/video-agent-worker.exe")) {
+            throw "Dedicated Video Agent Worker executable was not produced."
+          }
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item -Path "$source/*" -Destination $destination -Recurse -Force
+          Write-Host "Dedicated Video Agent Worker staged for Oleg packaging."
+
       - name: Verify DeskDive MCP initialize and tool discovery
         shell: pwsh
         run: |
@@ -193,6 +207,32 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python scripts/smoke_video_runtime.py
 
+      - name: Verify isolated Video Agent Worker MCP handshake
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          from app.skills.video_agent.process_worker import VideoAgentProcessWorker
+
+          root = Path.cwd()
+          worker = VideoAgentProcessWorker(
+              root,
+              executable=root / "tools" / "video-agent-worker" / "video-agent-worker.exe",
+              data_dir=root / ".worker-smoke-data",
+              runtime_root=root,
+              request_timeout=20,
+          )
+          try:
+              worker.start()
+              health = worker.health()
+              if health.details.get("process_alive") is not True:
+                  raise SystemExit(f"Video Worker process is not alive: {health.to_dict()}")
+              print("Isolated Video Agent Worker MCP handshake/ping OK:", health.to_dict())
+          finally:
+              worker.stop()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build Windows desktop folder
         run: pyinstaller --noconfirm --clean oleg.spec
 
@@ -207,6 +247,7 @@ jobs:
             "$root/tools/ffmpeg/LICENSE.txt",
             "$root/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
             "$root/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
+            "$root/tools/video-agent-worker/video-agent-worker.exe",
             "$root/scripts/provision_video_bundle.ps1",
             "$root/runtime/video-canvas/package-lock.json",
             "$root/docs/DEV29_USER_HANDOFF_RU_EN.md",
