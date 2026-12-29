@@ -15,6 +15,8 @@ def setup_job(tmp_path: Path):
 
 
 def fake_render(path, output, **kwargs):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"validated fake mp4 artifact")
     return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
                         kwargs["width"], kwargs["height"])
 
@@ -23,12 +25,16 @@ def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
     store, _ = setup_job(tmp_path)
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert result.succeeded
     assert result.job.status == "completed"
     assert result.probe.video_codec == "h264"
+    assert result.job.verification["frame_rate"] == 30.0
+    assert result.job.verification["artifact_size_bytes"] > 0
+    assert len(result.job.verification["sha256"]) == 64
+    assert store.get(result.job.job_id).verification == result.job.verification
 
 
 def test_worker_marks_wrong_dimensions_as_failed(tmp_path):
@@ -119,9 +125,33 @@ def test_worker_rejects_wrong_frame_rate(tmp_path):
     store, _ = setup_job(tmp_path)
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 24.0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 24.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert not result.succeeded
     assert result.job.status == "failed"
     assert "frame-rate mismatch" in result.job.error
+
+
+def test_worker_rejects_non_mp4_container(tmp_path):
+    store, _ = setup_job(tmp_path)
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0, "matroska,webm")
+
+    result = run_next_render_job(store, render=fake_render, probe=probe)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "container mismatch" in result.job.error
+
+
+def test_worker_rejects_non_h264_video_codec(tmp_path):
+    store, _ = setup_job(tmp_path)
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "hevc", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
+
+    result = run_next_render_job(store, render=fake_render, probe=probe)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "video codec mismatch" in result.job.error
