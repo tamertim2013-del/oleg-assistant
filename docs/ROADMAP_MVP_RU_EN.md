@@ -1101,3 +1101,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added regression tests for successful reconciliation and rejection of a modified/tampered artifact. Untrusted or incomplete manifests fall back to the existing interrupted-job retry path.
 - 🟡 Tests are authored but have not yet been executed on a functioning runner or target Windows machine. The queue remains explicitly single-process; this change does not claim cross-process locking or lease coordination.
 - RU: при запуске Олег теперь проверяет, не успел ли предыдущий worker сохранить проверенный MP4 и манифест, но завершился до записи статуса completed в очередь. При совпадении пути, размера и SHA-256 задание завершается без повторного рендера. Повреждённый или изменённый артефакт не принимается и отправляется по стандартному пути восстановления.
+
+
+### Recovery profile validation / Проверка технического профиля при восстановлении
+
+- 🟢 Startup reconciliation now verifies the recovered manifest against the queued job's exact media profile: MP4 container, H.264 codec, expected width/height, finite frame rate and duration within the worker acceptance tolerances, narration audio, and an embedded subtitle stream when a non-empty SRT sidecar exists.
+- 🟢 A matching artifact hash is no longer sufficient by itself: a stale MP4 rendered with a different resolution/profile is rejected and the interrupted job follows the normal retry path.
+- 🟢 Added a regression test for a hash-valid artifact whose dimensions do not match the queued job. Existing positive reconciliation and tamper-rejection tests remain in place.
+- 🟡 Tests remain authored but not runner-executed. Windows end-to-end First Render acceptance remains pending; the queue is still single-process by contract.
+- RU: восстановление теперь сверяет не только SHA-256, но и профиль конкретного задания. Старый MP4 с другим разрешением, частотой кадров, длительностью, кодеком или отсутствующими обязательными аудио/субтитрами не будет ошибочно принят за результат текущего задания.
