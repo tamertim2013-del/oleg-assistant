@@ -12,6 +12,7 @@
     "save_explainer_video_scenarios",
     "validate_explainer_video_storyboard",
     "generate_explainer_video_animation_code",
+    "read_explainer_video_project_file",
     "write_explainer_video_project_file",
     "render_explainer_video",
     "inspect_explainer_video_project",
