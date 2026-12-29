@@ -327,10 +327,11 @@ class VideoScenarioManager:
                 if not checks["duration_matches"]:
                     errors.append("score.json duration does not match the selected storyboard.")
                 raw_cues = score.get("cues", []) if isinstance(score, dict) else []
+                cues_well_formed = isinstance(raw_cues, list) and all(isinstance(cue, dict) for cue in raw_cues)
                 actual_sound_cues = [
                     cue for cue in raw_cues
-                    if isinstance(cue, dict) and str(cue.get("id", "")).startswith("oleg_scene_")
-                ] if isinstance(raw_cues, list) else None
+                    if str(cue.get("id", "")).startswith("oleg_scene_")
+                ] if cues_well_formed else None
                 expected_sound_cues = []
                 cursor = 0.0
                 for index, scene in enumerate(scenario["scenes"], start=1):
