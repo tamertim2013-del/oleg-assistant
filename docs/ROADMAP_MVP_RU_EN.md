@@ -587,6 +587,7 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - Added video.animation.generate and video.project.read to the Video Agent runtime, Worker and MCP capability allowlists. Core now exposes generate_explainer_video_animation_code and read_explainer_video_project_file; the latter reads only an allowlisted UTF-8 project file (250 KiB cap) and is audited as sensitive.
 - Added focused tests for successful generation, explicit-selection gating, tampered animation-plan rejection, symlink protection and capability parity. Tests are authored, not run; JavaScript syntax, renderer execution, visual quality and Windows acceptance are not claimed.
 - The sound module is intentionally silent in this first pass. Storyboard sound cues are retained; actual original sound design waits for a verified renderer sound API rather than relying on guessed methods.
+- Updated scripts/smoke_video_runtime.py to create two silent storyboard alternatives, select and validate one, invoke the packaged VideoAnimationCodeGenerator, and render the resulting film.mjs. In the packaged build path it imports Python modules from the frozen _internal tree before running the smoke render. The script is authored but has not been executed.
 
 
 ### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
