@@ -65,3 +65,16 @@ def test_topic_planner_returns_exactly_three_choices_when_provider_returns_more(
 
     plan = create_topic_scenario_plan("A new topic", FakePlanner())
     assert len(plan.options) == 3
+
+
+def test_scenario_music_mood_defaults_to_off_and_rejects_unknown_values():
+    assert make_option("Default", "documentary").music_mood == "off"
+    with pytest.raises(ValueError, match="music_mood"):
+        ScenarioOption(
+            title="Invalid mood",
+            premise="A concept",
+            creative_direction="documentary",
+            audience="General",
+            scenes=(SceneSpec("Opening", "A city skyline", "The story begins.", 5),),
+            music_mood="heavy-metal",
+        )
