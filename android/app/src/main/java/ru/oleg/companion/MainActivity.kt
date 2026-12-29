@@ -47,6 +47,7 @@ private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
 private data class Conversation(val id: String, val title: String)
 private data class ChatMessage(val role: String, val content: String)
+private class ApiException(val statusCode: Int, message: String) : IllegalStateException(message)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,12 +77,13 @@ private fun OlegCompanionApp() {
     var conversations by remember { mutableStateOf(listOf<Conversation>()) }
     var selectedConversation by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
-    var draft by remember { mutableStateOf("") }
-    // Keep the same request ID when the server completed a message but the
-    // response was lost. Editing the retry payload starts a new request.
-    var pendingRequestId by remember { mutableStateOf<String?>(null) }
-    var pendingRequestText by remember { mutableStateOf<String?>(null) }
-    var pendingConversationId by remember { mutableStateOf<String?>(null) }
+    // Persist an uncertain send identity so a process restart cannot turn a
+    // retry into a duplicate chat message.
+    var pendingRequestId by remember { mutableStateOf(prefs.getString("pending_request_id", null)) }
+    var pendingRequestText by remember { mutableStateOf(prefs.getString("pending_request_text", null)) }
+    var pendingConversationId by remember { mutableStateOf(prefs.getString("pending_conversation_id", null)) }
+    var requiresNewRequestAfterInterruption by remember { mutableStateOf(prefs.getBoolean("requires_new_request_after_interruption", false)) }
+    var draft by remember { mutableStateOf(pendingRequestText ?: (prefs.getString("interrupted_draft", "") ?: "")) }
     var busy by remember { mutableStateOf(false) }
     var speakReplies by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -102,11 +104,48 @@ private fun OlegCompanionApp() {
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
             if (!recognized.isNullOrBlank()) {
-                draft = (draft + " " + recognized).trim().take(12_000)
+                val nextDraft = (draft + " " + recognized).trim().take(12_000)
+                draft = nextDraft
+                // Keep speech-recognized edits durable under the same interrupted-
+                // request recovery rule as keyboard edits. A process death must
+                // not discard dictated text while a fresh request ID is required.
+                if (requiresNewRequestAfterInterruption) {
+                    val saved = if (nextDraft.isBlank()) {
+                        prefs.edit().remove("interrupted_draft").commit()
+                    } else {
+                        prefs.edit().putString("interrupted_draft", nextDraft).commit()
+                    }
+                    if (!saved) {
+                        status = "Не удалось надёжно сохранить распознанный текст. Скопируй его перед закрытием приложения."
+                    }
+                }
             }
         }
     }
     val scope = rememberCoroutineScope()
+
+    fun persistPendingRequest(id: String, text: String, conversationId: String): Boolean {
+        // commit() is intentional: the request must not leave the device until
+        // its retry identity is durably stored in encrypted preferences.
+        return prefs.edit()
+            .putString("pending_request_id", id)
+            .putString("pending_request_text", text)
+            .putString("pending_conversation_id", conversationId)
+            .remove("interrupted_draft")
+            .putBoolean("requires_new_request_after_interruption", false)
+            .commit()
+    }
+
+    fun clearPendingRequest() {
+        pendingRequestId = null
+        pendingRequestText = null
+        pendingConversationId = null
+        prefs.edit()
+            .remove("pending_request_id")
+            .remove("pending_request_text")
+            .remove("pending_conversation_id")
+            .apply()
+    }
 
     fun client(): OkHttpClient {
         val expected = fingerprint.replace(":", "").trim().lowercase()
@@ -154,7 +193,7 @@ private fun OlegCompanionApp() {
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(raw).optString("detail") }.getOrDefault(raw)
-                error(detail.ifBlank { "HTTP ${response.code}" })
+                throw ApiException(response.code, detail.ifBlank { "HTTP ${response.code}" })
             }
             return if (raw.isBlank()) JSONObject() else JSONObject(raw)
         }
@@ -203,8 +242,15 @@ private fun OlegCompanionApp() {
 
     LaunchedEffect(token) {
         if (token.isNotBlank()) {
-            runCatching { refreshConversations() }
-                .onFailure { status = "Нет соединения: ${it.message}" }
+            runCatching {
+                refreshConversations()
+                // The conversations endpoint returns only the latest 50 items.
+                // Keep the durable retry identity even when its conversation is
+                // outside that list; the direct history/send endpoint can resolve it.
+                pendingConversationId?.let { retryConversation ->
+                    selectedConversation = retryConversation
+                }
+            }.onFailure { status = "Нет соединения: ${it.message}" }
         }
     }
     LaunchedEffect(selectedConversation) {
@@ -283,7 +329,11 @@ private fun OlegCompanionApp() {
                             val remoteRevoke = runCatching {
                                 withContext(Dispatchers.IO) { api("/v1/devices/me", "DELETE") }
                             }
-                            prefs.edit().remove("access_token").apply()
+                            prefs.edit().remove("access_token").remove("interrupted_draft")
+                                .remove("requires_new_request_after_interruption").apply()
+                            clearPendingRequest()
+                            draft = ""
+                            requiresNewRequestAfterInterruption = false
                             token = ""
                             conversations = emptyList()
                             messages = emptyList()
@@ -320,13 +370,16 @@ private fun OlegCompanionApp() {
                     OutlinedTextField(
                         value = draft, onValueChange = { value ->
                             val next = value.take(12_000)
-                            if (pendingRequestId != null && next.trim() != pendingRequestText) {
-                                pendingRequestId = null
-                                pendingRequestText = null
-                                pendingConversationId = null
-                            }
                             draft = next
+                            if (requiresNewRequestAfterInterruption) {
+                                if (next.isBlank()) prefs.edit().remove("interrupted_draft").apply()
+                                else prefs.edit().putString("interrupted_draft", next).apply()
+                            }
                         },
+                        // An uncertain request keeps its original ID and exact payload.
+                        // Editing it silently would discard deduplication and could
+                        // repeat external side effects under a new request ID.
+                        enabled = !busy && pendingRequestId == null,
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение Олегу…") },
                     )
                     TextButton(enabled = !busy, onClick = {
@@ -338,17 +391,25 @@ private fun OlegCompanionApp() {
                         runCatching { speechInput.launch(intent) }
                             .onFailure { status = "Распознавание речи недоступно: ${it.message}" }
                     }) { Text("🎙") }
-                    Button(enabled = !busy && draft.isNotBlank() && selectedConversation.isNotBlank(), onClick = {
+                    Button(enabled = !busy && (draft.isNotBlank() || pendingRequestId != null) &&
+                        (selectedConversation.isNotBlank() || pendingConversationId != null), onClick = {
                         val outgoing = pendingRequestText ?: draft.trim()
                         val requestId = pendingRequestId ?: UUID.randomUUID().toString()
                         val requestConversationId = pendingConversationId ?: selectedConversation
                         pendingRequestText = outgoing
                         pendingRequestId = requestId
                         pendingConversationId = requestConversationId
+                        selectedConversation = requestConversationId
                         draft = ""
                         scope.launch {
                             busy = true
                             try {
+                                val persisted = withContext(Dispatchers.IO) {
+                                    persistPendingRequest(requestId, outgoing, requestConversationId)
+                                }
+                                check(persisted) {
+                                    "Не удалось надёжно сохранить запрос для безопасного повтора. Отправка отменена."
+                                }
                                 val payload = JSONObject()
                                     .put("conversation_id", requestConversationId)
                                     .put("request_id", requestId)
@@ -374,14 +435,43 @@ private fun OlegCompanionApp() {
                                 if (selectedConversation == requestConversationId) {
                                     refreshMessages(requestConversationId)
                                 }
-                                pendingRequestId = null
-                                pendingRequestText = null
-                                pendingConversationId = null
+                                clearPendingRequest()
+                                requiresNewRequestAfterInterruption = false
                                 status = speechWarning ?: "Ответ получен."
-                            } catch (e: Exception) { status = e.message ?: "Ошибка отправки"; draft = outgoing }
+                            } catch (e: Exception) {
+                                if (e is ApiException && e.statusCode == 409 && e.message.orEmpty().contains("Предыдущий запуск")) {
+                                    // The server quarantined an uncertain execution.
+                                    // A deliberate retry must use a fresh request identity.
+                                    clearPendingRequest()
+                                    val draftSaved = withContext(Dispatchers.IO) {
+                                        prefs.edit()
+                                            .putString("interrupted_draft", outgoing)
+                                            .putBoolean("requires_new_request_after_interruption", true)
+                                            .commit()
+                                    }
+                                    requiresNewRequestAfterInterruption = true
+                                    draft = outgoing
+                                    status = if (draftSaved) {
+                                        "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога. Текст сохранён на телефоне. Если повтор действительно нужен, нажми «Новая попытка» — Олег получит новый ID запроса."
+                                    } else {
+                                        "Предыдущий запуск прервался; некоторые действия могли уже выполниться. Проверь историю диалога и сохрани текст вручную перед повторной отправкой."
+                                    }
+                                } else {
+                                    status = e.message ?: "Ошибка отправки"
+                                    draft = outgoing
+                                }
+                            }
                             finally { busy = false }
                         }
-                    }) { Text("➤") }
+                    }) {
+                        Text(
+                            when {
+                                pendingRequestId != null -> "Повторить"
+                                requiresNewRequestAfterInterruption -> "Новая попытка"
+                                else -> "➤"
+                            }
+                        )
+                    }
                 }
             }
         }
