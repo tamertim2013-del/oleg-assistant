@@ -48,45 +48,119 @@ function Get-BuildRegistry {
     if (-not (Test-Path -LiteralPath $registryPath)) { throw "Build module registry is missing: $registryPath" }
     try { $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json }
     catch { throw "Build module registry is not valid JSON: $($_.Exception.Message)" }
-    if ($registry.schema_version -ne 1) { throw "Unsupported build registry schema_version: $($registry.schema_version)" }
+    if ($registry.schema_version -ne 2) { throw "Unsupported build registry schema_version: $($registry.schema_version)" }
     if ($registry.python_version -ne "3.12") { throw "This Windows build currently requires registry Python version 3.12." }
+
     $extras = @($registry.python_extras)
     if ($extras.Count -eq 0) { throw "Build registry must declare at least one Python extra." }
     foreach ($extra in $extras) {
         if ([string]$extra -notmatch '^[A-Za-z0-9_-]+$') { throw "Invalid Python extra name in build registry: $extra" }
     }
-    $modules = @($registry.modules | Where-Object { $_.enabled -eq $true })
-    if ($modules.Count -eq 0) { throw "Build registry contains no enabled modules." }
+
+    $allModules = @($registry.modules)
+    if ($allModules.Count -eq 0) { throw "Build registry contains no modules." }
     $seen = @{}
     $seenExecutables = @{}
-    foreach ($module in $modules) {
-        if ([string]$module.id -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid build module id: $($module.id)" }
-        if ($seen.ContainsKey([string]$module.id)) { throw "Duplicate build module id: $($module.id)" }
-        $seen[[string]$module.id] = $true
-        if ([string]::IsNullOrWhiteSpace([string]$module.display_name)) { throw "Build module $($module.id) must declare a display_name." }
-        if ($module.kind -ne "pyinstaller_spec") { throw "Unsupported build module kind '$($module.kind)' for $($module.id)." }
-        $executableKey = ([string]$module.expected_executable).Replace("/", "\").ToLowerInvariant()
-        if ($seenExecutables.ContainsKey($executableKey)) { throw "Duplicate expected executable path in build registry: $($module.expected_executable)" }
-        $seenExecutables[$executableKey] = $true
-        if ($null -ne $module.build_order) {
-            $parsedOrder = 0
-            if (-not [int]::TryParse([string]$module.build_order, [ref]$parsedOrder) -or $parsedOrder -lt 0) { throw "build_order must be a non-negative integer for module $($module.id)." }
+    $windowsModules = New-Object System.Collections.Generic.List[object]
+    $allowedKinds = @("pyinstaller_spec", "runtime_bundle", "python_package", "in_process", "android_gradle")
+
+    foreach ($module in $allModules) {
+        $id = [string]$module.id
+        if ($id -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid build module id: $id" }
+        if ($seen.ContainsKey($id)) { throw "Duplicate build module id: $id" }
+        $seen[$id] = $true
+        if ([string]::IsNullOrWhiteSpace([string]$module.display_name)) { throw "Build module $id must declare a display_name." }
+        if ($module.kind -notin $allowedKinds) { throw "Unsupported build module kind '$($module.kind)' for $id." }
+
+        $platforms = @($module.platforms)
+        if ($platforms.Count -eq 0) { throw "Build module $id must declare at least one platform." }
+        foreach ($platform in $platforms) {
+            if ([string]$platform -notin @("windows", "android")) { throw "Unsupported platform '$platform' for build module $id." }
         }
-        if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
-            $bundlePath = [string]$module.bundle_into_core
-            if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
-                throw "Unsafe bundle_into_core path for module $($module.id): $bundlePath"
+
+        switch ([string]$module.kind) {
+            "pyinstaller_spec" {
+                $executableKey = ([string]$module.expected_executable).Replace("/", "\").ToLowerInvariant()
+                if ([string]::IsNullOrWhiteSpace($executableKey)) { throw "Module $id must declare expected_executable." }
+                if ($seenExecutables.ContainsKey($executableKey)) { throw "Duplicate expected executable path in build registry: $($module.expected_executable)" }
+                $seenExecutables[$executableKey] = $true
+                foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
+                    if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
+                        throw "Unsafe or empty relative path in build registry for module $id: $relative"
+                    }
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path $Root $module.spec) -PathType Leaf)) {
+                    throw "Build spec for module $id is missing: $($module.spec)"
+                }
+                if ($null -ne $module.build_order) {
+                    $parsedOrder = 0
+                    if (-not [int]::TryParse([string]$module.build_order, [ref]$parsedOrder) -or $parsedOrder -lt 0) {
+                        throw "build_order must be a non-negative integer for module $id."
+                    }
+                }
+                if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
+                    $bundlePath = [string]$module.bundle_into_core
+                    if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
+                        throw "Unsafe bundle_into_core path for module $id: $bundlePath"
+                    }
+                }
+            }
+            "runtime_bundle" {
+                if ([string]$module.handler -notin @("video", "deskdive", "uiax")) {
+                    throw "Runtime bundle $id has an unsupported handler: $($module.handler)"
+                }
+            }
+            "python_package" {
+                $relative = [string]$module.path
+                if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
+                    throw "Unsafe Python package path for module $id: $relative"
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Root $relative) "pyproject.toml") -PathType Leaf)) {
+                    throw "Python package project metadata is missing for module $id: $relative"
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$module.package_name)) { throw "Python package module $id must declare package_name." }
+                foreach ($extra in @($module.extras)) {
+                    if ([string]$extra -notmatch '^[A-Za-z0-9_-]+$') { throw "Invalid package extra '$extra' for module $id." }
+                }
+            }
+            "in_process" {
+                $sources = @($module.source_paths)
+                if ($sources.Count -eq 0) { throw "In-process component $id must declare source_paths." }
+                foreach ($relative in $sources) {
+                    $path = [string]$relative
+                    if ([string]::IsNullOrWhiteSpace($path) -or [IO.Path]::IsPathRooted($path) -or $path -match '(^|[\\/])\.\.([\\/]|$)') {
+                        throw "Unsafe source path for in-process component $id: $path"
+                    }
+                    if (-not (Test-Path -LiteralPath (Join-Path $Root $path))) {
+                        throw "Source path for in-process component $id is missing: $path"
+                    }
+                }
+            }
+            "android_gradle" {
+                $projectDir = [string]$module.project_dir
+                $artifact = [string]$module.artifact_path
+                if ([string]::IsNullOrWhiteSpace($projectDir) -or [IO.Path]::IsPathRooted($projectDir) -or $projectDir -match '(^|[\\/])\.\.([\\/]|$)') {
+                    throw "Unsafe Android project path for module $id."
+                }
+                if ([string]::IsNullOrWhiteSpace($artifact) -or [IO.Path]::IsPathRooted($artifact) -or $artifact -match '(^|[\\/])\.\.([\\/]|$)') {
+                    throw "Unsafe Android artifact path for module $id."
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path $Root $projectDir) -PathType Container)) {
+                    throw "Android project directory is missing for module $id: $projectDir"
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$module.gradle_task)) { throw "Android module $id must declare gradle_task." }
             }
         }
-        foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
-            if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
-                throw "Unsafe or empty relative path in build registry for module $($module.id): $relative"
-            }
-        }
-        if (-not (Test-Path -LiteralPath (Join-Path $Root $module.spec) -PathType Leaf)) {
-            throw "Build spec for module $($module.id) is missing: $($module.spec)"
+
+        if ($module.enabled -eq $true -and $platforms -contains "windows") {
+            $windowsModules.Add($module)
         }
     }
+
+    if (@($windowsModules | Where-Object { $_.kind -eq "pyinstaller_spec" }).Count -eq 0) {
+        throw "Build registry has no enabled Windows PyInstaller modules."
+    }
+    $registry | Add-Member -NotePropertyName windows_modules -NotePropertyValue $windowsModules.ToArray() -Force
     return $registry
 }
 
@@ -171,11 +245,13 @@ function Initialize-BuildEnvironment {
     $extraSpec = ".[" + $extras + "]"
     & $python -m pip install --disable-pip-version-check -e $extraSpec 2>&1 | Out-Host
     Assert-NativeSuccess ("Project dependency installation for extras: {0}" -f $extras)
-    $coreProject = Join-Path $Root "oleg_core"
-    if (Test-Path -LiteralPath (Join-Path $coreProject "pyproject.toml") -PathType Leaf) {
-        $coreSpec = $coreProject + "[dev]"
-        & $python -m pip install --disable-pip-version-check $coreSpec 2>&1 | Out-Host
-        Assert-NativeSuccess "Oleg Core dependency installation"
+    foreach ($package in @($registry.windows_modules | Where-Object { $_.kind -eq "python_package" })) {
+        $packageRoot = Join-Path $Root ([string]$package.path)
+        $packageSpec = $packageRoot
+        $packageExtras = @($package.extras)
+        if ($packageExtras.Count -gt 0) { $packageSpec += "[" + ($packageExtras -join ",") + "]" }
+        & $python -m pip install --disable-pip-version-check $packageSpec 2>&1 | Out-Host
+        Assert-NativeSuccess ("Python package installation for " + [string]$package.id)
     }
     $script:PythonPath = $python
 }
@@ -444,6 +520,21 @@ function Invoke-UIAXProvisioning {
     $script:UIAXProvisioningStatus = "provisioned-and-mcp-smoke-tested"
 }
 
+function Invoke-RegisteredRuntimeProvisioning {
+    param([string]$Root)
+    $registry = Get-BuildRegistry -Root $Root
+    $runtimeModules = @($registry.windows_modules | Where-Object { $_.kind -eq "runtime_bundle" })
+    foreach ($module in $runtimeModules) {
+        Write-Step ("Provisioning registered runtime component: {0}" -f $module.display_name)
+        switch ([string]$module.handler) {
+            "video" { Invoke-VideoRuntimeProvisioning -Root $Root }
+            "deskdive" { Invoke-DeskDiveProvisioning -Root $Root }
+            "uiax" { Invoke-UIAXProvisioning -Root $Root }
+            default { throw "No runtime provisioning handler is registered for component $($module.id)." }
+        }
+    }
+}
+
 function Invoke-PackagedRuntimeVerification {
     param([string]$Root, [string]$DistRoot)
 
@@ -562,7 +653,7 @@ function Invoke-FullBuild {
 
     $files = New-Object System.Collections.Generic.List[object]
     $components = New-Object System.Collections.Generic.List[string]
-    foreach ($module in @($registry.modules | Where-Object { $_.enabled -eq $true } | Sort-Object @{ Expression = { if ($null -eq $_.build_order) { 1000 } else { [int]$_.build_order } } }, id)) {
+    foreach ($module in @($registry.windows_modules | Where-Object { $_.kind -eq "pyinstaller_spec" } | Sort-Object @{ Expression = { if ($null -eq $_.build_order) { 1000 } else { [int]$_.build_order } } }, id)) {
         $moduleId = [string]$module.id
         $moduleName = [string]$module.display_name
         $specPath = Join-Path $Root ([string]$module.spec)
@@ -630,7 +721,7 @@ function Invoke-FullBuild {
     }
 
     $bundledFiles = New-Object System.Collections.Generic.List[object]
-    foreach ($module in @($registry.modules | Where-Object { $_.enabled -eq $true -and -not [string]::IsNullOrWhiteSpace([string]$_.bundle_into_core) })) {
+    foreach ($module in @($registry.windows_modules | Where-Object { $_.kind -eq "pyinstaller_spec" -and -not [string]::IsNullOrWhiteSpace([string]$_.bundle_into_core) })) {
         $coreInternal = Join-Path $distRoot "Олег\_internal"
         $embeddedPath = Join-Path (Join-Path $coreInternal ([string]$module.bundle_into_core)) (Split-Path -Leaf ([string]$module.expected_executable))
         if (-not (Test-Path -LiteralPath $embeddedPath -PathType Leaf)) {
@@ -743,9 +834,7 @@ try {
             } elseif ($Action -eq "Build") {
                 Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
             }
-            Invoke-VideoRuntimeProvisioning -Root $buildRoot
-            Invoke-DeskDiveProvisioning -Root $buildRoot
-            Invoke-UIAXProvisioning -Root $buildRoot
+            Invoke-RegisteredRuntimeProvisioning -Root $buildRoot
             Invoke-FullBuild -Root $buildRoot
         }
     }
