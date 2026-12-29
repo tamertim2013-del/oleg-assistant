@@ -55,6 +55,7 @@ class ScenarioOption:
             audience=self.audience,
             target_duration_seconds=round(self.duration_seconds),
             scenes=self.scenes,
+            music_mood=self.music_mood,
         )
 
 
