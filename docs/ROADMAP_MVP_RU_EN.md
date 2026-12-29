@@ -9,6 +9,7 @@
 **Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; Draft, not merged.
 **Architecture audit / Архитектурный аудит:** [Modular Core + Managed Workers RU/EN](ARCHITECTURE_MODULAR_CORE_RU_EN.md) — architecture decision and phased migration plan. [ToolRegistry modularization plan](TOOL_REGISTRY_MODULARIZATION_RU_EN.md) inventories all 72 tool schemas across 12 domains.
 **Implementation / Реализация:** [PR #24 — Composition Root](https://github.com/tamertim2013-del/oleg-assistant/pull/24) — first runtime extraction in Draft; focused tests authored, execution and Windows acceptance pending.
+**Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Parallel workstreams / Параллельные потоки:** [Implementation Workstreams RU/EN](IMPLEMENTATION_WORKSTREAMS_RU_EN.md)
 
 ## Architecture direction / Архитектурное направление
