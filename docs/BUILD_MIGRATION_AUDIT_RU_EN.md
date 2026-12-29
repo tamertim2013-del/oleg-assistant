@@ -93,7 +93,7 @@ However, it is not yet a complete product orchestrator:
 2. **Dependency profile gap.** The registry installs `build, voice, automation, dev`, but omits declared `desktop_uia` and `mobile` extras. These must be mapped to target profiles rather than indiscriminately installed on every Windows build.
 3. **Build mutates the checkout.** Video runtime provisioning writes under `$Root/tools`; submodule patching modifies `third_party/explainer-video`; Worker bundling replaces `$Root/tools/video-agent-worker`. This can leave a dirty or partially staged source tree. Move all generated/provisioned assets to a versioned build workspace and feed PyInstaller from that workspace.
 4. **No single component dependency graph.** `build_order` is a numeric sort, not a validated dependency DAG. It cannot explain target-specific dependencies, optional components, capabilities or acceptance gates.
-5. **No explicit PyInstaller collection contract for `oleg_core`.** The package is installed editable from `oleg_core[dev]`, but `oleg.spec` does not explicitly collect `oleg_core` submodules/resources. Static imports may be discovered, but this must be made deterministic and tested.
+5. **Oleg Core collection was implicit and is now explicit in the migration branch.** `oleg.spec` now calls `collect_data_files("oleg_core")` and `collect_submodules("oleg_core")`, failing the packaging analysis if the installed package cannot be collected. Regression assertions were added. This is not yet a successful PyInstaller build; frozen-runtime acceptance remains pending.
 6. **UIA-X orchestration was a confirmed gap and is now wired in the migration branch.** The first migration slice adds the `desktop_uia` dependency profile, invokes `scripts/setup_uiax.ps1` from `Build-Oleg.ps1`, records UIA-X runtime status in the candidate manifest, and performs pre-package plus packaged MCP handshake/tool-discovery smoke checks. This is code-level integration only; Windows execution and acceptance remain unverified.
 7. **Android is not a Windows PyInstaller module.** It needs a Gradle target (APK/AAB) and independent prerequisites, versioning and verification; it should be invoked by the same root script only when the Android target is requested.
 8. **Install/update lifecycle is incomplete.** The current script creates a build candidate and verifies files. It does not activate a new application version, migrate user data, health-check the installed app, or provide transactional rollback.
@@ -251,3 +251,28 @@ The first functional extension of the cumulative builder is now in the migration
 - Added regression assertions in `tests/test_build_module_registry.py`.
 
 This closes only the UIA-X build-pipeline integration. Tests, PowerShell parsing, sidecar build, and Windows packaged acceptance have not been run in this environment.
+
+
+### RU — Oleg Core packaging contract
+
+Дополнительно закрыт риск скрытой зависимости от PyInstaller static import analysis:
+
+- `oleg.spec` явно собирает package data через `collect_data_files("oleg_core")`.
+- Все модули `oleg_core` добавляются через `collect_submodules("oleg_core")`.
+- Если пакет недоступен в build environment, PyInstaller spec завершает анализ с понятной ошибкой вместо выпуска неполного EXE.
+- Добавлены regression assertions в `tests/test_build_module_registry.py`.
+
+Пакет устанавливается в build environment из `oleg_core/pyproject.toml`; фактическая сборка EXE и проверка запуска ещё не выполнены.
+
+### EN — Oleg Core packaging contract
+
+The migration branch now makes Core package collection explicit:
+
+- `oleg.spec` collects package resources through `collect_data_files("oleg_core")`.
+- All `oleg_core` modules are added through `collect_submodules("oleg_core")`.
+- If the package is unavailable in the build environment, PyInstaller analysis fails with a clear error instead of silently producing an incomplete EXE.
+- Regression assertions were added to `tests/test_build_module_registry.py`.
+
+The package is installed from `oleg_core/pyproject.toml`; an actual EXE build and launch check have not yet been performed.
+
+**Remaining build blocker:** runtime provisioning still writes generated assets into the isolated source checkout. The next refactor must move all provisioning and Worker bundling into a disposable Git worktree/staging root before this builder is safe for repeated use.
