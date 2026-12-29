@@ -125,6 +125,15 @@ class FirstRenderApplication:
             "artifacts": {key: str(path) for key, path in files.items()},
         }
 
+    def retry_job(self, job_id: str) -> dict[str, Any]:
+        job = self.render_store.retry(job_id)
+        return {
+            "job_id": job.job_id,
+            "status": job.status,
+            "attempts": job.attempts,
+            "output_path": job.output_path,
+        }
+
     def job_status(self, job_id: str) -> dict[str, Any]:
         job = self.render_store.get(job_id)
         return {
