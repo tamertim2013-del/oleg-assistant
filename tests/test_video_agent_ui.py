@@ -93,42 +93,41 @@ def test_video_agent_worker_reports_engine_errors():
     worker.run()
     assert failed == ["runtime unavailable"]
 
-def test_video_agent_worker_generates_three_scenarios_with_selected_local_model(monkeypatch):
-    from app.agents.video.models import SceneSpec
-    from app.agents.video.planning import ScenarioOption, TopicAnalysis
-
-    class FakePlanner:
-        def __init__(self, model, **kwargs):
+def test_video_agent_worker_persists_three_scenarios_through_first_render_engine():
+    class FakeFirstRenderEngine:
+        def create_first_render_plan(self, topic, model, **kwargs):
+            assert topic == "Smart city"
             assert model == "qwen3.5:4b"
+            assert kwargs == {"context_tokens": 8192, "output_tokens": 4096}
+            return {
+                "success": True,
+                "plan_id": "persisted-plan-id",
+                "revision": 1,
+                "analysis": {"theme": topic},
+                "options": [{"title": "Documentary"}, {"title": "Cinematic"}, {"title": "Explainer"}],
+            }
 
-        def analyze_topic(self, theme):
-            return TopicAnalysis(theme, "Explain", "General", "Main idea", "Clear", "Motion design", 30)
-
-        def generate_scenarios(self, analysis):
-            return tuple(
-                ScenarioOption(
-                    title=title,
-                    premise=f"Premise {title}",
-                    creative_direction=direction,
-                    audience="General",
-                    scenes=(
-                        SceneSpec("Opening", "A city skyline", "The story begins.", 5),
-                        SceneSpec("Middle", "Connected systems", "Systems work together.", 5),
-                        SceneSpec("Ending", "People in the city", "Life becomes easier.", 5),
-                    ),
-                )
-                for title, direction in (
-                    ("Documentary", "documentary"),
-                    ("Cinematic", "cinematic camera"),
-                    ("Explainer", "motion graphics"),
-                )
-            )
-
-    monkeypatch.setattr("app.agents.video.ollama_planner.OllamaScenarioPlanner", FakePlanner)
-    result = run_worker(VideoAgentWorker(None, "plan", {"topic": "Smart city", "model": "qwen3.5:4b"}))
-    assert result["analysis"]["theme"] == "Smart city"
+    result = run_worker(VideoAgentWorker(
+        FakeFirstRenderEngine(), "plan",
+        {"topic": "Smart city", "model": "qwen3.5:4b"},
+    ))
+    assert result["plan_id"] == "persisted-plan-id"
+    assert result["revision"] == 1
     assert len(result["options"]) == 3
-    assert result["options"][0]["scenes"][0]["title"] == "Opening"
+
+
+def test_video_agent_worker_selects_storyboard_and_enqueues_first_render():
+    class FakeFirstRenderEngine:
+        def select_first_render_scenario(self, plan_id, option_index, model, **kwargs):
+            assert (plan_id, option_index, model) == ("persisted-plan-id", 2, "qwen3.5:4b")
+            return {"success": True, "plan_id": plan_id, "job": {"job_id": "vr-job", "status": "queued"}}
+
+    result = run_worker(VideoAgentWorker(
+        FakeFirstRenderEngine(), "select_first_render",
+        {"plan_id": "persisted-plan-id", "option_index": 2, "model": "qwen3.5:4b"},
+    ))
+    assert result["job"]["job_id"] == "vr-job"
+    assert result["job"]["status"] == "queued"
 
 
 def test_video_agent_worker_creates_project_from_selected_scenario():
