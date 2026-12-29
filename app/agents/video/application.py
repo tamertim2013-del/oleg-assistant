@@ -38,13 +38,13 @@ def build_node_permission_flags(
     read_roots = (project, Path(node_dir).resolve(), Path(ffmpeg_dir).resolve(),
                   Path(npm_cache_dir).resolve(), temp)
     write_roots = (project, Path(npm_cache_dir).resolve(), temp)
-    return [
-        "--permission",
-        "--allow-fs-read=" + ",".join(str(path) for path in read_roots),
-        "--allow-fs-write=" + ",".join(str(path) for path in write_roots),
-        "--allow-child-process",
-        "--allow-worker",
-    ]
+    flags = ["--permission"]
+    # Node.js 20.7+ treats comma-separated paths as one literal path.
+    # Repeat each permission flag so every scoped root is actually granted.
+    flags.extend("--allow-fs-read=" + str(path) for path in read_roots)
+    flags.extend("--allow-fs-write=" + str(path) for path in write_roots)
+    flags.extend(("--allow-child-process", "--allow-worker"))
+    return flags
 
 
 class FirstRenderApplication:
