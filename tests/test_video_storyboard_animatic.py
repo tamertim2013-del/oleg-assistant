@@ -55,6 +55,14 @@ def test_scenario_payload_is_validated_and_converted_to_typed_scenes():
     assert scenario.title == "Город будущего"
     assert len(scenario.scenes) == 3
     assert scenario.scenes[0].color_palette == ("#101b2b", "#e8b65a", "#f4f1e8")
+    assert scenario.target_duration_seconds == 20
+    assert scenario.narration == (
+        "Каждый день город начинает новую историю.\\n"
+        "Системы объединяются в единую сеть.\\n"
+        "Технологии освобождают время для людей."
+    )
+    assert scenario.script.startswith("Пробуждение города:")
+    assert scenario.has_storyboard is True
 
 
 def test_scenario_payload_rejects_unexpected_scene_fields():

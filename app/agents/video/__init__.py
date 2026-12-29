@@ -13,10 +13,13 @@ from app.agents.video.rendering import RenderCommandError, RenderResult, VideoPr
 from app.agents.video.render_jobs import RenderJob, RenderJobStore
 from app.agents.video.render_worker import RenderWorkerResult, run_next_render_job
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options, select_scenario_option, revise_scenario_option
+from app.agents.video.scenario_store import ScenarioPlanStore, ScenarioPlanSession
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
 from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_assets
 from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationProbe, measure_voiceover_synchronization
 from app.agents.video.ollama_planner import OllamaScenarioPlanner
+from app.agents.video.ollama_storyboard_planner import OllamaStoryboardPlanner
+from app.agents.video.workflow import generate_selected_storyboard
 from app.agents.video.batch_export import BatchExportProfile, BatchExportJob, BatchExportPlan, build_batch_export_plan, standard_export_profiles
 from app.agents.video.visual_rendering import VisualRenderConfig, build_visual_render_config
 from app.agents.video.visual_style import (AspectRatio, Resolution, VideoContainer, QualityPreset, VideoOutputSettings, VisualStylePreset, StylePreviewFrame, StylePreviewBoard, DEFAULT_VISUAL_STYLES, build_style_preview_board, build_all_style_preview_boards, StylePreviewAsset, StyleImageProvider, generate_style_preview_assets)
@@ -31,10 +34,11 @@ __all__ = [
     "RenderJob", "RenderJobStore", "RenderWorkerResult", "run_next_render_job",
     "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
     "create_topic_scenario_plan", "validate_scenario_options", "select_scenario_option", "revise_scenario_option",
+    "ScenarioPlanStore", "ScenarioPlanSession",
     "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest",
     "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe",
     "PyAVAudioDurationProbe", "measure_voiceover_synchronization",
-    "OllamaScenarioPlanner", "plan_video_with_local_ollama",
+    "OllamaScenarioPlanner", "OllamaStoryboardPlanner", "generate_selected_storyboard", "plan_video_with_local_ollama",
     "AspectRatio", "Resolution", "VideoContainer", "QualityPreset", "VideoOutputSettings", "VisualStylePreset",
     "StylePreviewFrame", "StylePreviewBoard", "DEFAULT_VISUAL_STYLES",
     "build_style_preview_board", "build_all_style_preview_boards",

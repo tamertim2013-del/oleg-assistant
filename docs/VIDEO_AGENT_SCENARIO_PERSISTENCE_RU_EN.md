@@ -1,0 +1,98 @@
+# Video Agent Scenario Persistence / Сохранение сценариев Video Agent
+
+## RU
+
+### Назначение
+
+`ScenarioPlanStore` сохраняет результат этапа анализа темы и генерации трёх сценарных концепций как неизменяемые ревизии проекта. Это позволяет продолжить работу после перезапуска приложения и вернуться к ранее сохранённому варианту.
+
+### Формат хранения
+
+Для каждого `project_id` создаётся каталог:
+
+```text
+<root>/<project_id>/
+  head.json
+  revisions/
+    000001.json
+    000002.json
+```
+
+- `head.json` указывает на последнюю записанную ревизию.
+- Каждый revision JSON содержит `schema_version`, `project_id`, номер ревизии и сериализованный `TopicScenarioPlan`.
+- Сохранённые ревизии не перезаписываются.
+- Запись каждого JSON выполняется во временный файл с `fsync` и затем заменяется через `os.replace`.
+- `expected_revision` обеспечивает optimistic concurrency внутри одного экземпляра store: устаревшая запись отклоняется, а не перетирает более новую.
+
+### Использование
+
+```python
+from pathlib import Path
+from app.agents.video import ScenarioPlanStore
+
+store = ScenarioPlanStore(Path("project-data/scenarios"))
+revision = store.save("project-123", plan)
+restored = store.load("project-123")
+previous = store.load("project-123", revision=revision - 1)
+```
+
+### Границы текущей реализации
+
+- Это локальное файловое хранилище, не облачная синхронизация.
+- Блокировка записи действует в пределах одного экземпляра `ScenarioPlanStore`; межпроцессная блокировка и конкурентная запись из нескольких процессов пока не реализованы.
+- Хранилище не шифрует данные.
+- Сохранение/восстановление покрыто тестами, но тесты должны быть запущены в CI и на Windows до объявления slice проверенным.
+- Существующий render queue/worker не заменяется этим хранилищем: persistence сценария и persistence render jobs остаются разными ответственностями.
+
+
+
+### Сервис сценарной сессии
+
+`ScenarioPlanSession` связывает операции планирования с сохранением: `create` создаёт и сохраняет план, `select` и `revise` создают новые ревизии, `load` восстанавливает последнюю подтверждённую ревизию из `head.json`. Это исключает случайное восстановление orphan-файла, если процесс прервался после записи ревизии, но до обновления head.
+
+```python
+from pathlib import Path
+from app.agents.video import ScenarioPlanSession, ScenarioPlanStore
+
+session = ScenarioPlanSession(ScenarioPlanStore(Path("project-data/scenarios")))
+plan, revision = session.create("project-123", topic, planner)
+plan, revision = session.select("project-123", option_index=1)
+plan, revision = session.load("project-123")
+```
+
+## EN
+
+### Purpose
+
+`ScenarioPlanStore` stores topic analysis and the three generated scenario concepts as immutable project revisions. It supports restart recovery and loading a previously saved version.
+
+### Storage layout
+
+Each `project_id` gets a directory containing `head.json` and numbered JSON files under `revisions/`. The head points to the latest revision. Revision files are append-only. Each JSON write uses a temporary file, `fsync`, and `os.replace`.
+
+`expected_revision` provides optimistic concurrency within a single store instance and rejects stale writes.
+
+### Current limitations
+
+- Local filesystem only; no cloud synchronization.
+- Locking is per store instance, not cross-process.
+- Data is not encrypted.
+- Tests are authored but must pass in CI and on Windows before this slice is marked verified.
+- Scenario persistence is separate from the existing render-job queue and worker.
+
+
+## Storyboard stage / Этап раскадровки
+
+### RU
+
+После выбора концепции вызывается отдельный `OllamaStoryboardPlanner.generate_storyboard(selected_option)`. Он создаёт типизированные `SceneSpec` и возвращает новую immutable-версию выбранного `ScenarioOption`. `generate_selected_storyboard(plan, planner)` прикрепляет результат только к выбранному варианту, сохраняет остальные концепции неизменными и возвращает новый `TopicScenarioPlan`.
+
+Проверяются структура и ограничения каждого кадра, количество сцен (3–120 на уровне payload validator), длительность отдельных сцен и общая длительность (допуск не более 10% или 2 секунд), а также минимальное покрытие дикторского текста. Компиляция в `VideoProject` остаётся заблокированной, пока у выбранной концепции нет типизированных сцен. LLM не возвращает исполняемый код.
+
+### EN
+
+After concept selection, `OllamaStoryboardPlanner.generate_storyboard(selected_option)` creates typed `SceneSpec` entries and returns a new immutable `ScenarioOption`. `generate_selected_storyboard(plan, planner)` attaches the storyboard only to the selected option, leaves other concepts unchanged, and returns a new `TopicScenarioPlan`.
+
+Validation covers scene structure and bounds, scene count (3–120 at the payload-validator level), per-scene and total duration (maximum tolerance: 10% or 2 seconds), and minimum narration coverage. Compilation into `VideoProject` remains blocked until the selected concept contains typed scenes. The LLM does not supply executable code.
+
+**Verification status / Статус проверки:** contract tests are authored and included in the CI workflow; execution remains unverified because recent GitHub Actions jobs expose no step details or downloadable logs. / Контрактные тесты написаны и добавлены в CI, но их выполнение не подтверждено: последние задания GitHub Actions не предоставляют шаги и скачиваемые журналы.
