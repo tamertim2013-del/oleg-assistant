@@ -50,6 +50,7 @@ class VideoAgentProcessWorker:
         request_timeout: float = 60.0,
         render_timeout: float = 900.0,
         health_timeout: float = 10.0,
+        heartbeat_interval: float = 15.0,
     ) -> None:
         self.install_root = Path(install_root).expanduser().resolve()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else self.install_root / "workspace"
@@ -77,6 +78,7 @@ class VideoAgentProcessWorker:
         self.request_timeout = max(0.5, min(float(request_timeout), 900.0))
         self.render_timeout = max(self.request_timeout, min(float(render_timeout), 900.0))
         self.health_timeout = max(0.5, min(float(health_timeout), 60.0))
+        self.heartbeat_interval = max(2.0, min(float(heartbeat_interval), 300.0))
         self.manifest = EngineManifest(
             name="video-agent",
             version="0.4.0",
@@ -95,6 +97,8 @@ class VideoAgentProcessWorker:
         self._managed = False
         self._last_error = ""
         self._last_server_info: dict[str, Any] = {}
+        self._monitor_stop = threading.Event()
+        self._monitor_thread: threading.Thread | None = None
 
     def _default_runtime_root(self) -> Path:
         internal = self.install_root / "_internal"
@@ -153,6 +157,7 @@ class VideoAgentProcessWorker:
                 self._managed = True
             try:
                 self._ensure_process()
+                self._start_heartbeat_monitor()
             except Exception:
                 with self._lock:
                     self._managed = False
@@ -194,10 +199,67 @@ class VideoAgentProcessWorker:
             client.close()
 
     def stop(self) -> None:
+        self._stop_heartbeat_monitor()
         with self._invoke_lock:
             with self._lock:
                 self._managed = False
             self._discard_process()
+
+    def _start_heartbeat_monitor(self) -> None:
+        with self._lock:
+            if self._monitor_thread is not None and self._monitor_thread.is_alive():
+                return
+            self._monitor_stop.clear()
+            thread = threading.Thread(
+                target=self._heartbeat_loop,
+                name="oleg-video-worker-heartbeat",
+                daemon=True,
+            )
+            self._monitor_thread = thread
+            thread.start()
+
+    def _stop_heartbeat_monitor(self) -> None:
+        self._monitor_stop.set()
+        with self._lock:
+            thread = self._monitor_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=min(2.0, self.health_timeout))
+        with self._lock:
+            if self._monitor_thread is thread and (thread is None or not thread.is_alive()):
+                self._monitor_thread = None
+
+    def _heartbeat_loop(self) -> None:
+        while not self._monitor_stop.wait(self.heartbeat_interval):
+            if self._monitor_stop.is_set():
+                break
+            try:
+                with self._invoke_lock:
+                    with self._lock:
+                        if not self._managed:
+                            return
+                        client = self._client
+                    if client is None or client.pid is None:
+                        self._discard_process()
+                        self._ensure_process()
+                        continue
+                    client.request("ping", {}, timeout=self.health_timeout)
+                    self._last_error = ""
+            except Exception as exc:
+                self._last_error = (
+                    f"Video Worker heartbeat failed: {type(exc).__name__}: {str(exc)[:300]}"
+                )
+                try:
+                    with self._invoke_lock:
+                        with self._lock:
+                            managed = self._managed
+                        if managed:
+                            self._discard_process()
+                            self._ensure_process()
+                except Exception as restart_exc:
+                    self._last_error = (
+                        f"{self._last_error}; restart failed: "
+                        f"{type(restart_exc).__name__}: {str(restart_exc)[:250]}"
+                    )
 
     def health(self) -> EngineHealth:
         with self._invoke_lock:
