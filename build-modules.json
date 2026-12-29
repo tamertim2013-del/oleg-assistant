@@ -6,6 +6,7 @@
     "build",
     "voice",
     "automation",
+    "desktop_uia",
     "dev"
   ],
   "modules": [
