@@ -56,13 +56,18 @@ class VideoScenarioManager:
         for index, raw in enumerate(options, start=1):
             if not isinstance(raw, dict):
                 raise VideoScenarioError(f"Scenario option {index} must be an object.")
-            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "scenes"}
+            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "music_mood", "scenes"}
             if set(raw) - allowed:
                 raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
             scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
             if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
                 raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
             seen_ids.add(scenario_id)
+            music_mood = self._text(raw.get("music_mood", "calm"), f"options[{index}].music_mood", 24)
+            if music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+                raise VideoScenarioError(
+                    f"Scenario {scenario_id} music_mood must be off, calm, bright, pulse or cinematic."
+                )
             scenes = raw.get("scenes")
             if not isinstance(scenes, list) or not 2 <= len(scenes) <= self.MAX_SCENES:
                 raise VideoScenarioError(f"Scenario {scenario_id} must contain 2..{self.MAX_SCENES} storyboard scenes.")
@@ -114,6 +119,7 @@ class VideoScenarioManager:
                 "audience": self._text(raw.get("audience", ""), "scenario.audience", 300, required=False),
                 "narration": narration,
                 "visual_direction": self._text(raw.get("visual_direction", ""), "scenario.visual_direction", 800, required=False),
+                "music_mood": music_mood,
                 "duration_seconds": total_duration,
                 "scenes": normalized_scenes,
             })
@@ -185,6 +191,7 @@ class VideoScenarioManager:
             f"**Hook:** {scenario['hook']}", "",
             scenario["summary"], "",
             f"**Visual direction:** {scenario['visual_direction']}", "",
+            f"**Music mood:** {scenario.get('music_mood', 'calm')}", "",
         ]
         for index, scene in enumerate(scenario["scenes"], start=1):
             lines.extend([
@@ -224,6 +231,7 @@ class VideoScenarioManager:
             "version": "1.0",
             "scenario_id": scenario["id"],
             "title": scenario["title"],
+            "music_mood": scenario.get("music_mood", "calm"),
             "aspect_ratio": score.get("size", "9:16"),
             "fps": score.get("fps", 30),
             "duration_seconds": cursor,
