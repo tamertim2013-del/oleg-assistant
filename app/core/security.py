@@ -97,6 +97,7 @@ class SecurityManager:
         "save_explainer_video_scenarios": {"risk": "sensitive", "decision": "Сохранение 2–5 альтернатив сценария внутри видеопроекта с записью в аудит"},
         "inspect_explainer_video_scenarios": {"risk": "safe", "decision": "Чтение сохранённых сценарных альтернатив и статуса выбора"},
         "select_explainer_video_scenario": {"risk": "sensitive", "decision": "Фиксация конкретного варианта, явно выбранного пользователем, и обновление локальной раскадровки"},
+        "validate_explainer_video_storyboard": {"risk": "safe", "decision": "Read-only проверка целостности выбранной раскадровки и передачи озвучки перед генерацией кода"},
         "write_explainer_video_project_file": {"risk": "sensitive", "decision": "Запись только разрешённых файлов внутри существующего видеопроекта с записью в аудит"},
         "render_explainer_video": {"risk": "dangerous", "decision": "Выполнение кода анимации в Node.js 26 permission sandbox; требуется одноразовое подтверждение"},
         "inspect_explainer_video_project": {"risk": "safe", "decision": "Чтение файлов и результатов видеопроекта без выполнения кода"},
