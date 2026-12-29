@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.skills.video_agent.engine import VideoEngine
+from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 from app.skills.video_agent.scenarios import VideoScenarioManager
 from app.skills.video_agent.animation_codegen import (
     VideoAnimationCodeError,
@@ -132,9 +132,13 @@ def test_animation_codegen_is_allowlisted_end_to_end(tmp_path):
     from app.skills.video_agent.worker_server import CAPABILITIES
     from app.skills.video_agent.runtime import VideoAgentEngine
 
+    assert "video.project.read" in VIDEO_CAPABILITIES
+    assert "video.project.read" in CAPABILITIES
+    assert "video.project.read" in VIDEO_CAPABILITIES
     assert "video.animation.generate" in VIDEO_CAPABILITIES
     assert "video.animation.generate" in CAPABILITIES
     engine = VideoAgentEngine(Path.cwd(), workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
+    assert "video.project.read" in engine.manifest.capabilities
     assert "video.animation.generate" in engine.manifest.capabilities
     assert engine.manifest.version == "0.7.0"
     with pytest.raises(ValueError, match="Invalid video.animation.generate arguments"):
@@ -156,9 +160,9 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
     assert result["content"] == "A private creative brief"
     assert result["bytes_read"] > 0
 
-    with pytest.raises(Exception):
+    with pytest.raises(VideoEngineError):
         engine.read_project_file(created["project_id"], "../../outside.txt")
-    with pytest.raises(Exception):
+    with pytest.raises(VideoEngineError):
         engine.read_project_file(created["project_id"], "unknown.txt")
 
     outside = tmp_path / "outside.md"
@@ -168,5 +172,5 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
         link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("Symlink creation is not supported on this platform.")
-    with pytest.raises(Exception, match="symbolic links"):
+    with pytest.raises(VideoEngineError, match="symbolic links"):
         engine.read_project_file(created["project_id"], "sources.md")
