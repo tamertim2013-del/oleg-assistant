@@ -70,6 +70,15 @@ def _persist_render_acceptance_manifest(
     temp_path = manifest_path.with_suffix(".json.tmp")
     if temp_path.is_symlink() or not temp_path.resolve().is_relative_to(root):
         raise RenderCommandError("artifact manifest temporary path is unsafe")
+    # Recover an orphaned staging file after a hard crash, but fail closed on
+    # hard links: unlinking one could affect a path outside this project.
+    if temp_path.exists():
+        try:
+            if not temp_path.is_file() or temp_path.stat().st_nlink != 1:
+                raise RenderCommandError("artifact manifest temporary path is not safe to remove")
+            temp_path.unlink()
+        except OSError as exc:
+            raise RenderCommandError("cannot recover stale artifact manifest temporary file") from exc
     try:
         with temp_path.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(manifest, stream, ensure_ascii=False, indent=2, sort_keys=True)
