@@ -95,6 +95,17 @@ class VideoScenarioManager:
             if total_duration > 180:
                 raise VideoScenarioError(f"Scenario {scenario_id} exceeds the 180-second renderer limit.")
             narration = self._text(raw.get("narration"), "scenario.narration", 8000)
+            narration_lines = [line.strip() for line in narration.splitlines() if line.strip()]
+            scene_narration_lines = [
+                line.strip()
+                for scene in normalized_scenes
+                for line in scene["narration"].splitlines()
+                if line.strip()
+            ]
+            if scene_narration_lines != narration_lines:
+                raise VideoScenarioError(
+                    f"Scenario {scenario_id} narration must exactly match the ordered narration assigned to its scenes."
+                )
             normalized.append({
                 "id": scenario_id,
                 "title": self._text(raw.get("title"), "scenario.title", 160),
