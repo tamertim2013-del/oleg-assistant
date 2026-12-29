@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+
+class VideoScenarioError(ValueError):
+    """A scenario package or selection violates the Video Agent contract."""
+
+
+class VideoScenarioManager:
+    """Persist alternative story concepts and an explicit user-selected scenario."""
+
+    PACKAGE_VERSION = "1.0"
+    MIN_OPTIONS = 2
+    MAX_OPTIONS = 5
+    MAX_SCENES = 12
+    MAX_PACKAGE_BYTES = 512 * 1024
+
+    def __init__(self, renderer: Any) -> None:
+        self.renderer = renderer
+
+    def _project(self, project_id: str) -> Path:
+        project = self.renderer._project_path(project_id)
+        if not project.is_dir() or project.is_symlink():
+            raise VideoScenarioError("Video project does not exist or is not a safe directory.")
+        return project
+
+    @staticmethod
+    def _text(value: Any, field: str, maximum: int, *, required: bool = True) -> str:
+        if not isinstance(value, str):
+            raise VideoScenarioError(f"{field} must be a string.")
+        value = value.strip()
+        if required and not value:
+            raise VideoScenarioError(f"{field} must not be empty.")
+        if len(value) > maximum:
+            raise VideoScenarioError(f"{field} exceeds {maximum} characters.")
+        return value
+
+    def _validate_package(self, package: Any) -> dict[str, Any]:
+        if not isinstance(package, dict):
+            raise VideoScenarioError("Scenario package must be a JSON object.")
+        if set(package) - {"version", "options"}:
+            raise VideoScenarioError("Scenario package contains unsupported fields.")
+        options = package.get("options")
+        if not isinstance(options, list) or not self.MIN_OPTIONS <= len(options) <= self.MAX_OPTIONS:
+            raise VideoScenarioError(f"Provide between {self.MIN_OPTIONS} and {self.MAX_OPTIONS} scenario options.")
+
+        normalized: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for index, raw in enumerate(options, start=1):
+            if not isinstance(raw, dict):
+                raise VideoScenarioError(f"Scenario option {index} must be an object.")
+            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "scenes"}
+            if set(raw) - allowed:
+                raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
+            scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
+            if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
+                raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
+            seen_ids.add(scenario_id)
+            scenes = raw.get("scenes")
+            if not isinstance(scenes, list) or not 2 <= len(scenes) <= self.MAX_SCENES:
+                raise VideoScenarioError(f"Scenario {scenario_id} must contain 2..{self.MAX_SCENES} storyboard scenes.")
+            normalized_scenes: list[dict[str, Any]] = []
+            total_duration = 0
+            for scene_index, scene in enumerate(scenes, start=1):
+                if not isinstance(scene, dict):
+                    raise VideoScenarioError(f"Scene {scene_index} in {scenario_id} must be an object.")
+                required = {"id", "duration_seconds", "narration", "visual", "camera", "on_screen_text", "sound"}
+                if set(scene) != required:
+                    raise VideoScenarioError(f"Scene {scene_index} in {scenario_id} must use the complete storyboard schema.")
+                duration = scene.get("duration_seconds")
+                if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 90:
+                    raise VideoScenarioError(f"Scene {scene_index} duration must be an integer from 1 to 90 seconds.")
+                total_duration += duration
+                normalized_scenes.append({
+                    "id": self._text(scene["id"], "scene.id", 48),
+                    "duration_seconds": duration,
+                    "narration": self._text(scene["narration"], "scene.narration", 1200, required=False),
+                    "visual": self._text(scene["visual"], "scene.visual", 1600),
+                    "camera": self._text(scene["camera"], "scene.camera", 500),
+                    "on_screen_text": self._text(scene["on_screen_text"], "scene.on_screen_text", 300, required=False),
+                    "sound": self._text(scene["sound"], "scene.sound", 500, required=False),
+                })
+            if total_duration > 180:
+                raise VideoScenarioError(f"Scenario {scenario_id} exceeds the 180-second renderer limit.")
+            narration = self._text(raw.get("narration"), "scenario.narration", 8000)
+            normalized.append({
+                "id": scenario_id,
+                "title": self._text(raw.get("title"), "scenario.title", 160),
+                "hook": self._text(raw.get("hook"), "scenario.hook", 400),
+                "summary": self._text(raw.get("summary"), "scenario.summary", 1200),
+                "audience": self._text(raw.get("audience", ""), "scenario.audience", 300, required=False),
+                "narration": narration,
+                "visual_direction": self._text(raw.get("visual_direction", ""), "scenario.visual_direction", 800, required=False),
+                "duration_seconds": total_duration,
+                "scenes": normalized_scenes,
+            })
+
+        result = {"version": self.PACKAGE_VERSION, "status": "awaiting_selection", "options": normalized}
+        encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if len(encoded) > self.MAX_PACKAGE_BYTES:
+            raise VideoScenarioError("Scenario package exceeds the 512 KiB limit.")
+        return result
+
+    @staticmethod
+    def _atomic_json(path: Path, value: dict[str, Any]) -> None:
+        if path.is_symlink():
+            raise VideoScenarioError("Writing through symbolic links is not allowed.")
+        temp = path.with_name(path.name + ".tmp")
+        if temp.is_symlink():
+            raise VideoScenarioError("Temporary output path is not safe.")
+        temp.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+
+    def save(self, project_id: str, package: Any) -> dict[str, Any]:
+        project = self._project(project_id)
+        validated = self._validate_package(package)
+        self._atomic_json(project / "scenarios.json", validated)
+        selected = project / "selected_scenario.json"
+        if selected.exists() and not selected.is_symlink():
+            selected.unlink()
+        return {
+            "success": True,
+            "project_id": project.name,
+            "status": validated["status"],
+            "option_count": len(validated["options"]),
+            "options": [{"id": item["id"], "title": item["title"], "hook": item["hook"],
+                         "summary": item["summary"], "duration_seconds": item["duration_seconds"]}
+                        for item in validated["options"]],
+            "next": "Present all scenario options to the user and wait for an explicit choice. Do not generate film.mjs or render yet.",
+        }
+
+    def inspect(self, project_id: str) -> dict[str, Any]:
+        project = self._project(project_id)
+        path = project / "scenarios.json"
+        if not path.is_file() or path.is_symlink():
+            return {"success": True, "project_id": project.name, "status": "not_created", "options": []}
+        package = json.loads(path.read_text(encoding="utf-8"))
+        selected_path = project / "selected_scenario.json"
+        selected = json.loads(selected_path.read_text(encoding="utf-8")) if selected_path.is_file() and not selected_path.is_symlink() else None
+        return {"success": True, "project_id": project.name, "status": "selected" if selected else "awaiting_selection",
+                "options": package["options"], "selected": selected}
+
+    def select(self, project_id: str, scenario_id: str) -> dict[str, Any]:
+        project = self._project(project_id)
+        scenario_id = self._text(scenario_id, "scenario_id", 48)
+        package_path = project / "scenarios.json"
+        if not package_path.is_file() or package_path.is_symlink():
+            raise VideoScenarioError("Save scenario alternatives before selecting one.")
+        package = json.loads(package_path.read_text(encoding="utf-8"))
+        scenario = next((item for item in package.get("options", []) if item.get("id") == scenario_id), None)
+        if scenario is None:
+            raise VideoScenarioError("Selected scenario_id is not present in the saved alternatives.")
+        selection = {"version": self.PACKAGE_VERSION, "scenario_id": scenario_id, "title": scenario["title"]}
+        self._atomic_json(project / "selected_scenario.json", selection)
+        self._atomic_json(project / "storyboard.json", scenario)
+        score_path = project / "score.json"
+        if score_path.is_symlink():
+            raise VideoScenarioError("score.json cannot be a symbolic link.")
+        score = json.loads(score_path.read_text(encoding="utf-8")) if score_path.is_file() else {}
+        score["lines"] = [{"text": line.strip(), "gap": 0.25} for line in scenario["narration"].splitlines() if line.strip()]
+        score["duration"] = float(scenario["duration_seconds"])
+        score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
+        self._atomic_json(score_path, score)
+        storyboard_lines = [f"# {scenario['title']}", "", f"**Hook:** {scenario['hook']}", "",
+                            scenario["summary"], "", f"**Visual direction:** {scenario['visual_direction']}", ""]
+        for index, scene in enumerate(scenario["scenes"], start=1):
+            storyboard_lines.extend([
+                f"## Scene {index}: {scene['id']} ({scene['duration_seconds']}s)",
+                f"- Narration: {scene['narration']}",
+                f"- Visual: {scene['visual']}",
+                f"- Camera: {scene['camera']}",
+                f"- On-screen text: {scene['on_screen_text']}",
+                f"- Sound: {scene['sound']}", "",
+            ])
+        storyboard_path = project / "storyboard.md"
+        if storyboard_path.is_symlink():
+            raise VideoScenarioError("storyboard.md cannot be a symbolic link.")
+        storyboard_path.write_text("\n".join(storyboard_lines).rstrip() + "\n", encoding="utf-8")
+        return {"success": True, "project_id": project.name, "status": "selected",
+                "selected_scenario": selection, "storyboard_path": str(storyboard_path),
+                "next": "Now generate original film.mjs and sound.mjs from storyboard.json/storyboard.md, then inspect and request explicit approval before rendering."}
