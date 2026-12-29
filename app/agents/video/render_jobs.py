@@ -29,10 +29,16 @@ class RenderJob:
     updated_at: float
     error: str | None = None
     verification: dict[str, Any] | None = None
+    history: tuple[dict[str, Any], ...] = ()
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "RenderJob":
-        return cls(**data)
+        # Older queue records predate history; keep them readable without a migration.
+        normalized = dict(data)
+        normalized.setdefault("history", ())
+        if isinstance(normalized.get("history"), list):
+            normalized["history"] = tuple(normalized["history"])
+        return cls(**normalized)
 
 
 class RenderJobStore:
@@ -204,7 +210,7 @@ class RenderJobStore:
                 recovered.append(queued)
         return tuple(recovered)
 
-    def _transition(self, job_id: str, expected: str, status: str, error: str | None,
+    @staticmethod\n    def _append_history(job: RenderJob, event: str, at: float, detail: str | None = None) -> tuple[dict[str, Any], ...]:\n        item: dict[str, Any] = {"event": event, "at": at}\n        if detail:\n            item["detail"] = detail[:500]\n        return (*job.history, item)[-100:]\n\n    def _transition(self, job_id: str, expected: str, status: str, error: str | None,
                     *, verification: dict[str, Any] | None = None) -> RenderJob:
         with self._lock:
             current = self._read(job_id)
