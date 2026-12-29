@@ -1259,6 +1259,14 @@ class MainWindow(QMainWindow):
             if not self.video_agent_runtime.get("ready_for_narrated_video"):
                 self.web_bridge.toastRequested.emit("Озвученный рендер не готов", "Проверь Piper, FFmpeg, FFprobe и голосовую модель.")
                 return
+            if self.video_agent_state.get("first_render_job_status") == "failed":
+                try:
+                    self.video_agent_engine.retry_first_render_job(
+                        self.video_agent_state["first_render_job_id"]
+                    )
+                except Exception as exc:
+                    self.web_bridge.toastRequested.emit("Не удалось повторить рендер", str(exc))
+                    return
             self._start_video_agent_worker("run_first_render")
             return
         if not self.video_agent_project_id:
@@ -1331,6 +1339,7 @@ class MainWindow(QMainWindow):
                 "status": "completed" if succeeded else "failed",
                 "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or (result.get("job") or {}).get("error") or "First Render не прошёл проверку.",
                 "first_render_job_id": (result.get("job") or {}).get("job_id", ""),
+                "first_render_job_status": (result.get("job") or {}).get("status", ""),
                 "result": result,
             }
         elif result.get("checks") is not None:
