@@ -94,7 +94,7 @@ function Initialize-BuildEnvironment {
     Write-Step "Installing repository-declared build and feature dependencies"
     & $python -m pip install --disable-pip-version-check --upgrade pip
     Assert-NativeSuccess "pip upgrade"
-    & $python -m pip install --disable-pip-version-check -e ".[build,voice,automation]"
+    & $python -m pip install --disable-pip-version-check -e ".[build,voice,automation,dev]"
     Assert-NativeSuccess "Project build, voice and automation dependency installation"
     $script:PythonPath = $python
 }
@@ -136,7 +136,7 @@ function Invoke-FullBuild {
     $files = @($coreExe, $workerExe) | ForEach-Object {
         $item = Get-Item -LiteralPath $_
         $hash = Get-FileHash -LiteralPath $_ -Algorithm SHA256
-        [ordered]@{ path = $item.FullName.Substring($distRoot.Length).TrimStart([char]92, [char]47); size_bytes = $item.Length; sha256 = $hash.Hash.ToLowerInvariant() }
+        [ordered]@{ path = $item.FullName.Substring($distRoot.Length).TrimStart([char[]]@([char]92, [char]47)); size_bytes = $item.Length; sha256 = $hash.Hash.ToLowerInvariant() }
     }
     $manifest = [ordered]@{
         product = "Oleg"
