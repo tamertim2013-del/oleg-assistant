@@ -1,6 +1,6 @@
 import json
 
-from app.ui.main_window import VideoAgentInspectWorker, VideoAgentWorker
+from app.ui.main_window import VideoAgentInspectWorker, VideoAgentWorker, _merge_first_render_job_history
 
 
 class FakeVideoEngine:
@@ -218,4 +218,28 @@ def test_video_agent_status_worker_keeps_runtime_available_when_history_fails():
     assert result["message"] == "runtime ready"
     assert result["first_render_jobs"] == []
     assert result["first_render_history_error"] == "queue database is temporarily locked"
+
+def test_first_render_history_upsert_moves_updated_job_to_front_without_duplicates():
+    history = [
+        {"job_id": "older", "status": "queued"},
+        {"job_id": "target", "status": "running"},
+        {"job_id": "oldest", "status": "completed"},
+    ]
+    updated = {"job_id": "target", "status": "completed", "attempts": 1}
+    result = _merge_first_render_job_history(history, updated)
+    assert result == [
+        updated,
+        {"job_id": "older", "status": "queued"},
+        {"job_id": "oldest", "status": "completed"},
+    ]
+    assert sum(job["job_id"] == "target" for job in result) == 1
+
+
+def test_first_render_history_upsert_bounds_result_and_ignores_missing_id():
+    history = [{"job_id": f"job-{index}"} for index in range(25)]
+    result = _merge_first_render_job_history(history, {"job_id": "new-job"}, limit=20)
+    assert len(result) == 20
+    assert result[0]["job_id"] == "new-job"
+    unchanged = _merge_first_render_job_history(history, {"status": "completed"}, limit=20)
+    assert unchanged == history[:20]
 
