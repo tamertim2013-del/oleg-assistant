@@ -280,11 +280,12 @@ def test_selected_workflow_auto_injects_ffprobe_for_piper(monkeypatch, tmp_path:
         manifest.write_text("{}", encoding="utf-8")
         return {"scene_001": audio, "manifest": manifest}
 
+    monkeypatch.setattr(PiperVoiceoverProvider, "from_data_dir", classmethod(lambda cls, data_dir: provider))
     monkeypatch.setattr("app.agents.video.voiceover.generate_voiceover_assets", fake_generate)
     monkeypatch.setattr(workflow, "write_video_project", lambda *args, **kwargs: {"audio_001": tmp_path / "placeholder"})
     monkeypatch.setattr(workflow, "build_artifact_manifest", lambda *args, **kwargs: {"schema_version": 1})
 
-    workflow.prepare_selected_video(plan, output_dir=tmp_path / "project", voiceover_provider=provider)
+    workflow.prepare_selected_video(plan, output_dir=tmp_path / "project", voiceover_data_dir=tmp_path / "oleg-data")
 
     assert captured["provider"] is provider
     assert captured["duration_probe"] is probe_audio_duration
