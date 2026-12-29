@@ -11,6 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .model_activity import ModelActivityRegistry, ModelQueueTimeout
+from .model_coordination import ModelCoordinationBusy
 from .model_performance import ModelPerformanceTracker
 from .resource_manager import ResourceError, ResourceManager, ResourceRequest
 
@@ -396,6 +397,6 @@ class ModelRouter:
                         priority=request.resource_priority,
                     ):
                         return await self._generate_and_observe(profile.model, request, profile)
-            except (ModelRuntimeError, ResourceError, ModelQueueTimeout) as exc:
+            except (ModelRuntimeError, ResourceError, ModelQueueTimeout, ModelCoordinationBusy) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
