@@ -168,6 +168,12 @@ function Initialize-BuildEnvironment {
     $extraSpec = ".[" + $extras + "]"
     & $python -m pip install --disable-pip-version-check -e $extraSpec 2>&1 | Out-Host
     Assert-NativeSuccess ("Project dependency installation for extras: {0}" -f $extras)
+    $coreProject = Join-Path $Root "oleg_core"
+    if (Test-Path -LiteralPath (Join-Path $coreProject "pyproject.toml") -PathType Leaf) {
+        $coreSpec = $coreProject + "[dev]"
+        & $python -m pip install --disable-pip-version-check -e $coreSpec 2>&1 | Out-Host
+        Assert-NativeSuccess "Oleg Core dependency installation"
+    }
     $script:PythonPath = $python
 }
 function Invoke-ProjectTests {
@@ -177,6 +183,16 @@ function Invoke-ProjectTests {
     Write-Step "Running automated test suite"
     & $script:PythonPath -m pytest -q 2>&1 | Out-Host
     Assert-NativeSuccess "pytest"
+    $coreTests = Join-Path $Root "oleg_core"
+    if (Test-Path -LiteralPath (Join-Path $coreTests "pyproject.toml") -PathType Leaf) {
+        Write-Step "Running Oleg Core regression suite"
+        Push-Location $coreTests
+        try {
+            & $script:PythonPath -m pytest -q 2>&1 | Out-Host
+            Assert-NativeSuccess "Oleg Core pytest"
+        }
+        finally { Pop-Location }
+    }
 }
 
 function Invoke-VideoRuntimeProvisioning {
