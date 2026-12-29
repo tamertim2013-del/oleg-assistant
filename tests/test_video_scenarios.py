@@ -119,12 +119,32 @@ def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Pa
     assert storyboard["music_mood"] == "cinematic"
     plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
     assert plan["music_mood"] == "cinematic"
+    assert [cue["id"] for cue in json.loads((project_dir / "score.json").read_text(encoding="utf-8"))["cues"]][-1] == "oleg_music_bed"
     assert "**Music mood:** cinematic" in (Path(engine.workspace_dir) / "videos" / project_id / "storyboard.md").read_text(encoding="utf-8")
 
     invalid = _package()
     invalid["options"][0]["music_mood"] = "heavy-metal"
     with pytest.raises(VideoScenarioError, match="music_mood must be"):
         scenarios.save(project_id, invalid)
+
+
+def test_tampered_music_bed_cue_blocks_animation_validation(tmp_path: Path) -> None:
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", Path(__file__).resolve().parents[1])
+    project_id = engine.create_project("Music cue integrity", narration="")["project_id"]
+    package = _package()
+    package["options"][0]["music_mood"] = "pulse"
+    scenarios = VideoScenarioManager(engine)
+    scenarios.save(project_id, package)
+    scenarios.select(project_id, "scenario-one")
+    project_dir = Path(engine.workspace_dir) / "videos" / project_id
+    score_path = project_dir / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["cues"][-1]["sound"] = "tampered soundtrack cue"
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    result = scenarios.validate(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["music_cue_matches"] is False
 
 
 def test_storyboard_music_mood_defaults_to_off(tmp_path: Path) -> None:
