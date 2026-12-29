@@ -1142,7 +1142,7 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Video Agent занят", "Дождись завершения текущей операции.")
             return
         self.video_agent_busy = True
-        self.video_agent_state = {"status": action, "message": "Операция выполняется в фоновом потоке."}
+        self.video_agent_state = {**self.video_agent_state, "status": action, "message": "Операция выполняется в фоновом потоке."}
         self._emit_video_agent_state()
         worker = VideoAgentWorker(self.video_agent_engine, action, payload)
         self.video_agent_worker = worker
@@ -1316,6 +1316,7 @@ class MainWindow(QMainWindow):
                 "message": "Раскадровка сохранена, озвучка подготовлена, задача поставлена в очередь. Рендер ещё не запускался.",
                 "plan_id": result.get("plan_id", ""),
                 "first_render_job_id": (result.get("job") or {}).get("job_id", ""),
+                "selected_scenario_index": self.video_agent_state.get("selected_scenario_index", -1),
                 "selected_scenario": selected,
                 "scenario_options": [
                     selected if index == self.video_agent_state.get("selected_scenario_index") else option
