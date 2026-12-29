@@ -130,9 +130,11 @@ class VideoScenarioManager:
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
+        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
+            existing = project / name
+            if existing.exists():
+                existing.unlink()
         self._atomic_json(project / "scenarios.json", validated)
-        if selected.exists():
-            selected.unlink()
         return {
             "success": True,
             "project_id": project.name,
@@ -166,7 +168,6 @@ class VideoScenarioManager:
         if scenario is None:
             raise VideoScenarioError("Selected scenario_id is not present in the saved alternatives.")
         selection = {"version": self.PACKAGE_VERSION, "scenario_id": scenario_id, "title": scenario["title"]}
-        self._atomic_json(project / "selected_scenario.json", selection)
         self._atomic_json(project / "storyboard.json", scenario)
         score_path = project / "score.json"
         if score_path.is_symlink():
@@ -191,6 +192,8 @@ class VideoScenarioManager:
         if storyboard_path.is_symlink():
             raise VideoScenarioError("storyboard.md cannot be a symbolic link.")
         storyboard_path.write_text("\n".join(storyboard_lines).rstrip() + "\n", encoding="utf-8")
+        # Commit the selection marker last: render stays blocked if any artifact write fails.
+        self._atomic_json(project / "selected_scenario.json", selection)
         return {"success": True, "project_id": project.name, "status": "selected",
                 "selected_scenario": selection, "storyboard_path": str(storyboard_path),
                 "next": "Now generate original film.mjs and sound.mjs from storyboard.json/storyboard.md, then inspect and request explicit approval before rendering."}
