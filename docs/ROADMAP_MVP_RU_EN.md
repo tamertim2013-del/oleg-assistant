@@ -450,3 +450,35 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 ### RU — статус релиза
 Новая ветка добавляет REST-операции Google Calendar/Gmail и усиливает защиту изменений документа Figma: ограничения размеров и одноразовое подтверждение. Тесты Google Workspace добавлены, но не запускались. OAuth и подключение к ToolRegistry, Photoshop и Android не объявляются завершёнными. Hosted runners GitHub по-прежнему не доходят до шагов job; успешный CI не заявляется.
+
+
+## 29 Dec 2026 — Video Agent scenario workflow progress / Прогресс сценарного контура Video Agent
+
+> Percentages below separate implementation from verification. Code completion is an engineering estimate; acceptance changes only after tests, integration and target-runtime evidence. / Проценты разделяют реализацию и проверку. Реализация — инженерная оценка; приёмка меняется только после тестов, интеграции и подтверждения на целевой среде.
+
+| Workstream / Направление | Implementation / Реализация | Verified acceptance / Подтверждённая приёмка | Status / Статус |
+|---|---:|---:|---|
+| Video Agent process worker, lifecycle and job transport / Процесс Worker, жизненный цикл и транспорт задач | 75% | 18% | 🟡 |
+| Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
+| Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
+| Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 90% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 25% | 0% | 🟡 |
+| Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
+| Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **42%** | **18%** | 🟡 |
+
+### Delivered in this update / Реализовано в этом обновлении
+
+- Draft PR [#48](https://github.com/tamertim2013-del/oleg-assistant/pull/48): scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, and a fail-closed gate before writing film.mjs/sound.mjs or rendering.
+- Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
+- Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
+- GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
+- Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
+
+### Next exit gates / Следующие критерии выхода
+
+1. Run focused scenario tests and the existing Video Agent regression suite on an available runner.
+2. Verify Core → WorkerGateway → process worker → scenario store round-trip, including restart/recovery.
+3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
+4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
+
