@@ -175,7 +175,7 @@ def test_replacing_scenario_options_invalidates_previous_selection_and_storyboar
         project_id, "film.mjs",
         "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
     )
-    engine.renderer.write_project_file(project_id, "sound.mjs", "export default s => {};")
+    engine.renderer.write_project_file(project_id, "sound.mjs", "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default s => {};")
 
     replacement = _package()
     replacement["options"][0]["id"] = "new-story"
@@ -212,5 +212,22 @@ def test_animation_source_must_identify_the_selected_scenario(tmp_path: Path) ->
     result = engine.renderer.write_project_file(
         project_id, "film.mjs",
         "// OLEG_VIDEO_SCENARIO_ID: story-b\nexport default k => (g, t) => {};",
+    )
+    assert result["success"] is True
+
+
+def test_sound_design_source_must_identify_the_selected_scenario(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Sound source binding")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-b")
+
+    with pytest.raises(VideoEngineError, match="sound.mjs должен содержать маркер"):
+        engine.renderer.write_project_file(project_id, "sound.mjs", "export default s => {};")
+
+    result = engine.renderer.write_project_file(
+        project_id, "sound.mjs",
+        "// OLEG_VIDEO_SCENARIO_ID: story-b\nexport default s => {};",
     )
     assert result["success"] is True
