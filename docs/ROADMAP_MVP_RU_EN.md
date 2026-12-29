@@ -911,3 +911,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Invalid subtitle files now fail before expensive rendering begins, rather than surfacing only during final FFmpeg muxing.
 - 🟢 Added contract tests for valid Russian UTF-8 subtitles, malformed timestamps, inverted intervals, overlapping cues, cues beyond the video, empty text, invalid numbering, symlinks, oversized input and early render abort.
 - 🟡 CI execution and a real Windows MP4 with an embedded mov_text subtitle stream remain unverified until a runner starts and the desktop is reachable.
+
+
+### 2026-12-29 — Bounded artifact hashing / Потоковая проверка артефактов
+
+- 🟢 Source, storyboard and voiceover artifacts are now SHA-256 hashed in 1 MiB chunks instead of being loaded into memory in full.
+- 🟢 Manifest generation rejects symlink artifacts, paths outside the project and files that change during hashing (size/mtime checks before, after and after closing the file).
+- 🟢 Added tests for stable relative paths and SHA-256 parity on a large fixture, symlink rejection and workspace escape rejection.
+- 🟡 The tests are now selected by the existing First Render application test path; execution still depends on GitHub runner allocation.
