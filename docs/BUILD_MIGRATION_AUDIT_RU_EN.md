@@ -310,41 +310,13 @@ PowerShell execution, pytest, PyInstaller and Windows acceptance have not run. T
 
 ## 10. CI evidence on current migration HEAD / Данные CI на текущем HEAD
 
-The latest audited migration head is `5f746d4346b9e032759442fe67e9580c9ad0dc2e`. GitHub Actions created these workflow runs for it:
+The latest audited migration head is `631c91b46fc63ec64a5ddfa6a1f0b3774abfdd6b`. GitHub Actions created the following runs:
 
-- Oleg Core CI: run `52469427996` — failure.
-- Oleg Windows CI: run `52469427999` — failure.
-- Video Agent Windows Render Smoke: run `52469428073` — failure.
-- UIA-X Windows integration: run `52469427971` — failure.
-- Figma export tests: run `52469428032` — queued at the time of inspection.
+- Oleg Windows CI: run `52470038832` — failure.
+- Oleg Core CI: run `52469950725` — failure.
+- Video Agent Windows Render Smoke: run `52469950736` — failure.
+- UIA-X Windows integration: run `52469950642` — failure.
+- Figma export tests: run `52469950598` — failure.
+- Oleg Windows CI on preceding head: run `52469950641` — failure; build job skipped.
 
-For the four failed runs, every job returned an empty steps array. The workflow job log endpoints returned 404 `BlobNotFound`. Therefore the jobs failed before step execution; there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
-
-
-### RU — Build Registry v2
-
-Реестр сборки переведён на schema v2. Теперь единый `Build-Oleg.ps1` получает из одного файла сведения о пяти типах компонентов:
-
-- `pyinstaller_spec` — отдельные исполняемые артефакты Core и Video Agent Worker;
-- `runtime_bundle` — Video runtime, DeskDive и UIA-X, запускаемые через единый dispatcher;
-- `python_package` — `oleg_core`, устанавливаемый по декларации реестра;
-- `in_process` — Figma, Photoshop, Desktop Agent, Adult Studio, Google Workspace, Video Agent, Knowledge/Task Engine и Voice Output; отдельные EXE для них не создаются;
-- `android_gradle` — Android Companion объявлен как платформенная цель, но пока отключён.
-
-Build manifest теперь записывает каждый зарегистрированный компонент и его состояние. Добавлены проверки путей, платформ, типов и поддерживаемых runtime handlers.
-
-Пока отсутствует полноценный dependency DAG: порядок PyInstaller всё ещё определяется `build_order`, а Android Gradle target не исполняется.
-
-### EN — Build Registry v2
-
-The build registry is now schema v2. The single `Build-Oleg.ps1` reads five component types from one source of truth:
-
-- `pyinstaller_spec` — separate Core and Video Agent Worker artifacts;
-- `runtime_bundle` — Video runtime, DeskDive and UIA-X, dispatched by the same orchestrator;
-- `python_package` — `oleg_core`, installed from registry metadata;
-- `in_process` — Figma, Photoshop, Desktop Agent, Adult Studio, Google Workspace, Video Agent, Knowledge/Task Engine and Voice Output; these do not become separate EXEs;
-- `android_gradle` — Android Companion is declared as a platform target but remains disabled.
-
-The build manifest now records every registered component and its state. Registry validation covers safe paths, platforms, component kinds and supported runtime handlers.
-
-A full dependency DAG is still missing: PyInstaller ordering remains numeric `build_order`, and the Android Gradle target is not executed yet.
+For the latest Windows CI run, both Linux validation and Windows test jobs returned empty steps arrays; the build job was skipped. The other inspected jobs also failed before any step execution. Job log endpoints returned 404 `BlobNotFound`. Therefore there is no evidence that pytest, PowerShell parsing, PyInstaller, or runtime smoke tests ran. Do not interpret these results as code-level test failures. The runner/billing infrastructure remains the immediate verification blocker.
