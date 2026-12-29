@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -24,8 +26,20 @@ class ModelCoordinationStore:
         db.execute("PRAGMA busy_timeout=10000")
         return db
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        db = self._connect()
+        try:
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def _initialize(self) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute(
                 """CREATE TABLE IF NOT EXISTS model_leases (
                     lease_id TEXT PRIMARY KEY,
@@ -59,7 +73,7 @@ class ModelCoordinationStore:
     ) -> None:
         self._validate(model, lease_id, owner_id, ttl_seconds)
         now = time.time()
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             self._prune(db, now)
             db.execute(
@@ -80,7 +94,7 @@ class ModelCoordinationStore:
         if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be a finite positive number")
         now = time.time()
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             self._prune(db, now)
             cursor = db.execute(
@@ -94,7 +108,7 @@ class ModelCoordinationStore:
     def release(self, lease_id: str, owner_id: str) -> bool:
         if not lease_id.strip() or not owner_id.strip():
             raise ValueError("lease_id and owner_id must be non-empty")
-        with self._connect() as db:
+        with self._connection() as db:
             cursor = db.execute(
                 "DELETE FROM model_leases WHERE lease_id=? AND owner_id=?",
                 (lease_id, owner_id),
@@ -103,7 +117,7 @@ class ModelCoordinationStore:
 
     def active_models(self) -> frozenset[str]:
         now = time.time()
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             self._prune(db, now)
             rows = db.execute(
@@ -115,7 +129,7 @@ class ModelCoordinationStore:
         if not model.strip():
             raise ValueError("model must be non-empty")
         now = time.time()
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             self._prune(db, now)
             row = db.execute(
