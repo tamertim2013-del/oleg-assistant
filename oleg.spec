@@ -59,6 +59,7 @@ for source, destination in (
     (ROOT / "tools" / "node26", "tools/node26"),
     (ROOT / "tools" / "ffmpeg" / "bin", "tools/ffmpeg/bin"),
     (ROOT / "tools" / "video-node-cache" / "canvas", "tools/video-node-cache/canvas"),
+    (ROOT / "tools" / "video-agent-worker", "tools/video-agent-worker"),
 ):
     if source.is_dir():
         datas.append((str(source), destination))
