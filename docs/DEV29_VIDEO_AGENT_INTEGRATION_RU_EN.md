@@ -81,7 +81,7 @@ Core-адаптация в Draft PR #47 добавляет инструмент�
 
 ### EN
 
-Added in Draft PR #48:
+Added in clean integration Draft PR #54 (the older diverged PR #48 is left unchanged):
 - Version 1.0 scenario package with 2–5 alternatives; each option contains 2–12 scenes and required directing fields.
 - Scenario persistence, explicit user selection, and materialization into selected_scenario.json, storyboard.json, storyboard.md, and score.json.
 - A read-only validator checks the selected scenario ID, JSON/Markdown storyboard integrity, narration hand-off, and duration.
