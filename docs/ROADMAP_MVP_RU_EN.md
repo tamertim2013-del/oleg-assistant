@@ -958,3 +958,9 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - It does not build, install, deploy or modify the Oleg executable. The real narrated smoke currently exercises the integrated VideoEngine pipeline; First Render Remotion queue behavior is covered by focused contract tests but a live queue render is **not** claimed by this mode.
 - Run from the repository root: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\Build-Oleg.ps1 -VideoAgentAcceptance`. Reports are written under `%LOCALAPPDATA%\\OlegAssistant\\acceptance\\video-agent\\<timestamp>\\`.
 - Static review only at commit time; PowerShell execution and target-PC acceptance remain pending.
+
+
+### PowerShell parser correction / Исправление синтаксиса PowerShell
+- Fixed six interpolated error strings in the canonical `Build-Oleg.ps1`: `$id:` is now written as `${id}:`, preventing PowerShell from parsing the colon as part of a variable scope/drive reference.
+- Static scan confirms no remaining unescaped `$id:` occurrences. Windows PowerShell execution is still required to confirm the full script parses and the acceptance mode runs.
+- RU: исправлены все шесть найденных ссылок; требуется повторный запуск на Windows для подтверждения.
