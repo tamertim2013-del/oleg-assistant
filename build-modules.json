@@ -176,7 +176,8 @@
         "windows"
       ],
       "source_paths": [
-        "app/skills/video_agent"
+        "app/skills/video_agent",
+        "app/agents/video"
       ],
       "depends_on": []
     },
