@@ -35,6 +35,7 @@ def run_next_render_job(
     probe_options: dict | None = None,
     duration_tolerance_seconds: float = 1.0,
     require_audio_stream: bool = True,
+    frame_rate_tolerance: float = 0.01,
 ) -> RenderWorkerResult | None:
     """Claim, render, technically validate and finalize one queued job.
 
@@ -45,6 +46,8 @@ def run_next_render_job(
     """
     if duration_tolerance_seconds < 0:
         raise ValueError("duration_tolerance_seconds cannot be negative")
+    if frame_rate_tolerance < 0:
+        raise ValueError("frame_rate_tolerance cannot be negative")
     job = store.claim_next()
     if job is None:
         return None
@@ -66,6 +69,11 @@ def run_next_render_job(
             raise RenderCommandError(
                 f"render dimensions mismatch: expected {job.width}x{job.height}, "
                 f"got {probe_result.width}x{probe_result.height}"
+            )
+        if abs(probe_result.frame_rate - job.fps) > frame_rate_tolerance:
+            raise RenderCommandError(
+                f"render frame-rate mismatch: expected {job.fps} fps, "
+                f"got {probe_result.frame_rate:.6g} fps"
             )
         if require_audio_stream and probe_result.audio_streams < 1:
             raise RenderCommandError("render output is missing the required narration/audio stream")
