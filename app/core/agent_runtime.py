@@ -118,7 +118,7 @@ class AgentRuntime:
             "create_explainer_video_project, затем get_explainer_video_guide; подготовь idea.md и sources.md при "
             "проверяемых фактах, создай 2–5 вариантов сценария через save_explainer_video_scenarios и дождись "
             "явного выбора пользователя. После select_explainer_video_scenario вызови validate_explainer_video_storyboard; "
-            "только при ready=true вызови generate_explainer_video_animation_code, затем изучи film.mjs и при необходимости "
+            "только при ready=true вызови generate_explainer_video_animation_code, затем прочитай film.mjs через read_explainer_video_project_file, "
             "доработай его через write_explainer_video_project_file. Не создавай код до выбора и успешной проверки. "
             "Не запускай Node напрямую и не исполняй произвольные команды. Вызывай render_explainer_video только "
             "после подготовки проекта: этот инструмент требует отдельного подтверждения и выполняет сцену в Node.js "
