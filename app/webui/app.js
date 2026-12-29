@@ -1787,6 +1787,8 @@
       state.video.selected_scenario_index = -1;
       state.video.scenario_options = [];
       state.video.analysis = {};
+      state.video.plan_id = '';
+      state.video.first_render_job_id = '';
       state.bridge?.generateVideoScenarios(topic);
     });
     $('videoCreateBtn')?.addEventListener('click', () => {
