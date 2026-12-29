@@ -225,3 +225,6 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 
 
 **Additional isolation hardening / Дополнительная изоляция:** the Remotion process receives a minimal environment rather than the user's full environment; inherited npm auth variables are not propagated. npm cache, config, HOME/APPDATA and temp are project-local. The application rejects workspace escapes and symlinked project/output/npm/runtime artifact paths before installation or rendering.
+
+
+**Path containment / Контроль путей:** First Render resolves project paths against the active workspace and rejects symlinked project roots, output targets, npm configuration/cache, node_modules and render work directories. The render subprocess receives a minimal environment with project-local HOME/APPDATA/TEMP and no inherited user/npm authentication variables.
