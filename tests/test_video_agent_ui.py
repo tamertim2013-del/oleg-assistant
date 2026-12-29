@@ -175,3 +175,32 @@ def test_video_agent_worker_opens_existing_project_in_background():
     assert result["project_id"] == "scenario-project"
     assert result["narration_lines"] == 3
     assert engine.calls == [("inspect_project", "scenario-project")]
+
+
+def test_video_agent_status_worker_restores_durable_first_render_history():
+    class HistoryEngine:
+        def status(self):
+            return {"ready_for_silent_video": True, "message": "ready", "checks": {}}
+
+        def list_first_render_jobs(self, *, status=None, limit=50):
+            assert status is None
+            assert limit == 20
+            return {"jobs": [
+                {"job_id": "failed-new", "status": "failed", "attempts": 2},
+                {"job_id": "completed-old", "status": "completed", "attempts": 1},
+            ]}
+
+    result = run_worker(VideoAgentWorker(HistoryEngine(), "status"))
+    assert result["ready_for_silent_video"] is True
+    assert result["first_render_jobs"][0]["job_id"] == "failed-new"
+    assert result["first_render_jobs"][1]["status"] == "completed"
+
+
+def test_video_agent_status_worker_keeps_compatibility_without_history_api():
+    class LegacyEngine:
+        def status(self):
+            return {"ready_for_silent_video": True, "checks": {}}
+
+    result = run_worker(VideoAgentWorker(LegacyEngine(), "status"))
+    assert result["ready_for_silent_video"] is True
+    assert result["first_render_jobs"] == []
