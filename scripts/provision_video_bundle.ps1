@@ -99,16 +99,43 @@ if ($Target -eq "Repo") {
         const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
         const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";
         const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];
+        const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";
+        const qualityLevels = {
+          draft: { mf: "60", x264: "28", nvenc: "30", mpeg4: "8" },
+          standard: { mf: "75", x264: "23", nvenc: "25", mpeg4: "5" },
+          high: { mf: "85", x264: "18", nvenc: "20", mpeg4: "3" },
+          maximum: { mf: "95", x264: "14", nvenc: "16", mpeg4: "1" }
+        };
+        const quality = qualityLevels[qualityPreset] || qualityLevels.high;
         const codecArgs = encoder === "h264_mf"
-          ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85"]
+          ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", quality.mf]
           : encoder === "libx264"
-            ? ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"]
+            ? ["-c:v", "libx264", "-preset", "medium", "-crf", quality.x264, "-maxrate", "30M", "-bufsize", "60M"]
             : encoder === "h264_nvenc"
-              ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
-              : ["-c:v", "mpeg4", "-q:v", "3"];
-    '@
-    if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
+              ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", quality.nvenc]
+              : ["-c:v", "mpeg4", "-q:v", quality.mpeg4];
+'@
+    if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";') -and $filmSource.Contains("const qualityLevels = {") -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
         Write-Host "Explainer-video encoder compatibility patch already applied."
+    }
+    elseif (
+        $filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and
+        $filmSource.Contains("...codecArgs") -and
+        $filmSource.Contains("...filterArgs") -and
+        !$filmSource.Contains('const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";')
+    ) {
+        # Upgrade the previously patched renderer in place; keep repeated provisioning idempotent.
+        $legacyStart = '        const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";'
+        $legacyEnd = '              : ["-c:v", "mpeg4", "-q:v", "3"];'
+        $startIndex = $filmSource.IndexOf($legacyStart)
+        $endIndex = if ($startIndex -ge 0) { $filmSource.IndexOf($legacyEnd, $startIndex) } else { -1 }
+        if ($startIndex -lt 0 -or $endIndex -lt $startIndex) {
+            throw "Existing encoder patch is recognized but its declaration cannot be safely upgraded."
+        }
+        $endIndex += $legacyEnd.Length
+        $filmSource = $filmSource.Remove($startIndex, $endIndex - $startIndex).Insert($startIndex, $codecDeclaration.TrimEnd())
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Upgraded the existing encoder patch with quality-preset controls."
     }
     elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
         $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
@@ -120,15 +147,94 @@ if ($Target -eq "Repo") {
     else {
         throw "Unexpected explainer-video renderer source. Refusing to apply an unverified patch."
     }
+
+    # Add frame-aligned, absolute-timestamp segment rendering to the pinned renderer.
+    # This is deliberately source-checked: a changed upstream implementation must be reviewed.
+    $segmentStart = '    const n = Math.round(film.duration * film.fps), t0 = Date.now(), to = look("picture.mp4");'
+    $segmentFrames = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: i / film.fps, blur })), async a => {'
+    $segmentStartPatched = @(
+        '    const fromFlag = flags.find(a => a.startsWith("--from="));',
+        '    const toFlag = flags.find(a => a.startsWith("--to="));',
+        '    const segmentFlag = flags.find(a => a.startsWith("--segment="));',
+        '    const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        '    const segmentTo = toFlag ? Number(toFlag.slice(5)) : film.duration;',
+        '    const segmentId = segmentFlag ? segmentFlag.slice(10) : null;',
+        '    if (!Number.isFinite(segmentFrom) || !Number.isFinite(segmentTo) || segmentFrom < 0 || segmentTo <= segmentFrom || segmentTo > film.duration + 1e-6) throw new Error("invalid video segment range");',
+        '    const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);',
+        '    if (Math.abs(firstFrame / film.fps - segmentFrom) > 1e-6 || Math.abs(endFrame / film.fps - segmentTo) > 1e-6) throw new Error("segment bounds must align to frame boundaries");',
+        '    if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId)) throw new Error("invalid segment output id");',
+        '    const n = endFrame - firstFrame, t0 = Date.now();',
+        '    const to = segmentId ? outFile(dir, "render_segments", segmentId + ".mp4") : look("picture.mp4");'
+    ) -join [Environment]::NewLine
+    $segmentFramesPatched = '      await crew.run(Array.from({ length: n }, (_, i) => ({ t: (firstFrame + i) / film.fps, blur })), async a => {'
+    $segmentEnd = '    console.log(`${to}: ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
+    $segmentEndPatched = '    console.log(`${to}: frames ${firstFrame}–${endFrame - 1} (absolute timeline), ${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s`);'
+    $segmentMarkers = @(
+        'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        'const firstFrame = Math.round(segmentFrom * film.fps), endFrame = Math.round(segmentTo * film.fps);',
+        'if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId))',
+        't: (firstFrame + i) / film.fps',
+        'render_segments'
+    )
+    $missingSegmentMarkers = @($segmentMarkers | Where-Object { !$filmSource.Contains($_) })
+    $badSegmentRegex = 'if (segmentId && !/^(draft|final)-\\d{4,6}$/.test(segmentId))'
+    $goodSegmentRegex = 'if (segmentId && !/^(draft|final)-\d{4,6}$/.test(segmentId))'
+    if ($missingSegmentMarkers.Count -eq 0) {
+        Write-Host "Explainer-video absolute-timestamp segment renderer patch already applied."
+    }
+    elseif ($filmSource.Contains($badSegmentRegex)) {
+        $filmSource = $filmSource.Replace($badSegmentRegex, $goodSegmentRegex)
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Corrected the escaped segment ID validation expression."
+    }
+    elseif ($filmSource.Contains($segmentStart) -and $filmSource.Contains($segmentFrames) -and $filmSource.Contains($segmentEnd)) {
+        $filmSource = $filmSource.Replace($segmentStart, $segmentStartPatched.TrimEnd())
+        $filmSource = $filmSource.Replace($segmentFrames, $segmentFramesPatched)
+        $filmSource = $filmSource.Replace($segmentEnd, $segmentEndPatched)
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Applied absolute-timestamp segment rendering patch."
+    }
+    else {
+        throw "Unexpected explainer-video segment renderer source. Refusing to provision a bundle without verified segment support."
+    }
+    # Preserve an explicit captions=false choice in the pinned score parser.
+    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\score.mjs"
+    if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
+    $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
+    $oldCaptionExpression = "phrases: phrases(words, score.captions || {}),"
+    $newCaptionExpression = "phrases: score.captions === false ? [] : phrases(words, score.captions || {}),"
+    if ($scoreSource.Contains($newCaptionExpression)) {
+        Write-Host "Explainer-video explicit caption-disable patch already applied."
+    }
+    elseif ($scoreSource.Contains($oldCaptionExpression)) {
+        $scoreSource = $scoreSource.Replace($oldCaptionExpression, $newCaptionExpression)
+        [System.IO.File]::WriteAllText($scoreScript, $scoreSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Applied explicit caption-disable patch."
+    }
+    else {
+        throw "Unexpected explainer-video score parser source. Refusing to apply an unverified caption patch."
+    }
+
 }
 else {
     # AppData provisioning must never mutate the installed application bundle.
     # The encoder patch is applied before packaging with -Target Repo.
     $filmSource = [System.IO.File]::ReadAllText($filmScript)
+    $scoreScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\score.mjs"
+    if (!(Test-Path -LiteralPath $scoreScript)) { throw "Pinned explainer-video score.mjs is missing." }
+    $scoreSource = [System.IO.File]::ReadAllText($scoreScript)
+    if (!$scoreSource.Contains("phrases: score.captions === false ? [] : phrases(words, score.captions || {}),")) {
+        throw "This Oleg build does not contain the verified caption-disable patch. Rebuild the app after running scripts/provision_video_bundle.ps1 -Target Repo."
+    }
     $requiredPatchMarkers = @(
         'const codecArgs = encoder === "h264_mf"',
         'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";',
         'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];',
+        'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";',
+        "const qualityLevels = {",
+        'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;',
+        "t: (firstFrame + i) / film.fps",
+        'outFile(dir, "render_segments", segmentId + ".mp4")',
         "...codecArgs",
         "...filterArgs"
     )
