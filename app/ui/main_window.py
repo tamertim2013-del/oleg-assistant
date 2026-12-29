@@ -1382,12 +1382,20 @@ class MainWindow(QMainWindow):
             }
         elif self.video_agent_state.get("status") == "run_first_render":
             succeeded = result.get("success") is True
+            completed_job = result.get("job") or {}
+            completed_job_id = completed_job.get("job_id", "")
+            history = list(self.video_agent_state.get("first_render_jobs", []))
+            if completed_job_id:
+                history = [job for job in history if job.get("job_id") != completed_job_id]
+                history.insert(0, completed_job)
+                history = history[:20]
             self.video_agent_state = {
                 "status": "completed" if succeeded else "failed",
-                "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or (result.get("job") or {}).get("error") or "First Render не прошёл проверку.",
-                "first_render_job_id": "" if succeeded else (result.get("job") or {}).get("job_id", ""),
-                "last_first_render_job_id": (result.get("job") or {}).get("job_id", ""),
-                "first_render_job_status": (result.get("job") or {}).get("status", ""),
+                "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or completed_job.get("error") or "First Render не прошёл проверку.",
+                "first_render_job_id": "" if succeeded else completed_job_id,
+                "last_first_render_job_id": completed_job_id or self.video_agent_state.get("last_first_render_job_id", ""),
+                "first_render_job_status": completed_job.get("status", ""),
+                "first_render_jobs": history,
                 "result": result,
             }
         elif result.get("checks") is not None:
