@@ -79,6 +79,9 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     )
     assert selected["status"] == "selected"
     project_dir = workspace / "videos" / project_id
+    project_guide = (project_dir / "PROJECT.md").read_text(encoding="utf-8")
+    assert "2–5 distinct scenario alternatives" in project_guide
+    assert "OLEG_VIDEO_SCENARIO_ID" in project_guide
     assert json.loads((project_dir / "selected_scenario.json").read_text(encoding="utf-8"))["scenario_id"] == "story-b"
     assert json.loads((project_dir / "storyboard.json").read_text(encoding="utf-8"))["id"] == "story-b"
     score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
