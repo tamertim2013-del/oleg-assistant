@@ -795,3 +795,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 Execute cross-platform pytest and Windows smoke. Actions jobs on the current head still terminate before Windows/render steps are published; the cross-platform job remains queued. Tests are not counted as passed.
 - 🟡 Produce and play back the first real narrated MP4.
 - Current implementation estimates: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 90%, render 65%, TTS 90%, subtitles 85%, core integration 70%. Overall MVP ≈59%; verified execution 0%.
+
+
+### 2026-12-29 — Render containment and path hardening / Изоляция рендера и защита путей
+- 🟢 Remotion Node.js 26 process now receives explicit permission flags for project/runtime/cache/temp filesystem roots; no Node network permission is granted.
+- 🟢 Render process receives a minimal environment, with project-local HOME/APPDATA/TEMP/npm cache/config and no inherited user/npm auth tokens.
+- 🟢 npm first install disables lifecycle scripts and bypasses user/global npm configuration.
+- 🟢 Workspace escapes, symlinked project/output/npm/cache paths are rejected.
+- 🟡 Windows permission enforcement, Remotion dependency installation and MP4 smoke remain unverified because Actions jobs still fail before step creation.
