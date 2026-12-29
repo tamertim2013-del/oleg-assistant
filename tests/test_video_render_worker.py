@@ -476,7 +476,8 @@ def test_application_does_not_reconcile_manifest_for_wrong_render_profile(tmp_pa
 
 
 def test_render_queue_bounds_automatic_attempts_and_keeps_failure_history(tmp_path):
-    store, project = setup_job(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
     store = RenderJobStore(tmp_path / "queue", max_attempts=2)
     store.enqueue("bounded-001", project_dir=project, output_path=Path("bounded.mp4"),
                   duration_frames=300, fps=30, width=1920, height=1080)
@@ -528,9 +529,9 @@ def test_render_queue_reads_legacy_record_without_history(tmp_path):
 
 
 def test_render_queue_recovery_stops_when_attempt_budget_is_exhausted(tmp_path):
-    store, _ = setup_job(tmp_path)
-    store = RenderJobStore(tmp_path / "queue", max_attempts=1)
     project = tmp_path / "project"
+    project.mkdir()
+    store = RenderJobStore(tmp_path / "queue", max_attempts=1)
     store.enqueue("stuck-001", project_dir=project, output_path=Path("stuck.mp4"),
                   duration_frames=300, fps=30, width=1920, height=1080)
     claimed = store.claim_next()
