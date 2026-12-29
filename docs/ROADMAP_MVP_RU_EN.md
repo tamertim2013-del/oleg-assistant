@@ -1064,3 +1064,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added contract guards for early-failure report persistence and Piper sample-rate validation.
 - 🟡 These are source-level changes and authored tests. Windows/Ubuntu runner jobs must still execute to confirm PowerShell parsing, Python tests, Piper synthesis and the real Remotion MP4.
 - RU: устранена слепая зона диагностики — ошибки до старта рендера теперь также должны оставлять JSON-отчёт с точным этапом сбоя. Установщик Piper дополнительно проверяет частоту дискретизации конфигурации, чтобы не публиковать некорректную пару модель/JSON.
+
+
+
+### 2026-12-29 — Existing Piper installation validation / Проверка уже установленной модели Piper
+
+- 🟢 Fixed a deployment validation gap: an existing Piper model/config pair is now accepted only when the pinned model hash and exact byte size match and `audio.sample_rate` is within the same supported 8,000–192,000 Hz range enforced for fresh downloads.
+- 🟢 Added a regression assertion for the existing-installation path, preventing a malformed or out-of-range config from being treated as a healthy runtime.
+- 🟡 This is a source-level hardening change. PowerShell execution and the Windows First Render acceptance workflow remain unverified; no new test pass or MP4 acceptance is claimed.
+- RU: исправлена асимметрия между новой и уже установленной моделью: существующая пара теперь также отклоняется при частоте дискретизации вне диапазона 8–192 кГц. Тест защищает этот путь от регрессии.
