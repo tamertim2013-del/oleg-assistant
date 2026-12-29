@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from app.core.engine_contracts import EngineManifest
+from app.core.security import AuthorizationDecision
 from app.core.worker_contracts import (
     WorkerCall,
     WorkerGateway,
@@ -48,8 +47,8 @@ class _FakeEngineManager:
         return self.worker
 
 
-def _allowed() -> SimpleNamespace:
-    return SimpleNamespace(status="allowed")
+def _allowed() -> AuthorizationDecision:
+    return AuthorizationDecision(status="allowed", risk_level="safe", reason="test approval")
 
 
 def test_worker_gateway_requires_core_authorization() -> None:
@@ -58,7 +57,7 @@ def test_worker_gateway_requires_core_authorization() -> None:
     call = WorkerCall("fake-worker", "demo.echo", {"value": 1})
 
     with pytest.raises(WorkerInvocationError, match="authorization decision"):
-        gateway.invoke(call, authorization=SimpleNamespace(status="approval_required"))
+        gateway.invoke(call, authorization=AuthorizationDecision(status="approval_required", risk_level="dangerous", reason="approval pending"))
 
     assert worker.calls == []
 
