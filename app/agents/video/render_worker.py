@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import json
+import os
 from math import isfinite
 from pathlib import Path
 from typing import Callable
@@ -26,6 +28,53 @@ class RenderWorkerResult:
 
 RenderFunction = Callable[..., RenderResult]
 ProbeFunction = Callable[..., VideoProbe]
+
+
+def _persist_render_acceptance_manifest(
+    project_dir: Path,
+    output_path: Path,
+    verification: dict,
+) -> None:
+    """Update the project manifest after the final MP4 has passed ffprobe."""
+    root = Path(project_dir).resolve()
+    manifest_path = root / "artifact_manifest.json"
+    if not manifest_path.exists():
+        return
+    if manifest_path.is_symlink() or not manifest_path.resolve().is_relative_to(root):
+        raise RenderCommandError("artifact manifest path is unsafe")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise RenderCommandError("artifact manifest is unreadable or corrupt") from exc
+    if not isinstance(manifest, dict):
+        raise RenderCommandError("artifact manifest must contain a JSON object")
+    final_path = Path(output_path).resolve()
+    try:
+        relative_output = final_path.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise RenderCommandError("verified MP4 is outside its project directory") from exc
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, dict):
+        artifacts = {}
+    artifacts["final_video"] = {
+        "path": relative_output,
+        "sha256": verification["sha256"],
+        "size_bytes": verification["artifact_size_bytes"],
+    }
+    manifest["artifacts"] = artifacts
+    manifest["production_status"] = "rendered"
+    manifest["render_status"] = "completed"
+    manifest["render_acceptance"] = verification
+    temp_path = manifest_path.with_suffix(".json.tmp")
+    try:
+        with temp_path.open("w", encoding="utf-8", newline="\\n") as stream:
+            json.dump(manifest, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_path, manifest_path)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
 
 
 def run_next_render_job(
@@ -112,6 +161,7 @@ def run_next_render_job(
             "artifact_size_bytes": output_path.stat().st_size,
             "sha256": digest.hexdigest(),
         }
+        _persist_render_acceptance_manifest(Path(job.project_dir), output_path, verification)
         completed = store.complete(job.job_id, verification=verification)
         return RenderWorkerResult(completed, render_result, probe_result, True)
     except Exception as exc:
