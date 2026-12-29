@@ -68,6 +68,54 @@ def prepare_selected_video(
     return project, files
 
 
+
+def prepare_and_enqueue_selected_video(
+    plan: TopicScenarioPlan,
+    output_dir: Path,
+    store: "RenderJobStore",
+    *,
+    job_id: str,
+    option_index: int | None = None,
+    language: str = "ru",
+    fps: int = 30,
+    width: int = 1920,
+    height: int = 1080,
+    output_settings: VideoOutputSettings | None = None,
+    visual_style_id: str = "cinematic_3d",
+    output_path: Path | str = Path("output/final.mp4"),
+) -> tuple[VideoProject, dict[str, Path], "RenderJob"]:
+    """Compile the selected storyboard and enqueue it for the existing render worker.
+
+    This is the first executable orchestration boundary from a selected scenario
+    to the durable render queue. Rendering remains asynchronous and is performed
+    only by run_next_render_job.
+    """
+    from app.agents.video.render_jobs import RenderJob, RenderJobStore
+    from app.agents.video.render_queue_adapter import enqueue_video_project_render
+
+    if not isinstance(store, RenderJobStore):
+        raise TypeError("store must be a RenderJobStore")
+    project, files = prepare_selected_video(
+        plan,
+        option_index,
+        output_dir,
+        language=language,
+        fps=fps,
+        width=width,
+        height=height,
+        output_settings=output_settings,
+        visual_style_id=visual_style_id,
+    )
+    job = enqueue_video_project_render(
+        project,
+        output_dir,
+        store,
+        job_id=job_id,
+        output_path=output_path,
+    )
+    return project, files, job
+
+
 def _aspect_ratio(width: int, height: int) -> str:
     from math import gcd
     divisor = gcd(width, height)
