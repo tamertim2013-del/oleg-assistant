@@ -803,3 +803,11 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 npm first install disables lifecycle scripts and bypasses user/global npm configuration.
 - 🟢 Workspace escapes, symlinked project/output/npm/cache paths are rejected.
 - 🟡 Windows permission enforcement, Remotion dependency installation and MP4 smoke remain unverified because Actions jobs still fail before step creation.
+
+
+### 2026-12-29 — Desktop runtime readiness correction / Исправлена диагностика готовности desktop
+
+- 🟢 First Render now has its own readiness report for Node/npm/npx, FFmpeg/FFprobe and Piper model/config. It no longer depends on legacy Canvas/Whisper/source-patch checks that are irrelevant to the Remotion route.
+- 🟢 Desktop UI preserves the selected scenario index across the worker boundary, shows generated storyboard scenes after selection, and routes the render button to the new queue.
+- 🟡 The latest Video Agent and Oleg CI jobs still terminate with empty step arrays and no logs; no test execution is confirmed.
+- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 90%, render 70%, TTS 90%, subtitles 85%, core integration 85%; overall MVP ≈62%, verified execution 0%.
