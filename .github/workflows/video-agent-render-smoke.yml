@@ -120,7 +120,7 @@ jobs:
       - name: Verify the new First Render Remotion queue produces a narrated MP4
         shell: pwsh
         run: |
-          python scripts/video_agent_first_render_smoke.py --output-dir artifacts/first-render-remotion --data-dir "$env:LOCALAPPDATA/OlegAssistant"
+          python scripts/video_agent_first_render_smoke.py --output-dir artifacts/first-render-remotion --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload First Render acceptance evidence
         if: always()
