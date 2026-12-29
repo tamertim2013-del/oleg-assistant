@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.skills.video_agent.engine import VideoEngine
+from app.skills.video_agent.scenarios import VideoScenarioManager
+from app.skills.video_agent.animation_codegen import (
+    VideoAnimationCodeError,
+    VideoAnimationCodeGenerator,
+)
+
+
+def _package():
+    def option(scenario_id: str, title: str, first_visual: str):
+        scenes = [
+            {
+                "id": f"{scenario_id}-opening",
+                "duration_seconds": 3,
+                "narration": "Сначала появляется идея.",
+                "visual": first_visual,
+                "camera": "slow push in from left",
+                "on_screen_text": "От идеи к действию",
+                "sound": "soft original whoosh",
+            },
+            {
+                "id": f"{scenario_id}-result",
+                "duration_seconds": 4,
+                "narration": "Затем мы видим результат.",
+                "visual": "A clear result grows into a finished city skyline.",
+                "camera": "zoom out and pan right",
+                "on_screen_text": "Готовый результат",
+                "sound": "short original impact",
+            },
+        ]
+        return {
+            "id": scenario_id,
+            "title": title,
+            "hook": "A clear opening hook",
+            "summary": "A short visual explanation.",
+            "audience": "General audience",
+            "narration": "\n".join(scene["narration"] for scene in scenes),
+            "visual_direction": "Bold original motion graphics",
+            "scenes": scenes,
+        }
+    return {"version": "1.0", "options": [
+        option("scenario-one", "First concept", "A growing data chart and people."),
+        option("scenario-two", "Second concept", "A forest and river landscape."),
+    ]}
+
+
+def _ready_generator(tmp_path: Path):
+    root = Path(__file__).resolve().parents[1]
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", root)
+    created = engine.create_project("Animation code generation", narration="")
+    scenarios = VideoScenarioManager(engine)
+    scenarios.save(created["project_id"], _package())
+    scenarios.select(created["project_id"], "scenario-one")
+    generator = VideoAnimationCodeGenerator(engine, scenarios)
+    return engine, scenarios, generator, created
+
+
+def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    validation = scenarios.validate(created["project_id"])
+    assert validation["ready"] is True
+
+    result = generator.generate(created["project_id"])
+    project = Path(created["project_path"])
+    film = (project / "film.mjs").read_text(encoding="utf-8")
+    sound = (project / "sound.mjs").read_text(encoding="utf-8")
+
+    assert result["success"] is True
+    assert result["scenario_id"] == "scenario-one"
+    assert result["scene_count"] == 2
+    assert "// OLEG_VIDEO_SCENARIO_ID: scenario-one" in film.splitlines()[0]
+    assert "// OLEG_VIDEO_SCENARIO_ID: scenario-one" in sound.splitlines()[0]
+    assert "scenario-one-opening" in film
+    assert "scenario-one-result" in film
+    assert "От идеи к действию" in film
+    assert "k.caption(tGlobal)" in film
+    assert "createRadialGradient" in film
+    assert "fetch(" not in film
+    assert "process." not in film
+    assert "sound_design" in result
+
+
+def test_generator_blocks_before_explicit_scenario_selection(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", root)
+    created = engine.create_project("Not selected", narration="")
+    scenarios = VideoScenarioManager(engine)
+    scenarios.save(created["project_id"], _package())
+    generator = VideoAnimationCodeGenerator(engine, scenarios)
+
+    with pytest.raises(VideoAnimationCodeError, match="storyboard validation"):
+        generator.generate(created["project_id"])
+
+
+def test_generator_rejects_tampered_animation_plan(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    plan_path = Path(created["project_path"]) / "animation_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["scenes"][0]["end_seconds"] = 99
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    with pytest.raises(VideoAnimationCodeError, match="storyboard validation"):
+        generator.generate(created["project_id"])
+
+
+def test_generator_does_not_replace_symlinked_animation_files(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    project = Path(created["project_path"])
+    film = project / "film.mjs"
+    film.unlink()
+    target = tmp_path / "outside.mjs"
+    target.write_text("do not overwrite", encoding="utf-8")
+    try:
+        film.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not supported on this platform.")
+
+    with pytest.raises(VideoAnimationCodeError, match="unsafe project file"):
+        generator.generate(created["project_id"])
+    assert target.read_text(encoding="utf-8") == "do not overwrite"
