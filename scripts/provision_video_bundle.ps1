@@ -14,7 +14,7 @@ $targetRoot = if ($Target -eq "Repo") {
     Join-Path $env:LOCALAPPDATA "OlegAssistant"
 }
 $toolsRoot = Join-Path $targetRoot "tools"
-$tempRoot = Join-Path $env:TEMP "OlegVideoBundleSetup"
+$tempRoot = Join-Path $env:TEMP ("OlegVideoBundleSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ"))
 New-Item -ItemType Directory -Force -Path $toolsRoot, $tempRoot | Out-Null
 
 $nodeVersion = "26.15.1"
@@ -43,24 +43,28 @@ function Get-VerifiedDownload {
 function Replace-DirectorySafely {
     param([string]$Stage, [string]$Destination)
 
-    $backup = "$Destination.previous"
+    $backup = $Destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+    $hadDestination = Test-Path -LiteralPath $Destination
     if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
+        throw "Timestamped runtime backup path already exists; refusing to overwrite it: $backup"
     }
-    if (Test-Path -LiteralPath $Destination) {
+    if ($hadDestination) {
         Move-Item -LiteralPath $Destination -Destination $backup
     }
     try {
         Move-Item -LiteralPath $Stage -Destination $Destination
     }
     catch {
-        if (Test-Path -LiteralPath $backup) {
+        if (Test-Path -LiteralPath $Destination) {
+            Remove-Item -LiteralPath $Destination -Recurse -Force
+        }
+        if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
             Move-Item -LiteralPath $backup -Destination $Destination
         }
         throw
     }
-    if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
+    if ($hadDestination) {
+        Write-Host "Previous runtime retained for rollback at: $backup" -ForegroundColor Yellow
     }
 }
 
