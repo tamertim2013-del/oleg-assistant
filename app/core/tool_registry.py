@@ -18,6 +18,7 @@ from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
+from app.core.worker_contracts import WorkerCall, WorkerGateway, WorkerInvocationError
 from app.core.skill_registry import SkillRegistry, SkillRegistryError
 from app.skills import __path__ as skills_package_path
 from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
@@ -54,6 +55,7 @@ class ToolRegistry:
         self.engine_manager = engine_manager
         self.deskdive_engine = deskdive_engine
         self.video_engine = video_engine
+        self.worker_gateway = WorkerGateway(engine_manager) if engine_manager is not None else None
         if self.video_engine is not None and hasattr(self.video_engine, "set_workspace_dir"):
             self.video_engine.set_workspace_dir(self.security.workspace_dir)
         self.figma = FigmaEngine()
@@ -773,6 +775,30 @@ class ToolRegistry:
                 raise
             raise ToolExecutionError("Не удалось вычислить это выражение.") from exc
 
+    def _invoke_video_worker(
+        self,
+        capability: str,
+        arguments: dict[str, Any],
+        *,
+        authorization: Any,
+        correlation_id: str,
+    ) -> dict[str, Any]:
+        if self.worker_gateway is None or self.video_engine is None:
+            raise ToolExecutionError("Video Agent Worker Gateway не подключён.")
+        try:
+            response = self.worker_gateway.invoke(
+                WorkerCall(
+                    worker="video-agent",
+                    capability=capability,
+                    arguments=arguments,
+                    correlation_id=correlation_id,
+                ),
+                authorization=authorization,
+            )
+        except WorkerInvocationError as exc:
+            raise ToolExecutionError(str(exc)) from exc
+        return response.result
+
     def execute(
         self, name: str, arguments: dict[str, Any], *, correlation_id: str, call_index: int,
     ) -> dict[str, Any]:
@@ -827,43 +853,40 @@ class ToolRegistry:
                 raise ToolExecutionError("EngineManager не подключён.")
             result = {"engines": self.engine_manager.snapshot()}
         elif name == "video_engine_status":
-            if self.video_engine is not None:
-                # A status query is observational: do not start runtimes or mutate lifecycle state.
-                result = self.video_engine.health().to_dict()
-            else:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
+            result = self._invoke_video_worker(
+                "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "get_explainer_video_guide":
-            if self.video_engine is None:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
-            result = self.video_engine.get_guide()
+            result = self._invoke_video_worker(
+                "video.guide", {}, authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "create_explainer_video_project":
-            if self.video_engine is None:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
             title = self._require_text(arguments.get("title"), "title", 160)
             narration = arguments.get("narration", "")
             if not isinstance(narration, str):
                 raise ToolExecutionError("narration должен быть строкой.")
-            try:
-                result = self.video_engine.create_project(
-                    title, narration=narration,
-                    aspect_ratio=arguments.get("aspect_ratio", "9:16"),
-                    target_duration=arguments.get("target_duration", 30),
-                    style=arguments.get("style", "modern editorial"),
-                )
-            except VideoEngineError as exc:
-                raise ToolExecutionError(str(exc)) from exc
+            result = self._invoke_video_worker(
+                "video.project.create",
+                {
+                    "title": title,
+                    "narration": narration,
+                    "aspect_ratio": arguments.get("aspect_ratio", "9:16"),
+                    "target_duration": arguments.get("target_duration", 30),
+                    "style": arguments.get("style", "modern editorial"),
+                },
+                authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "write_explainer_video_project_file":
-            if self.video_engine is None:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             file_name = self._require_text(arguments.get("file_name"), "file_name", 32)
             content = arguments.get("content")
             if not isinstance(content, str):
                 raise ToolExecutionError("content должен быть текстовой строкой.")
-            try:
-                result = self.video_engine.write_project_file(project_id, file_name, content)
-            except VideoEngineError as exc:
-                raise ToolExecutionError(str(exc)) from exc
+            result = self._invoke_video_worker(
+                "video.project.write",
+                {"project_id": project_id, "file_name": file_name, "content": content},
+                authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "render_explainer_video":
             if self.video_engine is None or self.engine_manager is None:
                 raise ToolExecutionError("Video Agent или EngineManager не зарегистрирован.")
@@ -875,25 +898,22 @@ class ToolRegistry:
             if not self.engine_manager.start("video-agent"):
                 health = self.engine_manager.health("video-agent")
                 raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
-            try:
-                result = self.video_engine.render_project(project_id, quality=quality, generate_voice=generate_voice)
-            except VideoEngineError as exc:
-                raise ToolExecutionError(str(exc)) from exc
+            result = self._invoke_video_worker(
+                "video.render",
+                {"project_id": project_id, "quality": quality, "generate_voice": generate_voice},
+                authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "inspect_explainer_video_project":
-            if self.video_engine is None:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
-            try:
-                result = self.video_engine.inspect_project(project_id)
-            except VideoEngineError as exc:
-                raise ToolExecutionError(str(exc)) from exc
+            result = self._invoke_video_worker(
+                "video.project.inspect", {"project_id": project_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "list_explainer_video_projects":
-            if self.video_engine is None:
-                raise ToolExecutionError("Video Agent не зарегистрирован.")
-            try:
-                result = self.video_engine.list_projects(arguments.get("limit", 30))
-            except VideoEngineError as exc:
-                raise ToolExecutionError(str(exc)) from exc
+            result = self._invoke_video_worker(
+                "video.project.list", {"limit": arguments.get("limit", 30)},
+                authorization=authorization, correlation_id=correlation_id,
+            )
         elif name == "desktop_observe":
             if self.engine_manager is None or self.deskdive_engine is None:
                 raise ToolExecutionError("DeskDive не зарегистрирован.")
