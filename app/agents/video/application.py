@@ -87,9 +87,31 @@ class FirstRenderApplication:
         if not plan.options[option_index].has_storyboard:
             raise RuntimeError("The selected scenario has no saved storyboard yet.")
 
+        revision = self.plan_store.current_revision(plan_id)
         project_dir = self.workspace_dir / "videos" / "first-render" / plan_id
+        job_id = f"fr-{plan_id}-{revision}"
+        try:
+            existing = self.render_store.get(job_id)
+        except KeyError:
+            existing = None
+        if existing is not None:
+            return {
+                "success": True,
+                "already_enqueued": True,
+                "plan_id": plan_id,
+                "scenario_revision": revision,
+                "selected_scenario": asdict(plan.options[option_index]),
+                "analysis": asdict(plan.analysis),
+                "project_dir": str(project_dir),
+                "job": {
+                    "job_id": existing.job_id,
+                    "status": existing.status,
+                    "attempts": existing.attempts,
+                    "output_path": existing.output_path,
+                    "error": existing.error,
+                },
+            }
         project_dir.mkdir(parents=True, exist_ok=True)
-        job_id = "vr-" + uuid4().hex
         duration_probe = None
         if self.renderer is not None:
             ffprobe_path = Path(self.renderer.ffmpeg_bin) / "ffprobe.exe"
@@ -111,7 +133,7 @@ class FirstRenderApplication:
         return {
             "success": True,
             "plan_id": plan_id,
-            "scenario_revision": self.plan_store.current_revision(plan_id),
+            "scenario_revision": revision,
             "selected_scenario": asdict(plan.options[option_index]),
             "analysis": asdict(plan.analysis),
             "project_id": project.project_id,
