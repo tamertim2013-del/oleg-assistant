@@ -84,6 +84,7 @@ class VideoAgentProcessWorker:
         )
         self._client: McpStdioClient | None = None
         self._lock = threading.RLock()
+        self._invoke_lock = threading.Lock()
         self._last_error = ""
         self._last_server_info: dict[str, Any] = {}
 
@@ -216,38 +217,50 @@ class VideoAgentProcessWorker:
             raise TypeError("Video Worker arguments must be a JSON object.")
         if not request_id or len(request_id) > 128 or len(correlation_id) > 128:
             raise ValueError("Invalid Video Worker trace identifiers.")
-        with self._lock:
-            client = self._client
-        if client is None or client.pid is None:
-            self.start()
+
+        # Non-render tools may be called while EngineManager still considers
+        # this optional engine REGISTERED. In that case use a short-lived
+        # process and always reap it; only EngineManager.start() owns a
+        # persistent process across calls (notably for rendering).
+        with self._invoke_lock:
             with self._lock:
                 client = self._client
-        if client is None:
-            raise VideoWorkerProcessError("Video Worker process did not start.")
-        try:
-            response = client.call_tool(self.TOOL_NAME, {
-                "capability": capability,
-                "arguments": arguments,
-                "request_id": request_id,
-                "correlation_id": correlation_id,
-            })
-        except (McpTransportError, OSError) as exc:
-            self._last_error = f"{type(exc).__name__}: {str(exc)[:400]}"
-            raise VideoWorkerProcessError(self._last_error) from exc
-        if response.get("isError") is True:
-            raise VideoWorkerProcessError(self._extract_text(response) or "Video Worker rejected the request.")
-        raw = self._extract_text(response)
-        if not raw:
-            raise VideoWorkerProcessError("Video Worker returned an empty result.")
-        import json
-        try:
-            result = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise VideoWorkerProcessError("Video Worker returned malformed JSON.") from exc
-        if not isinstance(result, dict):
-            raise VideoWorkerProcessError("Video Worker result must be a JSON object.")
-        self._last_error = ""
-        return result
+            transient = client is None or client.pid is None
+            if transient:
+                self.start()
+            try:
+                with self._lock:
+                    client = self._client
+                if client is None:
+                    raise VideoWorkerProcessError("Video Worker process did not start.")
+                response = client.call_tool(self.TOOL_NAME, {
+                    "capability": capability,
+                    "arguments": arguments,
+                    "request_id": request_id,
+                    "correlation_id": correlation_id,
+                })
+                if response.get("isError") is True:
+                    raise VideoWorkerProcessError(
+                        self._extract_text(response) or "Video Worker rejected the request."
+                    )
+                raw = self._extract_text(response)
+                if not raw:
+                    raise VideoWorkerProcessError("Video Worker returned an empty result.")
+                import json
+                try:
+                    result = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise VideoWorkerProcessError("Video Worker returned malformed JSON.") from exc
+                if not isinstance(result, dict):
+                    raise VideoWorkerProcessError("Video Worker result must be a JSON object.")
+                self._last_error = ""
+                return result
+            except (McpTransportError, OSError) as exc:
+                self._last_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+                raise VideoWorkerProcessError(self._last_error) from exc
+            finally:
+                if transient:
+                    self.stop()
 
     @staticmethod
     def _extract_text(response: Mapping[str, Any]) -> str:
