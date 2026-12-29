@@ -1553,12 +1553,14 @@
     };
     $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
     $('videoStatusText').textContent = state.video.message || '';
-    $('videoCreateBtn').disabled = !!state.video.busy ||
+    const firstRenderQueued = !!state.video.first_render_job_id;
+    $('videoCreateBtn').disabled = !!state.video.busy || firstRenderQueued ||
       ((state.video.scenario_options || []).length > 0 && !state.video.selected_scenario);
     $('videoPlanBtn').disabled = !!state.video.busy;
     $('videoPlanBtn').textContent = state.video.busy && state.video.status === 'plan' ? 'Готовлю варианты…' : 'Создать 3 сценария';
-    $('videoCreateBtn').textContent = state.video.busy && ['create', 'create_scenario'].includes(state.video.status)
-      ? 'Создаётся…' : (state.video.selected_scenario ? 'Создать проект из выбранного сценария' : 'Создать пустой проект');
+    $('videoCreateBtn').textContent = firstRenderQueued ? 'Задача First Render поставлена в очередь'
+      : (state.video.busy && ['create', 'create_scenario', 'select_first_render'].includes(state.video.status)
+        ? 'Подготавливаю…' : (state.video.selected_scenario ? 'Подготовить раскадровку и очередь' : 'Создать пустой проект'));
     const hasFirstRenderJob = !!state.video.first_render_job_id;
     const renderReady = hasFirstRenderJob
       ? !!(state.video.runtime || {}).ready_for_narrated_video
