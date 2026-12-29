@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+from app.core.mcp_stdio import McpStdioClient, McpTransportError
+
+
+VIDEO_CAPABILITIES = (
+    "video.runtime_preflight",
+    "video.guide",
+    "video.project.create",
+    "video.project.write",
+    "video.project.inspect",
+    "video.project.list",
+    "video.render",
+)
+
+
+class VideoWorkerProcessError(RuntimeError):
+    """The isolated Video Agent process failed its transport or contract."""
+
+
+class VideoAgentProcessWorker:
+    """EngineManager adapter for a dedicated Video Agent MCP stdio process.
+
+    In source checkouts, Python launches the same worker entrypoint as a child
+    process. Frozen Windows builds must ship the dedicated worker executable;
+    this adapter never starts a second copy of the GUI application.
+    """
+
+    TOOL_NAME = "video.invoke"
+
+    def __init__(
+        self,
+        install_root: str | Path,
+        *,
+        workspace_dir: str | Path | None = None,
+        data_dir: str | Path | None = None,
+        runtime_root: str | Path | None = None,
+        executable: str | Path | None = None,
+        args: Sequence[str] | None = None,
+        request_timeout: float = 60.0,
+    ) -> None:
+        self.install_root = Path(install_root).expanduser().resolve()
+        self.workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else self.install_root / "workspace"
+        self.data_dir = Path(data_dir).expanduser().resolve() if data_dir else Path.home() / ".oleg_assistant"
+        self.runtime_root = Path(runtime_root).expanduser().resolve() if runtime_root else self._default_runtime_root()
+        worker_candidates = (
+            self.install_root / "_internal" / "tools" / "video-agent-worker" / "video-agent-worker.exe",
+            self.install_root / "tools" / "video-agent-worker" / "video-agent-worker.exe",
+        )
+        if executable is not None:
+            self.executable = Path(executable).expanduser().resolve()
+            self.args = tuple(str(value) for value in (args or ()))
+        else:
+            packaged = next((path for path in worker_candidates if path.is_file()), None)
+            if packaged is not None:
+                self.executable = packaged
+                self.args = ()
+            elif getattr(sys, "frozen", False):
+                raise FileNotFoundError(
+                    "Packaged Video Agent Worker is missing. Expected tools/video-agent-worker/video-agent-worker.exe."
+                )
+            else:
+                self.executable = Path(sys.executable).resolve()
+                self.args = ("-u", "-m", "app.skills.video_agent.worker_server")
+        self.request_timeout = max(0.5, min(float(request_timeout), 900.0))
+        self.manifest = EngineManifest(
+            name="video-agent",
+            version="0.3.0",
+            runtime="process",
+            capabilities=VIDEO_CAPABILITIES,
+            optional=True,
+            metadata={
+                "transport": "MCP JSON-RPC over stdio",
+                "worker": "video-agent-worker.exe",
+                "isolation": "separate process; same Windows user security token",
+            },
+        )
+        self._client: McpStdioClient | None = None
+        self._lock = threading.RLock()
+        self._last_error = ""
+        self._last_server_info: dict[str, Any] = {}
+
+    def _default_runtime_root(self) -> Path:
+        internal = self.install_root / "_internal"
+        return internal if (internal / "tools").is_dir() else self.install_root
+
+    def _environment(self) -> dict[str, str]:
+        # Deliberately do not inherit the full parent environment: API keys,
+        # cloud credentials and unrelated integration secrets stay in Core.
+        allowed = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA", "USERPROFILE")
+        env = {key: os.environ[key] for key in allowed if os.environ.get(key)}
+        path_parts = [
+            self.runtime_root / "tools" / "node26",
+            self.runtime_root / "tools" / "ffmpeg" / "bin",
+            Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "System32",
+        ]
+        inherited_path = os.environ.get("PATH", "")
+        env["PATH"] = os.pathsep.join([str(item) for item in path_parts] + ([inherited_path] if inherited_path else []))
+        env.update({
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "OLEG_VIDEO_INSTALL_ROOT": str(self.install_root),
+            "OLEG_VIDEO_WORKSPACE": str(self.workspace_dir),
+            "OLEG_VIDEO_DATA_DIR": str(self.data_dir),
+            "OLEG_VIDEO_RUNTIME_ROOT": str(self.runtime_root),
+        })
+        if not getattr(sys, "frozen", False) and self.executable == Path(sys.executable).resolve():
+            env["PYTHONPATH"] = str(self.install_root)
+        return env
+
+    def set_workspace_dir(self, path: str | Path) -> Path:
+        candidate = Path(path).expanduser().resolve()
+        candidate.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            self.workspace_dir = candidate
+            client = self._client
+            self._client = None
+        if client is not None:
+            client.close()
+        return candidate
+
+    def _new_client(self) -> McpStdioClient:
+        return McpStdioClient(
+            self.executable,
+            args=self.args,
+            cwd=self.install_root,
+            env=self._environment(),
+            request_timeout=self.request_timeout,
+        )
+
+    def start(self) -> None:
+        with self._lock:
+            if self._client is not None and self._client.pid is not None:
+                return
+            client = self._new_client()
+            try:
+                initialized = client.start()
+                tools = client.list_tools()
+                names = {item.get("name") for item in tools}
+                if names != {self.TOOL_NAME}:
+                    raise VideoWorkerProcessError(
+                        f"Unexpected Video Worker tool surface: {sorted(str(name) for name in names)}"
+                    )
+                client.request("ping", {})
+            except Exception as exc:
+                client.close()
+                self._last_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+                raise VideoWorkerProcessError(self._last_error) from exc
+            self._last_server_info = dict(initialized.get("server_info") or {})
+            self._last_error = ""
+            self._client = client
+
+    def stop(self) -> None:
+        with self._lock:
+            client = self._client
+            self._client = None
+        if client is not None:
+            client.close()
+
+    def health(self) -> EngineHealth:
+        with self._lock:
+            client = self._client
+            last_error = self._last_error
+        if client is None or client.pid is None:
+            return EngineHealth(
+                state=EngineState.DEGRADED if last_error else EngineState.STOPPED,
+                checked_at=self._now(),
+                message=last_error or "Video Worker process is not running.",
+                details={"process_alive": False, "pid": None, "server_info": self._last_server_info},
+            )
+        try:
+            result = self.invoke(
+                "video.runtime_preflight", {}, request_id="health-check", correlation_id="engine-health",
+            )
+            state_value = str(result.get("state", "degraded"))
+            state = EngineState.RUNNING if state_value == EngineState.RUNNING.value else EngineState.DEGRADED
+            return EngineHealth(
+                state=state,
+                checked_at=self._now(),
+                message=str(result.get("message") or ""),
+                details={
+                    "process_alive": True,
+                    "pid": client.pid,
+                    "server_info": self._last_server_info,
+                    "runtime": result.get("details", {}),
+                },
+            )
+        except Exception as exc:
+            message = f"Video Worker health check failed: {type(exc).__name__}: {str(exc)[:350]}"
+            self._last_error = message
+            return EngineHealth(
+                state=EngineState.DEGRADED,
+                checked_at=self._now(),
+                message=message,
+                details={"process_alive": client.pid is not None, "pid": client.pid},
+            )
+
+    def invoke(
+        self,
+        capability: str,
+        arguments: dict[str, Any],
+        *,
+        request_id: str,
+        correlation_id: str,
+    ) -> dict[str, Any]:
+        if capability not in VIDEO_CAPABILITIES:
+            raise VideoWorkerProcessError(f"Capability is not allow-listed: {capability}")
+        if not isinstance(arguments, dict):
+            raise TypeError("Video Worker arguments must be a JSON object.")
+        if not request_id or len(request_id) > 128 or len(correlation_id) > 128:
+            raise ValueError("Invalid Video Worker trace identifiers.")
+        with self._lock:
+            client = self._client
+        if client is None or client.pid is None:
+            self.start()
+            with self._lock:
+                client = self._client
+        if client is None:
+            raise VideoWorkerProcessError("Video Worker process did not start.")
+        try:
+            response = client.call_tool(self.TOOL_NAME, {
+                "capability": capability,
+                "arguments": arguments,
+                "request_id": request_id,
+                "correlation_id": correlation_id,
+            })
+        except (McpTransportError, OSError) as exc:
+            self._last_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+            raise VideoWorkerProcessError(self._last_error) from exc
+        if response.get("isError") is True:
+            raise VideoWorkerProcessError(self._extract_text(response) or "Video Worker rejected the request.")
+        raw = self._extract_text(response)
+        if not raw:
+            raise VideoWorkerProcessError("Video Worker returned an empty result.")
+        import json
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise VideoWorkerProcessError("Video Worker returned malformed JSON.") from exc
+        if not isinstance(result, dict):
+            raise VideoWorkerProcessError("Video Worker result must be a JSON object.")
+        self._last_error = ""
+        return result
+
+    @staticmethod
+    def _extract_text(response: Mapping[str, Any]) -> str:
+        content = response.get("content")
+        if not isinstance(content, list):
+            return ""
+        text_items = [item.get("text", "") for item in content if isinstance(item, dict) and item.get("type") == "text"]
+        if len(text_items) != 1 or not isinstance(text_items[0], str):
+            return ""
+        return text_items[0]
+
+    @staticmethod
+    def _now() -> str:
+        from datetime import datetime, timezone
+        return datetime.now(timezone.utc).isoformat()
