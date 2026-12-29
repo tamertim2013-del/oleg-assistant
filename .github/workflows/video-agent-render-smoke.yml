@@ -41,6 +41,7 @@ on:
       - "tests/test_video_render_queue_adapter.py"
       - "tests/test_video_render_worker.py"
       - "tests/test_video_voiceover.py"
+      - "tests/test_video_rendering_subtitles.py"
       - "app/agents/video/models.py"
       - "app/ui/main_window.py"
       - "app/ui/web_bridge.py"
