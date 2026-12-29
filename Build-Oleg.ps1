@@ -401,6 +401,84 @@ function Invoke-DeskDiveProvisioning {
     $script:DeskDiveProvisioningStatus = "provisioned-and-mcp-smoke-tested"
 }
 
+
+function Invoke-PackagedRuntimeVerification {
+    param([string]$Root, [string]$DistRoot)
+
+    $coreInstallRoot = Join-Path $DistRoot "Олег"
+    $coreInternal = Join-Path $coreInstallRoot "_internal"
+    $requiredRelative = @(
+        "Олег/_internal/tools/node26/node.exe",
+        "Олег/_internal/tools/ffmpeg/bin/ffmpeg.exe",
+        "Олег/_internal/tools/ffmpeg/bin/ffprobe.exe",
+        "Олег/_internal/tools/ffmpeg/LICENSE.txt",
+        "Олег/_internal/tools/ffmpeg/NOTICE_RU_EN.txt",
+        "Олег/_internal/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
+        "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
+        "Олег/_internal/tools/deskdive/deskdive.exe",
+        "Олег/_internal/tools/deskdive/deskdive.manifest.json",
+        "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
+        "Олег/_internal/scripts/provision_video_bundle.ps1",
+        "Олег/_internal/scripts/setup_video_runtime.ps1",
+        "Олег/_internal/runtime/video-canvas/package-lock.json",
+        "Олег/_internal/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md",
+        "Олег/_internal/docs/DEV29_USER_HANDOFF_RU_EN.md",
+        "Олег/_internal/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md"
+    )
+    $runtimeAssets = New-Object System.Collections.Generic.List[object]
+    foreach ($relative in $requiredRelative) {
+        $normalized = $relative.Replace("/", [string][IO.Path]::DirectorySeparatorChar)
+        $path = Join-Path $DistRoot $normalized
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Packaged Oleg runtime asset is missing: $path"
+        }
+        $item = Get-Item -LiteralPath $path
+        $hash = Get-FileHash -LiteralPath $path -Algorithm SHA256
+        $runtimeAssets.Add([ordered]@{
+            path = $relative
+            size_bytes = $item.Length
+            sha256 = $hash.Hash.ToLowerInvariant()
+        })
+    }
+
+    $smokeVideo = Join-Path $Root "scripts\smoke_video_runtime.py"
+    $smokeWorker = Join-Path $Root "scripts\smoke_video_worker_process.py"
+    $smokeDeskDive = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
+    foreach ($smoke in @($smokeVideo, $smokeWorker, $smokeDeskDive)) {
+        if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Packaged runtime smoke script is missing: $smoke" }
+    }
+
+    $oldProjectRoot = $env:OLEG_VIDEO_PROJECT_ROOT
+    $oldRuntimeRoot = $env:OLEG_VIDEO_RUNTIME_ROOT
+    $oldDeskDiveExe = $env:OLEG_DESKDIVE_EXECUTABLE
+    try {
+        $env:OLEG_VIDEO_PROJECT_ROOT = $coreInternal
+        $env:OLEG_VIDEO_RUNTIME_ROOT = $coreInternal
+        Write-Step "Smoke-testing silent MP4 render against packaged Node/FFmpeg/Canvas assets"
+        & $script:PythonPath $smokeVideo 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged Video Agent silent MP4 smoke render"
+
+        Write-Step "Smoke-testing the packaged Video Agent Worker process and health handshake"
+        & $script:PythonPath $smokeWorker --install-root $coreInstallRoot 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged Video Agent Worker process smoke test"
+
+        $env:OLEG_DESKDIVE_EXECUTABLE = Join-Path $coreInternal "tools\deskdive\deskdive.exe"
+        Write-Step "Smoke-testing packaged DeskDive MCP initialize and tools/list"
+        & $script:PythonPath $smokeDeskDive 2>&1 | Out-Host
+        Assert-NativeSuccess "Packaged DeskDive MCP smoke test"
+    }
+    finally {
+        if ($null -eq $oldProjectRoot) { Remove-Item Env:OLEG_VIDEO_PROJECT_ROOT -ErrorAction SilentlyContinue }
+        else { $env:OLEG_VIDEO_PROJECT_ROOT = $oldProjectRoot }
+        if ($null -eq $oldRuntimeRoot) { Remove-Item Env:OLEG_VIDEO_RUNTIME_ROOT -ErrorAction SilentlyContinue }
+        else { $env:OLEG_VIDEO_RUNTIME_ROOT = $oldRuntimeRoot }
+        if ($null -eq $oldDeskDiveExe) { Remove-Item Env:OLEG_DESKDIVE_EXECUTABLE -ErrorAction SilentlyContinue }
+        else { $env:OLEG_DESKDIVE_EXECUTABLE = $oldDeskDiveExe }
+    }
+
+    return $runtimeAssets.ToArray()
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -503,6 +581,8 @@ function Invoke-FullBuild {
         })
     }
 
+    $runtimeAssets = Invoke-PackagedRuntimeVerification -Root $Root -DistRoot $distRoot
+
     $manifest = [ordered]@{
         product = [string]$registry.product
         build_id = $stamp
@@ -516,6 +596,7 @@ function Invoke-FullBuild {
         components = @($components.ToArray())
         executables = @($files.ToArray())
         bundled_executables = @($bundledFiles.ToArray())
+        runtime_assets = @($runtimeAssets)
         runtime_note = "Video runtime provisioning status is recorded separately. A successful PyInstaller build alone is not a verified Windows release or GUI/worker acceptance."
     }
     $manifestPath = Join-Path $script:BuildRoot "build-manifest.json"
@@ -541,7 +622,7 @@ function Invoke-VerifyLatest {
     $distRoot = Join-Path $latest.FullName "dist"
     if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Build manifest is missing: $manifestPath" }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $entries = @($manifest.executables) + @($manifest.bundled_executables)
+    $entries = @($manifest.executables) + @($manifest.bundled_executables) + @($manifest.runtime_assets)
     foreach ($entry in $entries) {
         $path = Join-Path $distRoot $entry.path
         if (-not (Test-Path -LiteralPath $path)) { throw "Build executable is missing: $path" }
