@@ -71,7 +71,7 @@ def _persist_render_acceptance_manifest(
     if temp_path.is_symlink() or not temp_path.resolve().is_relative_to(root):
         raise RenderCommandError("artifact manifest temporary path is unsafe")
     try:
-        with temp_path.open("w", encoding="utf-8", newline="\n") as stream:
+        with temp_path.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(manifest, stream, ensure_ascii=False, indent=2, sort_keys=True)
             stream.flush()
             os.fsync(stream.fileno())
