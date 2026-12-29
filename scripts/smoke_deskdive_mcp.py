@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
 
 
 def main() -> int:
-    executable = Path("tools/deskdive/deskdive.exe").resolve()
+    executable = Path(os.environ.get("OLEG_DESKDIVE_EXECUTABLE", "tools/deskdive/deskdive.exe")).expanduser().resolve()
     if not executable.is_file():
         raise FileNotFoundError(f"DeskDive executable is missing: {executable}")
 
