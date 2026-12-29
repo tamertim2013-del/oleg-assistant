@@ -7,6 +7,8 @@ from typing import Any
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
 from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.skills.video_agent.jobs import VideoRenderJobManager
+from app.skills.video_agent.scenarios import VideoScenarioManager
 
 
 class VideoAgentEngine:
@@ -32,16 +34,20 @@ class VideoAgentEngine:
         )
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.2.0",
+            version="0.6.0",
             runtime="python",
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
+                "video.job.submit", "video.job.status", "video.job.cancel",
+                "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
         self._started = False
+        self.jobs = VideoRenderJobManager(self, self.data_dir)
+        self.scenarios = VideoScenarioManager(self.renderer)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -81,15 +87,57 @@ class VideoAgentEngine:
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
 
-    def render_project(self, project_id: str, *, quality: str = "final", generate_voice: bool = True) -> dict[str, Any]:
+    def render_project(
+        self,
+        project_id: str,
+        *,
+        quality: str = "final",
+        generate_voice: bool = True,
+        progress_callback: Any = None,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
         status = self.status()
         missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Video runtime is incomplete: " + ", ".join(missing))
-        return self.renderer.render_project(project_id, quality=quality, generate_voice=generate_voice)
+        return self.renderer.render_project(
+            project_id,
+            quality=quality,
+            generate_voice=generate_voice,
+            progress_callback=progress_callback,
+            cancel_event=cancel_event,
+        )
+
+    def submit_render_job(
+        self, project_id: str, *, quality: str = "final", generate_voice: bool = True,
+    ) -> dict[str, Any]:
+        if not self._started:
+            raise RuntimeError("Video Agent lifecycle is not running.")
+        return self.jobs.submit(project_id, quality=quality, generate_voice=generate_voice)
+
+    def render_job_status(self, job_id: str) -> dict[str, Any]:
+        return self.jobs.status(job_id)
+
+    def cancel_render_job(self, job_id: str) -> dict[str, Any]:
+        return self.jobs.cancel(job_id)
+
+    def save_scenarios(self, project_id: str, package: Any) -> dict[str, Any]:
+        return self.scenarios.save(project_id, package)
+
+    def inspect_scenarios(self, project_id: str) -> dict[str, Any]:
+        return self.scenarios.inspect(project_id)
+
+    def select_scenario(self, project_id: str, scenario_id: str) -> dict[str, Any]:
+        return self.scenarios.select(project_id, scenario_id)
+
+    def validate_scenario(self, project_id: str) -> dict[str, Any]:
+        return self.scenarios.validate(project_id)
 
     def inspect_project(self, project_id: str) -> dict[str, Any]:
-        return self.renderer.inspect_project(project_id)
+        result = self.renderer.inspect_project(project_id)
+        result["scenario_workflow"] = self.scenarios.inspect(project_id)
+        result["scenario_validation"] = self.scenarios.validate(project_id)
+        return result
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         return self.renderer.list_projects(limit)
@@ -123,6 +171,22 @@ class VideoAgentEngine:
             if set(arguments) - allowed or "title" not in arguments:
                 raise ValueError("Invalid video.project.create arguments.")
             return self.create_project(**arguments)
+        if capability == "video.scenario.save":
+            if set(arguments) != {"project_id", "package"}:
+                raise ValueError("Invalid video.scenario.save arguments.")
+            return self.save_scenarios(arguments["project_id"], arguments["package"])
+        if capability == "video.scenario.inspect":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.scenario.inspect arguments.")
+            return self.inspect_scenarios(arguments["project_id"])
+        if capability == "video.scenario.select":
+            if set(arguments) != {"project_id", "scenario_id"}:
+                raise ValueError("Invalid video.scenario.select arguments.")
+            return self.select_scenario(arguments["project_id"], arguments["scenario_id"])
+        if capability == "video.scenario.validate":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.scenario.validate arguments.")
+            return self.validate_scenario(arguments["project_id"])
         if capability == "video.project.write":
             if set(arguments) != {"project_id", "file_name", "content"}:
                 raise ValueError("Invalid video.project.write arguments.")
@@ -139,6 +203,22 @@ class VideoAgentEngine:
                 quality=arguments.get("quality", "final"),
                 generate_voice=arguments.get("generate_voice", True),
             )
+        if capability == "video.job.submit":
+            if set(arguments) - {"project_id", "quality", "generate_voice"} or "project_id" not in arguments:
+                raise ValueError("Invalid video.job.submit arguments.")
+            return self.submit_render_job(
+                arguments["project_id"],
+                quality=arguments.get("quality", "final"),
+                generate_voice=arguments.get("generate_voice", True),
+            )
+        if capability == "video.job.status":
+            if set(arguments) != {"job_id"}:
+                raise ValueError("Invalid video.job.status arguments.")
+            return self.render_job_status(arguments["job_id"])
+        if capability == "video.job.cancel":
+            if set(arguments) != {"job_id"}:
+                raise ValueError("Invalid video.job.cancel arguments.")
+            return self.cancel_render_job(arguments["job_id"])
         if capability == "video.project.inspect":
             if set(arguments) != {"project_id"}:
                 raise ValueError("Invalid video.project.inspect arguments.")
