@@ -358,6 +358,22 @@ class VideoScenarioManager:
                 checks["sound_cues_match_plan"] = actual_sound_cues == expected_sound_cues
                 if not checks["sound_cues_match_plan"]:
                     errors.append("score.json sound cues do not match the selected storyboard.")
+                actual_music_cues = [
+                    cue for cue in raw_cues
+                    if cue.get("id") == "oleg_music_bed"
+                ] if cues_well_formed else None
+                expected_music_cues = (
+                    [{
+                        "id": "oleg_music_bed",
+                        "at": 0,
+                        "see": "Continuous original music bed for the selected storyboard.",
+                        "sound": f"Original {scenario.get('music_mood', 'off')} music bed.",
+                    }]
+                    if scenario.get("music_mood", "off") != "off" else []
+                )
+                checks["music_cue_matches"] = actual_music_cues == expected_music_cues
+                if not checks["music_cue_matches"]:
+                    errors.append("score.json music cue does not match the selected storyboard mood.")
             except (OSError, json.JSONDecodeError):
                 checks["narration_handoff"] = False
                 checks["duration_matches"] = False
@@ -445,6 +461,13 @@ class VideoScenarioManager:
         score["duration"] = float(scenario["duration_seconds"])
         score["music_mood"] = scenario.get("music_mood", "off")
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
+        if scenario.get("music_mood", "off") != "off":
+            cues.append({
+                "id": "oleg_music_bed",
+                "at": 0,
+                "see": "Continuous original music bed for the selected storyboard.",
+                "sound": f"Original {scenario['music_mood']} music bed.",
+            })
         score["cues"] = cues
         self._atomic_json(score_path, score)
         self._atomic_json(project / "animation_plan.json", self._animation_plan(scenario, score))
