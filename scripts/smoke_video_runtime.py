@@ -122,6 +122,8 @@ def main() -> int:
             video = Path(result["video_path"])
             if not video.is_file() or video.stat().st_size < 2048:
                 raise RuntimeError("Video runtime smoke did not produce a valid MP4.")
+            if result.get("quality_check_passed") is not True:
+                raise RuntimeError("Generated animation did not pass the renderer frame-quality check.")
 
             report = {
                 "success": True,
