@@ -58,7 +58,7 @@ class VideoAgentEngine:
         self.scenarios = VideoScenarioManager(self.renderer)
         self.animation_codegen = VideoAnimationCodeGenerator(self.renderer, self.scenarios)
         self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")
-        self.first_render = FirstRenderApplication(self.data_dir, self.workspace_dir)
+        self.first_render = FirstRenderApplication(self.data_dir, self.workspace_dir, renderer=self.renderer)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
