@@ -128,17 +128,26 @@ class FirstRenderApplication:
                     codec = verification["video_codec"]
                 except (KeyError, TypeError):
                     continue
+                try:
+                    valid_fps = (
+                        isinstance(fps, (int, float))
+                        and not isinstance(fps, bool)
+                        and isfinite(fps)
+                        and abs(fps - job.fps) <= 0.01
+                    )
+                    valid_duration = (
+                        isinstance(duration, (int, float))
+                        and not isinstance(duration, bool)
+                        and isfinite(duration)
+                        and abs(duration - expected_duration) <= 1.0
+                    )
+                except OverflowError:
+                    continue
                 if (
                     width != job.width
                     or height != job.height
-                    or not isinstance(fps, (int, float))
-                    or isinstance(fps, bool)
-                    or not isfinite(fps)
-                    or abs(fps - job.fps) > 0.01
-                    or not isinstance(duration, (int, float))
-                    or isinstance(duration, bool)
-                    or not isfinite(duration)
-                    or abs(duration - expected_duration) > 1.0
+                    or not valid_fps
+                    or not valid_duration
                     or not isinstance(audio_streams, int)
                     or isinstance(audio_streams, bool)
                     or audio_streams < 1
