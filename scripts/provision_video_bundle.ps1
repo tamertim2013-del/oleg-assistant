@@ -180,3 +180,5 @@ Write-Output "TARGET_ROOT=$targetRoot"
 Write-Output "NODE=$(& $nodeFinal --version)"
 Write-Output "FFMPEG=$((& $ffmpegFinal -version | Select-Object -First 1).Trim())"
 Write-Output "CANVAS=$("$finalCanvas".Trim())"
+
+Remove-Item -LiteralPath $tempRoot -Recurse -Force
