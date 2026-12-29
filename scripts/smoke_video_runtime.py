@@ -5,11 +5,11 @@ import os
 import tempfile
 from pathlib import Path
 
-from app.core.engine_contracts import EngineState
-from app.skills.video_agent.process_worker import VideoAgentProcessWorker
-
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from app.core.engine_contracts import EngineState  # noqa: E402
+from app.skills.video_agent.process_worker import VideoAgentProcessWorker  # noqa: E402
 
 
 def main() -> int:
