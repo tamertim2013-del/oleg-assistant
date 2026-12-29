@@ -238,23 +238,35 @@ class FirstRenderApplication:
             ):
                 if protected.is_symlink():
                     raise RuntimeError(f"First Render protected path cannot be a symbolic link: {protected}")
-            env = os.environ.copy()
-            env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
-            env.pop("NODE_OPTIONS", None)
-            for key in tuple(env):
-                upper = key.upper()
-                if upper in {"NPM_TOKEN", "NODE_AUTH_TOKEN"} or (
-                    key.lower().startswith("npm_config_") and "auth" in key.lower()
-                ):
-                    env.pop(key, None)
             npm_cache = project_dir / ".npm-cache"
             empty_npm_config = project_dir / ".npmrc-empty"
+            temp_dir = project_dir / ".tmp"
+            appdata_dir = project_dir / ".appdata"
+            localappdata_dir = project_dir / ".localappdata"
+            for directory in (npm_cache, temp_dir, appdata_dir, localappdata_dir):
+                if directory.is_symlink():
+                    raise RuntimeError(f"First Render runtime directory cannot be a symbolic link: {directory}")
+                directory.mkdir(parents=True, exist_ok=True)
             if empty_npm_config.is_symlink():
                 raise RuntimeError("First Render npm config path cannot be a symbolic link.")
             empty_npm_config.touch(exist_ok=True)
-            env["npm_config_cache"] = str(npm_cache)
-            env["npm_config_userconfig"] = str(empty_npm_config)
-            env["npm_config_globalconfig"] = str(empty_npm_config)
+            system_root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or ""
+            env = {
+                "PATH": str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + os.environ.get("PATH", ""),
+                "SYSTEMROOT": system_root,
+                "SystemRoot": system_root,
+                "WINDIR": os.environ.get("WINDIR", system_root),
+                "TEMP": str(temp_dir),
+                "TMP": str(temp_dir),
+                "HOME": str(project_dir),
+                "USERPROFILE": str(project_dir),
+                "APPDATA": str(appdata_dir),
+                "LOCALAPPDATA": str(localappdata_dir),
+                "npm_config_cache": str(npm_cache),
+                "npm_config_userconfig": str(empty_npm_config),
+                "npm_config_globalconfig": str(empty_npm_config),
+                "CI": "1",
+            }
             def runner(command, **run_kwargs):
                 return subprocess.run(command, env=env, **run_kwargs)
 
@@ -270,7 +282,7 @@ class FirstRenderApplication:
 
             npm_cache = Path(env["npm_config_cache"])
             permission_flags = build_node_permission_flags(
-                project_dir, node.parent, ffmpeg_bin, npm_cache,
+                project_dir, node.parent, ffmpeg_bin, npm_cache, temp_dir,
             )
             # NODE_OPTIONS carries the same restrictions into the Node child
             # process spawned by npx; the top-level Node process receives them
