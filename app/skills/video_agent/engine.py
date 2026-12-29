@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -10,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from app.skills.video_agent.scenarios import VideoScenarioManager
 
 
 class VideoEngineError(RuntimeError):
@@ -129,22 +132,39 @@ class VideoEngine:
             score = json.loads(score_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise VideoEngineError("Не удалось проверить сценарий, раскадровку и озвучку.") from exc
-        options = package.get("options") if isinstance(package, dict) else None
+        if not isinstance(package, dict) or package.get("version") != "1.0":
+            raise VideoEngineError("Версия сценарного пакета не поддерживается.")
+        options = package.get("options")
         selected_id = selected.get("scenario_id") if isinstance(selected, dict) else None
         scenario = next((item for item in options if isinstance(item, dict) and item.get("id") == selected_id), None) if isinstance(options, list) else None
         if scenario is None:
             raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
-        if not markdown_path.is_file() or scenario.get("title", "") not in markdown_path.read_text(encoding="utf-8"):
-            raise VideoEngineError("storyboard.md отсутствует или не соответствует выбранному сценарию.")
+        if not markdown_path.is_file() or markdown_path.read_text(encoding="utf-8") != VideoScenarioManager._storyboard_markdown(scenario):
+            raise VideoEngineError("storyboard.md отсутствует или не соответствует выбранной раскадровке.")
         expected_lines = [line.strip() for line in str(scenario.get("narration", "")).splitlines() if line.strip()]
+        scene_lines = [
+            line.strip()
+            for scene in scenario.get("scenes", []) if isinstance(scene, dict)
+            for line in str(scene.get("narration", "")).splitlines()
+            if line.strip()
+        ]
+        if scene_lines != expected_lines:
+            raise VideoEngineError("Текст озвучки в сценах не совпадает с полным сценарием.")
         lines = score.get("lines") if isinstance(score, dict) else None
         actual_lines = [line.get("text") for line in lines] if isinstance(lines, list) and all(isinstance(line, dict) for line in lines) else None
         duration = score.get("duration") if isinstance(score, dict) else None
+        expected_duration = scenario.get("duration_seconds")
         if actual_lines != expected_lines:
             raise VideoEngineError("score.json содержит озвучку, отличающуюся от выбранного сценария.")
-        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or abs(float(duration) - float(scenario.get("duration_seconds", -1))) >= 0.001:
+        if (
+            isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not math.isfinite(float(duration))
+            or isinstance(expected_duration, bool) or not isinstance(expected_duration, (int, float))
+            or not math.isfinite(float(expected_duration))
+            or abs(float(duration) - float(expected_duration)) >= 0.001
+        ):
             raise VideoEngineError("Длительность score.json не совпадает с выбранной раскадровкой.")
         return selected_id
 
