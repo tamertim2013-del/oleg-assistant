@@ -147,7 +147,7 @@ class RenderJobStore:
             return self._read(job_id)
 
     def list_jobs(self, *, status: str | None = None) -> tuple[RenderJob, ...]:
-        if status is not None and status not in _STATES:
+        if status is not None and (not isinstance(status, str) or status not in _STATES):
             raise ValueError(f"unknown render status: {status}")
         with self._lock:
             jobs = [self._read(path.stem) for path in self.queue_dir.glob("*.json")]
