@@ -6,10 +6,13 @@ on:
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
+      - 'feat/**'
   pull_request:
     branches:
       - dev/4.3.0-mvp-integration
       - 'dev/**'
+      - 'integration/**'
+      - 'feat/**'
   workflow_dispatch:
 
 concurrency:
