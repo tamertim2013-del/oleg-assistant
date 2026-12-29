@@ -107,3 +107,46 @@ def test_release_requires_matching_owner(tmp_path):
     assert store.active_models() == frozenset({"protected-model"})
     assert store.release("lease-1", "owner-1") is True
     assert store.active_models() == frozenset()
+
+
+
+@pytest.mark.asyncio
+async def test_active_lease_prevents_eviction_guard(tmp_path):
+    database = tmp_path / "active-lease.sqlite3"
+    active = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+    evictor = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+
+    async with active.track("busy-model"):
+        async with evictor.eviction_guard("busy-model") as acquired:
+            assert acquired is False
+
+
+@pytest.mark.asyncio
+async def test_eviction_guard_blocks_new_shared_leases_until_release(tmp_path):
+    database = tmp_path / "eviction-fence.sqlite3"
+    evictor = ModelActivityRegistry(
+        coordination_store=ModelCoordinationStore(database),
+        lease_ttl_seconds=1,
+    )
+    requester = ModelActivityRegistry(
+        coordination_store=ModelCoordinationStore(database),
+        lease_ttl_seconds=1,
+    )
+    started = asyncio.Event()
+    release_request = asyncio.Event()
+
+    async def request_model():
+        async with requester.track("model-under-eviction"):
+            started.set()
+            await release_request.wait()
+
+    async with evictor.eviction_guard("model-under-eviction") as acquired:
+        assert acquired is True
+        task = asyncio.create_task(request_model())
+        await asyncio.sleep(0.08)
+        assert not started.is_set()
+
+    await asyncio.wait_for(started.wait(), timeout=1)
+    release_request.set()
+    await task
+    assert requester.active_models == frozenset()
