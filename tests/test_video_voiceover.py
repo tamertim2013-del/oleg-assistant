@@ -302,7 +302,7 @@ def test_piper_provider_uses_isolated_video_python_when_configured(tmp_path: Pat
     from subprocess import CompletedProcess
     from app.agents.video.voiceover import PiperVoiceoverProvider
 
-    model = tmp_path / "models" / "ru_RU-dmitri-medium.onnx"
+    model = tmp_path / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
     model.parent.mkdir(parents=True)
     model.write_bytes(b"model")
     model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
