@@ -1,16 +1,15 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Last updated / Обновлено:** 2026-12-29
-**Active integration branch / Активная ветка интеграции:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); latest audited commit `5ffabe5`. See [Integration Audit RU/EN](INTEGRATION_AUDIT_RU_EN.md).
-**DEV28 base draft PR:** [#12](https://github.com/tamertim2013-del/oleg-assistant/pull/12)
-**DEV29 draft PR / Черновик PR DEV29:** [#15](https://github.com/tamertim2013-del/oleg-assistant/pull/15)
-**Current integrated feature candidate / Текущий интеграционный кандидат:** [PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58) — Draft, not merged; 440 changed files, histories diverge from `main`, GitHub reports `mergeable=false`. A main-based selective migration is still required.
-**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — both `ubuntu-latest` and `windows-latest` jobs fail before step 1 with `runner_id=0`; no tests have run on the integrated candidate.
-**Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; Draft, not merged.
-**Architecture audit / Архитектурный аудит:** [Modular Core + Managed Workers RU/EN](ARCHITECTURE_MODULAR_CORE_RU_EN.md) — architecture decision and phased migration plan. [ToolRegistry modularization plan](TOOL_REGISTRY_MODULARIZATION_RU_EN.md) inventories all 72 tool schemas across 12 domains.
-**Implementation / Реализация:** [PR #24 — Composition Root](https://github.com/tamertim2013-del/oleg-assistant/pull/24) — first runtime extraction in Draft; focused tests authored, execution and Windows acceptance pending.
-**Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
-**Parallel workstreams / Параллельные потоки:** [Implementation Workstreams RU/EN](IMPLEMENTATION_WORKSTREAMS_RU_EN.md)
+**Last updated / Обновлено:** 2026-12-29  
+**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).  
+**Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.  
+**Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.  
+**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Current registry v1 has only Core and Video Agent Worker; UIA-X provisioning is now wired into the migration branch, while staging isolation, remaining runtime handlers, Android Gradle target and install/update/rollback remain open.  
+**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — prior Ubuntu/Windows jobs failed before step 1 with `runner_id=0`; no new migration tests or Windows acceptance are claimed.  
+**Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.  
+**Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.  
+**Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
+
 
 ## Architecture direction / Архитектурное направление
 
