@@ -196,3 +196,23 @@ def test_first_render_enqueue_is_idempotent_for_saved_storyboard_revision(tmp_pa
     assert first["job"]["job_id"] == second["job"]["job_id"]
     assert second["already_enqueued"] is True
     assert calls == [first["job"]["job_id"]]
+
+
+def test_first_render_recovers_interrupted_job_before_claiming_next(tmp_path, monkeypatch):
+    app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
+    project_dir = tmp_path / "workspace" / "project"
+    project_dir.mkdir(parents=True)
+    app.render_store.enqueue(
+        "interrupted-job", project_dir=project_dir,
+        output_path=Path("output/final.mp4"),
+        duration_frames=240, fps=30, width=1920, height=1080,
+    )
+    app.render_store.claim_next()
+    monkeypatch.setattr(
+        "app.agents.video.application.run_next_render_job",
+        lambda store: store.get("interrupted-job").status,
+    )
+
+    status = app.run_next_job()
+
+    assert status == "queued"
