@@ -18,25 +18,21 @@ class FakeClient:
 
 def scenario(index, direction):
     return {
-        "title": f"Вариант {index}", "premise": f"Идея {index}",
-        "creative_direction": direction, "audience": "Широкая аудитория",
+        "title": f"Вариант {index}",
+        "premise": f"Идея {index}",
+        "creative_direction": direction,
+        "audience": "Широкая аудитория",
+        "hook": "Сильное начало",
+        "script": f"Полный сценарий варианта {index}: развитие, аргументы и финал.",
+        "narration": f"Полный дикторский текст варианта {index}.",
+        "key_points": ["Тезис один", "Тезис два"],
+        "ending": "Итоговая мысль",
+        "target_duration_seconds": 30,
         "music_mood": "cinematic",
-        "scenes": [
-            {
-                "title": f"Сцена {index}.{n}", "visual_description": "Городской пейзаж",
-                "narration": "Это первая реплика.", "duration_seconds": 5,
-                "on_screen_text": "Главная мысль", "composition": "Общий план",
-                "action": "Камера движется вперёд", "camera": "Медленный наезд",
-                "shot_type": "Общий план", "lighting": "Мягкий свет",
-                "color_palette": ["#112233", "#FFFFFF"], "sound_effects": ["Шум города"],
-                "music_cue": "Спокойная музыка", "asset_prompt": "Кинематографичный город",
-                "transition": "fade",
-            } for n in range(1, 4)
-        ],
     }
 
 
-def test_ollama_planner_analyzes_topic_and_generates_three_complete_options():
+def test_ollama_planner_analyzes_topic_and_generates_three_scenario_concepts_without_storyboards():
     analysis = {
         "theme": "Город будущего", "objective": "Объяснить концепцию",
         "audience": "Широкая аудитория", "key_message": "Технологии меняют города",
@@ -50,11 +46,10 @@ def test_ollama_planner_analyzes_topic_and_generates_three_complete_options():
     planner = OllamaScenarioPlanner("qwen3.5:4b", client=client)
     plan = create_topic_scenario_plan("Город будущего", planner)
     assert len(plan.options) == 3
-    assert len(plan.options[0].scenes) == 3
-    assert plan.options[0].scenes[0].on_screen_text == "Главная мысль"
-    assert plan.options[0].scenes[0].camera == "Медленный наезд"
-    assert plan.options[0].music_mood == "cinematic"
-    assert plan.options[0].to_storyboard_variant().music_mood == "cinematic"
+    assert plan.options[0].script.startswith("Полный сценарий")
+    assert plan.options[0].narration.startswith("Полный дикторский")
+    assert not plan.options[0].has_storyboard
+    assert "НЕ РАСКАДРОВКА" in client.calls[1][1][0]["content"]
     assert client.calls[0][0] == "qwen3.5:4b"
     assert client.calls[0][2]["think"] is False
 
@@ -68,10 +63,19 @@ def test_ollama_planner_rejects_empty_model_response():
         planner.analyze_topic("Тема")
 
 
-def test_ollama_planner_rejects_invalid_storyboard_transition():
+def test_ollama_planner_rejects_missing_script_in_scenario():
     analysis = TopicAnalysis("Тема", "Цель", "Аудитория", "Смысл", "Тон", "Стиль", 30)
     bad = scenario(1, "Документальный")
-    bad["scenes"][0]["transition"] = "teleport"
+    del bad["script"]
     client = FakeClient([{"options": [bad, scenario(2, "История"), scenario(3, "Графика")]}])
-    with pytest.raises(ValueError, match="transition"):
+    with pytest.raises(ValueError, match="incomplete or invalid scenario"):
+        OllamaScenarioPlanner("model", client=client).generate_scenarios(analysis)
+
+
+def test_ollama_planner_rejects_invalid_music_mood():
+    analysis = TopicAnalysis("Тема", "Цель", "Аудитория", "Смысл", "Тон", "Стиль", 30)
+    bad = scenario(1, "Документальный")
+    bad["music_mood"] = "teleport"
+    client = FakeClient([{"options": [bad, scenario(2, "История"), scenario(3, "Графика")]}])
+    with pytest.raises(ValueError, match="music_mood"):
         OllamaScenarioPlanner("model", client=client).generate_scenarios(analysis)
