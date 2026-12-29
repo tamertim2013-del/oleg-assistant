@@ -195,3 +195,40 @@ def test_build_manifest_records_all_registered_component_kinds() -> None:
     assert "registered_components = @($registeredComponents)" in script
     assert '"included-in-core-source"' in script
     assert '"declared-but-disabled-pending-gradle-target"' in script
+
+
+def test_registry_dependency_graph_is_acyclic_and_core_is_last() -> None:
+    modules = {
+        item["id"]: item
+        for item in _registry()["modules"]
+        if item.get("enabled") is True and "windows" in item.get("platforms", [])
+    }
+    indegree = {module_id: 0 for module_id in modules}
+    dependents = {module_id: [] for module_id in modules}
+    for module_id, module in modules.items():
+        for dependency in module.get("depends_on", []):
+            assert dependency in modules
+            indegree[module_id] += 1
+            dependents[dependency].append(module_id)
+
+    ready = [module_id for module_id, degree in indegree.items() if degree == 0]
+    ordered = []
+    while ready:
+        current = sorted(ready)[0]
+        ready.remove(current)
+        ordered.append(current)
+        for child in dependents[current]:
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                ready.append(child)
+
+    assert len(ordered) == len(modules), "registry dependency graph contains a cycle"
+    assert ordered.index("video-agent-worker") < ordered.index("core")
+    assert ordered.index("oleg-core-package") < ordered.index("core")
+
+
+def test_build_script_topologically_orders_registry_components() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "Build dependency cycle detected" in script
+    assert "windows_build_order" in script
+    assert "dependency_order = @($registry.windows_build_order" in script
