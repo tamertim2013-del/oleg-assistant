@@ -170,3 +170,51 @@ class ScenarioPlanStore:
             except ValueError:
                 continue
         return tuple(sorted(revisions))
+
+
+class ScenarioPlanSession:
+    """Application service for create/select/revise operations with persisted revisions."""
+
+    def __init__(self, store: ScenarioPlanStore) -> None:
+        if not isinstance(store, ScenarioPlanStore):
+            raise TypeError("store must be a ScenarioPlanStore")
+        self.store = store
+
+    def create(self, project_id: str, theme: str, planner: Any) -> tuple[TopicScenarioPlan, int]:
+        from app.agents.video.planning import create_topic_scenario_plan
+
+        plan = create_topic_scenario_plan(theme, planner)
+        revision = self.store.save(project_id, plan, expected_revision=0)
+        return plan, revision
+
+    def load(self, project_id: str) -> tuple[TopicScenarioPlan, int]:
+        revisions = self.store.list_revisions(project_id)
+        if not revisions:
+            raise ValueError("scenario plan does not exist")
+        revision = revisions[-1]
+        return self.store.load(project_id, revision=revision), revision
+
+    def select(self, project_id: str, option_index: int) -> tuple[TopicScenarioPlan, int]:
+        from app.agents.video.planning import select_scenario_option
+
+        plan, revision = self.load(project_id)
+        updated = select_scenario_option(plan, option_index)
+        next_revision = self.store.save(
+            project_id, updated, expected_revision=revision
+        )
+        return updated, next_revision
+
+    def revise(
+        self,
+        project_id: str,
+        option_index: int,
+        revised_option: ScenarioOption,
+    ) -> tuple[TopicScenarioPlan, int]:
+        from app.agents.video.planning import revise_scenario_option
+
+        plan, revision = self.load(project_id)
+        updated = revise_scenario_option(plan, option_index, revised_option)
+        next_revision = self.store.save(
+            project_id, updated, expected_revision=revision
+        )
+        return updated, next_revision
