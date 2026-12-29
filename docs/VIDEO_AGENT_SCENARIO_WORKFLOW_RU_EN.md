@@ -16,8 +16,8 @@ Video Agent не должен сразу переходить от темы к �
 6. Агент останавливается до явного выбора. Повторный запрос не должен интерпретироваться как согласие на произвольный вариант.
 7. Выбранный вариант фиксируется через `video.scenario.select`; создаются `selected_scenario.json`, `storyboard.json`, `storyboard.md`, а текст озвучки переносится в `score.json`.
 8. Core вызывает `video.scenario.validate`. Генерация кода разрешена только при `ready=true`: проверяются выбранный ID, целостность JSON/Markdown-раскадровки, текст озвучки и длительность.
-9. Только после успешной проверки агент генерирует оригинальные `film.mjs` и `sound.mjs`.
-9. Рендер проходит через существующий SecurityManager approval и process worker.
+9. Только после успешной проверки агент генерирует оригинальные `film.mjs` и `sound.mjs`. Первая строка `film.mjs` содержит `// OLEG_VIDEO_SCENARIO_ID: <scenario_id>`; Worker отклоняет заглушки и код, не привязанный к выбранному варианту.
+10. Рендер проходит через существующий SecurityManager approval и process worker.
 
 ### Worker API
 
@@ -51,8 +51,8 @@ The Video Agent must not jump directly from a topic to animation. It first prepa
 6. The agent pauses until the user explicitly chooses an option. Silence or an unrelated follow-up is not consent.
 7. `video.scenario.select` records the chosen option and creates `selected_scenario.json`, `storyboard.json`, `storyboard.md`; narration is transferred to `score.json`.
 8. Core calls `video.scenario.validate`. Code generation is allowed only when `ready=true`; the selected ID, JSON/Markdown storyboard integrity, narration hand-off and duration are checked.
-9. Only after validation may the agent generate original `film.mjs` and `sound.mjs`.
-9. Rendering continues through the existing SecurityManager approval and process worker.
+9. Only after validation may the agent generate original `film.mjs` and `sound.mjs`. The first line of `film.mjs` must contain `// OLEG_VIDEO_SCENARIO_ID: <scenario_id>`; the Worker rejects starter placeholders and code not bound to the selected option.
+10. Rendering continues through the existing SecurityManager approval and process worker.
 
 ### Worker API
 
