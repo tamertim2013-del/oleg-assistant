@@ -26,7 +26,7 @@ Video Agent не должен сразу переходить от темы к �
 - `video.scenario.select`: arguments = `{project_id, scenario_id}`
 - `video.scenario.validate`: arguments = `{project_id}`
 
-`animation_plan.json` is generated deterministically from the selected storyboard and project settings. It contains ordered scene start/end times, narration, visual direction, camera, on-screen text and sound notes.
+`animation_plan.json` формируется детерминированно из выбранной раскадровки и настроек проекта. Он содержит упорядоченные таймкоды начала/окончания сцен, озвучку, визуальное действие, камеру, экранный текст и звуковые заметки.
 
 Пакет версии `1.0` содержит 2–5 вариантов. Размер ограничен 512 KiB; суммарная длительность каждого варианта — максимум 180 секунд. Сцены и строки проходят строгую проверку типов, размеров и уникальности ID.
 
@@ -64,7 +64,7 @@ The Video Agent must not jump directly from a topic to animation. It first prepa
 - `video.scenario.select`: arguments = `{project_id, scenario_id}`
 - `video.scenario.validate`: arguments = `{project_id}`
 
-Version `1.0` packages contain 2–5 options. The animation plan is a derived artifact, not user-authored input. The animation plan is a derived artifact, not user-authored input. The package is limited to 512 KiB; each option is limited to 180 seconds total. Scene fields, types, sizes and unique IDs are validated.
+Version `1.0` packages contain 2–5 options. The animation plan is a derived artifact, not user-authored input. The package is limited to 512 KiB; each option is limited to 180 seconds total. Scene fields, types, sizes and unique IDs are validated.
 
 ### Security boundaries
 
