@@ -12,7 +12,7 @@ from app.agents.video.production import build_srt, render_remotion_source, write
 from app.agents.video.rendering import RenderCommandError, RenderResult, VideoProbe, render_remotion_project, probe_video_file
 from app.agents.video.render_jobs import RenderJob, RenderJobStore
 from app.agents.video.render_worker import RenderWorkerResult, run_next_render_job
-from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options
+from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options, select_scenario_option, revise_scenario_option
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
 from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_assets
 from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationProbe, measure_voiceover_synchronization
@@ -30,7 +30,7 @@ __all__ = [
     "RenderCommandError", "RenderResult", "VideoProbe", "render_remotion_project", "probe_video_file",
     "RenderJob", "RenderJobStore", "RenderWorkerResult", "run_next_render_job",
     "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
-    "create_topic_scenario_plan", "validate_scenario_options",
+    "create_topic_scenario_plan", "validate_scenario_options", "select_scenario_option", "revise_scenario_option",
     "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest",
     "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe",
     "PyAVAudioDurationProbe", "measure_voiceover_synchronization",
