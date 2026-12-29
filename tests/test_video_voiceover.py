@@ -113,6 +113,32 @@ def test_prepare_selected_video_injects_voiceover_and_emits_render_assets(tmp_pa
     assert "audio/scene_002.wav" in source
     assert "Audio src={staticFile(scene.voiceoverSrc)}" in source
 
+
+def test_voiceover_duration_probe_records_measured_sync_and_rejects_overrun(tmp_path: Path):
+    measured = generate_voiceover_assets(
+        project(), FakeVoice(), tmp_path / "measured",
+        duration_probe=lambda path: 1.8 if "001" in path.name else 2.9,
+    )
+    manifest = json.loads(measured["manifest"].read_text(encoding="utf-8"))
+    assert manifest["synchronization_status"] == "measured_within_tolerance"
+    assert manifest["scenes"][0]["audio_duration_seconds"] == 1.8
+    assert manifest["scenes"][0]["audio_status"] == "measured"
+
+    with pytest.raises(ValueError, match="exceeds storyboard duration"):
+        generate_voiceover_assets(
+            project(), FakeVoice(), tmp_path / "too-long",
+            duration_probe=lambda path: 2.5 if "001" in path.name else 2.9,
+        )
+
+
+def test_voiceover_duration_probe_rejects_invalid_measurements(tmp_path: Path):
+    with pytest.raises(ValueError, match="invalid duration"):
+        generate_voiceover_assets(
+            project(), FakeVoice(), tmp_path / "invalid",
+            duration_probe=lambda path: float("nan"),
+        )
+
+
 def test_generated_voiceover_is_copied_into_remotion_public_assets(tmp_path: Path):
     from app.agents.video.production import write_video_project
 
