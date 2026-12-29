@@ -985,3 +985,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🔴 PR #67 remains Draft and must not be merged until the focused tests and new First Render Remotion acceptance pass on Windows (and CI runner execution is available).
 
 **Evidence boundary / Граница подтверждений:** legacy narrated MP4 acceptance is locally verified; new Remotion queue acceptance remains pending. Contract tests authored for isolated Piper integration are not counted as passed until the next Windows run.
+
+
+### 2026-12-29 — Remotion browser bootstrap and offline render boundary / Подготовка браузера и офлайн-рендер
+- 🟢 Corrected Node.js 26 filesystem permission arguments: each allowed read/write root is now passed as its own repeated flag, not as a comma-separated path list.
+- 🟢 Added a one-time `npx remotion browser ensure` bootstrap before rendering. The fixed browser-provisioning command receives temporary network permission because Remotion downloads its pinned Chrome Headless Shell from its distribution host.
+- 🟢 The generated-project render starts only after browser provisioning and receives the filesystem/process permissions without network permission. Network access is removed from `NODE_OPTIONS` before the actual render command.
+- 🟢 Added a regression test that checks browser bootstrap gets temporary network access and the actual render process remains offline.
+- 🟡 Windows re-acceptance is still required: the next run must prove Chrome Headless Shell downloads/caches successfully and the new Remotion queue creates a verified MP4.
+- 🟡 GitHub Actions run 52564403586 (Video Agent Windows Render Smoke) and 52564403263 (Oleg Windows CI) terminated with failed jobs but no runner steps/logs (`steps=null`, `logs_url=null`); this is not evidence of a source-test failure or pass.
+- 🔴 No real First Render Remotion MP4 has been accepted yet. PR #67 remains Draft.
