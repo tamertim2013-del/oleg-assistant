@@ -97,6 +97,12 @@ class FirstRenderApplication:
         return {
             "checks": checks,
             "ready_for_narrated_video": all(checks.values()),
+            "verification_scope": "file_presence_only",
+            "execution_verified": False,
+            "readiness_note": (
+                "Required runtime files are present; actual Node/npm/FFmpeg/FFprobe/Piper "
+                "execution has not been smoke-tested in this process."
+            ),
             "renderer": "Remotion / Node.js 26 permission sandbox",
             "voice": "Piper Dmitri",
         }
