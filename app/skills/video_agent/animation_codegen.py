@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from pathlib import Path
@@ -66,9 +67,9 @@ class VideoAnimationCodeGenerator:
             start = raw.get("start_seconds")
             end = raw.get("end_seconds")
             duration = raw.get("duration_seconds")
-            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (start, end, duration)):
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in (start, end, duration)):
                 raise VideoAnimationCodeError(f"Scene {index} contains invalid timing.")
-            if start < previous_end or end <= start or abs((end - start) - duration) > 0.001:
+            if abs(start - previous_end) > 0.001 or end <= start or abs((end - start) - duration) > 0.001:
                 raise VideoAnimationCodeError(f"Scene {index} contains a non-contiguous or invalid timeline.")
             previous_end = end
             scenes.append({
@@ -133,8 +134,8 @@ const drawScene = (g, k, scene, local, index) => {{
   g.fillStyle=glow; g.fillRect(0,0,W,H);
   g.save();
   const camera=scene.camera.toLowerCase();
-  const panX=camera.includes("left")?-1:camera.includes("right")?1:0;
-  const panY=camera.includes("up")?-1:camera.includes("down")?1:0;
+  const panX=(camera.includes("left") || camera.includes("слева"))?-1:(camera.includes("right") || camera.includes("справа"))?1:0;
+  const panY=(camera.includes("up") || camera.includes("вверх"))?-1:(camera.includes("down") || camera.includes("вниз"))?1:0;
   const zoom=camera.includes("zoom")?1+0.12*p:1+0.025*Math.sin(local*Math.PI);
   g.translate(W/2 + panX*W*0.035*p,H/2 + panY*H*0.035*p);
   g.scale(zoom,zoom); g.translate(-W/2,-H/2);
@@ -208,7 +209,9 @@ const drawScene = (g, k, scene, local, index) => {{
   g.globalAlpha=1;
   g.fillStyle=palette[2]; g.fillRect(W*0.08,H*0.965,W*0.84,Math.max(3,H*0.004));
   g.fillRect(W*0.08,H*0.965,W*0.84*clamp(local),Math.max(3,H*0.004));
-  g.fillStyle=palette[3]; g.textAlign="right"; g.font="600 "+Math.round(W*0.024)+"px Arial";
+  g.fillStyle=palette[3]; g.textAlign="left"; g.font="600 "+Math.round(W*0.024)+"px Arial";
+  g.fillText(TITLE,W*0.08,H*0.075);
+  g.textAlign="right";
   g.fillText(String(index+1).padStart(2,"0")+" / "+String(SCENES.length).padStart(2,"0"),W*0.92,H*0.075);
   g.textAlign="left";
   const caption=k.caption(tGlobal);
