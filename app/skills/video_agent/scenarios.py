@@ -178,6 +178,25 @@ class VideoScenarioManager:
         return {"success": True, "project_id": project.name, "status": "selected" if selected else "awaiting_selection",
                 "options": package["options"], "selected": selected}
 
+    @staticmethod
+    def _storyboard_markdown(scenario: dict[str, Any]) -> str:
+        lines = [
+            f"# {scenario['title']}", "",
+            f"**Hook:** {scenario['hook']}", "",
+            scenario["summary"], "",
+            f"**Visual direction:** {scenario['visual_direction']}", "",
+        ]
+        for index, scene in enumerate(scenario["scenes"], start=1):
+            lines.extend([
+                f"## Scene {index}: {scene['id']} ({scene['duration_seconds']}s)",
+                f"- Narration: {scene['narration']}",
+                f"- Visual: {scene['visual']}",
+                f"- Camera: {scene['camera']}",
+                f"- On-screen text: {scene['on_screen_text']}",
+                f"- Sound: {scene['sound']}", "",
+            ])
+        return "\n".join(lines).rstrip() + "\n"
+
     def validate(self, project_id: str) -> dict[str, Any]:
         """Validate the selected storyboard and its narration hand-off before code generation."""
         project = self._project(project_id)
@@ -242,9 +261,9 @@ class VideoScenarioManager:
         if scenario is not None and markdown_path.is_file():
             try:
                 markdown = markdown_path.read_text(encoding="utf-8")
-                checks["storyboard_markdown"] = bool(markdown.strip()) and scenario["title"] in markdown
+                checks["storyboard_markdown"] = markdown == self._storyboard_markdown(scenario)
                 if not checks["storyboard_markdown"]:
-                    errors.append("storyboard.md is empty or does not identify the selected scenario.")
+                    errors.append("storyboard.md does not exactly match the selected storyboard.")
             except OSError:
                 checks["storyboard_markdown"] = False
                 errors.append("storyboard.md is unreadable.")
@@ -307,21 +326,10 @@ class VideoScenarioManager:
         score["duration"] = float(scenario["duration_seconds"])
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
         self._atomic_json(score_path, score)
-        storyboard_lines = [f"# {scenario['title']}", "", f"**Hook:** {scenario['hook']}", "",
-                            scenario["summary"], "", f"**Visual direction:** {scenario['visual_direction']}", ""]
-        for index, scene in enumerate(scenario["scenes"], start=1):
-            storyboard_lines.extend([
-                f"## Scene {index}: {scene['id']} ({scene['duration_seconds']}s)",
-                f"- Narration: {scene['narration']}",
-                f"- Visual: {scene['visual']}",
-                f"- Camera: {scene['camera']}",
-                f"- On-screen text: {scene['on_screen_text']}",
-                f"- Sound: {scene['sound']}", "",
-            ])
         storyboard_path = project / "storyboard.md"
         if storyboard_path.is_symlink():
             raise VideoScenarioError("storyboard.md cannot be a symbolic link.")
-        storyboard_path.write_text("\n".join(storyboard_lines).rstrip() + "\n", encoding="utf-8")
+        storyboard_path.write_text(self._storyboard_markdown(scenario), encoding="utf-8")
         # Commit the selection marker last: render stays blocked if any artifact write fails.
         self._atomic_json(project / "selected_scenario.json", selection)
         return {"success": True, "project_id": project.name, "status": "selected",
