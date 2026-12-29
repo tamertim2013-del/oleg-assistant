@@ -262,3 +262,10 @@ def test_registry_covers_visual_knowledge_graph_extractor_sources() -> None:
     assert "app/core/database.py" in paths
     assert "app/core/knowledge_graph.py" in paths
     assert "app/core/semantic_knowledge_extractor.py" in paths
+
+
+def test_deploy_action_runs_the_test_gate() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'if ($Action -eq "FullBuild" -or $Action -eq "Update" -or $Action -eq "Deploy")' in script
+    assert "InstallPath must be a dedicated directory outside the source checkout and build workspace." in script
+    assert '$metadata.state = "installed"' in script
