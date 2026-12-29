@@ -576,6 +576,29 @@ class ToolRegistry:
                     "style": {"type": "string", "maxLength": 240, "default": "modern editorial"}}, "additionalProperties": False},
             }},
             {"type": "function", "function": {
+                "name": "save_explainer_video_scenarios",
+                "description": "Сохранить 2–5 полных альтернативных сценариев с раскадровками. После сохранения Олег обязан показать варианты пользователю и дождаться явного выбора; до выбора нельзя писать анимацию или запускать рендер.",
+                "parameters": {"type": "object", "required": ["project_id", "package"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "package": {"type": "object", "description": "Version 1.0 scenario package with 2–5 options; each option includes id, title, hook, summary, narration and 2–12 fully specified storyboard scenes."}
+                }, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "inspect_explainer_video_scenarios",
+                "description": "Прочитать сохранённые варианты сценариев и текущее состояние выбора пользователя.",
+                "parameters": {"type": "object", "required": ["project_id"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200}
+                }, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "select_explainer_video_scenario",
+                "description": "Зафиксировать явный выбор пользователя среди сохранённых вариантов и подготовить storyboard.json, storyboard.md и score.json. Вызывать только после ответа пользователя с конкретным вариантом.",
+                "parameters": {"type": "object", "required": ["project_id", "scenario_id"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "scenario_id": {"type": "string", "minLength": 1, "maxLength": 48}
+                }, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
                 "name": "write_explainer_video_project_file",
                 "description": "Записать один из разрешённых файлов в существующий видеопроект: idea.md, sources.md, score.json, film.mjs или sound.mjs. Не запускает код.",
                 "parameters": {"type": "object", "required": ["project_id", "file_name", "content"], "properties": {
@@ -874,6 +897,28 @@ class ToolRegistry:
                     "target_duration": arguments.get("target_duration", 30),
                     "style": arguments.get("style", "modern editorial"),
                 },
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "save_explainer_video_scenarios":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            package = arguments.get("package")
+            if not isinstance(package, dict):
+                raise ToolExecutionError("package должен быть JSON-объектом.")
+            result = self._invoke_video_worker(
+                "video.scenario.save", {"project_id": project_id, "package": package},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "inspect_explainer_video_scenarios":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            result = self._invoke_video_worker(
+                "video.scenario.inspect", {"project_id": project_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "select_explainer_video_scenario":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            scenario_id = self._require_text(arguments.get("scenario_id"), "scenario_id", 48)
+            result = self._invoke_video_worker(
+                "video.scenario.select", {"project_id": project_id, "scenario_id": scenario_id},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "write_explainer_video_project_file":
