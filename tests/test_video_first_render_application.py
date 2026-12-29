@@ -4,6 +4,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from app.agents.video.application import FirstRenderApplication
 from app.agents.video.models import SceneSpec
 from app.agents.video.planning import ScenarioOption, TopicAnalysis
@@ -260,7 +262,10 @@ def test_first_render_rejects_symlinked_workspace_subdirectory(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     videos = app.workspace_dir / "videos"
-    videos.symlink_to(outside, target_is_directory=True)
+    try:
+        videos.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation is unavailable on this test host")
 
     try:
         app._safe_project_dir(videos / "first-render" / "plan-id")
