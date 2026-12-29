@@ -919,8 +919,37 @@ function Invoke-VideoAgentAcceptance {
             if (-not $git) { $git = Get-CommandPath "git" }
             if (-not $git) { throw "Git is required to initialize the pinned explainer-video submodule." }
             Write-Step "Initializing the pinned explainer-video Git submodule"
-            & $git -C $Root submodule update --init --recursive 2>&1 | Out-Host
-            Assert-NativeSuccess "explainer-video submodule initialization"
+            # Windows PowerShell 5.1 can promote native stderr text (including
+            # Git's informational "registered for path" line) to a terminating
+            # ErrorRecord when ErrorActionPreference is Stop. Capture both native
+            # streams through Start-Process and judge success by the real exit code.
+            $submoduleLogRoot = Join-Path ([IO.Path]::GetTempPath()) ("oleg-submodule-" + [guid]::NewGuid().ToString("N"))
+            $submoduleStdout = $submoduleLogRoot + ".stdout.log"
+            $submoduleStderr = $submoduleLogRoot + ".stderr.log"
+            try {
+                $gitArguments = @(
+                    "-C",
+                    ('"{0}"' -f $Root),
+                    "submodule",
+                    "update",
+                    "--init",
+                    "--recursive",
+                    "--progress"
+                )
+                $gitProcess = Start-Process -FilePath $git -ArgumentList $gitArguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $submoduleStdout -RedirectStandardError $submoduleStderr
+                if (Test-Path -LiteralPath $submoduleStdout -PathType Leaf) {
+                    Get-Content -LiteralPath $submoduleStdout | Out-Host
+                }
+                if (Test-Path -LiteralPath $submoduleStderr -PathType Leaf) {
+                    Get-Content -LiteralPath $submoduleStderr | Out-Host
+                }
+                if ($gitProcess.ExitCode -ne 0) {
+                    throw ("explainer-video submodule initialization failed with exit code {0}." -f $gitProcess.ExitCode)
+                }
+            }
+            finally {
+                Remove-Item -LiteralPath $submoduleStdout, $submoduleStderr -Force -ErrorAction SilentlyContinue
+            }
         }
         if (-not (Test-Path -LiteralPath $filmScript -PathType Leaf)) {
             throw "Pinned explainer-video source is still missing after submodule initialization: $filmScript"
