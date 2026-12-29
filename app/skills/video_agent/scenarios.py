@@ -140,7 +140,7 @@ class VideoScenarioManager:
         package_path = project / "scenarios.json"
         if package_path.is_symlink() or (package_path.exists() and not package_path.is_file()):
             raise VideoScenarioError("scenarios.json must be a regular file, not a symlink or directory.")
-        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "film.mjs", "sound.mjs"):
+        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json", "film.mjs", "sound.mjs"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "film.mjs", "sound.mjs"):
@@ -197,6 +197,36 @@ class VideoScenarioManager:
             ])
         return "\n".join(lines).rstrip() + "\n"
 
+    @staticmethod
+    def _animation_plan(scenario: dict[str, Any], score: dict[str, Any]) -> dict[str, Any]:
+        cursor = 0
+        timeline: list[dict[str, Any]] = []
+        for index, scene in enumerate(scenario["scenes"], start=1):
+            duration = scene["duration_seconds"]
+            start = cursor
+            cursor += duration
+            timeline.append({
+                "index": index,
+                "scene_id": scene["id"],
+                "start_seconds": start,
+                "end_seconds": cursor,
+                "duration_seconds": duration,
+                "narration": scene["narration"],
+                "visual": scene["visual"],
+                "camera": scene["camera"],
+                "on_screen_text": scene["on_screen_text"],
+                "sound": scene["sound"],
+            })
+        return {
+            "version": "1.0",
+            "scenario_id": scenario["id"],
+            "title": scenario["title"],
+            "aspect_ratio": score.get("size", "9:16"),
+            "fps": score.get("fps", 30),
+            "duration_seconds": cursor,
+            "scenes": timeline,
+        }
+
     def validate(self, project_id: str) -> dict[str, Any]:
         """Validate the selected storyboard and its narration hand-off before code generation."""
         project = self._project(project_id)
@@ -208,7 +238,8 @@ class VideoScenarioManager:
         storyboard_path = project / "storyboard.json"
         markdown_path = project / "storyboard.md"
         score_path = project / "score.json"
-        for path in (package_path, selected_path, storyboard_path, markdown_path, score_path):
+        animation_plan_path = project / "animation_plan.json"
+        for path in (package_path, selected_path, storyboard_path, markdown_path, score_path, animation_plan_path):
             if path.is_symlink():
                 errors.append(f"{path.name} must not be a symbolic link.")
 
@@ -293,6 +324,21 @@ class VideoScenarioManager:
             checks["duration_matches"] = False
             errors.append("score.json is missing.")
 
+        if scenario is not None and score_path.is_file() and animation_plan_path.is_file() and not animation_plan_path.is_symlink():
+            try:
+                score_for_plan = json.loads(score_path.read_text(encoding="utf-8"))
+                animation_plan = json.loads(animation_plan_path.read_text(encoding="utf-8"))
+                expected_plan = self._animation_plan(scenario, score_for_plan)
+                checks["animation_plan_matches"] = animation_plan == expected_plan
+                if not checks["animation_plan_matches"]:
+                    errors.append("animation_plan.json does not match the selected storyboard and project settings.")
+            except (OSError, json.JSONDecodeError, KeyError, TypeError):
+                checks["animation_plan_matches"] = False
+                errors.append("animation_plan.json is invalid or unreadable.")
+        else:
+            checks["animation_plan_matches"] = False
+            errors.append("animation_plan.json is missing.")
+
         return {
             "success": True,
             "project_id": project.name,
@@ -326,6 +372,7 @@ class VideoScenarioManager:
         score["duration"] = float(scenario["duration_seconds"])
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
         self._atomic_json(score_path, score)
+        self._atomic_json(project / "animation_plan.json", self._animation_plan(scenario, score))
         storyboard_path = project / "storyboard.md"
         if storyboard_path.is_symlink():
             raise VideoScenarioError("storyboard.md cannot be a symbolic link.")
