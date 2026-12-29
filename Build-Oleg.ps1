@@ -653,6 +653,21 @@ function Invoke-OlegDeploy {
         catch { if ($hadPrevious -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination }; throw }
         $metadata.state = "installed"
         $metadata | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir "backup.json") -Encoding UTF8
+        $candidateManifestPath = Join-Path $BuildRoot "candidate-manifest.json"
+        if (Test-Path -LiteralPath $candidateManifestPath -PathType Leaf) {
+            $candidate = Get-Content -LiteralPath $candidateManifestPath -Raw | ConvertFrom-Json
+            if ($hadPrevious) {
+                $candidate.rollback.previous_candidate = [string]$backupCopy
+                $candidate.rollback.backup_ref = [string]$backupDir
+            } else {
+                $candidate.rollback.previous_candidate = "none"
+                $candidate.rollback.backup_ref = "no-previous-install"
+            }
+            $candidate | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidateManifestPath -Encoding UTF8
+            $validator = Join-Path (Get-RepoRoot) "tools\build_candidate_manifest.py"
+            & $script:PythonPath $validator $candidateManifestPath 2>&1 | Out-Host
+            Assert-NativeSuccess "post-deploy candidate manifest validation"
+        }
         if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force -ErrorAction SilentlyContinue }
         Write-Host ("Oleg installed transactionally to {0}" -f $destination) -ForegroundColor Green
         if ($hadPrevious) { Write-Host ("Previous version retained at {0}" -f $backupCopy) -ForegroundColor Green }
