@@ -63,7 +63,7 @@ class VideoScenarioManager:
             if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
                 raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
             seen_ids.add(scenario_id)
-            music_mood = self._text(raw.get("music_mood", "calm"), f"options[{index}].music_mood", 24)
+            music_mood = self._text(raw.get("music_mood", "off"), f"options[{index}].music_mood", 24)
             if music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
                 raise VideoScenarioError(
                     f"Scenario {scenario_id} music_mood must be off, calm, bright, pulse or cinematic."
@@ -191,7 +191,7 @@ class VideoScenarioManager:
             f"**Hook:** {scenario['hook']}", "",
             scenario["summary"], "",
             f"**Visual direction:** {scenario['visual_direction']}", "",
-            f"**Music mood:** {scenario.get('music_mood', 'calm')}", "",
+            f"**Music mood:** {scenario.get('music_mood', 'off')}", "",
         ]
         for index, scene in enumerate(scenario["scenes"], start=1):
             lines.extend([
@@ -231,7 +231,7 @@ class VideoScenarioManager:
             "version": "1.0",
             "scenario_id": scenario["id"],
             "title": scenario["title"],
-            "music_mood": scenario.get("music_mood", "calm"),
+            "music_mood": scenario.get("music_mood", "off"),
             "aspect_ratio": score.get("size", "9:16"),
             "fps": score.get("fps", 30),
             "duration_seconds": cursor,
