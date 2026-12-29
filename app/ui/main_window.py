@@ -270,18 +270,31 @@ class VideoAgentWorker(QThread):
             elif self.action == "open_project":
                 result = self.engine.inspect_project(self.payload["project_id"])
             elif self.action == "plan":
-                from app.agents.video.ollama_planner import OllamaScenarioPlanner
-                from app.agents.video.planning import create_topic_scenario_plan
-                planner = OllamaScenarioPlanner(
+                result = self.engine.create_first_render_plan(
+                    self.payload["topic"],
                     self.payload["model"],
                     context_tokens=self.payload.get("context_tokens", 8192),
                     output_tokens=self.payload.get("output_tokens", 4096),
                 )
-                plan = create_topic_scenario_plan(self.payload["topic"], planner)
-                result = {
-                    "analysis": asdict(plan.analysis),
-                    "options": [asdict(option) for option in plan.options],
-                }
+            elif self.action == "select_first_render":
+                result = self.engine.select_first_render_scenario(
+                    self.payload["plan_id"],
+                    self.payload["option_index"],
+                    self.payload["model"],
+                    context_tokens=self.payload.get("context_tokens", 8192),
+                    output_tokens=self.payload.get("output_tokens", 4096),
+                )
+            elif self.action == "run_first_render":
+                outcome = self.engine.run_next_first_render_job()
+                if outcome is None:
+                    result = {"success": False, "message": "В очереди нет задач First Render."}
+                else:
+                    result = {
+                        "success": outcome.succeeded,
+                        "job": asdict(outcome.job),
+                        "render": asdict(outcome.render) if outcome.render is not None else None,
+                        "probe": asdict(outcome.probe) if outcome.probe is not None else None,
+                    }
             elif self.action == "create_scenario":
                 result = self.engine.create_project_from_scenario(
                     self.payload.get("title", ""),
@@ -1194,6 +1207,30 @@ class MainWindow(QMainWindow):
             "output_tokens": 4096,
         })
 
+    def select_video_scenario_for_first_render_from_ui(self, plan_id: str, option_index: int) -> None:
+        value = str(plan_id or "").strip()
+        if not value or len(value) > 64:
+            self.web_bridge.toastRequested.emit("Сценарий не сохранён", "Сначала создай варианты сценария.")
+            return
+        try:
+            index = int(option_index)
+            if index < 0 or index > 2:
+                raise ValueError("Выбери один из трёх сценариев.")
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Некорректный выбор", str(exc))
+            return
+        model = str(self.model_name or "").strip()
+        if not model:
+            self.web_bridge.toastRequested.emit("Модель Ollama не выбрана", "Сначала подключи локальную языковую модель.")
+            return
+        self._start_video_agent_worker("select_first_render", {
+            "plan_id": value,
+            "option_index": index,
+            "model": model,
+            "context_tokens": 8192,
+            "output_tokens": 4096,
+        })
+
     def create_video_project_from_scenario(
         self, title: str, aspect_ratio: str, resolution: str,
         fps: str, quality: str, scenario_json: str,
@@ -1218,6 +1255,12 @@ class MainWindow(QMainWindow):
         self._start_video_agent_worker("create_scenario", payload)
 
     def render_video_project_from_ui(self, quality: str) -> None:
+        if self.video_agent_state.get("first_render_job_id"):
+            if not self.video_agent_runtime.get("ready_for_narrated_video"):
+                self.web_bridge.toastRequested.emit("Озвученный рендер не готов", "Проверь Piper, FFmpeg, FFprobe и голосовую модель.")
+                return
+            self._start_video_agent_worker("run_first_render")
+            return
         if not self.video_agent_project_id:
             self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
             return
@@ -1264,6 +1307,30 @@ class MainWindow(QMainWindow):
                 "message": "Готовы три сценария. Выбери один, чтобы создать проект.",
                 "analysis": result.get("analysis", {}),
                 "scenario_options": result.get("options", []),
+                "plan_id": result.get("plan_id", ""),
+            }
+        elif self.video_agent_state.get("status") == "select_first_render":
+            selected = result.get("selected_scenario", {})
+            self.video_agent_state = {
+                "status": "first_render_queued",
+                "message": "Раскадровка сохранена, озвучка подготовлена, задача поставлена в очередь. Рендер ещё не запускался.",
+                "plan_id": result.get("plan_id", ""),
+                "first_render_job_id": (result.get("job") or {}).get("job_id", ""),
+                "selected_scenario": selected,
+                "scenario_options": [
+                    selected if index == self.video_agent_state.get("selected_scenario_index") else option
+                    for index, option in enumerate(self.video_agent_state.get("scenario_options", []))
+                ],
+                "analysis": result.get("analysis", {}),
+                "result": result,
+            }
+        elif self.video_agent_state.get("status") == "run_first_render":
+            succeeded = result.get("success") is True
+            self.video_agent_state = {
+                "status": "completed" if succeeded else "failed",
+                "message": "First Render завершён и прошёл ffprobe-проверку." if succeeded else result.get("message") or (result.get("job") or {}).get("error") or "First Render не прошёл проверку.",
+                "first_render_job_id": (result.get("job") or {}).get("job_id", ""),
+                "result": result,
             }
         elif result.get("checks") is not None:
             self.video_agent_runtime = result
