@@ -136,14 +136,14 @@ function Invoke-GitUpdate {
 function Get-Python312 {
     $launcher = Get-CommandPath "py.exe"
     if ($launcher) {
-        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, \"64-bit Python is required\"" 2>&1 | Out-Host
+        & $launcher -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'" 2>&1 | Out-Host
         Assert-NativeSuccess "Python 3.12 launcher check"
         return (& $launcher -3.12 -c "import sys; print(sys.executable)").Trim()
     }
     $python = Get-CommandPath "python.exe"
     if (-not $python) { $python = Get-CommandPath "python" }
     if (-not $python) { throw "Python 3.12 x64 is required. Install it with the Python Launcher." }
-    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" 2>&1 | Out-Host
+    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'" 2>&1 | Out-Host
     Assert-NativeSuccess "Python 3.12 version check"
     return $python
 }
@@ -159,7 +159,7 @@ function Initialize-BuildEnvironment {
         Assert-NativeSuccess "Build virtual environment creation"
     }
     if (-not (Test-Path -LiteralPath $python)) { throw "Build virtual environment was not created: $python" }
-    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+    & $python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'" 2>&1 | Out-Host
     Assert-NativeSuccess "Build environment Python version check"
     Write-Step "Installing repository-declared build and feature dependencies"
     & $python -m pip install --disable-pip-version-check --upgrade pip 2>&1 | Out-Host
