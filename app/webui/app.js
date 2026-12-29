@@ -39,7 +39,7 @@
   };
 
   const PAGE_TITLES = {
-    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
+    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', finance: 'Финансы', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек', video: 'Видеостудия'
   };
@@ -121,7 +121,7 @@
     if (!dialog) { showToast('Ошибка Олега', String(error?.message || error)); return; }
     const message = String(error?.message || error || 'Неизвестная ошибка');
     const stack = String(error?.stack || message);
-    const match = stack.match(/(?:qrc:\/\/\/|file:\/\/\/)?([^()\\n]+):(\\d+):(\\d+)/);
+    const match = stack.match(/(?:qrc:\/\/\/|file:\/\/\/)?([^()\n]+):(\d+):(\d+)/);
     $('errorCode').textContent = String(error?.code || 'UI-UNHANDLED');
     $('errorMessage').textContent = message;
     $('errorFile').textContent = error?.file || (match ? match[1] : 'Не определён');
@@ -1842,11 +1842,20 @@
     });
     $('errorDialogClose')?.addEventListener('click', () => $('errorDialog').close());
     $('errorDialogOk')?.addEventListener('click', () => $('errorDialog').close());
-    $('errorCopyBtn')?.addEventListener('click', () => {
+    $('errorCopyBtn')?.addEventListener('click', async () => {
       const payload = JSON.stringify(lastUiError || { stack: $('errorStack').value }, null, 2);
-      const area = $('errorStack'); area.focus(); area.select();
-      try { document.execCommand('copy'); showToast('Диагностика скопирована', 'Передай этот блок для устранения ошибки.'); }
-      catch (_) { area.value = payload; }
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(payload);
+        else {
+          const area = $('errorStack'); area.value = payload; area.focus(); area.select();
+          if (!document.execCommand('copy')) throw new Error('Буфер обмена недоступен.');
+        }
+        showToast('Диагностика скопирована', 'Передай этот блок для устранения ошибки.');
+      } catch (error) {
+        $('errorStack').value = payload;
+        $('errorStack').focus(); $('errorStack').select();
+        showToast('Не удалось скопировать', 'Текст диагностики выделен — скопируй его вручную.');
+      }
     });
     $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
     $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
