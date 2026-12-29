@@ -186,6 +186,8 @@ export default k => {
         project = self._project_path(project_id)
         if not project.is_dir() or project.is_symlink():
             raise VideoEngineError("Папка видеопроекта недоступна или является символической ссылкой.")
+        if file_name in {"film.mjs", "sound.mjs"} and (project / "scenarios.json").is_file() and not (project / "selected_scenario.json").is_file():
+            raise VideoEngineError("Сначала выбери один из сохранённых сценариев; генерация сцены до выбора запрещена.")
         target = project / file_name
         if target.is_symlink() or target.resolve().parent != project.resolve():
             raise VideoEngineError("Запись по символическим ссылкам и за пределами проекта запрещена.")
@@ -324,6 +326,8 @@ export default k => {
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
+        if (project / "scenarios.json").is_file() and not (project / "selected_scenario.json").is_file():
+            raise VideoEngineError("Рендер заблокирован: пользователь ещё не выбрал один из сценариев.")
         score_path, scene_path = project / "score.json", project / "film.mjs"
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
