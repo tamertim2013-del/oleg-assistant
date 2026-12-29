@@ -92,4 +92,4 @@ The remaining limits are PC resources, render time, local voice-model availabili
 
 ### Acceptance boundary
 
-The smoke test proves silent MP4 rendering and visual QA on a Windows runner. It does not yet prove Piper/Whisper availability on the user's PC, word-level alignment, narrated audio mixing or user-PC Windows acceptance. Those are the next validation package and do not block the base MP4 render.
+The render smoke proves silent MP4 rendering and visual QA on a Windows runner. The procedural sound smoke separately verifies scenario-bound effects/music, a narration ducking window, MP4 audio-stream muxing, and finite mean/peak levels below clipping. It does not prove subjective listening quality, voice/music masking, Piper/Whisper availability on the user's PC, word-level alignment, or user-PC Windows acceptance. These checks remain open.
