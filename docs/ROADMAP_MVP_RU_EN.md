@@ -949,3 +949,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🔴 Product acceptance remains blocked on a runner/desktop execution: actual Piper model load + speech synthesis, a real Remotion MP4, ffprobe verification of H.264/1080p/30 FPS/audio/mov_text subtitles, durable manifest/hash confirmation, and recovery/retry smoke.
 
 **Current First Render status / Текущий статус First Render:** implementation estimate remains **94%**; verified end-to-end acceptance remains **0%**. The remaining percentage is not more speculative feature work: it is execution evidence and real-media acceptance. PR #67 remains Draft and must not be merged until those gates pass.
+
+
+### Manual Windows acceptance entry point / Единая ручная приёмка Windows
+- Extended the canonical cumulative `Build-Oleg.ps1` with opt-in `-VideoAgentAcceptance`; no second installer or build entry point was introduced.
+- The mode selects an existing project Python environment (or validates Python 3.12), runs focused First Render application/queue/worker/subtitle/Piper/recovery/ToolRegistry contract tests, then runs the repository's real local Piper + Whisper narrated MP4 smoke.
+- Writes a timestamped JSON acceptance report and narrated-render report, records MP4 path, size and SHA-256, and fails closed when tests, runtime readiness, rendering or artifact checks fail.
+- It does not build, install, deploy or modify the Oleg executable. The real narrated smoke currently exercises the integrated VideoEngine pipeline; First Render Remotion queue behavior is covered by focused contract tests but a live queue render is **not** claimed by this mode.
+- Run from the repository root: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\Build-Oleg.ps1 -VideoAgentAcceptance`. Reports are written under `%LOCALAPPDATA%\\OlegAssistant\\acceptance\\video-agent\\<timestamp>\\`.
+- Static review only at commit time; PowerShell execution and target-PC acceptance remain pending.
