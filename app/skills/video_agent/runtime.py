@@ -8,6 +8,7 @@ from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
 from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 from app.skills.video_agent.jobs import VideoRenderJobManager
+from app.skills.video_agent.scenarios import VideoScenarioManager
 
 
 class VideoAgentEngine:
@@ -39,12 +40,14 @@ class VideoAgentEngine:
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
+                "video.scenario.save", "video.scenario.inspect", "video.scenario.select",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
         self._started = False
         self.jobs = VideoRenderJobManager(self, self.data_dir)
+        self.scenarios = VideoScenarioManager(self.renderer)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -118,8 +121,19 @@ class VideoAgentEngine:
     def cancel_render_job(self, job_id: str) -> dict[str, Any]:
         return self.jobs.cancel(job_id)
 
+    def save_scenarios(self, project_id: str, package: Any) -> dict[str, Any]:
+        return self.scenarios.save(project_id, package)
+
+    def inspect_scenarios(self, project_id: str) -> dict[str, Any]:
+        return self.scenarios.inspect(project_id)
+
+    def select_scenario(self, project_id: str, scenario_id: str) -> dict[str, Any]:
+        return self.scenarios.select(project_id, scenario_id)
+
     def inspect_project(self, project_id: str) -> dict[str, Any]:
-        return self.renderer.inspect_project(project_id)
+        result = self.renderer.inspect_project(project_id)
+        result["scenario_workflow"] = self.scenarios.inspect(project_id)
+        return result
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         return self.renderer.list_projects(limit)
@@ -153,6 +167,18 @@ class VideoAgentEngine:
             if set(arguments) - allowed or "title" not in arguments:
                 raise ValueError("Invalid video.project.create arguments.")
             return self.create_project(**arguments)
+        if capability == "video.scenario.save":
+            if set(arguments) != {"project_id", "package"}:
+                raise ValueError("Invalid video.scenario.save arguments.")
+            return self.save_scenarios(arguments["project_id"], arguments["package"])
+        if capability == "video.scenario.inspect":
+            if set(arguments) != {"project_id"}:
+                raise ValueError("Invalid video.scenario.inspect arguments.")
+            return self.inspect_scenarios(arguments["project_id"])
+        if capability == "video.scenario.select":
+            if set(arguments) != {"project_id", "scenario_id"}:
+                raise ValueError("Invalid video.scenario.select arguments.")
+            return self.select_scenario(arguments["project_id"], arguments["scenario_id"])
         if capability == "video.project.write":
             if set(arguments) != {"project_id", "file_name", "content"}:
                 raise ValueError("Invalid video.project.write arguments.")
