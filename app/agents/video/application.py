@@ -14,6 +14,7 @@ from app.agents.video.render_jobs import RenderJobStore
 from app.agents.video.render_worker import run_next_render_job
 from app.agents.video.rendering import render_remotion_project, probe_video_file
 from app.agents.video.scenario_store import ScenarioPlanStore
+from app.agents.video.voiceover import probe_audio_duration
 from app.agents.video.workflow import (
     generate_selected_storyboard,
     prepare_and_enqueue_selected_video,
@@ -89,6 +90,14 @@ class FirstRenderApplication:
         project_dir = self.workspace_dir / "videos" / "first-render" / plan_id
         project_dir.mkdir(parents=True, exist_ok=True)
         job_id = "vr-" + uuid4().hex
+        duration_probe = None
+        if self.renderer is not None:
+            ffprobe_path = Path(self.renderer.ffmpeg_bin) / "ffprobe.exe"
+            if not ffprobe_path.is_file():
+                raise RuntimeError(f"Bundled ffprobe is missing: {ffprobe_path}")
+            duration_probe = lambda audio_path: probe_audio_duration(
+                audio_path, ffprobe_command=str(ffprobe_path)
+            )
         project, files, job = prepare_and_enqueue_selected_video(
             plan,
             project_dir,
@@ -96,6 +105,7 @@ class FirstRenderApplication:
             job_id=job_id,
             option_index=option_index,
             voiceover_data_dir=self.data_dir,
+            voiceover_duration_probe=duration_probe,
             output_path=Path("output") / "final.mp4",
         )
         return {
