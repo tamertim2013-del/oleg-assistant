@@ -1082,3 +1082,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added a regression test covering an orphaned partial staging file and successful subsequent enqueue.
 - 🟡 Cross-process coordination remains outside the current single-process queue contract. CI execution and real Windows render acceptance are still pending.
 - RU: очередь теперь восстанавливается после оставшегося временного файла, созданного при аварийном завершении записи задания. Удаляется только обычный файл с одной ссылкой; символические и жёсткие ссылки по-прежнему отклоняются.
+
+
+### 2026-12-29 — Acceptance manifest crash recovery / Восстановление манифеста после сбоя
+
+- 🟢 The render acceptance manifest writer now recovers a stale single-link temporary file left by an interrupted atomic write before persisting new verified metadata.
+- 🟢 Symlink and hard-link staging paths fail closed; hard-linked external targets are not unlinked or overwritten.
+- 🟢 Added regression coverage for both recovery of a partial staging file and refusal to remove a hard-linked staging file.
+- 🟡 CI and Windows execution are not yet confirmed for this commit; no real MP4 acceptance is claimed.
+- RU: добавлено восстановление временного файла манифеста после аварийного завершения записи. Обычный временный файл безопасно удаляется, а символические и жёсткие ссылки отклоняются.
