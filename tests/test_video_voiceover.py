@@ -318,7 +318,7 @@ def test_piper_provider_uses_isolated_video_python_when_configured(tmp_path: Pat
             writer.setnchannels(1)
             writer.setsampwidth(2)
             writer.setframerate(22050)
-            writer.writeframes(b"\\x00\\x00" * 2205)
+            writer.writeframes(b"\x00\x00" * 2205)
         return CompletedProcess(command, 0, "", "")
 
     provider = PiperVoiceoverProvider.from_data_dir(
