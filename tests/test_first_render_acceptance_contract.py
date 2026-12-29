@@ -76,3 +76,14 @@ def test_first_render_uses_the_encoder_shipped_by_the_lgpl_windows_bundle():
     assert 'video_encoder == "h264_mf"' in rendering
     assert '"h264_mf"' in rendering
     assert 'h264_mf' in provisioner
+
+
+def test_windows_deployment_checks_all_powershell_provisioners_and_uses_setup_python():
+    workflow = read_repo_file(".github/workflows/video-agent-render-smoke.yml")
+    provisioner = read_repo_file("scripts/setup_video_runtime.ps1")
+    windows_job = workflow.split("real-windows-render:", 1)[1]
+    assert "Validate PowerShell provisioning scripts" in windows_job
+    assert '"./scripts/provision_piper_dmitri_model.ps1"' in windows_job
+    assert "-PythonExecutable (Get-Command python).Source" in windows_job
+    assert "[string]$PythonExecutable" in provisioner
+    assert "Configured Python executable does not exist" in provisioner
