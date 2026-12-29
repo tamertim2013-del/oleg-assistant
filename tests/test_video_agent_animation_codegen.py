@@ -84,7 +84,16 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "createRadialGradient" in film
     assert "fetch(" not in film
     assert "process." not in film
-    assert "sound_design" in result
+    assert result["sound_design"] == "procedural_synthesis"
+    assert result["sound_cues"] == 2
+    score = json.loads((project / "score.json").read_text(encoding="utf-8"))
+    assert [cue["id"] for cue in score["cues"]] == ["oleg_scene_001", "oleg_scene_002"]
+    assert all(cue["sound"] for cue in score["cues"])
+    plan = json.loads((project / "animation_plan.json").read_text(encoding="utf-8"))
+    assert [scene["sound_cue_id"] for scene in plan["scenes"]] == ["oleg_scene_001", "oleg_scene_002"]
+    assert "s.put(generated.sound, \"cue:\" + event.cue_id, generated.level)" in sound
+    assert "s.body(" in sound and "s.noise(" in sound and "s.room(" in sound
+    assert "export default s => {};" not in sound
 
 
 def test_generator_blocks_before_explicit_scenario_selection(tmp_path):
@@ -209,3 +218,9 @@ def test_silent_storyboard_can_generate_animation_without_voice(tmp_path):
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
     assert score["lines"] == []
     assert score["captions"] is False
+    assert score["cues"] == []
+    assert result["sound_design"] == "silent_by_request"
+    assert result["sound_cues"] == 0
+    sound = (Path(created["project_path"]) / "sound.mjs").read_text(encoding="utf-8")
+    assert "const EVENTS = [];" in sound
+    assert "s.put(" in sound
