@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from dataclasses import asdict
 import os
+import hashlib
 import subprocess
 import sys
 import json
@@ -64,9 +65,61 @@ class FirstRenderApplication:
         self.runtime_runner = runtime_runner
         self.plan_store = ScenarioPlanStore(self.data_dir / "video-agent-scenarios")
         self.render_store = RenderJobStore(self.data_dir / "video-agent-render-queue")
-        # Recover abandoned jobs once per application lifetime, not before every
-        # claim: a concurrent worker must never have its live job re-queued.
+        # Reconcile the crash window where the verified manifest was atomically
+        # published but the durable queue record was not yet marked completed.
+        # Only a matching in-project artifact with the recorded size and SHA-256
+        # is trusted; remaining running jobs are then recovered for retry.
+        self.reconciled_jobs = self._reconcile_completed_manifest_jobs()
         self.recovered_jobs = self.render_store.recover_interrupted()
+
+    def _reconcile_completed_manifest_jobs(self) -> tuple[Any, ...]:
+        reconciled = []
+        for job in self.render_store.list_jobs(status="running"):
+            try:
+                root = Path(job.project_dir).resolve()
+                manifest_path = root / "artifact_manifest.json"
+                if manifest_path.is_symlink() or not manifest_path.is_file():
+                    continue
+                if not manifest_path.resolve().is_relative_to(root):
+                    continue
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(manifest, dict):
+                    continue
+                artifact = manifest.get("artifacts", {}).get("final_video")
+                verification = manifest.get("render_acceptance")
+                if not isinstance(artifact, dict) or not isinstance(verification, dict):
+                    continue
+                output = Path(job.output_path)
+                if output.is_symlink() or not output.is_file():
+                    continue
+                resolved_output = output.resolve()
+                if not resolved_output.is_relative_to(root):
+                    continue
+                if artifact.get("path") != resolved_output.relative_to(root).as_posix():
+                    continue
+                size = output.stat().st_size
+                expected_size = artifact.get("size_bytes")
+                expected_hash = artifact.get("sha256")
+                if not isinstance(expected_size, int) or size <= 0 or size != expected_size:
+                    continue
+                if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+                    continue
+                digest = hashlib.sha256()
+                with output.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                if digest.hexdigest() != expected_hash:
+                    continue
+                if verification.get("sha256") != expected_hash or verification.get("artifact_size_bytes") != size:
+                    continue
+                reconciled.append(
+                    self.render_store.complete(job.job_id, verification=verification)
+                )
+            except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+                # Invalid, incomplete or inaccessible manifests are not trusted.
+                # The ordinary interrupted-job recovery path handles the job.
+                continue
+        return tuple(reconciled)
 
     def _safe_project_dir(self, path: Path) -> Path:
         candidate = Path(path)
