@@ -166,3 +166,6 @@ Added `PiperVoiceoverProvider.from_data_dir(data_dir)`, resolving the same model
 
 
 **Additional contract test / Дополнительный контрактный тест:** the workflow test verifies that a `PiperVoiceoverProvider` automatically receives `probe_audio_duration` when no custom probe is supplied. This confirms the default integration seam at unit-test level; execution remains pending a working CI runner.
+
+
+The preparation workflow now also accepts `voiceover_data_dir` directly. When supplied, it constructs the shared local Piper provider internally; passing both `voiceover_provider` and `voiceover_data_dir` is rejected as ambiguous. The enqueue workflow forwards this setting. This reduces the core integration call to supplying its existing Oleg data directory.
