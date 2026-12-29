@@ -1214,6 +1214,129 @@
   {
     "type": "function",
     "function": {
+      "name": "plan_first_render_video",
+      "description": "Проанализировать тему и создать ровно три разные сценарные концепции First Render. Сохранить план и вернуть plan_id с вариантами. После этого обязательно показать варианты пользователю и дождаться явного выбора.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "select_first_render_video_scenario",
+      "description": "После явного выбора пользователем одного из трёх вариантов создать storyboard, синтезировать озвучку Piper и поставить проект в очередь First Render. Не запускает рендер.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "plan_id",
+          "option_index"
+        ],
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "option_index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "enqueue_saved_first_render_video",
+      "description": "Повторно поставить в очередь сохранённый storyboard First Render без повторного вызова LLM. Идемпотентно для одной ревизии.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "plan_id"
+        ],
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "first_render_video_job_status",
+      "description": "Прочитать статус задачи First Render, число попыток, путь MP4 и последнюю ошибку.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "retry_first_render_video_job",
+      "description": "Повторно поставить в очередь только задачу First Render со статусом failed. Не запускает рендер.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_first_render_video_job",
+      "description": "Выполнить одну задачу First Render через bundled Node.js/Remotion/FFmpeg и проверить аудио- и subtitle-дорожки итогового MP4. Требует отдельного подтверждения пользователя.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "video_engine_status",
       "description": "Проверить готовность локального Video Agent. Не запускает рендер и не меняет файлы.",
       "parameters": {
