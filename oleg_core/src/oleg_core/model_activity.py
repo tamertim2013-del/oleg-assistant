@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -24,7 +25,7 @@ class ModelActivityRegistry:
     ) -> None:
         if max_parallel_per_model < 1:
             raise ValueError("max_parallel_per_model must be positive")
-        if lease_ttl_seconds <= 0:
+        if not math.isfinite(lease_ttl_seconds) or lease_ttl_seconds <= 0:
             raise ValueError("lease_ttl_seconds must be positive")
         self.max_parallel_per_model = max_parallel_per_model
         self.coordination_store = coordination_store
@@ -79,7 +80,7 @@ class ModelActivityRegistry:
         self, lease_id: str, parent: asyncio.Task[object] | None
     ) -> None:
         failures = 0
-        interval = max(0.05, self.lease_ttl_seconds / 3)
+        interval = max(0.001, self.lease_ttl_seconds / 3)
         while True:
             await asyncio.sleep(interval)
             try:
