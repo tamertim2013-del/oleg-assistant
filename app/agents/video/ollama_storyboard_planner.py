@@ -109,8 +109,9 @@ class OllamaStoryboardPlanner:
             raise ValueError(
                 f"storyboard duration {total:.1f}s differs from target {target}s by more than 10%"
             )
-        if abs(len(storyboard.narration) - len(scenario.narration)) > max(40, len(scenario.narration) * 0.25):
-            raise ValueError("storyboard narration diverges materially from the selected scenario")
+        scene_narration = " ".join(scene.narration.strip() for scene in storyboard.scenes)
+        if len(scene_narration) < max(20, int(len(scenario.narration) * 0.50)):
+            raise ValueError("storyboard scenes omit too much of the selected narration")
         return storyboard
 
 
