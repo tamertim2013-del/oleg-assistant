@@ -152,7 +152,10 @@ class FirstRenderApplication:
         project_dir.mkdir(parents=True, exist_ok=True)
         duration_probe = None
         if self.renderer is not None:
-            ffprobe_path = Path(self.renderer.ffmpeg_bin) / "ffprobe.exe"
+            ffmpeg_bin = getattr(self.renderer, "ffmpeg_bin", None)
+            if not ffmpeg_bin:
+                raise RuntimeError("Bundled FFmpeg runtime is not configured in VideoAgentEngine.")
+            ffprobe_path = Path(ffmpeg_bin) / "ffprobe.exe"
             if not ffprobe_path.is_file():
                 raise RuntimeError(f"Bundled ffprobe is missing: {ffprobe_path}")
             duration_probe = lambda audio_path: probe_audio_duration(
@@ -209,8 +212,12 @@ class FirstRenderApplication:
         if self.renderer is None:
             return run_next_render_job(self.render_store)
 
-        node = Path(self.renderer.node)
-        ffmpeg_bin = Path(self.renderer.ffmpeg_bin)
+        node_value = getattr(self.renderer, "node", None)
+        ffmpeg_value = getattr(self.renderer, "ffmpeg_bin", None)
+        if not node_value or not ffmpeg_value:
+            raise RuntimeError("Bundled Node.js/FFmpeg runtime is not configured in VideoAgentEngine.")
+        node = Path(node_value)
+        ffmpeg_bin = Path(ffmpeg_value)
         npm_cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
         npx_cli = node.parent / "node_modules" / "npm" / "bin" / "npx-cli.js"
         ffmpeg = ffmpeg_bin / "ffmpeg.exe"
