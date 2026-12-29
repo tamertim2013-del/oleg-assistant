@@ -42,9 +42,16 @@ function Get-CommandPath {
     return $command.Source
 }
 function Get-RepoRoot {
-    $candidates = @((Get-Location).Path)
+    param(
+        [switch]$AllowSourceSnapshot,
+        [string]$ScriptRoot
+    )
+
+    $candidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($ScriptRoot)) { $candidates += $ScriptRoot }
     if ($PSScriptRoot) { $candidates += $PSScriptRoot }
-    $candidates = @($candidates | Select-Object -Unique)
+    $candidates += (Get-Location).Path
+    $candidates = @($candidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath (Join-Path $candidate ".git")) {
@@ -52,30 +59,33 @@ function Get-RepoRoot {
         }
     }
 
-    # The acceptance-only mode may run from a source snapshot (for example,
-    # a ZIP download) without .git metadata. Require the exact files it tests.
-    if ($VideoAgentAcceptance) {
+    # Acceptance-only mode may run from a ZIP source snapshot without .git.
+    # The permission and script directory are passed explicitly from the entry point.
+    if ($AllowSourceSnapshot) {
+        $requiredFiles = @(
+            "pyproject.toml",
+            "tests/test_video_first_render_application.py",
+            "tests/test_video_render_jobs.py",
+            "tests/test_video_render_worker.py",
+            "tests/test_video_rendering_subtitles.py",
+            "tests/test_video_voiceover.py",
+            "tests/test_first_render_worker_recovery.py",
+            "tests/test_tool_registry.py",
+            "scripts/video_agent_narrated_smoke.py"
+        )
+        $diagnostics = New-Object System.Collections.Generic.List[string]
         foreach ($candidate in $candidates) {
-            $requiredFiles = @(
-                "pyproject.toml",
-                "tests/test_video_first_render_application.py",
-                "tests/test_video_render_jobs.py",
-                "tests/test_video_render_worker.py",
-                "tests/test_video_rendering_subtitles.py",
-                "tests/test_video_voiceover.py",
-                "tests/test_first_render_worker_recovery.py",
-                "tests/test_tool_registry.py",
-                "scripts/video_agent_narrated_smoke.py"
-            )
             $missing = @($requiredFiles | Where-Object {
                 -not (Test-Path -LiteralPath (Join-Path $candidate $_) -PathType Leaf)
             })
             if ($missing.Count -eq 0) {
-                Write-Host "Git metadata not found; using a validated source snapshot for acceptance-only mode." -ForegroundColor Yellow
-                return (Resolve-Path -LiteralPath $candidate).Path
+                $resolved = (Resolve-Path -LiteralPath $candidate).Path
+                Write-Host "Git metadata not found; using validated source snapshot: $resolved" -ForegroundColor Yellow
+                return $resolved
             }
+            $diagnostics.Add(("{0}: missing [{1}]" -f $candidate, ($missing -join ", ")))
         }
-        throw "Acceptance-only mode needs the complete Oleg source tree. This folder is not a Git checkout and is missing required source/test files. Download the complete repository ZIP or clone the PR branch."
+        throw ("Acceptance-only source snapshot validation failed. Checked: " + ($diagnostics -join " | "))
     }
 
     throw "Run this script from the root of a Git checkout of tamertim2013-del/oleg-assistant."
@@ -1276,7 +1286,7 @@ try {
     if (-not [Environment]::Is64BitOperatingSystem) { throw "Oleg Windows build requires 64-bit Windows." }
     if ($PSVersionTable.PSVersion -lt [version]"5.1") { throw "Windows PowerShell 5.1 or PowerShell 7+ is required." }
 
-    $repoRoot = Get-RepoRoot
+    $repoRoot = Get-RepoRoot -AllowSourceSnapshot:$VideoAgentAcceptance -ScriptRoot $PSScriptRoot
     $transcriptRoot = Join-Path $env:LOCALAPPDATA "OlegAssistant\logs"
     New-Item -ItemType Directory -Force -Path $transcriptRoot | Out-Null
     $script:LogPath = Join-Path $transcriptRoot ("build-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ") + ".log")
