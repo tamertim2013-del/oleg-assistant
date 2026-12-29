@@ -246,3 +246,26 @@ def test_worker_rejects_symlinked_manifest_temp_file(tmp_path):
     assert not result.succeeded
     assert "temporary path is unsafe" in result.job.error
     assert external.read_text(encoding="utf-8") == "unchanged"
+
+
+
+def test_worker_never_truncates_hardlinked_manifest_temp_target(tmp_path):
+    store, project = setup_job(tmp_path)
+    manifest = project / "artifact_manifest.json"
+    manifest.write_text('{"artifacts":{}}', encoding="utf-8")
+    external = tmp_path / "external-temp.json"
+    external.write_text('{"keep":"intact"}', encoding="utf-8")
+    try:
+        manifest.with_suffix(".json.tmp").hardlink_to(external)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable on this platform")
+
+    result = run_next_render_job(
+        store,
+        render=fake_render,
+        probe=lambda path: VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0,
+                                      "mov,mp4,m4a,3gp,3g2,mj2"),
+    )
+    assert not result.succeeded
+    assert "FileExistsError" in result.job.error
+    assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
