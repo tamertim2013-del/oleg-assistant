@@ -174,7 +174,9 @@ def _validate_final_audio_stream(
         )
     return duration
 
-def _validate_video_output_metadata(metadata: Any, score: dict[str, Any], video_path: Path) -> dict[str, Any]:
+def _validate_video_output_metadata(
+    metadata: Any, score: dict[str, Any], video_path: Path, *, expected_duration: float | None = None,
+) -> dict[str, Any]:
     """Fail closed unless ffprobe confirms the MP4 matches its requested timeline and profile."""
     if not isinstance(metadata, dict):
         raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.")
@@ -211,7 +213,8 @@ def _validate_video_output_metadata(metadata: Any, score: dict[str, Any], video_
     except (AttributeError, TypeError, ValueError, ZeroDivisionError, OverflowError):
         actual_fps = 0.0
     codec = video_stream.get("codec_name")
-    expected_duration = score.get("duration")
+    if expected_duration is None:
+        expected_duration = score.get("duration")
     if isinstance(expected_duration, bool) or not isinstance(expected_duration, (int, float)):
         expected_duration = actual_duration
     tolerance = max(0.1, 1.0 / fps + 0.02)
@@ -1434,7 +1437,9 @@ export default k => {
             metadata = json.loads(probe["output"])
         except json.JSONDecodeError as exc:
             raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.") from exc
-        video_info = _validate_video_output_metadata(metadata, score, video_path)
+        video_info = _validate_video_output_metadata(
+            metadata, score, video_path, expected_duration=expected_duration,
+        )
         video_stream = video_info["video_stream"]
         audio_stream = video_info["audio_stream"]
         fmt = metadata["format"]
