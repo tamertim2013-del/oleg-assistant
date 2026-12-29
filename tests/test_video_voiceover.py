@@ -236,3 +236,10 @@ def test_piper_provider_requires_model_and_config(tmp_path: Path):
     with pytest.raises(FileNotFoundError, match="model is missing"):
         provider.synthesize("Текст", tmp_path / "audio.wav", voice_name="Dmitri", language="ru")
 
+
+
+def test_piper_provider_from_data_dir_uses_legacy_oleg_model_location(tmp_path: Path):
+    from app.agents.video.voiceover import PiperVoiceoverProvider
+
+    provider = PiperVoiceoverProvider.from_data_dir(tmp_path)
+    assert provider.model_path == (tmp_path / "models" / "piper" / "ru_RU-dmitri-medium.onnx").resolve()
