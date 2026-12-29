@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import json
+import os
 import subprocess
+import wave
 from pathlib import Path
 from typing import Callable, Protocol
 
@@ -65,6 +66,69 @@ def probe_audio_duration(
 
 
 SUPPORTED_AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac", ".ogg"}
+
+
+class PiperVoiceoverProvider:
+    """Concrete local Piper TTS adapter using the isolated Video Agent runtime.
+
+    The model path is explicit so the host application controls model storage.
+    Piper is imported lazily: importing the Video Agent does not require the
+    optional voice runtime until narration is actually requested.
+    """
+
+    def __init__(self, model_path: Path, *, voice_loader: Callable[[str], object] | None = None):
+        self.model_path = Path(model_path)
+        self.voice_loader = voice_loader
+        self._voice: object | None = None
+
+    def _load_voice(self) -> object:
+        model = self.model_path
+        if model.is_symlink() or not model.is_file():
+            raise FileNotFoundError(f"Piper voice model is missing or unsafe: {model}")
+        config = model.with_suffix(".onnx.json")
+        if config.is_symlink() or not config.is_file():
+            raise FileNotFoundError(f"Piper voice model config is missing or unsafe: {config}")
+        if self.voice_loader is not None:
+            return self.voice_loader(str(model))
+        try:
+            from piper_tts import PiperVoice
+        except ImportError:
+            try:
+                from piper import PiperVoice
+            except ImportError as exc:
+                raise RuntimeError("Piper TTS is not installed in the Video Agent voice runtime") from exc
+        return PiperVoice.load(str(model))
+
+    def synthesize(
+        self,
+        text: str,
+        output_path: Path,
+        *,
+        voice_name: str,
+        language: str,
+    ) -> Path:
+        del voice_name, language  # The explicitly configured ONNX model defines the voice/language.
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Piper narration text must be a non-empty string")
+        destination = Path(output_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.is_symlink() or destination.parent.is_symlink():
+            raise ValueError("Piper output path cannot use a symbolic link")
+        temporary = destination.with_name(f".{destination.stem}.piper-tmp.wav")
+        if temporary.exists() or temporary.is_symlink():
+            raise FileExistsError(f"Refusing to overwrite Piper temporary output: {temporary}")
+        try:
+            voice = self._voice if self._voice is not None else self._load_voice()
+            with wave.open(str(temporary), "wb") as writer:
+                voice.synthesize_wav(text.strip(), writer)
+            with wave.open(str(temporary), "rb") as reader:
+                if reader.getnchannels() < 1 or reader.getsampwidth() < 1 or reader.getframerate() < 1 or reader.getnframes() < 1:
+                    raise ValueError("Piper produced an empty or invalid WAV")
+            os.replace(temporary, destination)
+            self._voice = voice
+        finally:
+            temporary.unlink(missing_ok=True)
+        return destination
 
 
 class VoiceoverProvider(Protocol):
