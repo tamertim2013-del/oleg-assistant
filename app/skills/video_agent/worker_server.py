@@ -14,6 +14,7 @@ CAPABILITIES = {
     "video.guide",
     "video.project.create",
     "video.project.write",
+    "video.project.read",
     "video.project.inspect",
     "video.project.list",
     "video.render",
