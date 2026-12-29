@@ -170,26 +170,43 @@ def test_video_worker_heartbeat_restarts_crashed_managed_process(tmp_path: Path)
         health_timeout=1,
         heartbeat_interval=2,
     )
-    worker.start()
-    first_pid = worker.health().details["pid"]
-    assert first_pid is not None
-    assert worker._client is not None
-    assert worker._client._process is not None
-    worker._client._process.kill()
-
-    deadline = __import__("time").monotonic() + 8
-    replacement_pid = None
-    while __import__("time").monotonic() < deadline:
-        health = worker.health()
-        replacement_pid = health.details.get("pid")
-        if replacement_pid and replacement_pid != first_pid:
-            break
-        __import__("time").sleep(0.1)
-
     try:
+        worker.start()
+        first_pid = worker.health().details["pid"]
+        assert first_pid is not None
+        assert worker._client is not None
+        assert worker._client._process is not None
+        worker._client._process.kill()
+
+        deadline = __import__("time").monotonic() + 8
+        replacement_pid = None
+        while __import__("time").monotonic() < deadline:
+            health = worker.health()
+            replacement_pid = health.details.get("pid")
+            if replacement_pid and replacement_pid != first_pid:
+                break
+            __import__("time").sleep(0.1)
+
         assert replacement_pid is not None
         assert replacement_pid != first_pid
         assert worker.health().state == EngineState.RUNNING
     finally:
         worker.stop()
+    assert worker._monitor_thread is None
+
+
+def test_video_worker_start_failure_releases_managed_state(tmp_path: Path) -> None:
+    worker = VideoAgentProcessWorker(
+        tmp_path,
+        data_dir=tmp_path / "data",
+        runtime_root=tmp_path,
+        executable=tmp_path / "missing-video-worker.exe",
+        request_timeout=1,
+    )
+    with pytest.raises(VideoWorkerProcessError, match="not found"):
+        worker.start()
+
+    assert worker._managed is False
+    assert worker.health().state == EngineState.DEGRADED
+    worker.stop()
     assert worker._monitor_thread is None
