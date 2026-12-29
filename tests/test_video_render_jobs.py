@@ -282,6 +282,7 @@ def _valid_job_payload(tmp_path: Path, job_id: str = "video-001") -> dict:
         (lambda data, root: data.update(created_at=float("nan")), "invalid created_at"),
         (lambda data, root: data.update(output_path=str(root / "outside.mp4")), "escapes"),
         (lambda data, root: data.update(status="rendering"), "unknown state"),
+        (lambda data, root: data.update(status=[]), "unknown state"),
         (lambda data, root: data.update(verification=[]), "invalid verification"),
     ],
 )
