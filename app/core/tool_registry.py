@@ -672,7 +672,7 @@ class ToolRegistry:
                     "title": {"type": "string", "minLength": 1, "maxLength": 160},
                     "narration": {"type": "string", "maxLength": 8000},
                     "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:5", "3:2", "2:3", "4:3", "3:4"], "default": "9:16"},
-                    "target_duration": {"type": "integer", "minimum": 1, "maximum": 180, "default": 30},
+                    "target_duration": {"type": "integer", "minimum": 5, "maximum": 3600, "default": 30},
                     "style": {"type": "string", "maxLength": 240, "default": "modern editorial"}, "style_id": {"type": "string", "maxLength": 64}, "style_version": {"type": "string", "maxLength": 48}}, "additionalProperties": False},
             }},
             {"type": "function", "function": {
