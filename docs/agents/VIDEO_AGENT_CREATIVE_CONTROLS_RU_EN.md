@@ -324,3 +324,20 @@ The manifest must be validated, migrated between schema versions, and remain rea
 - `status()` now runs short, bounded probes for Node.js, FFmpeg and ffprobe, plus an actual `@napi-rs/canvas` load through Node. The presence of EXE/DLL files alone is no longer treated as proof of readiness.
 - Encoder selection now parses encoder-table rows; if FFmpeg cannot run or no known encoder is present, it returns `unavailable` instead of a misleading `mpeg4` fallback. A failed probe is not cached, so readiness can recover after runtime repair without restarting Oleg. Readiness blocks silent rendering when the executable runtime or Canvas probe fails.
 - Diagnostics expose per-component versions/errors. Tests cover successful probes, FFmpeg failure and Canvas load failure; they are authored but not executed.
+
+
+## Procedural sound generation / Процедурный звуковой дизайн
+
+### RU
+- Выбранная раскадровка теперь превращает непустые звуковые заметки сцен в стабильные cue IDs oleg_scene_NNN в score.json; те же ID записываются в animation_plan.json.
+- Перед генерацией кода валидатор сверяет cue IDs, таймкоды, визуальные описания и sound-тексты с выбранным сценарием. Изменённые или удалённые cues блокируют генерацию.
+- sound.mjs генерирует оригинальные эффекты локально через API закреплённого upstream sound engine: импульсные удары, клики, whoosh, вода/дождь, шелест, звон, электронные сигналы и универсальные процедурные события. Применяются детерминированные seed, огибающие, фильтры, резонаторы и room/reverb; готовые аудиофайлы не скачиваются.
+- Явные варианты silent/none/без звука/тишина не создают cues и не требуют аудиодорожку.
+- Генерация музыкальной подложки, автоматический подбор музыкального темпа и более сложный ducking/сведение остаются отдельным следующим этапом. Реальный sound mix и прослушивание ещё требуют runtime acceptance.
+
+### EN
+- The selected storyboard now turns non-empty scene sound notes into stable oleg_scene_NNN cue IDs in score.json; the same IDs are recorded in animation_plan.json.
+- Before code generation, validation checks cue IDs, timestamps, visual descriptions and sound text against the selected scenario. Modified or removed cues block generation.
+- sound.mjs creates original local effects through the pinned upstream sound-engine API: impacts, clicks, whooshes, water/rain, rustles, chimes, electronic signals and generic procedural events. Deterministic seeds, envelopes, filters, resonators and room/reverb are used; no finished audio files are downloaded.
+- Explicit silent/none/no sound requests do not create cues and do not require an audio stream.
+- Music-bed generation, automatic tempo matching and more advanced ducking/mixing remain separate follow-up work. Actual sound mixing and listening still require runtime acceptance.
