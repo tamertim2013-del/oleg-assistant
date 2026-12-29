@@ -140,8 +140,11 @@ class FirstRenderApplication:
             except (OSError, UnicodeError, ValueError):
                 checks["piper_config"] = False
         piper_probe = (
-            "import importlib.util,sys; "
-            "sys.exit(0 if any(importlib.util.find_spec(n) for n in ('piper_tts','piper')) else 1)"
+            "try:\n"
+            " from piper_tts import PiperVoice\n"
+            "except ImportError:\n"
+            " from piper import PiperVoice\n"
+            "assert callable(getattr(PiperVoice, 'load', None))"
         )
         checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
             [sys.executable, "-c", piper_probe]
