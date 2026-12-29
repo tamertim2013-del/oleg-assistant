@@ -7,6 +7,7 @@ from typing import Any
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
 from app.skills.video_agent.engine import VideoEngine, VideoEngineError
+from app.skills.video_agent.jobs import VideoRenderJobManager
 
 
 class VideoAgentEngine:
@@ -37,11 +38,13 @@ class VideoAgentEngine:
             capabilities=(
                 "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.render",
+                "video.job.submit", "video.job.status", "video.job.cancel",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
         )
         self._started = False
+        self.jobs = VideoRenderJobManager(self, self.data_dir)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -81,12 +84,39 @@ class VideoAgentEngine:
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
 
-    def render_project(self, project_id: str, *, quality: str = "final", generate_voice: bool = True) -> dict[str, Any]:
+    def render_project(
+        self,
+        project_id: str,
+        *,
+        quality: str = "final",
+        generate_voice: bool = True,
+        progress_callback: Any = None,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
         status = self.status()
         missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Video runtime is incomplete: " + ", ".join(missing))
-        return self.renderer.render_project(project_id, quality=quality, generate_voice=generate_voice)
+        return self.renderer.render_project(
+            project_id,
+            quality=quality,
+            generate_voice=generate_voice,
+            progress_callback=progress_callback,
+            cancel_event=cancel_event,
+        )
+
+    def submit_render_job(
+        self, project_id: str, *, quality: str = "final", generate_voice: bool = True,
+    ) -> dict[str, Any]:
+        if not self._started:
+            raise RuntimeError("Video Agent lifecycle is not running.")
+        return self.jobs.submit(project_id, quality=quality, generate_voice=generate_voice)
+
+    def render_job_status(self, job_id: str) -> dict[str, Any]:
+        return self.jobs.status(job_id)
+
+    def cancel_render_job(self, job_id: str) -> dict[str, Any]:
+        return self.jobs.cancel(job_id)
 
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         return self.renderer.inspect_project(project_id)
@@ -139,6 +169,22 @@ class VideoAgentEngine:
                 quality=arguments.get("quality", "final"),
                 generate_voice=arguments.get("generate_voice", True),
             )
+        if capability == "video.job.submit":
+            if set(arguments) - {"project_id", "quality", "generate_voice"} or "project_id" not in arguments:
+                raise ValueError("Invalid video.job.submit arguments.")
+            return self.submit_render_job(
+                arguments["project_id"],
+                quality=arguments.get("quality", "final"),
+                generate_voice=arguments.get("generate_voice", True),
+            )
+        if capability == "video.job.status":
+            if set(arguments) != {"job_id"}:
+                raise ValueError("Invalid video.job.status arguments.")
+            return self.render_job_status(arguments["job_id"])
+        if capability == "video.job.cancel":
+            if set(arguments) != {"job_id"}:
+                raise ValueError("Invalid video.job.cancel arguments.")
+            return self.cancel_render_job(arguments["job_id"])
         if capability == "video.project.inspect":
             if set(arguments) != {"project_id"}:
                 raise ValueError("Invalid video.project.inspect arguments.")
