@@ -1281,7 +1281,12 @@ export default k => {
         has_narration = bool(score.get("lines"))
         has_sound_cues = _score_has_sound_cues(score)
         captions_enabled = _score_captions_enabled(score)
-        expected_duration = float(score.get("duration") or 0)
+        try:
+            expected_duration = float(score.get("duration") or 0)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise VideoEngineError("Длительность проекта в score.json некорректна.") from exc
+        if not math.isfinite(expected_duration) or expected_duration < 0:
+            raise VideoEngineError("Длительность проекта в score.json должна быть конечной и неотрицательной.")
         voice_duration = 0.0
         words_metadata: dict[str, Any] | None = None
         if has_narration and not generate_voice:
@@ -1406,7 +1411,7 @@ export default k => {
             if video_only["returncode"] != 0:
                 raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
-        if not video_path.is_file() or video_path.stat().st_size < 2048:
+        if video_path.is_symlink() or not video_path.is_file() or video_path.stat().st_size < 2048:
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
         checkpoint.mark("audio_mix", "completed")
         poster = project / "poster.jpg"
