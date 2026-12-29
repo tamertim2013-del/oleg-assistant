@@ -76,6 +76,10 @@ def test_new_tool_security_policies_are_explicit():
     assert SecurityManager.TOOL_POLICIES["create_explainer_video_project"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["write_explainer_video_project_file"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["render_explainer_video"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["list_explainer_video_styles"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["install_explainer_video_style_pack"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["remove_explainer_video_style_pack"]["risk"] == "dangerous"
+    assert SecurityManager.TOOL_POLICIES["configure_explainer_video_output"]["risk"] == "sensitive"
 
 
 def test_video_render_without_narration_allows_video_only_output(tmp_path, monkeypatch):
