@@ -523,17 +523,19 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
 | Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 55% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 60% | 0% | 🟡 |
+| Procedural sound cues and sound.mjs generation / Процедурные звуковые cues и генерация sound.mjs | 55% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
-| **Video Agent MVP overall / Video Agent MVP в целом** | **46%** | **18%** | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **47%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
 - Draft PR [#48](https://github.com/tamertim2013-del/oleg-assistant/pull/48): scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, stale-code invalidation, and scenario-ID binding for film.mjs before rendering.
 - Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
 - Draft PR [#55](https://github.com/tamertim2013-del/oleg-assistant/pull/55): cumulative Windows build/update orchestrator, with the module registry, Video Agent/DeskDive runtime provisioning and packaged-runtime smoke checks.
-- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts. The first sound module remains intentionally silent; tests and render acceptance are pending.
+- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts.
+- Draft PR [#61](https://github.com/tamertim2013-del/oleg-assistant/pull/61), current unified migration line: selected scene sound notes now produce stable `oleg_scene_NNN` cues in `score.json` and `animation_plan.json`; validation rejects cue tampering; `sound.mjs` creates original procedural impact, click, whoosh, water, paper, chime, electronic and generic effects through the pinned sound API. Explicit silence remains silent. Music-bed generation and mix acceptance are still open.
 - Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
 - GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
 - Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
@@ -542,8 +544,8 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 1. Run focused scenario tests and the existing Video Agent regression suite on an available runner.
 2. Verify Core → WorkerGateway → process worker → scenario store round-trip, including restart/recovery.
-3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
-4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
+3. Inspect generated film.mjs and sound.mjs, run JavaScript syntax validation, focused scenario/codegen tests and a draft render; review the visual frames and sound mix before requesting final render approval.
+4. Verify local voice alignment for short and long narration, sound cue coverage/loudness, then verify MP4/SRT/poster output in the packaged Windows runtime.
 
 
 
