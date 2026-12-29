@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from app.core.security import AuthorizationDecision
+
 
 WORKER_API_VERSION = "1.0"
 DEFAULT_MAX_REQUEST_BYTES = 256 * 1024
@@ -71,7 +73,7 @@ class WorkerGateway:
         self._max_response_bytes = max_response_bytes
 
     def invoke(self, call: WorkerCall, *, authorization: Any) -> WorkerResponse:
-        if getattr(authorization, "status", None) != "allowed":
+        if not isinstance(authorization, AuthorizationDecision) or authorization.status != "allowed":
             raise WorkerInvocationError("Worker invocation requires an allowed Core authorization decision.")
 
         try:
