@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,9 @@ CAPABILITIES = {
     "video.project.inspect",
     "video.project.list",
     "video.render",
+    "video.job.submit",
+    "video.job.status",
+    "video.job.cancel",
 }
 
 
@@ -25,19 +29,28 @@ def _write(message: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+_ENGINE = None
+_ENGINE_LOCK = threading.RLock()
+
+
 def _engine():
-    from app.skills.video_agent.runtime import VideoAgentEngine
+    global _ENGINE
+    with _ENGINE_LOCK:
+        if _ENGINE is not None:
+            return _ENGINE
+        from app.skills.video_agent.runtime import VideoAgentEngine
 
     install_root = Path(os.environ.get("OLEG_VIDEO_INSTALL_ROOT") or Path(sys.executable).resolve().parent)
     workspace = Path(os.environ.get("OLEG_VIDEO_WORKSPACE") or install_root / "workspace")
     data_dir = Path(os.environ.get("OLEG_VIDEO_DATA_DIR") or Path.home() / ".oleg_assistant")
     runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT") or install_root)
-    return VideoAgentEngine(
-        install_root,
-        workspace_dir=workspace,
-        data_dir=data_dir,
-        runtime_root=runtime_root,
-    )
+        _ENGINE = VideoAgentEngine(
+            install_root,
+            workspace_dir=workspace,
+            data_dir=data_dir,
+            runtime_root=runtime_root,
+        )
+        return _ENGINE
 
 
 def _tool_result(params: dict[str, Any]) -> dict[str, Any]:
@@ -60,7 +73,7 @@ def _tool_result(params: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Invalid correlation ID.")
 
     engine = _engine()
-    if capability == "video.render" and not engine._started:
+    if capability in {"video.render", "video.job.submit"} and not engine._started:
         engine.start()
     result = engine.invoke(
         capability,
@@ -75,7 +88,6 @@ def _tool_result(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
-    shutdown_requested = False
     for raw_line in sys.stdin:
         if len(raw_line.encode("utf-8", errors="replace")) > MAX_LINE_BYTES:
             continue
@@ -129,8 +141,10 @@ def main() -> int:
             _write({"jsonrpc": "2.0", "id": request_id, "result": {}})
             continue
         if method == "shutdown":
-            shutdown_requested = True
-            _write({"jsonrpc": "2.0", "id": request_id, "result": {}})
+            shutdown_result = {"success": True, "pending_jobs": []}
+            if _ENGINE is not None:
+                shutdown_result = _ENGINE.jobs.shutdown(timeout=8.0)
+            _write({"jsonrpc": "2.0", "id": request_id, "result": shutdown_result})
             continue
         if method == "tools/call":
             try:
