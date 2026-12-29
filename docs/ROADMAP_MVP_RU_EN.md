@@ -964,3 +964,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - Fixed six interpolated error strings in the canonical `Build-Oleg.ps1`: `$id:` is now written as `${id}:`, preventing PowerShell from parsing the colon as part of a variable scope/drive reference.
 - Static scan confirms no remaining unescaped `$id:` occurrences. Windows PowerShell execution is still required to confirm the full script parses and the acceptance mode runs.
 - RU: исправлены все шесть найденных ссылок; требуется повторный запуск на Windows для подтверждения.
+
+
+### Acceptance from validated source snapshots / Приёмка из проверенного снимка исходников
+- The opt-in `-VideoAgentAcceptance` mode no longer requires Git metadata when invoked from a complete, validated source snapshot (for example, an extracted repository ZIP). It still requires every selected contract-test file and the narrated smoke script before proceeding.
+- Standard build/update/deploy modes still require a Git checkout; this exception is limited to acceptance-only mode. Snapshot reports explicitly record that branch/commit metadata is unavailable.
+- RU: устранена блокировка отдельного ZIP-снимка исходников: режим приёмки допускает отсутствие `.git`, но только после проверки полного набора исходников и тестов. Обычная сборка и обновление по-прежнему требуют Git checkout.
+- Static code review only. Windows PowerShell execution, focused tests and narrated MP4 remain unverified.
