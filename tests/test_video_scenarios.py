@@ -169,6 +169,11 @@ def test_replacing_scenario_options_invalidates_previous_selection_and_storyboar
     engine.select_scenario(project_id, "story-a")
     project_dir = workspace / "videos" / project_id
     assert (project_dir / "selected_scenario.json").is_file()
+    engine.renderer.write_project_file(
+        project_id, "film.mjs",
+        "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+    )
+    engine.renderer.write_project_file(project_id, "sound.mjs", "export default s => {};")
 
     replacement = _package()
     replacement["options"][0]["id"] = "new-story"
@@ -176,6 +181,8 @@ def test_replacing_scenario_options_invalidates_previous_selection_and_storyboar
 
     assert not (project_dir / "selected_scenario.json").exists()
     assert not (project_dir / "storyboard.json").exists()
+    assert not (project_dir / "film.mjs").exists()
+    assert not (project_dir / "sound.mjs").exists()
     assert engine.validate_scenario(project_id)["ready"] is False
 
 
@@ -188,3 +195,20 @@ def test_non_file_scenario_package_cannot_fall_back_to_legacy_mode(tmp_path: Pat
 
     with pytest.raises(VideoEngineError, match="обычным файлом сценарного пакета"):
         engine.renderer.write_project_file(project_id, "film.mjs", "export default k => (g, t) => {};")
+
+
+def test_animation_source_must_identify_the_selected_scenario(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Animation source binding")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-b")
+
+    with pytest.raises(VideoEngineError, match="маркер выбранного сценария"):
+        engine.renderer.write_project_file(project_id, "film.mjs", "export default k => (g, t) => {};")
+
+    result = engine.renderer.write_project_file(
+        project_id, "film.mjs",
+        "// OLEG_VIDEO_SCENARIO_ID: story-b\nexport default k => (g, t) => {};",
+    )
+    assert result["success"] is True
