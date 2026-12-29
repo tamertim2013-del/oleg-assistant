@@ -179,7 +179,7 @@ def test_registry_runtime_handlers_are_dispatched_by_build_orchestrator() -> Non
     assert '"deskdive" { Invoke-DeskDiveProvisioning -Root $Root }' in script
     assert '"uiax" { Invoke-UIAXProvisioning -Root $Root }' in script
     assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
-    assert 'registry.windows_modules | Where-Object { $_.kind -eq "pyinstaller_spec" }' in script
+    assert 'registry.windows_build_order | Where-Object { $_.kind -eq "pyinstaller_spec" }' in script
 
 
 def test_python_packages_are_installed_from_registry_without_editable_mode() -> None:
