@@ -444,12 +444,11 @@ class VideoEngine:
             available = ""
         # Prefer the Windows Media Foundation encoder in the pinned LGPL bundle.
         for encoder in ("h264_mf", "h264_nvenc", "mpeg4", "libx264"):
-            if any(
-                re.search(r"^\\s*[A-Z.]{6}\\s+" + re.escape(encoder) + r"(?:\\s|$)", line)
-                for line in available.splitlines()
-            ):
-                self._video_encoder_cache = encoder
-                return encoder
+            for line in available.splitlines():
+                columns = line.split()
+                if len(columns) >= 2 and re.fullmatch(r"[A-Z.]{6}", columns[0]) and columns[1] == encoder:
+                    self._video_encoder_cache = encoder
+                    return encoder
         return "unavailable"
 
     @staticmethod
