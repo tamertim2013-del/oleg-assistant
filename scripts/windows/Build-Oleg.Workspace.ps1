@@ -19,6 +19,7 @@ function New-OlegBuildWorkspace {
 
     $expectedPatch = @(
         " M skills/make/scripts/film/film.mjs",
+        " M skills/make/scripts/film/score.mjs",
         " M skills/make/scripts/render.mjs"
     ) | Sort-Object
 
