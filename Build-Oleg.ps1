@@ -14,6 +14,7 @@ $script:ExitCode = 0
 $script:LogPath = $null
 $script:BuildRoot = $null
 $script:PythonPath = $null
+$script:RuntimeProvisioningStatus = "not-run"
 
 function Write-Step {
     param([string]$Message)
@@ -150,6 +151,7 @@ function Invoke-VideoRuntimeProvisioning {
 
     if ($SkipVideoRuntimeProvisioning) {
         Write-Host "Video runtime provisioning skipped by explicit -SkipVideoRuntimeProvisioning switch." -ForegroundColor Yellow
+        $script:RuntimeProvisioningStatus = "skipped-by-user"
         return
     }
 
@@ -165,7 +167,7 @@ function Invoke-VideoRuntimeProvisioning {
     $patch = Join-Path $Root "patches\explainer-video\0001-configurable-ffmpeg-encoder.patch"
     if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
         Write-Step "Initializing the pinned explainer-video Git submodule"
-        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video
+        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video 2>&1 | Out-Null
         Assert-NativeSuccess "Explainer-video submodule initialization"
     }
     if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
@@ -189,14 +191,14 @@ function Invoke-VideoRuntimeProvisioning {
         }
     }
 
-    & $git -C $submodule apply --check $patch
+    & $git -C $submodule apply --check $patch 2>&1 | Out-Null
     $patchCheck = $LASTEXITCODE
     if ($patchCheck -eq 0) {
         Write-Step "Applying the pinned Windows FFmpeg encoder compatibility patch"
-        & $git -C $submodule apply $patch
+        & $git -C $submodule apply $patch 2>&1 | Out-Null
         Assert-NativeSuccess "Explainer-video encoder patch application"
     } else {
-        & $git -C $submodule apply --reverse --check $patch
+        & $git -C $submodule apply --reverse --check $patch 2>&1 | Out-Null
         $reverseCheck = $LASTEXITCODE
         if ($reverseCheck -ne 0) {
             throw "Encoder patch is neither cleanly applicable nor already applied. Manual submodule review is required."
@@ -251,6 +253,7 @@ function Invoke-VideoRuntimeProvisioning {
     Write-Step "Running a short silent Video Agent render smoke test"
     & $script:PythonPath $smoke
     Assert-NativeSuccess "Video Agent runtime smoke render"
+    $script:RuntimeProvisioningStatus = "provisioned-and-smoke-tested"
 }
 
 function Invoke-FullBuild {
@@ -305,9 +308,10 @@ function Invoke-FullBuild {
         source_commit = (& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
         python_version = (& $script:PythonPath --version 2>&1 | Out-String).Trim()
         registry_schema_version = $registry.schema_version
+        video_runtime_status = $script:RuntimeProvisioningStatus
         components = @($components.ToArray())
         executables = @($files.ToArray())
-        runtime_note = "The registry defines packaged executable modules. External Video Agent Node.js/FFmpeg/Canvas and isolated voice runtime provisioning are separate steps and are not implied by a successful PyInstaller build."
+        runtime_note = "Video runtime provisioning status is recorded separately. A successful PyInstaller build alone is not a verified Windows release or GUI/worker acceptance."
     }
     $manifestPath = Join-Path $script:BuildRoot "build-manifest.json"
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
