@@ -81,6 +81,12 @@ class PiperVoiceoverProvider:
         self.voice_loader = voice_loader
         self._voice: object | None = None
 
+    @classmethod
+    def from_data_dir(cls, data_dir: Path, *, voice_loader: Callable[[str], object] | None = None) -> "PiperVoiceoverProvider":
+        """Resolve the same Dmitri model location used by the legacy VideoEngine."""
+        root = Path(data_dir).expanduser().resolve()
+        return cls(root / "models" / "piper" / "ru_RU-dmitri-medium.onnx", voice_loader=voice_loader)
+
     def _load_voice(self) -> object:
         model = self.model_path
         if model.is_symlink() or not model.is_file():
