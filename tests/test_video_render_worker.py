@@ -1,4 +1,7 @@
 from pathlib import Path
+import json
+
+import pytest
 
 from app.agents.video.render_jobs import RenderJobStore
 from app.agents.video.render_worker import run_next_render_job
@@ -164,3 +167,82 @@ def test_worker_rejects_non_h264_video_codec(tmp_path):
     assert not result.succeeded
     assert result.job.status == "failed"
     assert "video codec mismatch" in result.job.error
+
+
+
+def test_worker_rejects_empty_output_before_probe(tmp_path):
+    store, _ = setup_job(tmp_path)
+
+    def empty_render(project, output, **kwargs):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+        return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
+                            kwargs["width"], kwargs["height"])
+
+    def unexpected_probe(path):
+        raise AssertionError("ffprobe must not run for an empty artifact")
+
+    result = run_next_render_job(store, render=empty_render, probe=unexpected_probe)
+    assert not result.succeeded
+    assert "empty output file" in result.job.error
+
+
+def test_worker_rejects_symlinked_output(tmp_path):
+    store, project = setup_job(tmp_path)
+    external = tmp_path / "outside.mp4"
+    external.write_bytes(b"outside")
+    output = project / "result.mp4"
+
+    def symlink_render(project_dir, output_path, **kwargs):
+        output_path.symlink_to(external)
+        return RenderResult(output_path, (), kwargs["duration_frames"], kwargs["fps"],
+                            kwargs["width"], kwargs["height"])
+
+    result = run_next_render_job(store, render=symlink_render, probe=lambda path: None)
+    assert not result.succeeded
+    assert "symbolic link" in result.job.error
+    assert external.read_bytes() == b"outside"
+
+
+def test_worker_rejects_symlinked_manifest_without_modifying_target(tmp_path):
+    store, project = setup_job(tmp_path)
+    external = tmp_path / "external-manifest.json"
+    external.write_text('{"render_status":"untouched"}', encoding="utf-8")
+    manifest = project / "artifact_manifest.json"
+    try:
+        manifest.symlink_to(external)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    result = run_next_render_job(
+        store,
+        render=fake_render,
+        probe=lambda path: VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0,
+                                      "mov,mp4,m4a,3gp,3g2,mj2"),
+    )
+    assert not result.succeeded
+    assert "manifest path is unsafe" in result.job.error
+    assert json.loads(external.read_text(encoding="utf-8"))["render_status"] == "untouched"
+
+
+def test_worker_rejects_symlinked_manifest_temp_file(tmp_path):
+    store, project = setup_job(tmp_path)
+    manifest = project / "artifact_manifest.json"
+    manifest.write_text('{"artifacts":{}}', encoding="utf-8")
+    external = tmp_path / "outside-temp.json"
+    external.write_text("unchanged", encoding="utf-8")
+    temp_path = manifest.with_suffix(".json.tmp")
+    try:
+        temp_path.symlink_to(external)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    result = run_next_render_job(
+        store,
+        render=fake_render,
+        probe=lambda path: VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0,
+                                      "mov,mp4,m4a,3gp,3g2,mj2"),
+    )
+    assert not result.succeeded
+    assert "temporary path is unsafe" in result.job.error
+    assert external.read_text(encoding="utf-8") == "unchanged"
