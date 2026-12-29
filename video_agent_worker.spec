@@ -1,5 +1,6 @@
 # Dedicated Windows Video Agent worker; build separately from the GUI.
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH)
 a = Analysis(
@@ -10,7 +11,7 @@ a = Analysis(
         (str(ROOT / "app" / "skills" / "video_agent" / "SKILL.md"), "app/skills/video_agent"),
         (str(ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"), "app/skills/video_agent"),
     ],
-    hiddenimports=[],
+    hiddenimports=collect_submodules("app.skills.video_agent") + collect_submodules("app.agents.video"),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
