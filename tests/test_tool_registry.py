@@ -488,7 +488,10 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
     from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 
     class FakeVideoEngine:
-        manifest = EngineManifest(name="video-agent", version="test")
+        manifest = EngineManifest(
+            name="video-agent", version="test",
+            capabilities=("video.runtime_preflight",),
+        )
 
         def __init__(self):
             self.start_calls = 0
@@ -504,11 +507,19 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
                 details={"missing": ["node", "ffmpeg"]},
             )
 
+        def invoke(self, capability, arguments, *, request_id, correlation_id):
+            assert capability == "video.runtime_preflight"
+            assert arguments == {}
+            return self.health().to_dict()
+
     db, base_tools = make_tools(tmp_path)
     video = FakeVideoEngine()
+    from app.core.engine_manager import EngineManager
+    manager = EngineManager(base_tools.event_bus)
+    manager.register(video)
     tools = ToolRegistry(
         db, base_tools.task_engine, base_tools.event_bus, base_tools.security,
-        video_engine=video,
+        engine_manager=manager, video_engine=video,
     )
 
     result = tools.execute(
