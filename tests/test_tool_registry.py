@@ -574,7 +574,7 @@ def test_video_agent_tools_are_registered_and_render_requires_approval(tmp_path)
         "write_explainer_video_project_file", "render_explainer_video",
         "inspect_explainer_video_project", "list_explainer_video_projects",
         "plan_first_render_video", "select_first_render_video_scenario",
-        "enqueue_saved_first_render_video", "first_render_video_job_status",
+        "enqueue_saved_first_render_video", "list_first_render_video_jobs", "first_render_video_job_status",
         "retry_first_render_video_job", "run_first_render_video_job",
     } <= names
 
@@ -682,8 +682,8 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
 
     actual_names = [item["function"]["name"] for item in actual]
     expected_names = [item["function"]["name"] for item in expected]
-    assert len(actual) == 78
-    assert len(actual_names) == len(set(actual_names)) == 78
+    assert len(actual) == 79
+    assert len(actual_names) == len(set(actual_names)) == 79
     assert actual_names == expected_names
     assert actual == expected
 
@@ -967,6 +967,7 @@ def test_first_render_tools_are_registered_with_explicit_risk_policies(tmp_path)
         "plan_first_render_video",
         "select_first_render_video_scenario",
         "enqueue_saved_first_render_video",
+        "list_first_render_video_jobs",
         "first_render_video_job_status",
         "retry_first_render_video_job",
         "run_first_render_video_job",
