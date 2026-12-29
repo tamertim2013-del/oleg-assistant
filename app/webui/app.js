@@ -1589,7 +1589,13 @@
       historyHost.replaceChildren();
       const history = Array.isArray(state.video.first_render_jobs) ? state.video.first_render_jobs : [];
       if (!history.length) {
-        historyHost.appendChild(el('div', 'empty-state-card', 'Сохранённых задач First Render пока нет.'));
+        historyHost.appendChild(el(
+          'div',
+          'empty-state-card',
+          state.video.first_render_history_error
+            ? 'Не удалось загрузить историю очереди: ' + state.video.first_render_history_error
+            : 'Сохранённых задач First Render пока нет.'
+        ));
       } else {
         historyHost.appendChild(el('strong', '', 'История First Render · ' + history.length + ' последних задач'));
         history.forEach(job => {
