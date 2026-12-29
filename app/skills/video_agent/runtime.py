@@ -13,6 +13,7 @@ from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 from app.skills.video_agent.jobs import VideoRenderJobManager
 from app.skills.video_agent.scenarios import VideoScenarioManager
 from app.skills.video_agent.animation_codegen import VideoAnimationCodeGenerator
+from app.agents.video.application import FirstRenderApplication
 
 
 class VideoAgentEngine:
@@ -57,6 +58,7 @@ class VideoAgentEngine:
         self.scenarios = VideoScenarioManager(self.renderer)
         self.animation_codegen = VideoAnimationCodeGenerator(self.renderer, self.scenarios)
         self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")
+        self.first_render = FirstRenderApplication(self.data_dir, self.workspace_dir)
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -64,7 +66,29 @@ class VideoAgentEngine:
         self.workspace_dir = candidate
         self.renderer.workspace_dir = candidate
         self.renderer.projects_dir = candidate / "videos"
+        self.first_render.workspace_dir = candidate
         return candidate
+
+    def create_first_render_plan(self, topic: str, model: str, **kwargs: Any) -> dict[str, Any]:
+        """Create and persist three narrative concepts for the new First Render path."""
+        return self.first_render.create_plan(topic, model, **kwargs)
+
+    def select_first_render_scenario(
+        self, plan_id: str, option_index: int, model: str, **kwargs: Any
+    ) -> dict[str, Any]:
+        """Persist the user's selection, generate its storyboard and enqueue a narrated render."""
+        return self.first_render.select_and_enqueue(plan_id, option_index, model, **kwargs)
+
+    def enqueue_saved_first_render(self, plan_id: str) -> dict[str, Any]:
+        """Retry queue preparation from an already persisted storyboard without another LLM call."""
+        return self.first_render.enqueue_saved_storyboard(plan_id)
+
+    def first_render_job_status(self, job_id: str) -> dict[str, Any]:
+        return self.first_render.job_status(job_id)
+
+    def run_next_first_render_job(self):
+        """Execute one queued Remotion render and validate its final media streams."""
+        return self.first_render.run_next_job()
 
     def status(self) -> dict[str, Any]:
         return self.renderer.status()
