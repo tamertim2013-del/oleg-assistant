@@ -200,14 +200,16 @@ def test_video_encoder_prefers_lgpl_media_foundation_when_both_are_available(tmp
         captured.update(kwargs)
         return SimpleNamespace(
             returncode=0,
-            stdout="\\n".join([\n                " V....D libx264 H.264 encoder ",\n                " V....D h264_mf H264 via MediaFoundation ",\n            ]),
+            stdout=chr(10).join([
+                " V....D libx264 H.264 encoder ",
+                " V....D h264_mf H264 via MediaFoundation ",
+            ]),
             stderr="",
         )
 
     monkeypatch.setattr(video_engine_module.subprocess, "run", fake_run)
     assert engine._video_encoder() == "h264_mf"
     assert str(engine.ffmpeg_bin) in captured["env"]["PATH"].split(os.pathsep)[0]
-
 
 def test_video_encoder_uses_media_foundation_for_lgpl_build(tmp_path, monkeypatch):
     from types import SimpleNamespace
