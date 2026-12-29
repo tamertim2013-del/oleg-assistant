@@ -861,3 +861,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 **RU:** после прохождения ffprobe worker атомарно обновляет `artifact_manifest.json`: `production_status=rendered`, `render_status=completed`, секция `render_acceptance` с измеренным профилем и SHA-256, а `artifacts.final_video` содержит относительный путь, размер и hash MP4. Проверяется, что манифест не является symlink и итоговый файл находится внутри каталога проекта. Video Studio показывает сохранённые доказательства в истории First Render. Добавлен тест обновления манифеста. Отсутствующий манифест остаётся допустимым для совместимости старых проектов; если он существует, но повреждён или небезопасен, задача не помечается успешно.
 
 **EN:** after ffprobe acceptance, the worker atomically updates `artifact_manifest.json`: `production_status=rendered`, `render_status=completed`, a `render_acceptance` section with the measured profile and SHA-256, and `artifacts.final_video` with the relative path, size and MP4 hash. The manifest is rejected if it is a symlink, and the final artifact must remain inside the project directory. Video Studio displays the persisted evidence in First Render history. Added a manifest-update test. A missing manifest remains allowed for legacy project compatibility; an existing corrupt or unsafe manifest prevents success from being recorded.
+
+
+### Verification evidence API and manifest write hardening / API доказательств и защита записи манифеста
+
+**RU:** `job_status` и `list_jobs` возвращают сохранённую запись приёмки; добавлен тест API-поверхности. Атомарная запись манифеста дополнительно отклоняет обычные и битые symlink как для самого манифеста, так и для временного файла, предотвращая перенаправление записи за пределы проекта.
+
+**EN:** `job_status` and `list_jobs` expose the persisted acceptance record; added API-surface regression coverage. Atomic manifest writes now reject regular and broken symlinks for both the manifest and its temporary file, preventing writes from being redirected outside the project.
