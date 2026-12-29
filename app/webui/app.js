@@ -141,6 +141,7 @@
       return;
     }
     $('appFormTitle').textContent = config.title || 'Форма';
+    $('appFormSubmit').hidden = false;
     $('appFormSubmit').textContent = config.submitLabel || 'Сохранить';
     host.replaceChildren();
     activeFormSubmit = config.onSubmit;
@@ -206,6 +207,7 @@
   function showModuleDevelopment(moduleId) {
     const item = state.moduleCapabilities[moduleId] || UI_CAPABILITIES[moduleId] || { title: moduleId, status: 'development' };
     const dialog = $('appFormDialog');
+    if (dialog.open) dialog.close();
     $('appFormTitle').textContent = 'В разработке';
     $('appFormSubmit').hidden = true;
     const host = $('appFormFields'); host.replaceChildren();
@@ -757,16 +759,36 @@
 
   function renderTools() {
     const builtins = [
-      ['Открытие приложений', 'Запуск программ из разрешённого списка Windows.'],
-      ['Файлы и папки', 'Открытие разрешённых пользовательских каталогов и документов.'],
-      ['UI Automation', 'Поиск элементов окон по именам и ролям, заполнение обычных полей.'],
-      ['Управляемый браузер', 'Навигация, чтение страниц и работа с элементами через отдельный Chromium.'],
-      ['Заметки и память', 'Сохранение и поиск локальной информации.'],
-      ['Задачи и напоминания', 'Создание задач, планирование и проверка статусов.'],
-      ['Калькулятор', 'Безопасные арифметические выражения без исполнения кода.'],
+      ['open-applications', 'Открытие приложений', 'Запуск программ из разрешённого списка Windows.', 'desktop-agent'],
+      ['files-folders', 'Файлы и папки', 'Открытие разрешённых пользовательских каталогов и документов.', 'desktop-agent'],
+      ['ui-automation', 'UI Automation', 'Поиск элементов окон по именам и ролям, заполнение обычных полей.', 'uiax-runtime'],
+      ['controlled-browser', 'Управляемый браузер', 'Навигация, чтение страниц и работа с элементами через отдельный Chromium.', 'desktop-agent'],
+      ['notes-memory', 'Заметки и память', 'Сохранение и поиск локальной информации.', 'knowledge'],
+      ['tasks-reminders', 'Задачи и напоминания', 'Создание задач, планирование и проверка статусов.', 'tasks'],
+      ['calculator', 'Калькулятор', 'Безопасные арифметические выражения без исполнения кода.', 'tools'],
     ];
     const grid = $('toolGrid'); grid.replaceChildren();
-    builtins.forEach(([title, desc]) => { const card = el('div', 'tool-card'); card.appendChild(el('strong', '', title)); card.appendChild(el('p', '', desc)); card.appendChild(el('small','catalog-note','Встроенный · системный')); grid.appendChild(card); });
+    builtins.forEach(([id, title, desc, moduleId]) => {
+      const card = el('button', 'tool-card tool-card-button');
+      card.type = 'button';
+      card.appendChild(el('strong', '', title));
+      card.appendChild(el('p', '', desc));
+      card.appendChild(el('small','catalog-note','Встроенный · системный'));
+      card.addEventListener('click', () => openModule(moduleId));
+      grid.appendChild(card);
+    });
+    const futureModules = ['photoshop-agent','adult-creative-studio','google-workspace','android-companion'];
+    futureModules.forEach(id => {
+      const item = state.moduleCapabilities[id] || UI_CAPABILITIES[id];
+      if (!item) return;
+      const card = el('button', 'tool-card tool-card-button module-coming-soon');
+      card.type = 'button';
+      card.appendChild(el('strong', '', item.title));
+      card.appendChild(el('p', '', item.description || 'Модуль появится в одной из следующих сборок.'));
+      card.appendChild(el('small','catalog-note','В разработке · нажми, чтобы узнать подробности'));
+      card.addEventListener('click', () => openModule(id));
+      grid.appendChild(card);
+    });
     (state.customTools || []).forEach(item => grid.appendChild(catalogCard(item,'tools')));
     const ext = $('extensionsList'); ext.replaceChildren();
     const extensions = state.extensions || [];
@@ -806,11 +828,12 @@
     });
     const discoveryErrors = state.extension_discovery_errors || [];
     if (discoveryErrors.length) {
-      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\n'),
+      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\\n'),
         'Проверка manifest и каталогов', discoveryErrors.length + ' предупреждений', 'warning'));
     }
     if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный skill или plugin, чтобы привязать существующие инструменты.'));
   }
+
 
   function installExtensionFromPrompt(kind, existing = null) {
     const label = kind === 'plugin' ? 'plugin' : 'skill';
@@ -971,6 +994,7 @@
     state.conversations = next.conversations || state.conversations;
     state.messages = next.messages || state.messages;
     state.agentTasks = next.agent_tasks || [];
+    state.moduleCapabilities = next.module_capabilities || state.moduleCapabilities || {};
     state.reminders = next.reminders || [];
     state.financeTransactions = next.finance_transactions || [];
     state.financeSummary = next.finance_summary || state.financeSummary;
