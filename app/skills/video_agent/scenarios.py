@@ -137,6 +137,9 @@ class VideoScenarioManager:
     def save(self, project_id: str, package: Any) -> dict[str, Any]:
         project = self._project(project_id)
         validated = self._validate_package(package)
+        package_path = project / "scenarios.json"
+        if package_path.is_symlink() or (package_path.exists() and not package_path.is_file()):
+            raise VideoScenarioError("scenarios.json must be a regular file, not a symlink or directory.")
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
@@ -144,7 +147,7 @@ class VideoScenarioManager:
             existing = project / name
             if existing.exists():
                 existing.unlink()
-        self._atomic_json(project / "scenarios.json", validated)
+        self._atomic_json(package_path, validated)
         return {
             "success": True,
             "project_id": project.name,
