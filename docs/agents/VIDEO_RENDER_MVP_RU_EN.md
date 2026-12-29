@@ -126,4 +126,6 @@ The render smoke proves silent MP4 rendering and visual QA on a Windows runner. 
 - VIDEO_RUNTIME_MANIFEST_RU_EN.txt is written to a staging file, validated and included in the same rollback transaction.
 - PowerShell native-command stderr auto-termination is disabled; $LASTEXITCODE is checked explicitly for Node, FFmpeg license/build/encoder/version probes and the Canvas smoke test.
 - Previous runtime backups are removed only after every component and the manifest pass verification.
+- The voice Python runtime is also built in a separate staging venv, verified by importing PyAV/faster-whisper/Piper, and only then moved into AppData. An existing incompatible venv is preserved and never overwritten.
+- Голосовой Python runtime теперь также собирается в отдельной staging venv, проверяется импортами PyAV/faster-whisper/Piper и только затем атомарно переносится в AppData. Существующая несовместимая venv сохраняется и не перезаписывается.
 - Added tests/test_video_runtime_provisioner_contract.py to guard the transaction/rollback structure. It is authored but has not run because GitHub Actions runners remain unavailable.
