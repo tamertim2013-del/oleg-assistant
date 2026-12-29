@@ -86,7 +86,8 @@ Added in Draft PR #48:
 - Scenario persistence, explicit user selection, and materialization into selected_scenario.json, storyboard.json, storyboard.md, and score.json.
 - A read-only validator checks the selected scenario ID, JSON/Markdown storyboard integrity, narration hand-off, and duration.
 - Writing film.mjs/sound.mjs and rendering are blocked when the persisted selection, storyboard, or score.json disagree.
-- Replacing the option set invalidates the previous selection and stale storyboard artifacts.
+- film.mjs must contain the exact selected scenario ID marker; starter placeholders and code from another option cannot pass the gate.
+- Replacing the option set invalidates the previous selection, storyboard, and previously generated animation files.
 
 The Core adaptation in Draft PR #47 adds save/inspect/select/validate tools through WorkerGateway with explicit SecurityManager policies. Both PRs remain Draft and unmerged.
 
