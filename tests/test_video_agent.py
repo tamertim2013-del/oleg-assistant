@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import json
 import wave
 import pytest
@@ -188,17 +189,24 @@ def test_video_project_file_writer_is_allowlisted_and_confined(tmp_path):
 
 
 
-def test_video_encoder_prefers_libx264_when_available(tmp_path, monkeypatch):
+def test_video_encoder_prefers_lgpl_media_foundation_when_both_are_available(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from app.skills.video_agent import engine as video_engine_module
 
     engine = make_engine(tmp_path)
-    monkeypatch.setattr(
-        video_engine_module.subprocess,
-        "run",
-        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=" V....D libx264 H.264 encoder ", stderr=""),
-    )
-    assert engine._video_encoder() == "libx264"
+    captured = {}
+
+    def fake_run(*args, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            returncode=0,
+            stdout=" V....D libx264 H.264 encoder \\n V....D h264_mf H264 via MediaFoundation ",
+            stderr="",
+        )
+
+    monkeypatch.setattr(video_engine_module.subprocess, "run", fake_run)
+    assert engine._video_encoder() == "h264_mf"
+    assert str(engine.ffmpeg_bin) in captured["env"]["PATH"].split(os.pathsep)[0]
 
 
 def test_video_encoder_uses_media_foundation_for_lgpl_build(tmp_path, monkeypatch):
