@@ -186,3 +186,11 @@ def test_python_packages_are_installed_from_registry_without_editable_mode() -> 
     assert 'Where-Object { $_.kind -eq "python_package" }' in script
     assert 'Python package installation for ' in script
     assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
+
+
+def test_build_manifest_records_all_registered_component_kinds() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "$registeredComponents = @(" in script
+    assert "registered_components = @($registeredComponents)" in script
+    assert '"included-in-core-source"' in script
+    assert '"not-selected-for-windows-build"' in script
