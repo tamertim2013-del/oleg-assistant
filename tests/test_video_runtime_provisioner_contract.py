@@ -58,7 +58,7 @@ def test_no_provisioner_installation_happens_before_staging_and_smoke_checks() -
 
 
 def test_video_voice_runtime_is_staged_verified_and_only_then_installed() -> None:
-    setup = SCRIPT.parents[1] / "setup_video_runtime.ps1"
+    setup = SCRIPT.parent / "setup_video_runtime.ps1"
     script = setup.read_text(encoding="utf-8")
 
     assert "video-python.stage-" in script
