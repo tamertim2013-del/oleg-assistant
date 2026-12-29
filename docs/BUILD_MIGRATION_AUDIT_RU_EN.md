@@ -94,7 +94,7 @@ However, it is not yet a complete product orchestrator:
 3. **Build mutates the checkout.** Video runtime provisioning writes under `$Root/tools`; submodule patching modifies `third_party/explainer-video`; Worker bundling replaces `$Root/tools/video-agent-worker`. This can leave a dirty or partially staged source tree. Move all generated/provisioned assets to a versioned build workspace and feed PyInstaller from that workspace.
 4. **No single component dependency graph.** `build_order` is a numeric sort, not a validated dependency DAG. It cannot explain target-specific dependencies, optional components, capabilities or acceptance gates.
 5. **No explicit PyInstaller collection contract for `oleg_core`.** The package is installed editable from `oleg_core[dev]`, but `oleg.spec` does not explicitly collect `oleg_core` submodules/resources. Static imports may be discovered, but this must be made deterministic and tested.
-6. **No explicit UIA-X provisioning call in the orchestrator.** The spec conditionally packages `tools/uiax`, but the main pipeline currently invokes Video Agent and DeskDive provisioning only. The UIA-X setup path must be brought under the same orchestrator.
+6. **UIA-X orchestration was a confirmed gap and is now wired in the migration branch.** The first migration slice adds the `desktop_uia` dependency profile, invokes `scripts/setup_uiax.ps1` from `Build-Oleg.ps1`, records UIA-X runtime status in the candidate manifest, and performs pre-package plus packaged MCP handshake/tool-discovery smoke checks. This is code-level integration only; Windows execution and acceptance remain unverified.
 7. **Android is not a Windows PyInstaller module.** It needs a Gradle target (APK/AAB) and independent prerequisites, versioning and verification; it should be invoked by the same root script only when the Android target is requested.
 8. **Install/update lifecycle is incomplete.** The current script creates a build candidate and verifies files. It does not activate a new application version, migrate user data, health-check the installed app, or provide transactional rollback.
 9. **Test dependencies and runtime dependencies are mixed.** The build environment installs `dev` and `oleg_core[dev]`; separate build/test/runtime profiles are needed.
@@ -111,7 +111,7 @@ It is not yet a complete product orchestrator:
 3. Provisioning and Worker bundling mutate the repository checkout. Generated assets must move into an isolated, versioned build workspace.
 4. Numeric `build_order` is not a validated dependency graph.
 5. `oleg_core` is installed editable, but its PyInstaller collection contract is not explicit.
-6. UIA-X assets are conditionally collected by the spec, but the main orchestrator does not call the UIA-X setup flow.
+6. UIA-X assets are conditionally collected by the spec; the migration branch now invokes the UIA-X setup flow and verifies both the provisioned and packaged sidecar through MCP smoke checks. Windows acceptance remains pending.
 7. Android needs a Gradle build target, not a PyInstaller module.
 8. There is no transactional install, user-data migration, installed-app health check or rollback.
 9. Test and runtime dependencies are mixed.
@@ -218,3 +218,36 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 6. Implement registry v2 and staging isolation only after the inventory confirms all build targets and dependencies.
 
 **No tests, CI, Windows build, Android build or user acceptance are claimed by this audit.**
+
+
+---
+
+## 9. Migration implementation update / Обновление реализации миграции
+
+### RU — UIA-X build path
+
+В рабочей ветке добавлено первое функциональное расширение единого сборщика:
+
+- `desktop_uia` включён в dependency profile реестра.
+- `Build-Oleg.ps1` вызывает `Invoke-UIAXProvisioning` в рамках обычного полного build pipeline.
+- Внутренний `scripts/setup_uiax.ps1` принимает Python executable из build virtualenv и отдельный target root; PyInstaller output/work paths направлены в LocalAppData build-work.
+- Добавлен `scripts/smoke_uiax_mcp.py`: проверяет MCP initialize, discovery обязательных UIA-X tools и корректное закрытие процесса на mock backend.
+- Build candidate manifest теперь записывает `uiax_runtime_status`.
+- Post-package verification проверяет наличие sidecar внутри Core и повторяет MCP smoke против упакованного EXE.
+- Добавлены regression assertions в `tests/test_build_module_registry.py`.
+
+Это закрывает только интеграцию UIA-X в сборочный pipeline. Тесты, PowerShell parsing, sidecar build и Windows packaged acceptance ещё не запускались в этой среде.
+
+### EN — UIA-X build path
+
+The first functional extension of the cumulative builder is now in the migration branch:
+
+- Added `desktop_uia` to the registry dependency profile.
+- `Build-Oleg.ps1` invokes `Invoke-UIAXProvisioning` as part of the normal full-build pipeline.
+- The internal `scripts/setup_uiax.ps1` accepts the build-venv Python executable and target root; PyInstaller output/work paths are placed under LocalAppData build-work.
+- Added `scripts/smoke_uiax_mcp.py` to verify MCP initialize, required UIA-X tool discovery, and process shutdown against the mock backend.
+- The candidate manifest records `uiax_runtime_status`.
+- Post-package verification checks the bundled sidecar and repeats the MCP smoke against the packaged EXE.
+- Added regression assertions in `tests/test_build_module_registry.py`.
+
+This closes only the UIA-X build-pipeline integration. Tests, PowerShell parsing, sidecar build, and Windows packaged acceptance have not been run in this environment.
