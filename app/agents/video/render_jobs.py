@@ -113,7 +113,7 @@ class RenderJobStore:
         # hard-linked path that could be protecting an external target.
         if temp.exists():
             if not temp.is_file() or temp.stat().st_nlink != 1:
-                raise ValueError("stale render job temporary record is not safe to remove")
+                raise FileExistsError("stale render job temporary record is not safe to remove")
             temp.unlink()
         try:
             with temp.open("x", encoding="utf-8", newline="\n") as stream:
