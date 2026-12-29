@@ -761,3 +761,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added application-facade tests and Node+npx command-prefix coverage.
 - 🟡 Verify npm CLI availability in the packaged runtime, execute Windows CI, produce a real narrated MP4 and validate playback.
 - PR #67 remains Draft until tests and a real MP4 are confirmed.
+
+
+### Oleg core ToolRegistry / Инструменты ядра Олега
+- 🟢 Зарегистрированы шесть First Render tools для создания плана, выбора сценария, повторной постановки storyboard, статуса, retry и запуска рендера.
+- 🟢 Для планирования/подготовки применяются audit policies sensitive; фактический render защищён dangerous approval SecurityManager.
+- 🟢 CI path filters и cross-platform command включают ToolRegistry/security contract tests.
+- 🟡 Выполнить тесты, проверить реальное подтверждение render approval и получить первый MP4.
