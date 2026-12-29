@@ -19,9 +19,9 @@ def plan_video_from_topic(theme: str, planner: ScenarioPlanner) -> TopicScenario
 
 def prepare_selected_video(
     plan: TopicScenarioPlan,
-    option_index: int | None = None,
     output_dir: Path,
     *,
+    option_index: int | None = None,
     language: str = "ru",
     fps: int = 30,
     width: int = 1920,
