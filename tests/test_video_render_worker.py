@@ -272,3 +272,48 @@ def test_worker_never_truncates_hardlinked_manifest_temp_target(tmp_path):
     assert not result.succeeded
     assert "FileExistsError" in result.job.error
     assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
+
+
+def test_worker_recovers_orphaned_manifest_temp_file_after_interrupted_write(tmp_path):
+    store, project = setup_job(tmp_path)
+    manifest = project / "artifact_manifest.json"
+    manifest.write_text('{"artifacts":{}}', encoding="utf-8")
+    stale_temp = manifest.with_suffix(".json.tmp")
+    stale_temp.write_text('{"partial":', encoding="utf-8")
+
+    result = run_next_render_job(
+        store,
+        render=fake_render,
+        probe=lambda path: VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0,
+                                      "mov,mp4,m4a,3gp,3g2,mj2"),
+    )
+
+    assert result.succeeded
+    assert result.job.status == "completed"
+    assert not stale_temp.exists()
+    persisted = json.loads(manifest.read_text(encoding="utf-8"))
+    assert persisted["render_status"] == "completed"
+
+
+def test_worker_refuses_to_remove_hardlinked_stale_manifest_temp_file(tmp_path):
+    store, project = setup_job(tmp_path)
+    manifest = project / "artifact_manifest.json"
+    manifest.write_text('{"artifacts":{}}', encoding="utf-8")
+    external = tmp_path / "external-manifest-temp.json"
+    external.write_text('{"keep":"intact"}', encoding="utf-8")
+    stale_temp = manifest.with_suffix(".json.tmp")
+    try:
+        stale_temp.hardlink_to(external)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable on this platform")
+
+    result = run_next_render_job(
+        store,
+        render=fake_render,
+        probe=lambda path: VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0,
+                                      "mov,mp4,m4a,3gp,3g2,mj2"),
+    )
+
+    assert not result.succeeded
+    assert "not safe to remove" in result.job.error
+    assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
