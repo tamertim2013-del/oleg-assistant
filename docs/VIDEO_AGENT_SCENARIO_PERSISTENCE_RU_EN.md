@@ -133,3 +133,13 @@ Added a concrete ffprobe-backed helper, app.agents.video.voiceover.probe_audio_d
 The final FFmpeg mux now detects a non-empty project subtitles.srt and adds it to the MP4 as a selectable mov_text subtitle stream (language rus). Video and audio are mapped from the concatenated Remotion render; this stage does not burn subtitles into the picture. If the SRT is absent or empty, the existing mux path is preserved. Two command-construction tests were added and included in cross-platform CI.
 
 **Verification / Проверка:** command-construction tests are authored; real FFmpeg mux and ffprobe subtitle-stream validation remain pending CI execution and Windows render.
+
+### Subtitle validation gate / Проверка subtitle-дорожки
+
+#### RU
+probe_video_file() теперь возвращает число subtitle streams из ffprobe. Render worker проверяет наличие встроенной subtitle-дорожки, если в каталоге проекта есть непустой subtitles.srt; при её отсутствии job завершается failed, а не completed. Добавлены тесты на обнаружение mov_text и отрицательный/положительный worker gate. Это не заменяет реальную проверку воспроизведения MP4.
+
+#### EN
+probe_video_file() now reports the subtitle-stream count from ffprobe. The render worker requires an embedded subtitle stream whenever a non-empty project subtitles.srt exists; otherwise the job fails instead of being marked completed. Tests cover mov_text detection and both negative/positive worker-gate paths. This does not replace real MP4 playback validation.
+
+**Verification / Проверка:** tests are authored and included in CI; execution and real Windows media validation remain pending.
