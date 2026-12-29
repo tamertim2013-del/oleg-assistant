@@ -882,3 +882,24 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 **RU:** новые тесты `test_video_rendering.py` и `test_first_render_worker_recovery.py` добавлены не только в path-фильтр Video Agent Render Smoke, но и непосредственно в команду cross-platform pytest. Теперь изменения FPS/container/manifest/recovery будут проверяться Ubuntu contract job, когда GitHub выделит runner. Ранее эти два файла могли не запускаться этим workflow.
 
 **EN:** added `test_video_rendering.py` and `test_first_render_worker_recovery.py` both to the Video Agent Render Smoke path filter and directly to its cross-platform pytest command. FPS/container/manifest/recovery changes will now be exercised by the Ubuntu contract job once GitHub allocates a runner. These two files were previously not included in that workflow's test command.
+
+
+### +7pp package — final artifact and durable queue integrity / пакет +7 п.п. — целостность MP4 и устойчивость очереди
+
+**RU — реализовано в коде:**
+- Исправлен режим перевода строк при атомарной записи `artifact_manifest.json`; теперь используется допустимое значение `\\n`.
+- До ffprobe worker проверяет, что renderer действительно создал непустой обычный файл внутри каталога проекта; прямые symlink-выходы и выходы за пределы workspace отклоняются.
+- SHA-256 считается потоково с ограничением памяти; размер и `mtime_ns` сверяются до/после чтения, чтобы не принимать файл, изменившийся во время вычисления hash.
+- Запись временных файлов манифеста и durable queue использует эксклюзивное создание (`x`), чтобы не перезаписать существующий hardlink; проверки также отклоняют symlink для записей очереди, temp-файлов и манифеста.
+- Добавлены регрессионные тесты для пустого MP4, symlink output, symlink job record/temp, symlink manifest/temp и hardlink temp; тесты пропускают платформы, где ОС запрещает создание соответствующих ссылок.
+- Исправлен поздний `from __future__ import annotations` в `tests/test_video_render_jobs.py`, который делал файл синтаксически некорректным; тесты очереди включены в workflow path filter и команду pytest.
+
+**EN — implemented in code:**
+- Fixed the newline mode used for atomic `artifact_manifest.json` writes.
+- Before ffprobe, the worker now requires a non-empty regular output file inside the project directory; symlink outputs and workspace escapes are rejected.
+- SHA-256 is streamed with bounded memory; file size and `mtime_ns` are compared before and after hashing to reject artifacts that change during digest calculation.
+- Manifest and durable queue temporary files use exclusive creation (`x`) to avoid truncating pre-existing hard links; symlinks are rejected for queue records, temp files and manifests.
+- Added regression tests for empty MP4, symlink output, symlink job/temp/manifest paths and hard-linked temp files. Link-specific tests skip only where the OS disallows creating those links.
+- Fixed a late `from __future__ import annotations` import that made `tests/test_video_render_jobs.py` syntactically invalid; queue tests are selected by the workflow path filter and pytest command.
+
+**Progress / Прогресс:** First Render implementation estimate **79% (+7 percentage points)**, up from 72%. Verified acceptance remains **0%**: GitHub Actions still fails before steps are created (`steps=null`); no runner-backed test result or real narrated MP4 has been confirmed. Do not merge until both are obtained.
