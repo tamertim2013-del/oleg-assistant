@@ -98,11 +98,34 @@ class VideoEngine:
         if not candidate.is_absolute():
             candidate = root / candidate
         candidate = candidate.resolve()
-        if candidate == root or not candidate.is_relative_to(root):
-            raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
         if candidate.is_symlink():
             raise VideoEngineError("Папка видеопроекта не может быть символической ссылкой.")
+        candidate = candidate.resolve()
+        if candidate == root or not candidate.is_relative_to(root):
+            raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
         return candidate
+
+    @staticmethod
+    def _require_selected_scenario(project: Path) -> None:
+        package_path = project / "scenarios.json"
+        if package_path.is_symlink():
+            raise VideoEngineError("scenarios.json не может быть символической ссылкой.")
+        if not package_path.is_file():
+            return  # Backward compatibility for projects created before scenario workflow.
+        selected_path = project / "selected_scenario.json"
+        if selected_path.is_symlink() or not selected_path.is_file():
+            raise VideoEngineError("Сначала пользователь должен явно выбрать один из сохранённых сценариев.")
+        try:
+            package = json.loads(package_path.read_text(encoding="utf-8"))
+            selected = json.loads(selected_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoEngineError("Не удалось проверить сохранённый сценарий и выбор пользователя.") from exc
+        options = package.get("options") if isinstance(package, dict) else None
+        selected_id = selected.get("scenario_id") if isinstance(selected, dict) else None
+        if not isinstance(options, list) or not isinstance(selected_id, str) or not any(
+            isinstance(option, dict) and option.get("id") == selected_id for option in options
+        ):
+            raise VideoEngineError("Сохранённый выбор не соответствует ни одному варианту сценария.")
 
     def create_project(
         self, title: str, *, narration: str = "", aspect_ratio: str = "9:16",
@@ -186,8 +209,8 @@ export default k => {
         project = self._project_path(project_id)
         if not project.is_dir() or project.is_symlink():
             raise VideoEngineError("Папка видеопроекта недоступна или является символической ссылкой.")
-        if file_name in {"film.mjs", "sound.mjs"} and (project / "scenarios.json").is_file() and not (project / "selected_scenario.json").is_file():
-            raise VideoEngineError("Сначала выбери один из сохранённых сценариев; генерация сцены до выбора запрещена.")
+        if file_name in {"film.mjs", "sound.mjs"}:
+            self._require_selected_scenario(project)
         target = project / file_name
         if target.is_symlink() or target.resolve().parent != project.resolve():
             raise VideoEngineError("Запись по символическим ссылкам и за пределами проекта запрещена.")
@@ -326,8 +349,7 @@ export default k => {
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
-        if (project / "scenarios.json").is_file() and not (project / "selected_scenario.json").is_file():
-            raise VideoEngineError("Рендер заблокирован: пользователь ещё не выбрал один из сценариев.")
+        self._require_selected_scenario(project)
         score_path, scene_path = project / "score.json", project / "film.mjs"
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
