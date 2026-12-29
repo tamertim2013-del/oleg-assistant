@@ -145,6 +145,7 @@ def render_remotion_project(
     segment_seconds: int = 300,
     remotion_command: str | Sequence[str] = "npx",
     ffmpeg_command: str = "ffmpeg",
+    video_encoder: str = "libx264",
     timeout_seconds: int = 60 * 60,
     runner: CommandRunner = subprocess.run,
 ) -> RenderResult:
@@ -168,6 +169,8 @@ def render_remotion_project(
         raise ValueError("video dimensions must be positive")
     if timeout_seconds < 1:
         raise ValueError("timeout_seconds must be positive")
+    if video_encoder not in {"libx264", "h264_mf"}:
+        raise ValueError("video_encoder must be one of the supported H.264 encoders: libx264, h264_mf")
 
     destination = _inside(root, Path(output_path) if Path(output_path).is_absolute() else root / output_path)
     if destination == root:
@@ -228,13 +231,13 @@ def render_remotion_project(
             "-c:s", "mov_text",
             "-metadata:s:s:0", "language=rus",
         ])
+    if video_encoder == "h264_mf":
+        # The pinned Windows LGPL FFmpeg bundle intentionally ships Media Foundation
+        # H.264 rather than GPL libx264. Keep pixel format compatible with h264_mf.
+        ffmpeg.extend(["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85", "-pix_fmt", "nv12"])
+    else:
+        ffmpeg.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "18"])
     ffmpeg.extend([
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
-        "-crf",
-        "18",
         "-c:a",
         "aac",
         "-b:a",
