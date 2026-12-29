@@ -937,3 +937,15 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Added malformed-record regression cases for ID mismatch, boolean FPS, negative attempts, NaN timestamps, path escape, invalid state and malformed verification metadata.
 - 🟢 Preserved backward compatibility for valid older records that omit the optional verification field.
 - 🟡 These new queue contract tests still require an executing CI runner; the durable Windows render remains outstanding.
+
+
+### 2026-12-29 — Final queue and Piper runtime contract hardening / Финальная защита очереди и контракта Piper
+
+- 🟢 Persisted render-job status is type-checked before allowed-state membership; malformed JSON values (including arrays) fail closed with a controlled validation error.
+- 🟢 User-supplied queue status filters use the same strict string validation.
+- 🟢 Piper readiness now imports the concrete `PiperVoice` class using the supported `piper_tts` / `piper` fallback and verifies the `load` entry point instead of checking package discoverability only.
+- 🟢 Added regression tests for unhashable persisted status values, malformed status filters and the concrete Piper loader probe contract.
+- 🟡 The source changes are committed on the First Render PR branch; the latest head currently has no associated Actions runs. Earlier jobs still show `steps=null`, no runner logs and `BlobNotFound` on log retrieval. The user's Windows device is offline. These tests have **not** been reported as passing.
+- 🔴 Product acceptance remains blocked on a runner/desktop execution: actual Piper model load + speech synthesis, a real Remotion MP4, ffprobe verification of H.264/1080p/30 FPS/audio/mov_text subtitles, durable manifest/hash confirmation, and recovery/retry smoke.
+
+**Current First Render status / Текущий статус First Render:** implementation estimate remains **94%**; verified end-to-end acceptance remains **0%**. The remaining percentage is not more speculative feature work: it is execution evidence and real-media acceptance. PR #67 remains Draft and must not be merged until those gates pass.
