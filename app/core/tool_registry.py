@@ -668,7 +668,7 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "run_first_render_video_job",
-                "description": "Выполнить одну задачу First Render через bundled Node.js/Remotion/FFmpeg и проверить аудио- и subtitle-дорожки итогового MP4. Требует отдельного подтверждения пользователя.",
+                "description": "Выполнить одну задачу First Render через Node.js 26 permission sandbox, Remotion и bundled FFmpeg; проверить аудио- и subtitle-дорожки итогового MP4. Требует отдельного подтверждения пользователя.",
                 "parameters": {"type": "object", "properties": {}, "required": []},
             }},
             {"type": "function", "function": {
