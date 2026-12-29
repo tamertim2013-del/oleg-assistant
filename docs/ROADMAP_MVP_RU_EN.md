@@ -652,3 +652,19 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 ### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
 
 Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
+
+## Shared Oleg Core package / Общий пакет Oleg Core
+
+### RU
+- В интеграционную ветку перенесён отдельный пакет `oleg_core`: межпроцессная координация моделей, мониторинг оборудования, локальные и общие резервы RAM/VRAM/CPU, workflow/tool broker и тесты пакета.
+- Ветка также включает Android Companion, Adult Creative Studio, Video Agent Worker и segmented render pipeline foundations.
+- `Build-Oleg.ps1` расширен: устанавливает `oleg_core[dev]` и запускает вложенный набор тестов пакета после основного набора.
+- Это пока перенос модулей и их тестов, а не доказанная runtime-интеграция: подключение общего SQLite-хранилища в desktop composition root, единый telemetry publisher, запуск pytest и Windows multi-process acceptance остаются незавершёнными.
+- Все тесты остаются непроверенными до фактического запуска; GitHub Actions ранее завершались до создания job steps. Windows acceptance не заявляется.
+
+### EN
+- The integration branch now includes the separate `oleg_core` package: cross-process model coordination, hardware monitoring, local/shared RAM/VRAM/CPU reservations, workflow/tool broker, and package tests.
+- The branch also includes Android Companion, Adult Creative Studio, Video Agent Worker, and segmented render-pipeline foundations.
+- `Build-Oleg.ps1` now installs `oleg_core[dev]` and runs the package's nested test suite after the main repository tests.
+- This is module consolidation, not verified runtime integration: wiring the shared SQLite stores into the desktop composition root, centralizing the telemetry publisher, executing pytest, and Windows multi-process acceptance remain pending.
+- Tests are not reported as passing until actually executed; previous GitHub Actions attempts failed before job steps were created. No Windows acceptance is claimed.
