@@ -105,6 +105,26 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     assert inspected["scenario_validation"]["ready"] is True
 
 
+def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Path) -> None:
+    engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", Path(__file__).resolve().parents[1])
+    project_id = engine.create_project("Music mood selection", narration="")["project_id"]
+    package = _package()
+    package["options"][0]["music_mood"] = "cinematic"
+    scenarios = VideoScenarioManager(engine)
+    saved = scenarios.save(project_id, package)
+    assert saved["options"][0]["id"] == "scenario-one"
+    selected = scenarios.select(project_id, "scenario-one")
+    assert selected["selected_scenario"]["music_mood"] == "cinematic"
+    plan = json.loads((Path(engine.workspace_dir) / "videos" / project_id / "animation_plan.json").read_text(encoding="utf-8"))
+    assert plan["music_mood"] == "cinematic"
+    assert "**Music mood:** cinematic" in (Path(engine.workspace_dir) / "videos" / project_id / "storyboard.md").read_text(encoding="utf-8")
+
+    invalid = _package()
+    invalid["options"][0]["music_mood"] = "heavy-metal"
+    with pytest.raises(Exception, match="music_mood must be"):
+        scenarios.save(project_id, invalid)
+
+
 def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> None:
     engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
     project_id = engine.create_project("Invalid scenario package")["project_id"]
