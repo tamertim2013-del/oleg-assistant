@@ -14,6 +14,7 @@ from .hardware_monitor import (
 )
 from .hardware_monitor_service import HardwareHealth, HardwareMonitorService
 from .model_activity import ModelActivityRegistry, ModelQueueTimeout
+from .model_coordination import ModelCoordinationBusy, ModelCoordinationStore
 from .model_lifecycle import ModelLifecycleError, ModelLifecycleManager, ModelPreparation
 from .model_performance import ModelPerformance, ModelPerformanceTracker
 from .model_resource_estimator import ModelResourceEstimator, ModelResourceObservation
@@ -60,6 +61,8 @@ __all__ = [
     "HardwareSnapshot",
     "MemoryReading",
     "ModelActivityRegistry",
+    "ModelCoordinationBusy",
+    "ModelCoordinationStore",
     "ModelLifecycleError",
     "ModelLifecycleManager",
     "ModelPerformance",
