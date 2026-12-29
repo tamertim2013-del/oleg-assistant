@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 from typing import Callable
 
@@ -70,6 +71,14 @@ def run_next_render_job(
                 f"render dimensions mismatch: expected {job.width}x{job.height}, "
                 f"got {probe_result.width}x{probe_result.height}"
             )
+        if "mp4" not in probe_result.format_name.split(","):
+            raise RenderCommandError(
+                f"render container mismatch: expected MP4, got {probe_result.format_name!r}"
+            )
+        if probe_result.video_codec.lower() != "h264":
+            raise RenderCommandError(
+                f"render video codec mismatch: expected h264, got {probe_result.video_codec!r}"
+            )
         if abs(probe_result.frame_rate - job.fps) > frame_rate_tolerance:
             raise RenderCommandError(
                 f"render frame-rate mismatch: expected {job.fps} fps, "
@@ -85,7 +94,24 @@ def run_next_render_job(
                 f"render duration mismatch: expected about {expected_duration:.3f}s, "
                 f"got {probe_result.duration_seconds:.3f}s"
             )
-        completed = store.complete(job.job_id)
+        output_path = Path(job.output_path)
+        digest = hashlib.sha256()
+        with output_path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        verification = {
+            "container": probe_result.format_name,
+            "video_codec": probe_result.video_codec,
+            "duration_seconds": probe_result.duration_seconds,
+            "width": probe_result.width,
+            "height": probe_result.height,
+            "frame_rate": probe_result.frame_rate,
+            "audio_streams": probe_result.audio_streams,
+            "subtitle_streams": probe_result.subtitle_streams,
+            "artifact_size_bytes": output_path.stat().st_size,
+            "sha256": digest.hexdigest(),
+        }
+        completed = store.complete(job.job_id, verification=verification)
         return RenderWorkerResult(completed, render_result, probe_result, True)
     except Exception as exc:
         failed = store.fail(job.job_id, f"{type(exc).__name__}: {exc}")
