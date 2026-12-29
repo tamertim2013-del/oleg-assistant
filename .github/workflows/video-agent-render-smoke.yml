@@ -17,7 +17,6 @@ on:
       - "build-modules.json"
       - "scripts/video_agent_render_smoke.py"
       - "scripts/video_agent_first_render_smoke.py"
-      - "Build-Oleg.ps1"
       - "scripts/video_agent_sound_smoke.py"
       - "tests/test_video_agent_sound_smoke.py"
       - "tests/test_video_engine_method_integrity.py"
