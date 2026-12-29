@@ -99,9 +99,26 @@ function Invoke-GitUpdate {
         $branch = (& $git branch --show-current 2>&1 | Out-String).Trim()
         Assert-NativeSuccess "Git current branch check"
         if ([string]::IsNullOrWhiteSpace($branch)) { throw "Detached HEAD detected. Switch to an intended branch before updating." }
-        $status = & $git status --porcelain
+        $status = @(& $git status --porcelain)
         Assert-NativeSuccess "Git worktree status"
-        if (@($status).Count -gt 0) { throw "The worktree has local changes. Update stopped without modifying them; commit or stash changes first." }
+        if ($status.Count -gt 0) {
+            $allowedSubmodulePatch = $false
+            if ($status.Count -eq 1 -and ([string]$status[0]).TrimEnd() -eq " m third_party/explainer-video") {
+                $submoduleRoot = Join-Path $Root "third_party\explainer-video"
+                $submoduleStatus = @(& $git -C $submoduleRoot status --porcelain)
+                Assert-NativeSuccess "Video Agent submodule worktree status"
+                $expected = @(
+                    " M skills/make/scripts/film/film.mjs",
+                    " M skills/make/scripts/render.mjs"
+                ) | Sort-Object
+                $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
+                $allowedSubmodulePatch = (($actual -join "|") -eq ($expected -join "|"))
+            }
+            if (-not $allowedSubmodulePatch) {
+                throw "The worktree has local changes outside the known Video Agent encoder patch. Update stopped without modifying them."
+            }
+            Write-Host "Allowing only the known, pinned Video Agent encoder patch in the submodule; all other local changes are rejected." -ForegroundColor Yellow
+        }
         $upstream = (& $git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($upstream)) { throw "The current branch has no upstream. Configure its tracking branch before -Action Update." }
         $backupName = "backup/pre-oleg-update-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
@@ -180,14 +197,6 @@ function Invoke-VideoRuntimeProvisioning {
     $submodule = Join-Path $Root "third_party\explainer-video"
     $filmEntry = Join-Path $submodule "skills\make\scripts\film\film.mjs"
     $patch = Join-Path $Root "patches\explainer-video\0001-configurable-ffmpeg-encoder.patch"
-    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
-        Write-Step "Initializing the pinned explainer-video Git submodule"
-        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video 2>&1 | Out-Null
-        Assert-NativeSuccess "Explainer-video submodule initialization"
-    }
-    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
-        throw "Pinned explainer-video submodule is unavailable: $submodule"
-    }
     if (-not (Test-Path -LiteralPath $patch -PathType Leaf)) {
         throw "Required encoder compatibility patch is missing: $patch"
     }
@@ -196,6 +205,35 @@ function Invoke-VideoRuntimeProvisioning {
         " M skills/make/scripts/film/film.mjs",
         " M skills/make/scripts/render.mjs"
     )
+    $parentSubmoduleStatus = (& $git -C $Root submodule status -- third_party/explainer-video 2>&1 | Out-String).Trim()
+    if ($parentSubmoduleStatus.StartsWith("U")) {
+        throw "Explainer-video submodule has a merge conflict; resolve it before building."
+    }
+    $submoduleNeedsSync = (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) -or $parentSubmoduleStatus.StartsWith("+") -or $parentSubmoduleStatus.StartsWith("-")
+    if ($submoduleNeedsSync) {
+        $submoduleStatus = @()
+        if (Test-Path -LiteralPath (Join-Path $submodule ".git")) {
+            $submoduleStatus = @(& $git -C $submodule status --porcelain)
+            Assert-NativeSuccess "Explainer-video submodule worktree status before sync"
+        }
+        if ($submoduleStatus.Count -gt 0) {
+            $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
+            $expected = @($expectedModified | Sort-Object)
+            if (($actual -join "|") -ne ($expected -join "|")) {
+                throw "Explainer-video submodule contains unrelated local changes; refusing to update its pinned revision."
+            }
+            & $git -C $submodule apply --reverse --check $patch 2>&1 | Out-Null
+            Assert-NativeSuccess "Video Agent patch reverse preflight"
+            & $git -C $submodule apply --reverse $patch 2>&1 | Out-Null
+            Assert-NativeSuccess "Video Agent patch rollback before submodule sync"
+        }
+        Write-Step "Synchronizing the pinned explainer-video submodule revision"
+        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video 2>&1 | Out-Null
+        Assert-NativeSuccess "Explainer-video submodule synchronization"
+    }
+    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
+        throw "Pinned explainer-video submodule is unavailable: $submodule"
+    }
     $submoduleStatus = @(& $git -C $submodule status --porcelain)
     Assert-NativeSuccess "Explainer-video submodule status"
     if ($submoduleStatus.Count -gt 0) {
