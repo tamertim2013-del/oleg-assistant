@@ -833,3 +833,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - EN: queue-history failures are isolated from runtime diagnostics. If history loading temporarily fails, the Video Agent runtime panel remains available, the last known active job state is preserved, and the UI displays the history error rather than falsely reporting that no jobs exist. Added a regression test.
 
 - Desktop recovery increment / Прирост desktop-восстановления: implementation estimate **66%** (previously 65%); verified acceptance remains **0%** because Actions jobs still fail before exposing any step logs and no MP4 has been produced/inspected.
+
+
+### First Render queue recovery correction / Корректировка восстановления очереди First Render
+
+**RU:** восстановление прерванных заданий теперь выполняется один раз при создании FirstRenderApplication (то есть при старте приложения). Повторный вызов worker больше не переводит все активные задания со статусом running обратно в queued. Это устраняет гонку, при которой второй опрос/worker мог повторно захватить задание, пока первый worker ещё выполнял рендер. Добавлен регрессионный тест на восстановление при старте и сохранение статуса активного задания при idle poll. Тесты пока не исполнены из-за недоступного GitHub runner.
+
+**EN:** interrupted First Render jobs are now recovered once when FirstRenderApplication is constructed (application startup). A subsequent worker poll no longer moves every active running job back to queued. This removes a race in which a second poll/worker could claim the same job while the first worker was still rendering. Regression coverage was added for startup recovery and preserving a live job across an idle poll. Tests have not yet run because GitHub runners remain unavailable.
