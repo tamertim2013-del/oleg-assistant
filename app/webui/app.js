@@ -1673,6 +1673,22 @@
         host.appendChild(card);
       });
     }
+    const firstRuntime = state.video.first_render_runtime || {};
+    const firstChecks = firstRuntime.checks || {};
+    const firstLabels = {
+      node: 'First Render · Node.js 26', npm_cli: 'First Render · npm CLI',
+      npx_cli: 'First Render · npx CLI', ffmpeg: 'First Render · FFmpeg',
+      ffprobe: 'First Render · ffprobe', piper_model: 'First Render · Piper model',
+      piper_config: 'First Render · Piper config'
+    };
+    host.appendChild(el('strong', 'video-runtime-subheading', 'First Render · независимый runtime'));
+    Object.entries(firstLabels).forEach(([key, label]) => {
+      const card = el('div', 'video-check-card');
+      const name = el('strong', '', label);
+      const value = el('span', firstChecks[key] ? 'video-check-ok' : 'video-check-fail', firstChecks[key] ? 'Доступно' : 'Не готово');
+      card.append(name, value);
+      host.appendChild(card);
+    });
     const project = state.video.project || (state.video.result && state.video.result.project_path ? state.video.result : null);
     if (project) {
       $('videoProjectMeta').textContent = 'Проект: ' + (project.project_id || state.video.project_id || 'создан');
