@@ -684,3 +684,31 @@ body {
 .video-library-panel{margin-top:12px}.video-project-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.video-project-item{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:10px 12px;border:1px solid #e7ebf0;border-radius:9px;background:#fff}.video-project-item>div{display:flex;flex-direction:column;gap:4px;min-width:0}.video-project-item strong{font-size:9px;color:#52637a;overflow-wrap:anywhere}.video-project-item small{font-size:8px;color:#929eac}.video-project-item button{flex:none}.video-project-item.is-rendered{border-left:3px solid #79a58f}@media(max-width:700px){.video-project-list{grid-template-columns:1fr}}
 
 .figma-workflow-card{display:grid;grid-template-columns:74px minmax(0,1fr);gap:20px;align-items:start;padding:25px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:var(--shadow);max-width:760px}.figma-workflow-icon{height:58px;width:58px;border-radius:16px;display:grid;place-items:center;background:#edf3ff;color:#5579b5;font-size:26px}.figma-workflow-card h2{margin:2px 0 8px;font-size:18px;color:#344052}.figma-workflow-card p,.figma-workflow-note{font-size:12px;line-height:1.7;color:#7f8998}.figma-workflow-card ul{padding-left:18px;color:#687588;font-size:11px;line-height:1.9;margin:13px 0 18px}.figma-workflow-note{max-width:760px;margin-top:16px}
+
+/* Unified modal forms and actionable capability cards. */
+.app-form-fields{display:flex;flex-direction:column;gap:13px;margin:8px 0 16px}
+.app-form-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.app-form-field>label,.reminder-form>label{font-size:11px;font-weight:650;color:#aebdd0}
+.app-form-field input,.app-form-field textarea,.app-form-field select,.error-stack{width:100%;min-width:0;border:1px solid #35465b;border-radius:9px;background:#0d1928;color:#e8f1fb;padding:10px 11px;font:inherit;font-size:12px;outline:none}
+.app-form-field input:focus,.app-form-field textarea:focus,.app-form-field select:focus{border-color:#5e9dd0;box-shadow:0 0 0 3px rgba(76,151,210,.13)}
+.app-form-field textarea{resize:vertical;min-height:84px;line-height:1.55}
+.app-form-field select{cursor:pointer}
+.app-form-description{font-size:11px;line-height:1.65;color:#a6b6c9;margin:0 0 5px}
+.app-form-hint{font-size:10px;line-height:1.5;color:#8296ad}
+.app-path-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.app-path-picker input{min-width:0}
+.module-status-icon{width:42px;height:42px;border-radius:13px;background:#1a3047;color:#83b8e3;display:grid;place-items:center;font-size:22px;margin:4px 0}
+.module-status-title{font-size:14px;color:#e4eef8}
+.module-coming-soon{border-style:dashed!important;border-color:#53647a!important;background:linear-gradient(145deg,#17263a,#101b2b)!important}
+.module-coming-soon:hover{border-color:#78a9d2!important;background:#1b3047!important}
+.tool-card-button{width:100%;text-align:left;color:inherit;cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:flex-start}
+.tool-card-button:focus-visible{outline:2px solid #79aee0;outline-offset:3px}
+.error-dialog{width:min(620px,calc(100vw - 28px))}
+.error-summary{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #74424b;border-radius:10px;background:#301c26;margin:14px 0}
+.error-summary span{font-size:9px;font-weight:800;letter-spacing:1px;color:#ff9eaa}
+.error-summary strong{font-size:12px;line-height:1.55;color:#ffe4e7;overflow-wrap:anywhere}
+.error-details{display:grid;grid-template-columns:130px minmax(0,1fr);gap:7px 12px;margin:0 0 14px;font-size:10px}
+.error-details dt{color:#879ab0}.error-details dd{margin:0;color:#d4e0ed;overflow-wrap:anywhere}
+.error-stack{font-family:Consolas,monospace;font-size:10px;line-height:1.5;resize:vertical;min-height:130px}
+.error-dialog .reminder-dialog-actions{flex-wrap:wrap}
+@media(max-width:520px){.app-path-picker{grid-template-columns:1fr}.error-details{grid-template-columns:1fr;gap:4px}.error-details dd{margin-bottom:7px}}
