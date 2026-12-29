@@ -21,6 +21,9 @@ on:
       - "tests/test_video_agent_sound_smoke.py"
       - "tests/test_video_engine_method_integrity.py"
       - "scripts/provision_video_bundle.ps1"
+      - "scripts/setup_video_runtime.ps1"
+      - "scripts/provision_piper_dmitri_model.ps1"
+      - "requirements-video.txt"
       - "tests/test_video_runtime_provisioner_contract.py"
       - "runtime/video-canvas/**"
       - "tests/test_video_agent_encoder.py"
@@ -91,8 +94,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest for adapter contract tests
-        run: python -m pip install pytest
+      - name: Install project and test dependencies
+        run: python -m pip install -e . pytest
       - name: Validate cumulative PowerShell entry point syntax
         shell: pwsh
         run: |
@@ -108,6 +111,24 @@ jobs:
       - name: Provision pinned local Node, LGPL FFmpeg and Canvas runtime
         shell: pwsh
         run: ./scripts/provision_video_bundle.ps1 -Target Repo
+      - name: Provision pinned Piper voice runtime
+        shell: pwsh
+        run: ./scripts/setup_video_runtime.ps1
+      - name: Provision pinned Piper Dmitri model
+        shell: pwsh
+        run: ./scripts/provision_piper_dmitri_model.ps1 -Target AppData
+      - name: Verify the new First Render Remotion queue produces a narrated MP4
+        shell: pwsh
+        run: |
+          python scripts/video_agent_first_render_smoke.py --output-dir artifacts/first-render-remotion --data-dir "$env:LOCALAPPDATA/OlegAssistant"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload First Render acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oleg-first-render-remotion-acceptance
+          path: artifacts/first-render-remotion
+          if-no-files-found: warn
       - name: Verify the integrated Video Agent creates a real MP4
         shell: pwsh
         run: |
