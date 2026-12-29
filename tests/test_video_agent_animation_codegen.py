@@ -96,6 +96,40 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "export default s => {};" not in sound
 
 
+def test_generator_creates_mood_based_music_bed_with_narration_ducking(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    result = generator.generate(created["project_id"])
+    project = Path(created["project_path"])
+    sound = (project / "sound.mjs").read_text(encoding="utf-8")
+    plan = json.loads((project / "animation_plan.json").read_text(encoding="utf-8"))
+
+    assert plan["music_mood"] == "calm"
+    assert result["music_mood"] == "calm"
+    assert result["music_bed"] is True
+    assert "const MUSIC =" in sound
+    assert "s.make(MUSIC.duration, musicSample)" in sound
+    assert "duckAt(t)" in sound
+    assert "MUSIC.voice_windows" in sound
+    assert 's.put(s.room(softened' in sound
+    assert "No samples or downloads" in sound
+
+
+def test_generator_respects_explicit_music_off_choice(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "off"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
+
+    result = generator.generate(created["project_id"])
+    sound = (Path(created["project_path"]) / "sound.mjs").read_text(encoding="utf-8")
+    assert result["music_mood"] == "off"
+    assert result["music_bed"] is False
+    assert "const MUSIC =" not in sound
+    assert "s.make(MUSIC.duration" not in sound
+    assert result["sound_cues"] == 2
+
+
 def test_generator_blocks_before_explicit_scenario_selection(tmp_path):
     root = Path(__file__).resolve().parents[1]
     engine = VideoEngine(tmp_path / "workspace", tmp_path / "data", root)
