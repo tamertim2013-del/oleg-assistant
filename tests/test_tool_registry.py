@@ -1013,3 +1013,22 @@ def test_first_render_tool_dispatch_uses_configured_model_and_gates_actual_rende
     assert video.calls == [("plan", "A short AI explainer", "qwen3.5:4b")]
     assert blocked["status"] == "approval_required"
     assert blocked["success"] is False
+
+
+def test_first_render_job_history_tool_is_read_only_and_dispatches_filters(tmp_path):
+    _db, base = make_tools(tmp_path)
+
+    class FakeVideoEngine:
+        def list_first_render_jobs(self, *, status=None, limit=50):
+            return {"success": True, "status": status, "limit": limit, "jobs": []}
+
+    tools = ToolRegistry(
+        _db, base.task_engine, base.event_bus, base.security,
+        video_engine=FakeVideoEngine(),
+    )
+    result = tools.execute(
+        "list_first_render_video_jobs", {"status": "failed", "limit": 12},
+        correlation_id="first-render-history", call_index=1,
+    )
+    assert result == {"success": True, "status": "failed", "limit": 12, "jobs": []}
+    assert SecurityManager.TOOL_POLICIES["list_first_render_video_jobs"]["risk"] == "safe"
