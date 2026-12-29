@@ -100,5 +100,5 @@ Focused tests are authored but were not run in this update: GitHub Actions runne
 | Video Agent MVP overall / Video Agent MVP в целом | 42% | 18% |
 | Scenario workflow + validation / Сценарии и валидация | 100% | 0% |
 | Core adaptation / Адаптация Core | 90% | 0% |
-| Animation code generation / Генерация кода анимации | 25% | 0% |
+| Animation code generation / Генерация кода анимации | 35% | 0% |
 | Windows packaged release / Упакованный Windows-релиз | 25% | 0% |
