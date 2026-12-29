@@ -3,13 +3,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-MIN_VIDEO_DURATION_SECONDS = 5
+MIN_VIDEO_DURATION_SECONDS = 1
 MAX_VIDEO_DURATION_SECONDS = 60 * 60
 DEFAULT_RENDER_SEGMENT_SECONDS = 5 * 60
 
 
 def validate_video_duration(seconds: float) -> float:
-    """Validate the supported end-to-end video duration: 5 seconds to 60 minutes."""
+    """Validate the supported video duration: 1 second to 60 minutes."""
     value = float(seconds)
     if not math.isfinite(value) or value < MIN_VIDEO_DURATION_SECONDS or value > MAX_VIDEO_DURATION_SECONDS:
         raise ValueError(
