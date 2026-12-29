@@ -919,3 +919,12 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Manifest generation rejects symlink artifacts, paths outside the project and files that change during hashing (size/mtime checks before, after and after closing the file).
 - 🟢 Added tests for stable relative paths and SHA-256 parity on a large fixture, symlink rejection and workspace escape rejection.
 - 🟡 The tests are now selected by the existing First Render application test path; execution still depends on GitHub runner allocation.
+
+
+### 2026-12-29 — Executable runtime readiness / Проверка фактического запуска окружения
+
+- 🟢 Runtime readiness no longer trusts file presence alone. It executes bounded, no-shell version probes for Node.js, npm CLI, npx CLI, FFmpeg and FFprobe; each probe has an 8-second timeout and a compact diagnostic.
+- 🟢 Piper readiness checks the importable Piper runtime, a non-empty model file and a valid non-empty JSON model configuration. Broken executables fail closed.
+- 🟢 The status response now exposes per-component diagnostics, explicit verification scope and a separate execution_verified flag. Even a green runtime probe does not claim a real MP4 has been accepted.
+- 🟢 Replaced the old file-presence-only test with successful execution and fail-closed runtime-probe contract tests.
+- 🟡 Actual Piper model loading and a narrated MP4 remain Windows end-to-end acceptance gates.
