@@ -68,6 +68,51 @@ def test_voiceover_rejects_unsupported_audio_extension(tmp_path: Path):
         generate_voiceover_assets(project(), BadFormat(), tmp_path / "project")
 
 
+
+def test_prepare_selected_video_injects_voiceover_and_emits_render_assets(tmp_path: Path):
+    from app.agents.video.planning import ScenarioOption, TopicAnalysis, TopicScenarioPlan
+    from app.agents.video.workflow import prepare_selected_video
+
+    scene_specs = (
+        SceneSpec("Кадр 1", "Визуал 1", "Первая фраза.", 2),
+        SceneSpec("Кадр 2", "Визуал 2", "Вторая фраза.", 3),
+    )
+    options = tuple(
+        ScenarioOption(
+            title=title,
+            premise=f"Идея {title}",
+            creative_direction=direction,
+            audience="Все",
+            script=f"Сценарий {title}",
+            narration="Полная озвучка.",
+            target_duration_seconds=5,
+            scenes=scene_specs,
+        )
+        for title, direction in (
+            ("Документальный", "documentary"),
+            ("Кинематографичный", "cinematic"),
+            ("Объясняющий", "motion graphics"),
+        )
+    )
+    plan = TopicScenarioPlan(
+        TopicAnalysis("Тема", "Объяснить", "Все", "Главная мысль", "Ясно", "cinematic", 5),
+        options,
+        selected_option_index=0,
+    )
+
+    compiled, files = prepare_selected_video(
+        plan, output_dir=tmp_path / "prepared", voiceover_provider=FakeVoice()
+    )
+
+    assert compiled.selected_variant.title == "Документальный"
+    assert files["audio_001"].is_file()
+    assert files["audio_002"].is_file()
+    assert files["voiceover_manifest"].is_file()
+    source = files["source"].read_text(encoding="utf-8")
+    assert "audio/scene_001.wav" in source
+    assert "audio/scene_002.wav" in source
+    assert "Audio src={staticFile(scene.voiceoverSrc)}" in source
+
 def test_generated_voiceover_is_copied_into_remotion_public_assets(tmp_path: Path):
     from app.agents.video.production import write_video_project
 
