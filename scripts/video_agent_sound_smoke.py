@@ -103,6 +103,13 @@ def main() -> int:
         raise SystemExit("Procedural sound code generation did not create both expected cues: " + json.dumps(generated, ensure_ascii=False))
 
     sound_source = (project_dir / "sound.mjs").read_text(encoding="utf-8")
+    syntax_checks = {}
+    for source_name in ("film.mjs", "sound.mjs"):
+        source_path = project_dir / source_name
+        syntax = engine._run([str(engine.node), "--check", str(source_path)], timeout=30)
+        syntax_checks[source_name] = syntax["returncode"] == 0
+        if syntax["returncode"] != 0:
+            raise SystemExit(f"Generated {source_name} failed Node syntax validation: " + syntax.get("output", "")[-3000:])
     if not sound_source.startswith("// OLEG_VIDEO_SCENARIO_ID: sound-smoke-a\n"):
         raise SystemExit("Generated sound.mjs is not bound to the selected scenario.")
     if "s.put(generated.sound" not in sound_source or "s.body(" not in sound_source or "s.noise(" not in sound_source or "function musicSample(t)" not in sound_source or "duckAt(t)" not in sound_source:
@@ -122,6 +129,7 @@ def main() -> int:
         "sound_cue_count": generated["sound_cues"],
         "music_mood": generated["music_mood"],
         "music_bed": generated["music_bed"],
+        "javascript_syntax_checks": syntax_checks,
         "narration_ducking": "duckAt(t)" in sound_source,
         "cue_ids": [cue["id"] for cue in json.loads(score_path.read_text(encoding="utf-8"))["cues"]],
         "video_path": str(video_path),
