@@ -51,8 +51,9 @@ provider = OllamaProvider(activity_registry=activity)
 - Запрет освобождения lease с чужим owner ID.
 - Запрет eviction при уже активной lease.
 - Атомарная блокировка новых leases на время eviction и корректное ожидание после снятия fence.
+- Соблюдение timeout запроса при ожидании eviction fence; timeout передаётся в model fallback.
 
-**Граница проверки:** тесты написаны, но до запуска CI не считаются пройденными. Реальная многопроцессная проверка на Windows и подключение общего пути в desktop composition root ещё не выполнены.
+**Граница проверки:** тесты написаны, но не выполнены. Два запуска GitHub Actions завершились до появления шагов задания (runner/job startup failure); это не результат pytest и не подтверждение прохождения тестов. Реальная многопроцессная проверка на Windows и подключение общего пути в desktop composition root ещё не выполнены.
 
 ## Ограничения
 
@@ -76,7 +77,7 @@ This phase adds a SQLite-backed `ModelCoordinationStore` with expiring leases, o
 
 All processes targeting the same local Ollama server must use the same local AppData SQLite path. The store is optional and must be wired into the desktop composition root. The file should not be placed on a network share or cloud-synced folder.
 
-Tests cover cross-registry visibility, heartbeat renewal, cancellation cleanup, expiry pruning, owner-scoped release, refusal to evict an active model, and atomic blocking of new leases during eviction. They are authored but have not yet been executed by CI.
+Tests cover cross-registry visibility, heartbeat renewal, cancellation cleanup, expiry pruning, owner-scoped release, refusal to evict an active model, atomic blocking of new leases during eviction, and timeout propagation while waiting for an eviction fence. They are authored but have not yet been executed by CI. Two Actions attempts failed before job steps were created; this is an infrastructure/startup failure, not a pytest result.
 
 This phase does not provide a global cross-process generation queue, shared RAM/VRAM reservations, or visibility into direct Ollama clients that bypass Oleg. Windows multi-process acceptance and composition-root integration remain pending.
 
