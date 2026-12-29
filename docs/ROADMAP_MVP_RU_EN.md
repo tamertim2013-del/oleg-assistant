@@ -875,3 +875,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - **Implementation / Реализация:** 72% overall First Render MVP (**+5 percentage points** from the previous 67% estimate). The added scope closes a coherent acceptance-and-audit slice: MP4/H.264/FPS gates, finite metadata checks, durable verification records, SHA-256/size, atomic artifact-manifest finalization, and Video Studio evidence display.
 - **Verified acceptance / Подтверждённая приёмка:** remains **0%**. The new and existing tests are authored but not confirmed executed; latest GitHub Actions jobs still terminate with `steps=null`, and no real narrated MP4 has been produced/inspected.
 - **Release gate / Критерий релиза:** do not merge PR #67 until runner-backed tests and a real Windows MP4 acceptance pass.
+
+
+### CI coverage correction / Корректировка покрытия CI
+
+**RU:** новые тесты `test_video_rendering.py` и `test_first_render_worker_recovery.py` добавлены не только в path-фильтр Video Agent Render Smoke, но и непосредственно в команду cross-platform pytest. Теперь изменения FPS/container/manifest/recovery будут проверяться Ubuntu contract job, когда GitHub выделит runner. Ранее эти два файла могли не запускаться этим workflow.
+
+**EN:** added `test_video_rendering.py` and `test_first_render_worker_recovery.py` both to the Video Agent Render Smoke path filter and directly to its cross-platform pytest command. FPS/container/manifest/recovery changes will now be exercised by the Ubuntu contract job once GitHub allocates a runner. These two files were previously not included in that workflow's test command.
