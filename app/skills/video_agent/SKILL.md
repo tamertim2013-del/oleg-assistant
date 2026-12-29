@@ -4,6 +4,22 @@
 
 Создавай объясняющие ролики из текстовой идеи: сценарий, раскадровка, оригинальная анимация кодом, локальная озвучка, синхронные субтитры, MP4, SRT и постер. Движок основан на адаптированном workflow `blen-labs/explainer-video`, но работает локально в Windows и использует Piper Dmitri + Whisper Small вместо Kokoro/облачной озвучки.
 
+## First Render MVP — основной маршрут / основной MVP workflow
+
+Для нового пользовательского запроса на создание видео сначала используй новый First Render pipeline, а не legacy explainer-video project workflow:
+
+1. Вызови `plan_first_render_video(topic)`. Инструмент анализирует тему локальной Ollama-моделью Олега, создаёт ровно три разных концепции и сохраняет их под `plan_id`.
+2. Покажи пользователю три концепции: название, premise, creative direction, полный сценарий и дикторский текст. Не выбирай за пользователя.
+3. Дождись явного выбора одного варианта. Затем вызови `select_first_render_video_scenario(plan_id, option_index)`. Этот инструмент сохраняет выбор, генерирует отдельный storyboard, создаёт Piper narration assets, измеряет длительность через bundled ffprobe и ставит проект в durable render queue. Сам по себе он не запускает рендер.
+4. Сообщи пользователю `job_id` и статус очереди. При повторном запросе используй `enqueue_saved_first_render_video(plan_id)`: enqueue идемпотентен для одной ревизии storyboard и не создаёт дубликат.
+5. Перед запуском проверь `first_render_video_job_status(job_id)`. Для failed job допускается `retry_first_render_video_job(job_id)`; он только возвращает задачу в очередь.
+6. Фактический рендер запускай только через `run_first_render_video_job()`. Это dangerous action: дождись отдельного подтверждения SecurityManager. Не обходи approval прямым вызовом Python/Node/FFmpeg.
+7. После завершения проверь job status и результат. Worker принимает MP4 только если ffprobe подтверждает видео, аудио и embedded subtitle stream, когда SRT присутствует. Не называй задачу completed без этого gate.
+
+First Render MVP использует один preset 16:9, 1920×1080, 30 FPS и один Remotion renderer. Расширенные форматы, motion transfer, дополнительные голоса/стили и batch-процессы — после подтверждения сквозного MVP.
+
+Legacy `create_explainer_video_project` / `save_explainer_video_scenarios` workflow остаётся доступен для существующих проектов и совместимости. Не смешивай его job queue с First Render queue.
+
 ## Рабочий процесс
 
 1. Пойми аудиторию, цель, платформу, формат, длительность и фактические утверждения. Не заполняй анкету: задай один вопрос только если без ответа результат можно сделать неверно.
