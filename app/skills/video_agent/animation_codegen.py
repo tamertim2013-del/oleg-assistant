@@ -446,11 +446,11 @@ const smooth = value => {{ const x = clamp(value); return x * x * (3 - 2 * x); }
 function duckAt(t) {{
   let voice = 0;
   for (const [start, end] of MUSIC.voice_windows) {{
-    const attack = smooth((t - (start - 0.22)) / 0.22);
-    const release = 1 - smooth((t - end) / 0.34);
+    const attack = smooth((t - (start - 0.28)) / 0.28);
+    const release = 1 - smooth((t - end) / 0.55);
     voice = Math.max(voice, attack * release);
   }}
-  return 1 - 0.48 * voice;
+  return 1 - 0.82 * voice;
 }}
 
 function musicSample(t) {{
