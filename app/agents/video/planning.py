@@ -33,12 +33,15 @@ class ScenarioOption:
     scenes: tuple[SceneSpec, ...]
     music_direction: str = ""
     sound_design: str = ""
+    music_mood: str = "off"
 
     def __post_init__(self) -> None:
         if not all(value.strip() for value in (self.title, self.premise, self.creative_direction, self.audience)):
             raise ValueError("scenario metadata must not be empty")
         if not self.scenes:
             raise ValueError("scenario must include a complete scene-by-scene storyboard")
+        if self.music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+            raise ValueError("scenario music_mood must be off, calm, bright, pulse or cinematic")
         validate_video_duration(self.duration_seconds)
 
     @property
