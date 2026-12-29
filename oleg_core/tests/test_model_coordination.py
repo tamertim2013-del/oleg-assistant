@@ -1,0 +1,109 @@
+import asyncio
+
+import pytest
+
+from oleg_core.model_activity import ModelActivityRegistry
+from oleg_core.model_coordination import ModelCoordinationStore
+
+
+@pytest.mark.asyncio
+async def test_activity_is_shared_between_registry_instances(tmp_path):
+    database = tmp_path / "shared-models.sqlite3"
+    first_store = ModelCoordinationStore(database)
+    second_store = ModelCoordinationStore(database)
+    first = ModelActivityRegistry(
+        coordination_store=first_store, lease_ttl_seconds=1
+    )
+    second = ModelActivityRegistry(
+        coordination_store=second_store, lease_ttl_seconds=1
+    )
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def run_first():
+        async with first.schedule("qwen3.5:4b"):
+            entered.set()
+            await release.wait()
+
+    task = asyncio.create_task(run_first())
+    await entered.wait()
+
+    assert second.active_models == frozenset({"qwen3.5:4b"})
+    assert second.active_count("qwen3.5:4b") == 1
+
+    release.set()
+    await task
+    assert second.active_models == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_lease_heartbeat_prevents_expiry_during_long_request(tmp_path):
+    database = tmp_path / "heartbeat.sqlite3"
+    first = ModelActivityRegistry(
+        coordination_store=ModelCoordinationStore(database),
+        lease_ttl_seconds=0.12,
+    )
+    observer = ModelActivityRegistry(
+        coordination_store=ModelCoordinationStore(database),
+        lease_ttl_seconds=0.12,
+    )
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_model():
+        async with first.track("long-running-model"):
+            entered.set()
+            await release.wait()
+
+    task = asyncio.create_task(hold_model())
+    await entered.wait()
+    await asyncio.sleep(0.3)
+
+    assert observer.active_models == frozenset({"long-running-model"})
+    release.set()
+    await task
+    assert observer.active_models == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_request_releases_cross_process_lease(tmp_path):
+    database = tmp_path / "cancel.sqlite3"
+    first = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+    observer = ModelActivityRegistry(coordination_store=ModelCoordinationStore(database))
+    entered = asyncio.Event()
+
+    async def hold_model():
+        async with first.schedule("cancel-me"):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(hold_model())
+    await entered.wait()
+    assert observer.active_models == frozenset({"cancel-me"})
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert observer.active_models == frozenset()
+
+
+def test_expired_lease_is_pruned_and_cannot_be_renewed(tmp_path):
+    store = ModelCoordinationStore(tmp_path / "expiry.sqlite3")
+    store.acquire("stale-model", "lease-1", "owner-1", 0.01)
+    import time
+
+    time.sleep(0.03)
+
+    assert store.active_models() == frozenset()
+    assert store.renew("lease-1", "owner-1", 1) is False
+
+
+def test_release_requires_matching_owner(tmp_path):
+    store = ModelCoordinationStore(tmp_path / "owner.sqlite3")
+    store.acquire("protected-model", "lease-1", "owner-1", 30)
+
+    assert store.release("lease-1", "owner-2") is False
+    assert store.active_models() == frozenset({"protected-model"})
+    assert store.release("lease-1", "owner-1") is True
+    assert store.active_models() == frozenset()
