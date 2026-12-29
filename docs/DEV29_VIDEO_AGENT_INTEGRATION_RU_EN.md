@@ -61,3 +61,44 @@
 - `scripts/setup_video_runtime.ps1` provisions `%LOCALAPPDATA%/OlegAssistant/tools/video-python` from Python 3.12 using `requirements-video.txt`.
 - CI does not yet provision Node 26, FFmpeg, and Canvas into the build artifact. A standard CI build candidate without that provisioning is therefore not a fully ready Video Agent runtime.
 - Do not mark the MVP complete until an EXE build with these runtime assets, UI render approval, and an AgentRuntime end-to-end test have passed.
+
+
+## 29 Dec 2026 — Scenario workflow and storyboard validation / Сценарный процесс и проверка раскадровки
+
+### RU
+
+Добавлено в Draft PR #48:
+- Пакет сценариев версии 1.0: от 2 до 5 альтернатив, каждая с 2–12 сценами и обязательными полями режиссуры.
+- Сохранение сценариев, явный выбор пользователя и материализация выбранного варианта в selected_scenario.json, storyboard.json, storyboard.md и score.json.
+- Read-only валидатор проверяет ID выбранного сценария, целостность JSON/Markdown-раскадровки, соответствие озвучки и длительности.
+- Запись film.mjs/sound.mjs и рендер блокируются, если сохранённый выбор, раскадровка или score.json расходятся.
+- film.mjs должен содержать точный маркер ID выбранного сценария; стартовая заглушка и код от другого варианта не пройдут gate.
+- Замена набора вариантов аннулирует прежний выбор, раскадровку и ранее созданные файлы анимации.
+
+Core-адаптация в Draft PR #47 добавляет инструменты save/inspect/select/validate через WorkerGateway и отдельные SecurityManager policies. Оба PR остаются Draft, не объединены.
+
+Фокусные тесты написаны, но в этом обновлении не запускались: GitHub Actions runner allocation ранее блокировался лимитом использования, Windows desktop сейчас offline. Реальная приёмка Core → process worker → renderer и packaged Windows остаётся открытой.
+
+### EN
+
+Added in Draft PR #48:
+- Version 1.0 scenario package with 2–5 alternatives; each option contains 2–12 scenes and required directing fields.
+- Scenario persistence, explicit user selection, and materialization into selected_scenario.json, storyboard.json, storyboard.md, and score.json.
+- A read-only validator checks the selected scenario ID, JSON/Markdown storyboard integrity, narration hand-off, and duration.
+- Writing film.mjs/sound.mjs and rendering are blocked when the persisted selection, storyboard, or score.json disagree.
+- film.mjs must contain the exact selected scenario ID marker; starter placeholders and code from another option cannot pass the gate.
+- Replacing the option set invalidates the previous selection, storyboard, and previously generated animation files.
+
+The Core adaptation in Draft PR #47 adds save/inspect/select/validate tools through WorkerGateway with explicit SecurityManager policies. Both PRs remain Draft and unmerged.
+
+Focused tests are authored but were not run in this update: GitHub Actions runner allocation was previously blocked by the usage limit, and the Windows desktop is currently offline. Real Core → process worker → renderer and packaged-Windows acceptance remain open.
+
+### Progress / Прогресс
+
+| Scope / Область | Implementation / Реализация | Verified / Проверено |
+|---|---:|---:|
+| Video Agent MVP overall / Video Agent MVP в целом | 42% | 18% |
+| Scenario workflow + validation / Сценарии и валидация | 100% | 0% |
+| Core adaptation / Адаптация Core | 90% | 0% |
+| Animation code generation / Генерация кода анимации | 25% | 0% |
+| Windows packaged release / Упакованный Windows-релиз | 25% | 0% |
