@@ -22,7 +22,11 @@ def fake_render(path, output, **kwargs):
 
 
 def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
-    store, _ = setup_job(tmp_path)
+    store, project = setup_job(tmp_path)
+    (project / "artifact_manifest.json").write_text(
+        '{"production_status":"source_prepared","render_status":"not_rendered","artifacts":{}}',
+        encoding="utf-8",
+    )
 
     def probe(path):
         return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
@@ -35,6 +39,11 @@ def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
     assert result.job.verification["artifact_size_bytes"] > 0
     assert len(result.job.verification["sha256"]) == 64
     assert store.get(result.job.job_id).verification == result.job.verification
+    import json
+    manifest = json.loads((project / "artifact_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["render_status"] == "completed"
+    assert manifest["production_status"] == "rendered"
+    assert manifest["artifacts"]["final_video"]["sha256"] == result.job.verification["sha256"]
 
 
 def test_worker_marks_wrong_dimensions_as_failed(tmp_path):
