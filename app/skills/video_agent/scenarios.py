@@ -140,7 +140,7 @@ class VideoScenarioManager:
         package_path = project / "scenarios.json"
         if package_path.is_symlink() or (package_path.exists() and not package_path.is_file()):
             raise VideoScenarioError("scenarios.json must be a regular file, not a symlink or directory.")
-        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
+        for name in ("selected_scenario.json", "storyboard.json", "storyboard.md", "film.mjs", "sound.mjs"):
             if (project / name).is_symlink():
                 raise VideoScenarioError(f"{name} cannot be a symbolic link.")
         for name in ("selected_scenario.json", "storyboard.json", "storyboard.md"):
