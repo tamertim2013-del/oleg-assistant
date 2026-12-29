@@ -177,3 +177,14 @@ def test_replacing_scenario_options_invalidates_previous_selection_and_storyboar
     assert not (project_dir / "selected_scenario.json").exists()
     assert not (project_dir / "storyboard.json").exists()
     assert engine.validate_scenario(project_id)["ready"] is False
+
+
+def test_non_file_scenario_package_cannot_fall_back_to_legacy_mode(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Invalid scenario package path")["project_id"]
+    project_dir = workspace / "videos" / project_id
+    (project_dir / "scenarios.json").mkdir()
+
+    with pytest.raises(VideoEngineError, match="обычным файлом сценарного пакета"):
+        engine.renderer.write_project_file(project_id, "film.mjs", "export default k => (g, t) => {};")
