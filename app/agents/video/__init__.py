@@ -1,3 +1,4 @@
+from app.agents.video.application import FirstRenderApplication
 """Video planning and code-generation foundation."""
 from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
 from app.agents.video.duration_policy import (
@@ -26,6 +27,7 @@ from app.agents.video.visual_rendering import VisualRenderConfig, build_visual_r
 from app.agents.video.visual_style import (AspectRatio, Resolution, VideoContainer, QualityPreset, VideoOutputSettings, VisualStylePreset, StylePreviewFrame, StylePreviewBoard, DEFAULT_VISUAL_STYLES, build_style_preview_board, build_all_style_preview_boards, StylePreviewAsset, StyleImageProvider, generate_style_preview_assets)
 
 __all__ = [
+    "FirstRenderApplication",
     "SceneSpec", "StoryboardVariant", "VideoProject",
     "MIN_VIDEO_DURATION_SECONDS", "MAX_VIDEO_DURATION_SECONDS",
     "DEFAULT_RENDER_SEGMENT_SECONDS", "RenderSegment",
