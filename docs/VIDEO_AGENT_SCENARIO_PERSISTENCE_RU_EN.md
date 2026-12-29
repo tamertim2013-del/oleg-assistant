@@ -96,3 +96,20 @@ After concept selection, `OllamaStoryboardPlanner.generate_storyboard(selected_o
 Validation covers scene structure and bounds, scene count (3–120 at the payload-validator level), per-scene and total duration (maximum tolerance: 10% or 2 seconds), and minimum narration coverage. Compilation into `VideoProject` remains blocked until the selected concept contains typed scenes. The LLM does not supply executable code.
 
 **Verification status / Статус проверки:** contract tests are authored and included in the CI workflow; execution remains unverified because recent GitHub Actions jobs expose no step details or downloadable logs. / Контрактные тесты написаны и добавлены в CI, но их выполнение не подтверждено: последние задания GitHub Actions не предоставляют шаги и скачиваемые журналы.
+
+
+## First Render queue integration / Интеграция очереди первого рендера
+
+### RU
+
+`prepare_and_enqueue_selected_video(plan, output_dir, store, job_id=...)` — orchestration boundary between a selected storyboard-complete scenario and the existing durable render worker. It compiles the selected option into a `VideoProject`, writes Remotion project artifacts, enqueues the project through `enqueue_video_project_render`, and returns the project, artifact paths and queued `RenderJob`. It does not claim that an MP4 exists. Execution, ffprobe validation and terminal job status remain the responsibility of `run_next_render_job`.
+
+The adapter preserves FPS, dimensions and exact frame count. `RenderJobStore` constrains output paths to remain inside the project directory. Contract tests cover queue persistence, invalid input, worker handoff and selected-scenario orchestration. These tests are authored but their execution is not yet confirmed.
+
+### EN
+
+`prepare_and_enqueue_selected_video(plan, output_dir, store, job_id=...)` is the orchestration boundary from a selected storyboard to the existing durable render worker. It compiles the selected scenario, writes project artifacts, enqueues a `RenderJob`, and returns the queued job without claiming that a video has rendered. The existing worker remains responsible for execution, ffprobe validation and completion status.
+
+FPS, dimensions and frame count are preserved. `RenderJobStore` constrains output paths to the project directory. Contract tests cover persistence, invalid inputs, worker handoff and orchestration. Test execution is not yet confirmed.
+
+**Verification status / Статус проверки:** implementation and tests are committed to PR #67. GitHub Actions currently creates jobs with empty step arrays and no runner identity, so no Python test execution or real MP4 render is confirmed.
