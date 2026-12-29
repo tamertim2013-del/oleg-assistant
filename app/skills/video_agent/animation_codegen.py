@@ -242,13 +242,95 @@ export default k => (g,t) => {{
 }};
 '''
     @staticmethod
-    def _sound_source(scenario_id: str) -> str:
-        return (
-            f"// OLEG_VIDEO_SCENARIO_ID: {scenario_id}\n"
-            "// Sound cues are preserved in animation_plan.json. This safe initial pass is intentionally silent;\n"
-            "// the audio design pass can add original local effects after the renderer's sound API is verified.\n"
-            "export default s => {};\n"
-        )
+    def _sound_events(plan: dict[str, Any]) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        silent_words = {"silent", "silence", "none", "no sound", "без звука", "тишина", "без звуков"}
+        for index, raw in enumerate(plan.get("scenes", []), start=1):
+            if not isinstance(raw, dict):
+                continue
+            description = raw.get("sound", "")
+            if not isinstance(description, str) or not description.strip() or description.strip().casefold() in silent_words:
+                continue
+            cue_id = raw.get("sound_cue_id")
+            if not isinstance(cue_id, str) or not cue_id.startswith("oleg_scene_"):
+                raise VideoAnimationCodeError(f"Scene {index} has sound but no scenario-bound score cue.")
+            if not cue_id.replace("_", "").isalnum() or len(cue_id) > 60:
+                raise VideoAnimationCodeError(f"Scene {index} has an invalid sound cue identifier.")
+            events.append({
+                "cue_id": cue_id,
+                "description": VideoAnimationCodeGenerator._safe_text(description, f"scenes[{index}].sound", 500),
+                "seed": 1701 + index * 97,
+                "scene_index": index,
+            })
+        return events
+
+    @staticmethod
+    def _sound_source(plan: dict[str, Any]) -> str:
+        scenario_id = plan["scenario_id"]
+        events = VideoAnimationCodeGenerator._sound_events(plan)
+        payload = json.dumps(events, ensure_ascii=False, separators=(",", ":"))
+        return f'''// OLEG_VIDEO_SCENARIO_ID: {scenario_id}
+// Original deterministic procedural sound effects. No downloads, imports or external processes.
+const EVENTS = {payload};
+const contains = (text, words) => words.some(word => text.includes(word));
+
+function makeCue(s, event) {{
+  const text = event.description.toLowerCase();
+  const seed = event.seed;
+  let sound;
+  let level = -12;
+
+  if (contains(text, ["impact", " удар", "удар", "паден", "столкнов", "crash", "hit", "thud", "boom", "взрыв", "хлоп"])) {{
+    const click = s.filter(s.noise(0.018, seed), "high", 2800, 0.8);
+    const body = s.body(s.knock(1.5, seed + 1), [[87, 0.24, 0.9], [163, 0.18, 0.55], [287, 0.1, 0.24]], 0.28);
+    const low = s.env(s.tone(0.32, t => Math.max(42, 112 - 170 * t), "sine"), [[0, 0.65], [0.32, 0]]);
+    sound = s.mix([click, 0, 0.22], [body, 0, 0.78], [low, 0.012, 0.24]);
+    level = -8;
+  }} else if (contains(text, ["click", "tick", "tap", "switch", "key", "клик", "щелч", "кноп", "переключ"])) {{
+    const click = s.filter(s.noise(0.025, seed), "high", 3200, 0.9);
+    const body = s.body(s.knock(0.2, seed + 1), [[2140, 0.035, 0.8], [1170, 0.06, 0.24], [430, 0.08, 0.08]], 0.08);
+    sound = s.mix([click, 0, 0.3], [body, 0, 0.72]);
+    level = -10;
+  }} else if (contains(text, ["whoosh", "sweep", "wind", "swish", "воздух", "свист", "взмах", "переход"])) {{
+    const air = s.filter(s.noise(0.68, seed), "band", t => 420 + 1900 * Math.sin(Math.PI * t / 0.68), 0.72);
+    sound = s.env(air, [[0, 0], [0.12, 0.72], [0.42, 0.48], [0.68, 0]]);
+    level = -13;
+  }} else if (contains(text, ["water", "rain", "splash", "wave", "вода", "дожд", "брызг", "волна", "капл"])) {{
+    const drops = s.filter(s.noise(0.72, seed), "low", 1150, 0.8);
+    const sparkle = s.filter(s.noise(0.42, seed + 1), "high", 4200, 0.7);
+    sound = s.mix(
+      [s.env(drops, [[0, 0], [0.08, 0.62], [0.48, 0.42], [0.72, 0]]), 0, 0.8],
+      [s.env(sparkle, [[0, 0], [0.12, 0.35], [0.34, 0]]), 0.04, 0.22]
+    );
+    level = -13;
+  }} else if (contains(text, ["paper", "page", "rustle", "cloth", "лист", "бумаг", "страниц", "шелест", "ткан"])) {{
+    const texture = s.filter(s.noise(0.38, seed), "band", 1850, 0.95);
+    sound = s.env(texture, [[0, 0], [0.04, 0.48], [0.19, 0.24], [0.38, 0]]);
+    level = -14;
+  }} else if (contains(text, ["bell", "chime", "glass", "ring", "колокол", "звон", "стекл", "хруст"])) {{
+    sound = s.body(s.knock(0.35, seed), [[612, 0.72, 0.8], [947, 0.88, 0.48], [1381, 0.55, 0.22], [2017, 0.32, 0.1]], 0.82);
+    level = -12;
+  }} else if (contains(text, ["beep", "electronic", "digital", "pulse", "signal", "сигнал", "электрон", "импульс", "пик"])) {{
+    const tone = s.tone(0.34, t => 520 + 360 * Math.sin(Math.PI * t / 0.34), "sine");
+    sound = s.env(tone, [[0, 0], [0.025, 0.7], [0.22, 0.42], [0.34, 0]]);
+    level = -13;
+  }} else {{
+    const texture = s.filter(s.noise(0.34, seed), "band", 1450 + (event.scene_index % 4) * 260, 0.82);
+    const body = s.body(s.knock(0.8 + (event.scene_index % 3) * 0.25, seed + 1), [[240, 0.14, 0.55], [510, 0.1, 0.2]], 0.16);
+    sound = s.mix([s.env(texture, [[0, 0], [0.05, 0.42], [0.28, 0.18], [0.34, 0]]), 0, 0.5], [body, 0.015, 0.45]);
+    level = -14;
+  }}
+
+  return s.room(sound, {{ secs: 0.24, size: 3.2, dark: 0.68, wet: 0.16 }});
+}}
+
+export default s => {{
+  for (const event of EVENTS) {{
+    const sound = makeCue(s, event);
+    s.put(sound, "cue:" + event.cue_id, contains(event.description.toLowerCase(), ["impact", "удар", "crash", "hit", "thud"]) ? -8 : -12);
+  }}
+}};
+'''
 
     def generate(self, project_id: str) -> dict[str, Any]:
         project, plan = self._load_plan(project_id)
@@ -296,6 +378,7 @@ export default k => (g,t) => {{
             "film_bytes": len(film.encode("utf-8")),
             "sound_bytes": len(sound.encode("utf-8")),
             "generator": "deterministic-canvas-v1",
-            "sound_design": "deferred",
+            "sound_design": "procedural_synthesis" if soundEvents else "silent_by_request",
+            "sound_cues": len(soundEvents),
             "next": "Inspect the generated film.mjs, run a draft render, review the frames and refine the scene code before final-render approval.",
         }
