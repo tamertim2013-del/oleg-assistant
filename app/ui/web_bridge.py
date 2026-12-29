@@ -231,6 +231,22 @@ class OlegWebBridge(QObject):
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)
 
+    @Slot(str, str, str, str, str)
+    def saveCatalogItemWithConfig(
+        self, catalog: str, item_id: str, title: str, description: str, config_json: str,
+    ) -> None:
+        try:
+            config = json.loads(config_json or "{}")
+            if not isinstance(config, dict):
+                raise ValueError("Конфигурация инструмента должна быть JSON-объектом.")
+            self.main_window.save_catalog_item(catalog, item_id, title, description, config)
+        except Exception as exc:
+            import traceback
+            self.toastRequested.emit(
+                "Не удалось сохранить инструмент",
+                f"{type(exc).__name__}: {exc}\\n\\n{traceback.format_exc()}",
+            )
+
     @Slot(str, str)
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
