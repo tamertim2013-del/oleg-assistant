@@ -93,11 +93,12 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert result["sound_design"] == "procedural_synthesis"
     assert result["sound_cues"] == 2
     score = json.loads((project / "score.json").read_text(encoding="utf-8"))
-    assert [cue["id"] for cue in score["cues"]] == ["oleg_scene_001", "oleg_scene_002"]
+    assert [cue["id"] for cue in score["cues"]] == ["oleg_scene_001", "oleg_scene_002", "oleg_music_bed"]
     assert all(cue["sound"] for cue in score["cues"])
     plan = json.loads((project / "animation_plan.json").read_text(encoding="utf-8"))
     assert [scene["sound_cue_id"] for scene in plan["scenes"]] == ["oleg_scene_001", "oleg_scene_002"]
     assert "s.put(generated.sound, \"cue:\" + event.cue_id, generated.level)" in sound
+    assert '"cue:oleg_music_bed", MUSIC.level' in sound
     assert "s.body(" in sound and "s.noise(" in sound and "s.room(" in sound
     assert "const MUSIC =" in sound and "function musicSample(t)" in sound
     assert "duckAt(t)" in sound and "MUSIC.voice_windows" in sound
