@@ -206,7 +206,10 @@ def test_queue_rejects_symlinked_job_records(tmp_path):
     enqueue(store, project)
     queue_dir = tmp_path / "queue"
     record = queue_dir / "video-002.json"
-    record.symlink_to(queue_dir / "video-001.json")
+    try:
+        record.symlink_to(queue_dir / "video-001.json")
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
     with pytest.raises(ValueError, match="symbolic link"):
         store.get("video-002")
 
@@ -216,7 +219,10 @@ def test_queue_rejects_symlinked_atomic_write_target(tmp_path):
     queue_dir = tmp_path / "queue"
     external = tmp_path / "outside.json"
     external.write_text("{}", encoding="utf-8")
-    (queue_dir / "video-001.json.tmp").symlink_to(external)
+    try:
+        (queue_dir / "video-001.json.tmp").symlink_to(external)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
     with pytest.raises(ValueError, match="symbolic links"):
         enqueue(store, project)
     assert external.read_text(encoding="utf-8") == "{}"
