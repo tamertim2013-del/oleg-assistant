@@ -105,12 +105,12 @@ class VideoEngine:
         return candidate
 
     @staticmethod
-    def _require_selected_scenario(project: Path) -> None:
+    def _require_selected_scenario(project: Path) -> str | None:
         package_path = project / "scenarios.json"
         if package_path.is_symlink():
             raise VideoEngineError("scenarios.json не может быть символической ссылкой.")
         if not package_path.exists():
-            return  # Backward compatibility for projects created before scenario workflow.
+            return None  # Backward compatibility for projects created before scenario workflow.
         if not package_path.is_file():
             raise VideoEngineError("scenarios.json должен быть обычным файлом сценарного пакета.")
         selected_path = project / "selected_scenario.json"
@@ -146,6 +146,7 @@ class VideoEngine:
             raise VideoEngineError("score.json содержит озвучку, отличающуюся от выбранного сценария.")
         if isinstance(duration, bool) or not isinstance(duration, (int, float)) or abs(float(duration) - float(scenario.get("duration_seconds", -1))) >= 0.001:
             raise VideoEngineError("Длительность score.json не совпадает с выбранной раскадровкой.")
+        return selected_id
 
     def create_project(
         self, title: str, *, narration: str = "", aspect_ratio: str = "9:16",
@@ -229,8 +230,13 @@ export default k => {
         project = self._project_path(project_id)
         if not project.is_dir() or project.is_symlink():
             raise VideoEngineError("Папка видеопроекта недоступна или является символической ссылкой.")
+        selected_scenario_id = None
         if file_name in {"film.mjs", "sound.mjs"}:
-            self._require_selected_scenario(project)
+            selected_scenario_id = self._require_selected_scenario(project)
+        if file_name == "film.mjs" and selected_scenario_id:
+            marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
+            if marker not in content.splitlines():
+                raise VideoEngineError("film.mjs должен содержать маркер выбранного сценария: " + marker)
         target = project / file_name
         if target.is_symlink() or target.resolve().parent != project.resolve():
             raise VideoEngineError("Запись по символическим ссылкам и за пределами проекта запрещена.")
@@ -369,10 +375,16 @@ export default k => {
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
-        self._require_selected_scenario(project)
+        selected_scenario_id = self._require_selected_scenario(project)
         score_path, scene_path = project / "score.json", project / "film.mjs"
+        if score_path.is_symlink() or scene_path.is_symlink():
+            raise VideoEngineError("score.json и film.mjs не могут быть символическими ссылками.")
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
+        if selected_scenario_id:
+            marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
+            if marker not in scene_path.read_text(encoding="utf-8").splitlines():
+                raise VideoEngineError("Рендер заблокирован: film.mjs не привязан к выбранному сценарию.")
         score = json.loads(score_path.read_text(encoding="utf-8-sig"))
         has_narration = bool(score.get("lines"))
         if has_narration and not generate_voice:
