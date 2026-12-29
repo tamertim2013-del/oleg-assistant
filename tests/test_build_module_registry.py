@@ -91,3 +91,24 @@ def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
     worker_spec = (ROOT / "video_agent_worker.spec").read_text(encoding="utf-8")
     assert 'ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"' in worker_spec
     assert '"app/skills/video_agent"' in worker_spec
+
+
+def test_build_registry_includes_windows_uia_dependency_profile() -> None:
+    registry = _registry()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "desktop_uia" in project["project"]["optional-dependencies"]
+    assert "desktop_uia" in registry["python_extras"]
+
+
+def test_core_spec_collects_uiax_sidecar_runtime() -> None:
+    core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
+    assert 'ROOT / "tools" / "uiax"' in core_spec
+    assert '("tools" / "uiax", "tools/uiax")' in core_spec
+
+
+def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-UIAXProvisioning" in script
+    assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
+    assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
+    assert "Packaged UIA-X MCP smoke test" in script
