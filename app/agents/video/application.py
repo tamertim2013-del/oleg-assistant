@@ -10,7 +10,7 @@ from typing import Any
 
 from app.agents.video.ollama_planner import OllamaScenarioPlanner
 from app.agents.video.ollama_storyboard_planner import OllamaStoryboardPlanner
-from app.agents.video.planning import TopicScenarioPlan, select_scenario_option
+from app.agents.video.planning import select_scenario_option
 from app.agents.video.render_jobs import RenderJobStore
 from app.agents.video.render_worker import run_next_render_job
 from app.agents.video.rendering import render_remotion_project, probe_video_file
