@@ -113,3 +113,13 @@ The adapter preserves FPS, dimensions and exact frame count. `RenderJobStore` co
 FPS, dimensions and frame count are preserved. `RenderJobStore` constrains output paths to the project directory. Both preparation entry points accept an injected `VoiceoverProvider`; supplied providers generate per-scene narration assets that are copied into Remotion public audio and embedded in the composition. The render worker requires an ffprobe-detected audio stream by default before completing a narrated render; silent output requires explicit opt-out. Worker and voiceover tests are included in cross-platform CI. Test execution is not yet confirmed.
 
 **Verification status / Статус проверки:** implementation and tests are committed to PR #67. The worker audio gate and voiceover integration are covered by authored contract tests, now added to the cross-platform CI command. GitHub Actions has recently created jobs with empty step arrays and no runner identity, so no Python test execution or real MP4 render is confirmed.
+
+### Voiceover duration probe / Измерение длительности озвучки
+
+#### RU
+В app.agents.video.voiceover.probe_audio_duration() добавлен конкретный ffprobe-backed helper. Он проверяет наличие непустого файла, запускает ffprobe без shell, выбирает первый audio stream, разбирает JSON и fail-closed отклоняет ненулевой exit code, timeout, отсутствующие/некорректные метаданные и неположительную/неfinite длительность. Runner можно внедрить в тестах без установленного ffprobe. Workflow по-прежнему принимает voiceover_duration_probe явно: реальная интеграция ядра должна передать probe_audio_duration, чтобы манифест фиксировал измерение. Это измерение длительности, а не time-stretch или автоматическая синхронизация.
+
+#### EN
+Added a concrete ffprobe-backed helper, app.agents.video.voiceover.probe_audio_duration(). It validates a non-empty file, invokes ffprobe without a shell, selects the first audio stream, parses JSON, and fails closed on non-zero exit, timeout, missing/invalid metadata, or non-positive/non-finite duration. Its runner is injectable so tests do not require an installed ffprobe binary. The workflow still accepts voiceover_duration_probe explicitly; the Oleg core integration must pass probe_audio_duration to record measured durations. This measures duration only; it does not time-stretch audio or claim automatic synchronization.
+
+**Verification / Проверка:** three runner-injected ffprobe contract tests were added. Execution remains unconfirmed until a GitHub Actions run exposes completed job steps and results.
