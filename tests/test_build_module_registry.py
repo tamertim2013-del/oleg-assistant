@@ -243,3 +243,22 @@ def test_all_registered_component_source_paths_exist() -> None:
             assert (ROOT / module["path"] / "pyproject.toml").is_file()
         elif module["kind"] == "android_gradle":
             assert (ROOT / module["project_dir"]).is_dir()
+
+
+def test_cumulative_builder_exposes_transactional_deploy_and_rollback() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert '"Deploy", "Rollback"' in script
+    assert "function Test-OlegBuildCandidate" in script
+    assert "function Invoke-OlegDeploy" in script
+    assert "function Invoke-OlegRollback" in script
+    assert 'Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath' in script
+    assert r"OlegAssistant\install-backups" in script
+    assert "User data under AppData was not modified." in script
+
+
+def test_registry_covers_visual_knowledge_graph_extractor_sources() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    paths = set(modules["knowledge-and-task-engine"]["source_paths"])
+    assert "app/core/database.py" in paths
+    assert "app/core/knowledge_graph.py" in paths
+    assert "app/core/semantic_knowledge_extractor.py" in paths
