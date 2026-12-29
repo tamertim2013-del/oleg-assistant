@@ -347,8 +347,8 @@ These are Git-tree and static-structure checks only. They do not execute Python 
 - Добавлены действия Deploy и Rollback. Deploy проходит через подготовку среды, тестовый gate, provisioning зарегистрированных runtime-компонентов, PyInstaller, проверку SHA-256 по Build Manifest и только затем заменяет каталог приложения.
 - Перед заменой текущая версия копируется в %LOCALAPPDATA%\OlegAssistant\install-backups. Сначала готовится staging-каталог на том же диске, затем выполняется directory swap; при ошибке выполняется попытка вернуть прежний каталог.
 - Rollback восстанавливает последнюю сохранённую версию для того же InstallPath. Резервные копии не удаляются автоматически. Пользовательские данные в AppData не затрагиваются.
-- Для Deploy и Rollback требуется явный InstallPath; путь не угадывается и не меняется автоматически. Пример:
-  ./Build-Oleg.ps1 -Action Deploy -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- Для Deploy и Rollback требуется явный InstallPath; путь не угадывается и не меняется автоматически. Для обновления исходников, сборки и установки одним запуском передайте InstallPath в Update:
+  ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
 - Реестр сборки дополнен исходниками SQLite/Knowledge Graph и Semantic Knowledge Extractor. В текущей линии уже присутствуют UI визуального графа, семантические предложения связей с ручным подтверждением и guardrails DAG-задач; PR #16/#18 не копировались вслепую поверх более новых реализаций.
 - PR #43 (Video Agent real-render) остаётся отдельной divergent-веткой с mergeable=false; перенос его сегментного рендера, checkpoint/cache и Windows Media Foundation изменений требует отдельной пофайловой сверки.
 
@@ -357,8 +357,8 @@ These are Git-tree and static-structure checks only. They do not execute Python 
 - Added Deploy and Rollback actions. Deploy runs environment preparation, the test gate, registered runtime provisioning, PyInstaller, Build Manifest SHA-256 verification, and only then replaces the application directory.
 - Before replacement, the current version is copied to %LOCALAPPDATA%\OlegAssistant\install-backups. A staging directory is prepared on the same volume before the directory swap; failures trigger an attempt to restore the previous directory.
 - Rollback restores the latest saved version for the same InstallPath. Backups are not automatically deleted. AppData user data is left untouched.
-- Deploy and Rollback require an explicit InstallPath; no install location is guessed or silently changed. Example:
-  ./Build-Oleg.ps1 -Action Deploy -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- Deploy and Rollback require an explicit InstallPath; no install location is guessed or silently changed. For a one-run source fast-forward, build and install, pass InstallPath to Update:
+  ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
 - The build registry now enumerates SQLite/Knowledge Graph and Semantic Knowledge Extractor sources. The current line already contains the visual graph UI, evidence-backed relationship suggestions requiring manual approval, and task DAG guardrails; PR #16/#18 were not blindly copied over newer implementations.
 - PR #43 (Video Agent real-render) remains a divergent branch with mergeable=false; its segmented renderer, checkpoint/cache and Windows Media Foundation changes require a separate file-by-file migration review.
 
@@ -370,3 +370,7 @@ Verification status: committed implementation and static assertions only. PowerS
 - Run 52471853241 (Oleg Windows CI) completed with failure, but both test jobs (test-windows, validate-source-linux) contain empty step arrays and the build job was skipped.
 - No test command, PowerShell parser, PyInstaller or runtime action was executed. Treat this as the same GitHub Actions runner/billing infrastructure blocker observed on the prior migration head, not as a code-level test failure.
 - PR #61 remains Draft and mergeable. Windows acceptance remains 0%.
+
+
+Для обновления исходной ветки, полной сборки и установки одним запуском используйте: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Если InstallPath не передан, Update обновляет исходники и создаёт проверяемый build candidate без замены установленного приложения.
+For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Without InstallPath, Update refreshes the source and creates a verifiable build candidate without replacing the installed application.
