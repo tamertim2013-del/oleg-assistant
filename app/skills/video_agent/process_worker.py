@@ -198,11 +198,15 @@ class VideoAgentProcessWorker:
             client = self._client
             last_error = self._last_error
         if client is None or client.pid is None:
+            if client is not None:
+                # Closing the stale MCP client also closes its Windows Job
+                # Object, reaping any surviving renderer descendants.
+                self._discard_process()
             return EngineHealth(
                 state=EngineState.DEGRADED if last_error else EngineState.STOPPED,
                 checked_at=self._now(),
                 message=last_error or "Video Worker process is not running.",
-                details={"process_alive": False, "pid": None, "server_info": self._last_server_info},
+                details={"process_alive": False, "process_tree_managed": False, "pid": None, "server_info": self._last_server_info},
             )
         try:
             result = self.invoke(
