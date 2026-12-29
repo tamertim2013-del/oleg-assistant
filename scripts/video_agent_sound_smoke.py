@@ -139,8 +139,8 @@ def main() -> int:
     ], timeout=60)
     if volume["returncode"] != 0:
         raise SystemExit("FFmpeg audio level analysis failed: " + volume.get("output", "")[-3000:])
-    mean_match = re.search(r"mean_volume:\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*dB", volume["output"], re.IGNORECASE)
-    peak_match = re.search(r"max_volume:\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*dB", volume["output"], re.IGNORECASE)
+    mean_match = re.search(r"mean_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", volume["output"], re.IGNORECASE)
+    peak_match = re.search(r"max_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB", volume["output"], re.IGNORECASE)
     if not mean_match or not peak_match:
         raise SystemExit("FFmpeg did not report finite mean and peak audio levels: " + volume.get("output", "")[-3000:])
     mean_volume_db = float(mean_match.group(1))
