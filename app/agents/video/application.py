@@ -208,6 +208,12 @@ class FirstRenderApplication:
             env = os.environ.copy()
             env["PATH"] = str(node.parent) + os.pathsep + str(ffmpeg_bin) + os.pathsep + env.get("PATH", "")
             env.pop("NODE_OPTIONS", None)
+            for key in tuple(env):
+                upper = key.upper()
+                if upper in {"NPM_TOKEN", "NODE_AUTH_TOKEN"} or (
+                    key.lower().startswith("npm_config_") and "auth" in key.lower()
+                ):
+                    env.pop(key, None)
             npm_cache = project_dir / ".npm-cache"
             env["npm_config_cache"] = str(npm_cache)
             env["npm_config_userconfig"] = os.devnull
