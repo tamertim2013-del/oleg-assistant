@@ -71,7 +71,7 @@ def _persist_render_acceptance_manifest(
     if temp_path.is_symlink() or not temp_path.resolve().is_relative_to(root):
         raise RenderCommandError("artifact manifest temporary path is unsafe")
     try:
-        with temp_path.open("w", encoding="utf-8", newline="\\n") as stream:
+        with temp_path.open("w", encoding="utf-8", newline="\n") as stream:
             json.dump(manifest, stream, ensure_ascii=False, indent=2, sort_keys=True)
             stream.flush()
             os.fsync(stream.fileno())
@@ -118,7 +118,17 @@ def run_next_render_job(
             height=job.height,
             **(render_options or {}),
         )
-        probe_result = probe(Path(job.output_path), **(probe_options or {}))
+        project_root = Path(job.project_dir).resolve()
+        output_path = Path(job.output_path)
+        if output_path.is_symlink():
+            raise RenderCommandError("render output cannot be a symbolic link")
+        if not output_path.resolve().is_relative_to(project_root):
+            raise RenderCommandError("render output escapes its project directory")
+        if not output_path.is_file():
+            raise RenderCommandError("renderer did not produce a regular output file")
+        if output_path.stat().st_size <= 0:
+            raise RenderCommandError("renderer produced an empty output file")
+        probe_result = probe(output_path, **(probe_options or {}))
         expected_duration = job.duration_frames / job.fps
         if (probe_result.width, probe_result.height) != (job.width, job.height):
             raise RenderCommandError(
@@ -148,11 +158,24 @@ def run_next_render_job(
                 f"render duration mismatch: expected about {expected_duration:.3f}s, "
                 f"got {probe_result.duration_seconds:.3f}s"
             )
-        output_path = Path(job.output_path)
         digest = hashlib.sha256()
+        bytes_hashed = 0
         with output_path.open("rb") as stream:
+            before = os.fstat(stream.fileno())
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
+                bytes_hashed += len(chunk)
+            after = os.fstat(stream.fileno())
+        current = output_path.stat()
+        if (
+            bytes_hashed <= 0
+            or bytes_hashed != before.st_size
+            or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or after.st_size != current.st_size
+            or after.st_mtime_ns != current.st_mtime_ns
+        ):
+            raise RenderCommandError("render output changed while its acceptance hash was being calculated")
         verification = {
             "container": probe_result.format_name,
             "video_codec": probe_result.video_codec,
@@ -162,7 +185,7 @@ def run_next_render_job(
             "frame_rate": probe_result.frame_rate,
             "audio_streams": probe_result.audio_streams,
             "subtitle_streams": probe_result.subtitle_streams,
-            "artifact_size_bytes": output_path.stat().st_size,
+            "artifact_size_bytes": bytes_hashed,
             "sha256": digest.hexdigest(),
         }
         _persist_render_acceptance_manifest(Path(job.project_dir), output_path, verification)
