@@ -160,7 +160,54 @@ function Get-BuildRegistry {
     if (@($windowsModules | Where-Object { $_.kind -eq "pyinstaller_spec" }).Count -eq 0) {
         throw "Build registry has no enabled Windows PyInstaller modules."
     }
+    $moduleById = @{}
+    $windowsIds = @{}
+    $inDegree = @{}
+    $dependents = @{}
+    foreach ($module in $allModules) { $moduleById[[string]$module.id] = $module }
+    foreach ($module in $windowsModules) {
+        $id = [string]$module.id
+        $windowsIds[$id] = $true
+        $inDegree[$id] = 0
+        $dependents[$id] = New-Object System.Collections.Generic.List[string]
+    }
+    foreach ($module in $windowsModules) {
+        $id = [string]$module.id
+        foreach ($dependency in @($module.depends_on)) {
+            $dependencyId = [string]$dependency
+            if ([string]::IsNullOrWhiteSpace($dependencyId)) { continue }
+            if (-not $moduleById.ContainsKey($dependencyId)) {
+                throw "Build module $id references unknown dependency $dependencyId."
+            }
+            if (-not $windowsIds.ContainsKey($dependencyId)) {
+                throw "Windows build module $id depends on a disabled or non-Windows component $dependencyId."
+            }
+            if ($dependencyId -eq $id) { throw "Build dependency cycle detected: $id depends on itself." }
+            $inDegree[$id] = [int]$inDegree[$id] + 1
+            $dependents[$dependencyId].Add($id)
+        }
+    }
+
+    $ready = New-Object System.Collections.Generic.List[object]
+    foreach ($module in $windowsModules) {
+        if ([int]$inDegree[[string]$module.id] -eq 0) { $ready.Add($module) }
+    }
+    $ordered = New-Object System.Collections.Generic.List[object]
+    while ($ready.Count -gt 0) {
+        $next = @($ready.ToArray() | Sort-Object @{ Expression = { if ($null -eq $_.build_order) { 1000 } else { [int]$_.build_order } } }, id)[0]
+        [void]$ready.Remove($next)
+        $ordered.Add($next)
+        foreach ($dependentId in $dependents[[string]$next.id]) {
+            $inDegree[$dependentId] = [int]$inDegree[$dependentId] - 1
+            if ([int]$inDegree[$dependentId] -eq 0) { $ready.Add($moduleById[$dependentId]) }
+        }
+    }
+    if ($ordered.Count -ne $windowsModules.Count) {
+        $blocked = @($windowsModules | Where-Object { [int]$inDegree[[string]$_.id] -gt 0 } | ForEach-Object { [string]$_.id })
+        throw "Build dependency cycle detected among: $($blocked -join ', ')."
+    }
     $registry | Add-Member -NotePropertyName windows_modules -NotePropertyValue $windowsModules.ToArray() -Force
+    $registry | Add-Member -NotePropertyName windows_build_order -NotePropertyValue $ordered.ToArray() -Force
     return $registry
 }
 
@@ -653,7 +700,7 @@ function Invoke-FullBuild {
 
     $files = New-Object System.Collections.Generic.List[object]
     $components = New-Object System.Collections.Generic.List[string]
-    foreach ($module in @($registry.windows_modules | Where-Object { $_.kind -eq "pyinstaller_spec" } | Sort-Object @{ Expression = { if ($null -eq $_.build_order) { 1000 } else { [int]$_.build_order } } }, id)) {
+    foreach ($module in @($registry.windows_build_order | Where-Object { $_.kind -eq "pyinstaller_spec" })) {
         $moduleId = [string]$module.id
         $moduleName = [string]$module.display_name
         $specPath = Join-Path $Root ([string]$module.spec)
@@ -781,6 +828,7 @@ function Invoke-FullBuild {
         source_commit = (& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
         python_version = (& $script:PythonPath --version 2>&1 | Out-String).Trim()
         registry_schema_version = $registry.schema_version
+        dependency_order = @($registry.windows_build_order | ForEach-Object { [string]$_.id })
         registered_components = @($registeredComponents)
         video_runtime_status = $script:RuntimeProvisioningStatus
         deskdive_runtime_status = $script:DeskDiveProvisioningStatus
