@@ -205,3 +205,57 @@ def test_scenario_session_uses_committed_head_not_orphan_revision_files(tmp_path
 
     assert revision == current == 1
     assert restored == original
+
+
+def test_scenario_loop_ollama_contract_to_persisted_user_selection(tmp_path):
+    from app.agents.video.ollama_planner import OllamaScenarioPlanner
+    from app.agents.video.scenario_store import ScenarioPlanSession
+
+    analysis = {
+        "theme": "Город будущего",
+        "objective": "Показать развитие города",
+        "audience": "Широкая аудитория",
+        "key_message": "Город развивается вместе с людьми",
+        "tone": "Вдохновляющий",
+        "visual_style": "Кинематографичный",
+        "suggested_duration_seconds": 60,
+    }
+    def option(title, direction):
+        return {
+            "title": title,
+            "premise": f"Идея: {title}",
+            "creative_direction": direction,
+            "audience": "Широкая аудитория",
+            "hook": "Представьте город будущего",
+            "script": f"Полный сценарий: {title}. Развитие истории и финал.",
+            "narration": f"Полный дикторский текст: {title}.",
+            "key_points": ["Архитектура", "Люди"],
+            "ending": "Будущее создаётся сегодня",
+            "target_duration_seconds": 60,
+            "music_mood": "cinematic",
+        }
+    class OllamaContractClient:
+        def __init__(self):
+            self.responses = [
+                analysis,
+                {"options": [
+                    option("Документальный", "documentary"),
+                    option("История героя", "character journey"),
+                    option("Инфографика", "motion graphics"),
+                ]},
+            ]
+        def chat_with_tools(self, model, messages, **kwargs):
+            return {"message": {"content": json.dumps(self.responses.pop(0), ensure_ascii=False)}}
+
+    session = ScenarioPlanSession(ScenarioPlanStore(tmp_path))
+    planner = OllamaScenarioPlanner("qwen3.5:4b", client=OllamaContractClient())
+    created, revision = session.create("project-006", "Город будущего", planner)
+    selected, selected_revision = session.select("project-006", 2)
+    restored, restored_revision = session.load("project-006")
+
+    assert revision == 1
+    assert selected_revision == restored_revision == 2
+    assert len(created.options) == 3
+    assert all(not scenario.has_storyboard for scenario in created.options)
+    assert restored.selected_option.title == "Инфографика"
+    assert restored == selected
