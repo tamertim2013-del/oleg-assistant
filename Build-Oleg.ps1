@@ -883,7 +883,16 @@ function Invoke-OlegDeploy {
     $source = (Resolve-Path -LiteralPath (Test-OlegBuildCandidate $BuildRoot)).Path
     $destination = [IO.Path]::GetFullPath($DestinationRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
     if ($destination -eq [IO.Path]::GetPathRoot($destination).TrimEnd('\')) { throw "InstallPath must be a dedicated application directory." }
-    if ($destination.Equals($source, [StringComparison]::OrdinalIgnoreCase) -or $destination.StartsWith(([IO.Path]::GetFullPath($BuildRoot).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw "InstallPath must be outside the build candidate." }
+    $buildFull = [IO.Path]::GetFullPath($BuildRoot).TrimEnd('\')
+    $repoFull = [IO.Path]::GetFullPath((Get-RepoRoot)).TrimEnd('\')
+    if ($destination.Equals($source, [StringComparison]::OrdinalIgnoreCase) -or
+        $destination.StartsWith(($buildFull + '\'), [StringComparison]::OrdinalIgnoreCase) -or
+        $buildFull.StartsWith(($destination + '\'), [StringComparison]::OrdinalIgnoreCase) -or
+        $destination.Equals($repoFull, [StringComparison]::OrdinalIgnoreCase) -or
+        $destination.StartsWith(($repoFull + '\'), [StringComparison]::OrdinalIgnoreCase) -or
+        $repoFull.StartsWith(($destination + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+        throw "InstallPath must be a dedicated directory outside the source checkout and build workspace."
+    }
     if (Test-Path -LiteralPath $destination -PathType Leaf) { throw "InstallPath points to a file." }
     $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
     $backupDir = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\install-backups") $stamp
@@ -899,18 +908,25 @@ function Invoke-OlegDeploy {
         }
         Copy-Item -LiteralPath $source -Destination $staging -Recurse -Force
         if (-not (Test-Path -LiteralPath (Join-Path $staging "Олег.exe") -PathType Leaf)) { throw "Staged install is incomplete." }
+        $metadata = [ordered]@{ schema_version=1; state="prepared"; destination_path=$destination; backup_path=$(if ($hadPrevious) {$backupCopy} else {$null}); had_previous=$hadPrevious; installed_at_utc=(Get-Date).ToUniversalTime().ToString("o"); build_root=[IO.Path]::GetFullPath($BuildRoot) }
+        $metadata | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir "backup.json") -Encoding UTF8
         if ($hadPrevious) { Move-Item -LiteralPath $destination -Destination $swap }
         try { Move-Item -LiteralPath $staging -Destination $destination }
         catch { if ($hadPrevious -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination }; throw }
-        if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
-        [ordered]@{ schema_version=1; state="installed"; destination_path=$destination; backup_path=$(if ($hadPrevious) {$backupCopy} else {$null}); had_previous=$hadPrevious; installed_at_utc=(Get-Date).ToUniversalTime().ToString("o"); build_root=[IO.Path]::GetFullPath($BuildRoot) } |
-            ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir "backup.json") -Encoding UTF8
+        $metadata.state = "installed"
+        $metadata | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir "backup.json") -Encoding UTF8
+        if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force -ErrorAction SilentlyContinue }
         Write-Host ("Oleg installed transactionally to {0}" -f $destination) -ForegroundColor Green
         if ($hadPrevious) { Write-Host ("Previous version retained at {0}" -f $backupCopy) -ForegroundColor Green }
         Write-Host "User data under AppData was not replaced or deleted."
     } catch {
         if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-        if ($hadPrevious -and -not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $swap)) { Move-Item -LiteralPath $swap -Destination $destination -ErrorAction SilentlyContinue }
+        if ($hadPrevious -and (Test-Path -LiteralPath $swap)) {
+            if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue }
+            Move-Item -LiteralPath $swap -Destination $destination -ErrorAction SilentlyContinue
+        } elseif (-not $hadPrevious -and (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath (Join-Path $backupDir "backup.json"))) {
+            Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue
+        }
         throw
     }
 }
@@ -1008,7 +1024,7 @@ try {
         if ($Action -eq "Prepare") {
             Write-Host "Isolated build environment is prepared and retained for this source commit. No application files were built or installed." -ForegroundColor Green
         } else {
-            if ($Action -eq "FullBuild" -or $Action -eq "Update") {
+            if ($Action -eq "FullBuild" -or $Action -eq "Update" -or $Action -eq "Deploy") {
                 Invoke-ProjectTests -Root $buildRoot
             } elseif ($Action -eq "Build") {
                 Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
