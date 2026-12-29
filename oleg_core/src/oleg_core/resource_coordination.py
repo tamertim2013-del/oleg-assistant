@@ -432,7 +432,9 @@ class CoordinatedResourceManager:
         parent = asyncio.current_task()
         heartbeat = asyncio.create_task(self._renew(shared_lease_id, parent))
         try:
-            remaining = None if deadline is None else max(0.001, deadline - time.monotonic())
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise ResourceWaitTimeout("Timed out waiting for local hardware resources")
             local_lease = await self.local_manager.acquire(
                 request,
                 timeout_seconds=remaining,
