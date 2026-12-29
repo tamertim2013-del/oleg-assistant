@@ -975,3 +975,48 @@ def test_first_render_tools_are_registered_with_explicit_risk_policies(tmp_path)
     assert expected <= set(SecurityManager.TOOL_POLICIES)
     assert SecurityManager.TOOL_POLICIES["plan_first_render_video"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["run_first_render_video_job"]["risk"] == "dangerous"
+
+
+def test_first_render_tool_dispatch_uses_configured_model_and_gates_actual_render(tmp_path):
+    db, base = make_tools(tmp_path)
+    db.set_setting("ollama_model", "qwen3.5:4b")
+
+    class FakeVideoEngine:
+        def __init__(self):
+            self.calls = []
+
+        def create_first_render_plan(self, topic, model):
+            self.calls.append(("plan", topic, model))
+            return {"success": True, "plan_id": "persisted-plan"}
+
+        def run_next_first_render_job(self):
+            self.calls.append(("render",))
+            raise AssertionError("render must not run before explicit approval")
+
+    class FakeEngineManager:
+        def start(self, name):
+            assert name == "video-agent"
+            return True
+
+        def health(self, name):
+            return {"message": "runtime unavailable"}
+
+    video = FakeVideoEngine()
+    tools = ToolRegistry(
+        db, base.task_engine, base.event_bus, base.security,
+        engine_manager=FakeEngineManager(), video_engine=video,
+    )
+
+    planned = tools.execute(
+        "plan_first_render_video", {"topic": "A short AI explainer"},
+        correlation_id="first-render-plan", call_index=1,
+    )
+    blocked = tools.execute(
+        "run_first_render_video_job", {},
+        correlation_id="first-render-render", call_index=1,
+    )
+
+    assert planned["plan_id"] == "persisted-plan"
+    assert video.calls == [("plan", "A short AI explainer", "qwen3.5:4b")]
+    assert blocked["status"] == "approval_required"
+    assert blocked["success"] is False
