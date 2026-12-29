@@ -6,6 +6,7 @@
     bridge: null,
     page: 'chat',
     developer: { workspace: '', status: 'Выбери папку проекта для начала работы.', result: '', inventory: '', busy: false, pending_approval: false, pending_tool: '', console_output: '', console_events: [], console_busy: false },
+    video: { status: 'idle', message: 'Проверь готовность локального видеоконтура.', busy: false, project_id: '' },
     conversationId: '',
     messages: [],
     conversations: [],
@@ -39,7 +40,7 @@
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек', video: 'Видеостудия'
   };
 
   function safeDate(value) {
@@ -1330,6 +1331,156 @@
     if (voiceToggle) { voiceToggle.classList.toggle('on', state.speechOutputEnabled); voiceToggle.setAttribute('aria-checked', String(state.speechOutputEnabled)); }
   }
 
+  function renderVideoAgentState(next) {
+    if (!next) return;
+    state.video = { ...state.video, ...next };
+    const statusLabels = {
+      idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
+      plan: 'Создание сценариев…', scenarios_ready: 'Сценарии готовы',
+      create: 'Создание…', create_scenario: 'Сборка проекта…',
+      project_created: 'Проект создан', render: 'Рендер…',
+      rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
+    };
+    $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
+    $('videoStatusText').textContent = state.video.message || '';
+    $('videoCreateBtn').disabled = !!state.video.busy ||
+      ((state.video.scenario_options || []).length > 0 && !state.video.selected_scenario);
+    $('videoPlanBtn').disabled = !!state.video.busy;
+    $('videoPlanBtn').textContent = state.video.busy && state.video.status === 'plan' ? 'Готовлю варианты…' : 'Создать 3 сценария';
+    $('videoCreateBtn').textContent = state.video.busy && ['create', 'create_scenario'].includes(state.video.status)
+      ? 'Создаётся…' : (state.video.selected_scenario ? 'Создать проект из выбранного сценария' : 'Создать пустой проект');
+    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id || !(state.video.runtime || {}).ready_for_silent_video;
+    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
+
+    const analysis = state.video.analysis || {};
+    const analysisHost = $('videoTopicAnalysis');
+    analysisHost.replaceChildren();
+    if (analysis.key_message) {
+      analysisHost.hidden = false;
+      analysisHost.append(
+        el('strong', '', 'Анализ темы · ' + (analysis.objective || '')),
+        el('div', '', 'Аудитория: ' + (analysis.audience || '—') + ' · Тон: ' + (analysis.tone || '—')),
+        el('div', '', 'Ключевая мысль: ' + analysis.key_message),
+        el('div', '', 'Рекомендуемая длительность: ' + (analysis.suggested_duration_seconds || '—') + ' сек. · Визуальный язык: ' + (analysis.visual_style || '—'))
+      );
+    } else analysisHost.hidden = true;
+
+    const scenarioHost = $('videoScenarioOptions');
+    scenarioHost.replaceChildren();
+    const options = Array.isArray(state.video.scenario_options) ? state.video.scenario_options : [];
+    if (!options.length) {
+      scenarioHost.appendChild(el('div', 'empty-state-card', 'После анализа темы здесь появятся три сценария и их раскадровки.'));
+    } else {
+      options.forEach((option, index) => {
+        const selected = state.video.selected_scenario_index === index;
+        const card = el('article', 'video-scenario-card' + (selected ? ' selected' : ''));
+        card.appendChild(el('h3', '', (index + 1) + '. ' + option.title));
+        card.appendChild(el('p', '', option.premise));
+        card.appendChild(el('p', '', option.creative_direction));
+        const meta = el('div', 'video-scenario-meta');
+        meta.append(
+          el('span', '', (option.scenes || []).length + ' сцен'),
+          el('span', '', Math.round((option.scenes || []).reduce((sum, scene) => sum + Number(scene.duration_seconds || 0), 0)) + ' сек.'),
+          el('span', '', option.audience || 'Общая аудитория')
+        );
+        card.appendChild(meta);
+        const details = document.createElement('details');
+        details.className = 'video-scenario-scenes';
+        details.appendChild(el('summary', '', 'Показать раскадровку · ' + (option.scenes || []).length + ' сцен'));
+        (option.scenes || []).forEach((scene, sceneIndex) => {
+          const row = el('div', 'video-scenario-scene');
+          row.appendChild(el('strong', '', (sceneIndex + 1) + '. ' + scene.title + ' · ' + scene.duration_seconds + ' с'));
+          row.appendChild(el('small', '', scene.visual_description));
+          row.appendChild(el('small', '', 'Диктор: ' + scene.narration));
+          if (scene.camera) row.appendChild(el('small', '', 'Камера: ' + scene.camera));
+          details.appendChild(row);
+        });
+        card.appendChild(details);
+        const choose = el('button', 'secondary-action', selected ? 'Выбран этот сценарий' : 'Выбрать сценарий');
+        choose.type = 'button';
+        choose.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        choose.addEventListener('click', () => {
+          state.video.selected_scenario = {
+            ...option,
+            theme: (state.video.analysis || {}).theme || $('videoTopic').value.trim()
+          };
+          state.video.selected_scenario_index = index;
+          renderVideoAgentState({ ...state.video });
+        });
+        card.appendChild(choose);
+        scenarioHost.appendChild(card);
+      });
+    }
+
+    const projectHost = $('videoProjectsList');
+    projectHost.replaceChildren();
+    const savedProjects = Array.isArray(state.video.projects) ? state.video.projects : [];
+    if (!savedProjects.length) {
+      projectHost.appendChild(el('div', 'empty-state-card', 'Сохранённых проектов пока нет или список ещё не обновлялся.'));
+    } else {
+      savedProjects.forEach(project => {
+        const row = el('div', 'video-project-item' + (project.rendered ? ' is-rendered' : ''));
+        const info = el('div');
+        info.appendChild(el('strong', '', project.project_id));
+        info.appendChild(el('small', '', (project.rendered ? 'MP4 готов' : 'Рендер не завершён') + ' · ' + (project.updated_at || 'дата неизвестна')));
+        const open = el('button', 'secondary-action', 'Открыть');
+        open.type = 'button';
+        open.addEventListener('click', () => state.bridge?.openVideoProject(project.project_id));
+        row.append(info, open);
+        projectHost.appendChild(row);
+      });
+    }
+
+    const runtime = state.video.runtime || {};
+    const checks = runtime.checks || {};
+    const labels = {
+      source_repo: 'Renderer source', node26: 'Node.js 26', node_runtime: 'Node.js runtime',
+      ffmpeg: 'FFmpeg', ffmpeg_runtime: 'FFmpeg runtime', ffprobe: 'ffprobe',
+      ffprobe_runtime: 'ffprobe runtime', canvas: 'Canvas module', canvas_runtime: 'Canvas smoke check',
+      ffmpeg_encoder_patch: 'Encoder patch', video_encoder_available: 'H.264 encoder',
+      voice_pipeline: 'Voice pipeline', voice_python: 'Voice Python', piper_voice: 'Piper voice', whisper_small: 'Whisper model'
+    };
+    const host = $('videoRuntimeChecks');
+    host.replaceChildren();
+    const entries = Object.entries(labels);
+    if (!entries.some(([key]) => Object.prototype.hasOwnProperty.call(checks, key))) {
+      host.appendChild(el('div', 'empty-state-card', 'Диагностика ещё не запускалась.'));
+    } else {
+      entries.forEach(([key, label]) => {
+        const card = el('div', 'video-check-card');
+        const name = el('strong', '', label);
+        const value = el('span', checks[key] ? 'video-check-ok' : 'video-check-fail', checks[key] ? 'Доступно' : 'Не готово');
+        card.append(name, value);
+        host.appendChild(card);
+      });
+    }
+    const project = state.video.project || (state.video.result && state.video.result.project_path ? state.video.result : null);
+    if (project) {
+      $('videoProjectMeta').textContent = 'Проект: ' + (project.project_id || state.video.project_id || 'создан');
+      const renderState = project.render_state || {};
+      const plan = project.render_plan || {};
+      const progress = renderState.progress;
+      const execution = (plan.executions || {}).final || (plan.executions || {}).draft || {};
+      const segmentStates = Object.values(execution.segments || {});
+      const completedSegments = segmentStates.filter(item => item && item.status === 'completed').length;
+      const segmentTotal = Array.isArray(plan.segments) ? plan.segments.length : 0;
+      const derivedProgress = segmentTotal ? (completedSegments / segmentTotal) * 100 : 0;
+      const percent = Number.isFinite(Number(progress)) ? Math.max(0, Math.min(100, Number(progress))) : (project.rendered ? 100 : derivedProgress);
+      $('videoProgressBar').style.width = percent + '%';
+      $('videoProjectDetails').textContent =
+        'Папка: ' + (project.project_path || '—') + '\n' +
+        'Состояние: ' + (renderState.status || state.video.status || '—') + '\n' +
+        'Раскадровка: ' + (project.storyboard && project.storyboard.title ? project.storyboard.title + ' · ' + project.storyboard.scene_count + ' сцен' : 'не выбрана') + '\n' +
+        'Этапы: ' + JSON.stringify(renderState.stages || {}, null, 2) + '\n' +
+        'Сегменты: ' + JSON.stringify(plan.executions || {}, null, 2) +
+        (project.render_progress_error ? '\nОшибка журнала: ' + project.render_progress_error : '');
+      $('videoOutputPath').textContent = project.video_path || '';
+    } else if (state.video.result) {
+      $('videoProjectDetails').textContent = JSON.stringify(state.video.result, null, 2);
+    }
+    if (state.video.status === 'failed') $('videoProjectDetails').textContent = state.video.message || 'Ошибка Video Agent.';
+  }
+
   function connectBridge() {
     if (!window.qt || !qt.webChannelTransport || typeof QWebChannel === 'undefined') {
       showToast('Связь с ядром Олега не установлена', 'Перезапусти приложение.');
@@ -1339,6 +1490,7 @@
       state.bridge = channel.objects.bridge;
       const bridge = state.bridge;
       bridge.developerStateChanged.connect(payload => { try { renderDeveloperState(JSON.parse(payload)); } catch (_) {} });
+      bridge.videoAgentStateChanged.connect(payload => { try { renderVideoAgentState(JSON.parse(payload)); } catch (_) {} });
       bridge.messageAdded.connect((role, content) => {
         if (role === 'user') $('welcomeBlock').hidden = true;
         renderMessage(role, content);
@@ -1403,6 +1555,32 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
+    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
+    $('videoRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoAgent());
+    $('videoProjectRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoProjects());
+    $('videoPlanBtn')?.addEventListener('click', () => {
+      const topic = $('videoTopic').value.trim();
+      if (!topic) { showToast('Укажи тему ролика', 'Сценарному агенту нужна хотя бы одна тема.'); return; }
+      state.video.selected_scenario = null;
+      state.video.selected_scenario_index = -1;
+      state.video.scenario_options = [];
+      state.video.analysis = {};
+      state.bridge?.generateVideoScenarios(topic);
+    });
+    $('videoCreateBtn')?.addEventListener('click', () => {
+      if (state.video.selected_scenario) {
+        state.bridge?.createVideoProjectFromScenario(
+          $('videoTitle').value, $('videoAspect').value, $('videoResolution').value,
+          $('videoFps').value, $('videoQuality').value, JSON.stringify(state.video.selected_scenario)
+        );
+      } else {
+        state.bridge?.createVideoProject(
+          $('videoTitle').value, $('videoNarration').value, $('videoAspect').value,
+          $('videoDuration').value, $('videoResolution').value, $('videoFps').value, $('videoQuality').value, $('videoStyle').value
+        );
+      }
+    });
+    $('videoRenderBtn')?.addEventListener('click', () => state.bridge?.renderVideoProject($('videoRenderQuality').value));
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
@@ -1461,7 +1639,6 @@
       const commandId = $('developerCommandSelect')?.value || '';
       if (commandId) state.bridge?.runDeveloperCommand(commandId);
     });
-    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
     $('developerRunBtn')?.addEventListener('click', () => {
       const task = $('developerTaskInput').value.trim();
       if (task) state.bridge?.runDeveloperTask(task);
