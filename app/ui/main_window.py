@@ -2033,13 +2033,28 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return []
 
-    def save_catalog_item(self, catalog: str, item_id: str, title: str, description: str) -> None:
+    def save_catalog_item(
+        self, catalog: str, item_id: str, title: str, description: str,
+        config: dict | None = None,
+    ) -> None:
         key = "custom_tools" if catalog == "tools" else "custom_extensions" if catalog == "extensions" else ""
         if not key or not title.strip():
             return
         from uuid import uuid4
         entries = self._get_catalog(key)
-        entry = {"id": item_id or str(uuid4()), "title": title.strip(), "description": description.strip()}
+        entry = {
+            "id": item_id or str(uuid4()),
+            "title": title.strip(),
+            "description": description.strip(),
+        }
+        if catalog == "tools":
+            safe_config = config if isinstance(config, dict) else {}
+            entry["config"] = {
+                "handler": str(safe_config.get("handler", "workflow_reference"))[:80],
+                "target_path": str(safe_config.get("target_path", ""))[:2048],
+                "working_directory": str(safe_config.get("working_directory", ""))[:2048],
+                "timeout_seconds": max(1, min(int(safe_config.get("timeout_seconds", 30) or 30), 600)),
+            }
         found = False
         for index, current in enumerate(entries):
             if current.get("id") == item_id and item_id:
