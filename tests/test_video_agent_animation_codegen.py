@@ -136,7 +136,7 @@ def test_film_camera_directives_support_russian_cinematic_moves():
                 "duration_seconds": 2.0,
                 "narration": "",
                 "visual": "The product moves away.",
-                "camera": "Отъезд, панорама вправо и съёмка с рук",
+                "camera": "Отъезд, панорама вправо, наклон вниз и съёмка с рук",
                 "on_screen_text": "Closing",
                 "sound": "",
             },
@@ -149,6 +149,8 @@ def test_film_camera_directives_support_russian_cinematic_moves():
     assert 'hasCamera("orbit"' in source and '"облёт"' in source
     assert 'hasCamera("tracking"' in source and '"сопровожд"' in source
     assert 'hasCamera("right"' in source and '"панорама вправо"' in source
+    assert 'hasCamera("down"' in source and '"наклон вниз"' in source
+    assert 'hasCamera("static"' in source and '"неподвиж"' in source
     assert 'hasCamera("handheld"' in source and '"с рук"' in source
     assert "g.rotate(orbit?" in source
     assert "const shakeX=handheld?" in source
