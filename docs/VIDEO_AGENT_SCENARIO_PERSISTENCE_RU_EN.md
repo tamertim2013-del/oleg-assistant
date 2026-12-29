@@ -169,3 +169,22 @@ Added `PiperVoiceoverProvider.from_data_dir(data_dir)`, resolving the same model
 
 
 The preparation workflow now also accepts `voiceover_data_dir` directly. When supplied, it constructs the shared local Piper provider internally; passing both `voiceover_provider` and `voiceover_data_dir` is rejected as ambiguous. The enqueue workflow forwards this setting. This reduces the core integration call to supplying its existing Oleg data directory.
+
+
+### First Render application + desktop integration / Прикладной сервис и desktop-интеграция First Render
+
+#### RU
+- Добавлен `FirstRenderApplication`: он сохраняет план сценариев в `ScenarioPlanStore`, фиксирует выбор и storyboard отдельной ревизией, компилирует проект и ставит задачу в существующий `RenderJobStore`. Повторная постановка сохранённого storyboard не требует нового LLM-вызова.
+- `VideoAgentEngine` предоставляет API создания плана, выбора сценария с генерацией storyboard, повторной постановки сохранённой раскадровки, статуса и запуска очереди.
+- Desktop UI переведён на новый маршрут: генерация трёх вариантов сохраняет `plan_id`; кнопка подготовки после выбора генерирует storyboard и ставит озвученный проект в очередь; отдельная кнопка запускает рендер.
+- Worker использует Node.js/npm из runtime Олега, устанавливает зависимости Remotion в проекте при первом запуске и вызывает bundled FFmpeg/FFprobe по абсолютным путям. Итоговый MP4 проходит обязательные аудио- и subtitle-stream gates.
+- Добавлены контрактные тесты application facade и поддержка явного Node+npx CLI command prefix.
+- Важно: очередь создаётся после выбора, но MP4 появляется только после отдельного нажатия «Запустить First Render». Реальная Windows-приёмка и выполнение CI ещё ожидаются.
+
+#### EN
+- Added `FirstRenderApplication`: it persists scenario plans in `ScenarioPlanStore`, stores the user selection and generated storyboard as a new revision, compiles the project, and enqueues it in the existing `RenderJobStore`. Re-enqueueing a saved storyboard does not require another LLM call.
+- `VideoAgentEngine` now exposes plan creation, scenario selection/storyboard generation, saved-storyboard enqueue, job status and queue execution APIs.
+- Desktop UI now follows the new path: generating three concepts persists a `plan_id`; the preparation button generates the selected storyboard and queues a narrated project; a separate button starts rendering.
+- The worker uses Node.js/npm from Oleg's bundled runtime, installs Remotion project dependencies on first render, and invokes bundled FFmpeg/FFprobe by absolute paths. Final MP4 acceptance requires audio and subtitle stream gates.
+- Added application-facade contract tests and support for an explicit Node+npx CLI command prefix.
+- Important: selection creates the queued render job, but the MP4 is produced only after the separate “Run First Render” action. Windows acceptance and CI execution are still pending.
