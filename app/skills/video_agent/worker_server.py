@@ -23,6 +23,7 @@ CAPABILITIES = {
     "video.scenario.save",
     "video.scenario.inspect",
     "video.scenario.select",
+    "video.scenario.validate",
 }
 
 
