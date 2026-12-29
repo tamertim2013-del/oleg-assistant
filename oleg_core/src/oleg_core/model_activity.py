@@ -120,6 +120,71 @@ class ModelActivityRegistry:
             self._owner_id,
         )
 
+
+    async def _renew_eviction(
+        self, lease_id: str, parent: asyncio.Task[object] | None
+    ) -> None:
+        failures = 0
+        interval = max(0.001, self.lease_ttl_seconds / 3)
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                renewed = await asyncio.to_thread(
+                    self.coordination_store.renew_eviction,  # type: ignore[union-attr]
+                    lease_id,
+                    self._owner_id,
+                    self.lease_ttl_seconds,
+                )
+            except Exception:  # noqa: BLE001 - fail closed after a bounded retry
+                failures += 1
+                if failures < 2:
+                    continue
+                if parent is not None:
+                    parent.cancel()
+                return
+            if not renewed:
+                if parent is not None:
+                    parent.cancel()
+                return
+            failures = 0
+
+    @asynccontextmanager
+    async def eviction_guard(self, model: str) -> AsyncIterator[bool]:
+        """Atomically fence new shared leases while a model is being evicted."""
+        if not model.strip():
+            raise ValueError("model name cannot be empty")
+        if self.coordination_store is None:
+            yield model not in self.active_models
+            return
+
+        lease_id = str(uuid4())
+        acquired = await asyncio.to_thread(
+            self.coordination_store.acquire_eviction,
+            model,
+            lease_id,
+            self._owner_id,
+            self.lease_ttl_seconds,
+        )
+        if not acquired:
+            yield False
+            return
+
+        parent = asyncio.current_task()
+        heartbeat = asyncio.create_task(self._renew_eviction(lease_id, parent))
+        try:
+            yield True
+        finally:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+            await asyncio.to_thread(
+                self.coordination_store.release_eviction,
+                lease_id,
+                self._owner_id,
+            )
+
     @asynccontextmanager
     async def track(self, model: str) -> AsyncIterator[None]:
         if not model.strip():
