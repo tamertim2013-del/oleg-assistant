@@ -101,3 +101,11 @@ def test_first_render_smoke_persists_diagnostics_for_runtime_preflight_failures(
     assert 'report["error"] = f"{type(exc).__name__}: {exc}"' in smoke
     assert 'first-render-remotion-report.json' in smoke
     assert "unable to persist First Render acceptance report" in smoke
+
+
+def test_piper_model_config_requires_a_valid_audio_sample_rate():
+    provisioner = read_repo_file("scripts/provision_piper_dmitri_model.ps1")
+    assert "$existingConfig.audio.sample_rate" in provisioner
+    assert "$config.audio.sample_rate" in provisioner
+    assert "$sampleRate -lt 8000 -or $sampleRate -gt 192000" in provisioner
+    assert "supported audio.sample_rate" in provisioner
