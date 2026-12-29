@@ -586,7 +586,7 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "render_explainer_video",
-                "description": "Поставить локальный рендер в очередь через Node.js 26 permission sandbox. Возвращает job_id; проверяй прогресс через get_video_render_job_status. Требует отдельного подтверждения пользователя.",
+                "description": "Запустить асинхронный локальный рендер через Node.js 26 permission sandbox. Возвращает job_id; проверяй прогресс через get_video_render_job_status. Требует отдельного подтверждения пользователя.",
                 "parameters": {"type": "object", "required": ["project_id"], "properties": {
                     "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
                     "quality": {"type": "string", "enum": ["draft", "final"], "default": "final"},
