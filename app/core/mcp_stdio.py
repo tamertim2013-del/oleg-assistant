@@ -255,7 +255,9 @@ class McpStdioClient:
         except Exception:
             if handle:
                 try:
-                    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(handle)
+                    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                    kernel32.CloseHandle(handle)
                 except Exception:
                     pass
 
@@ -267,7 +269,10 @@ class McpStdioClient:
         if handle and os.name == "nt":
             try:
                 import ctypes
-                ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(handle)
+                from ctypes import wintypes
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                kernel32.CloseHandle(handle)
             except Exception:
                 pass
 
