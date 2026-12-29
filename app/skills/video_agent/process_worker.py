@@ -86,7 +86,7 @@ class VideoAgentProcessWorker:
         self.heartbeat_interval = max(2.0, min(float(heartbeat_interval), 300.0))
         self.manifest = EngineManifest(
             name="video-agent",
-            version="0.6.0",
+            version="0.7.0",
             runtime="process",
             capabilities=VIDEO_CAPABILITIES,
             optional=True,
