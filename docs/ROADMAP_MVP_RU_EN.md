@@ -482,3 +482,54 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
 4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
 
+
+
+---
+
+## 2026-12-29 — Cumulative Windows build and update orchestrator / Единый накопительный сборщик и обновлятор Windows
+
+**Active implementation branch / Активная ветка:** feat/oleg-cumulative-build-orchestrator  
+**Backup / Резервная точка:** backup/pre-oleg-build-orchestrator (snapshot of Video Agent PR #54 HEAD before this work).  
+**Pull requests preserved / Существующие PR сохранены:** #47 and #54 remain Draft and unmerged; no rebase, retarget or merge was performed.
+
+### Architecture decision / Архитектурное решение
+
+**RU:** Пользовательская точка входа должна оставаться одной на всём жизненном цикле Олега. Главный файл Build-Oleg.ps1 постепенно накапливает сборочные этапы ядра и всех подключаемых модулей. Внутренние setup/spec/build-файлы отдельных модулей допустимы, но пользователь не должен запускать их по отдельности. Каждый новый модуль добавляется в главный оркестратор и эту дорожную карту.
+
+**EN:** Keep one user-facing entry point throughout Oleg's lifecycle. The root Build-Oleg.ps1 accumulates build stages for Core and every registered module. Internal setup/spec/build files are allowed, but users should not need to invoke them independently. Every new module must be registered in the orchestrator and this roadmap.
+
+### Current implementation / Текущая реализация
+
+| Status | Work item / Задача | Implementation / Реализация | Verified acceptance / Проверенная приёмка | Comment / Комментарий |
+|---|---|---:|---:|---|
+| 🟡 | Root PowerShell orchestrator / Главный PowerShell-скрипт | 45% | 0% | Build-Oleg.ps1 committed on the feature branch. Adds Prepare, Build, Update, FullBuild and Verify actions; Windows PowerShell 5.1-compatible path handling; transcript logs; isolated Python 3.12 build venv; pytest; separate Core and Video Agent Worker PyInstaller builds; timestamped output and SHA-256 manifest. Static review only; not executed on Windows. |
+| 🟡 | Safe source update / Безопасное обновление исходников | 65% | 0% | Update requires a clean worktree and upstream tracking, creates a local backup branch, fetches and performs fast-forward-only pull. No branch switching, rebase or force reset. Git behavior still needs a Windows run. |
+| 🟡 | Core + Video Agent build integration / Сборка ядра и Video Agent | 55% | 0% | Uses existing oleg.spec and video_agent_worker.spec; writes to a new timestamped per-user build directory and does not replace the installed application. PyInstaller output not yet produced by this new script. |
+| 🟡 | Runtime provisioning orchestration / Оркестрация подготовки runtime | 20% | 0% | Existing Video Agent Node/FFmpeg/Canvas and voice provisioning scripts were inspected. They are not yet auto-invoked: checksum/licensing, large downloads, version compatibility and rollback must first be consolidated. |
+| 🟡 | Atomic install, upgrade and rollback / Атомарная установка, обновление и откат | 10% | 0% | Intentionally not enabled. Current script creates a build candidate only. Existing Inno Setup metadata still references an older dev version; do not silently install over the user's current application. |
+| 🟡 | Future module registry / Реестр будущих модулей | 15% | 0% | Extension contract documented: each module must declare dependencies, packaging inputs, runtime provisioning, verification and rollback requirements. Registry/manifest implementation remains open. |
+
+### Script entry points / Команды
+
+- .\Build-Oleg.ps1 -Action FullBuild — tests and builds the current checkout without pulling source.
+- .\Build-Oleg.ps1 -Action Update — safely fast-forwards the current clean branch, then tests and builds.
+- .\Build-Oleg.ps1 -Action Prepare — prepares the isolated build environment.
+- .\Build-Oleg.ps1 -Action Verify — checks the latest candidate manifest and executable SHA-256 values.
+
+### Explicit limitations / Явные ограничения
+
+- **Not yet a one-command installed upgrade:** current scope ends with a timestamped build candidate. Activation, installer versioning, user-data migration checks and automatic rollback remain unfinished.
+- **No runtime provisioning in this slice:** external Video Agent runtime downloads are not triggered automatically.
+- **No Windows acceptance claimed:** the new PowerShell script has not been executed on the target PC; no build, tests, GUI launch or render is claimed from this commit.
+- **No changes to existing installation:** the script does not stop Oleg, overwrite the installed application, or delete user data.
+
+### Next gates / Следующие критерии выхода
+
+1. Static PowerShell review and syntax validation using an available PowerShell parser.
+2. First Windows run of Prepare and FullBuild; fix dependency/spec issues.
+3. Build and verify both executables and their manifest; run Core and Worker smoke tests.
+4. Consolidate module registry and optional runtime provisioning with pinned versions, checksums, license notices and rollback.
+5. Align Inno Setup version metadata and design atomic activation/rollback before enabling in-place Update.
+6. Connect every future module to this same orchestrator; do not create a second user-facing build script.
+
+**Progress discipline / Правило процентов:** percentages are engineering estimates and are separate from verified acceptance. No percentage is increased because documentation was written alone. Video Agent MVP remains at the last recorded 42% implementation / 18% verified acceptance until new implementation and evidence justify a change.
