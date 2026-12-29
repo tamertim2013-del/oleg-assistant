@@ -581,6 +581,14 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
 
     def fake_render(*args, **kwargs):
         render_calls.append(kwargs)
+        kwargs["runner"](
+            ["node", "--version"],
+            cwd=str(project_dir),
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
         return SimpleNamespace(output_path=output_path)
 
     monkeypatch.setattr(application_module, "render_remotion_project", fake_render)
@@ -600,7 +608,7 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     result = app.run_next_job()
 
     assert result.job.status == "render-invoked"
-    assert len(install_calls) == 2  # npm install, then one-time browser provisioning
+    assert len(install_calls) == 3  # npm install, browser provisioning, then offline render probe
     env = install_calls[0][1]["env"]
     user_config = Path(env["npm_config_userconfig"])
     global_config = Path(env["npm_config_globalconfig"])
@@ -615,4 +623,5 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     assert "--allow-net" in browser_kwargs["env"]["NODE_OPTIONS"]
     render_command = render_calls[0]["remotion_command"]
     assert "--allow-net" not in render_command
-    assert "--allow-net" not in env["NODE_OPTIONS"]
+    render_env = install_calls[2][1]["env"]
+    assert "--allow-net" not in render_env["NODE_OPTIONS"]
