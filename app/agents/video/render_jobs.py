@@ -68,7 +68,7 @@ class RenderJobStore:
             raise ValueError(f"render job record is invalid: {job_id}")
         if job.job_id != job_id:
             raise ValueError(f"render job id does not match its record filename: {job_id}")
-        if job.status not in _STATES:
+        if not isinstance(job.status, str) or job.status not in _STATES:
             raise ValueError(f"render job has an unknown state: {job.status}")
         for name, value in (
             ("duration_frames", job.duration_frames),
