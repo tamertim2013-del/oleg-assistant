@@ -8,10 +8,12 @@ Build-Oleg.ps1 — единая накопительная точка входа
 
 ## Current scope / Текущий охват
 
+- Declarative module registry: build-modules.json (module ID, display name, PyInstaller spec, expected executable, enabled flag).
 - Oleg Core: oleg.spec.
 - Video Agent process worker: video_agent_worker.spec.
+- New Windows-packaged modules are added to build-modules.json; the orchestrator validates and builds every enabled registry entry.
 - Python 3.12 x64 and repository-declared build/voice/automation/dev extras.
-- Automated pytest run unless -SkipTests is explicitly supplied.
+- FullBuild and Update run pytest unless -SkipTests is explicitly supplied; Build is a faster packaging-only action.
 - Timestamped build output and SHA-256 manifest under %LOCALAPPDATA%\OlegAssistant\builds.
 - Build logs under %LOCALAPPDATA%\OlegAssistant\logs.
 - Existing installation, user database, models and credentials are not replaced.
@@ -31,8 +33,11 @@ Place Build-Oleg.ps1 in the repository root, next to pyproject.toml, oleg.spec a
 Помести файл Build-Oleg.ps1 в корень репозитория рядом с pyproject.toml, oleg.spec и video_agent_worker.spec. Открой Windows Terminal в этой папке.
 
 ~~~powershell
-# Full build of the current source tree / Полная сборка текущего исходного кода
+# Full build with tests / Полная сборка с тестами
 .\Build-Oleg.ps1 -Action FullBuild
+
+# Packaging only, without pytest / Только сборка без pytest
+.\Build-Oleg.ps1 -Action Build
 
 # Fetch and fast-forward the current clean branch, then test and build / Обновить текущую чистую ветку, проверить и собрать
 .\Build-Oleg.ps1 -Action Update
@@ -79,6 +84,8 @@ The worker executable is built separately from the GUI. The Video Agent also rel
 
 ## Extension rule / Правило расширения
 
-Every new module must declare its build inputs, dependencies, packaging spec or hook, runtime provisioning needs, verification command and rollback constraints. Add it to this orchestrator's module list and bilingual roadmap. Keep one user-facing command.
+Every new Windows-packaged module must add a validated entry to build-modules.json with a unique ID, display name, packaging kind, spec path and expected executable path. The registry currently supports PyInstaller spec modules; additional packaging kinds require an explicit orchestrator handler and tests. Also declare dependencies, runtime provisioning, verification and rollback constraints in the bilingual roadmap. Keep one user-facing command.
+
+Каждый новый упаковываемый Windows-модуль получает запись в build-modules.json: уникальный ID, имя, тип сборки, путь к spec и ожидаемый EXE. Сейчас реестр поддерживает PyInstaller spec; новые типы сборки подключаются только после добавления отдельного обработчика и тестов.
 
 Каждый новый модуль должен описывать входные файлы сборки, зависимости, PyInstaller spec или hook, требования runtime, команду проверки и ограничения отката. После этого он подключается к оркестратору и двуязычной дорожной карте. Пользовательская точка входа остаётся одна.
