@@ -768,3 +768,30 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Для планирования/подготовки применяются audit policies sensitive; фактический render защищён dangerous approval SecurityManager.
 - 🟢 CI path filters и cross-platform command включают ToolRegistry/security contract tests.
 - 🟡 Выполнить тесты, проверить реальное подтверждение render approval и получить первый MP4.
+
+
+### 2026-12-29 — First Render connected to Oleg core / First Render подключён к ядру Олега
+
+#### RU
+- 🟢 Desktop UI: сохранение `plan_id`, выбор концепции, генерация и сохранение storyboard, подготовка озвученного проекта, постановка задачи в очередь.
+- 🟢 `VideoAgentEngine` facade: plan/select/enqueue/status/retry/run.
+- 🟢 Shared ToolRegistry: шесть инструментов для планирования, выбора, очереди, статуса, retry и рендера.
+- 🟢 SecurityManager: планирование/подготовка — sensitive и журналируются; выполнение рендера — dangerous с одноразовым подтверждением.
+- 🟢 Idempotency: один job ID на plan revision; повторная постановка не создаёт дубликат.
+- 🟢 Recovery: перед запуском очереди восстанавливаются прерванные jobs; failed jobs можно повторить.
+- 🟢 Remotion dependencies ставятся из сгенерированного package.json; Node/npm/FFmpeg/FFprobe разрешаются из runtime Олега, а ffprobe для Piper передаётся абсолютным путём.
+- 🟡 Выполнить cross-platform pytest и Windows smoke. GitHub Actions на текущем head создаёт задания, но Windows/render jobs снова завершаются до появления steps; cross-platform job остаётся queued. Тесты не засчитаны.
+- 🟡 Получить и воспроизвести первый настоящий озвученный MP4.
+- Текущая оценка реализации: сценарии 80%, выбор/версии 85%, storyboard 75%, очередь/worker 90%, рендер 65%, TTS 90%, субтитры 85%, интеграция с ядром 70%. Общий MVP ≈59%; подтверждённая проверка 0%.
+
+#### EN
+- 🟢 Desktop UI persists `plan_id`, supports concept selection, generates and saves the storyboard, prepares narration and enqueues the render.
+- 🟢 `VideoAgentEngine` facade exposes plan/select/enqueue/status/retry/run.
+- 🟢 Shared ToolRegistry exposes six tools for planning, selection, queueing, status, retry and rendering.
+- 🟢 SecurityManager classifies planning/preparation as audited sensitive actions and actual rendering as dangerous with one-time approval.
+- 🟢 Idempotency: one deterministic job ID per plan revision; repeated enqueue does not create duplicates.
+- 🟢 Recovery: interrupted jobs are recovered before queue execution; failed jobs can be retried.
+- 🟢 Remotion dependencies install from the generated package manifest; Node/npm/FFmpeg/FFprobe resolve from Oleg's runtime, and Piper duration probing uses an absolute ffprobe path.
+- 🟡 Execute cross-platform pytest and Windows smoke. Actions jobs on the current head still terminate before Windows/render steps are published; the cross-platform job remains queued. Tests are not counted as passed.
+- 🟡 Produce and play back the first real narrated MP4.
+- Current implementation estimates: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 90%, render 65%, TTS 90%, subtitles 85%, core integration 70%. Overall MVP ≈59%; verified execution 0%.
