@@ -222,3 +222,6 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 - The same `NODE_OPTIONS` restrictions are propagated to Node child processes spawned by npx.
 - First-time npm dependency installation runs with lifecycle scripts disabled (`--ignore-scripts`), audit/funding prompts disabled, an isolated project-local cache and user/global npm config disabled. The render action remains SecurityManager-dangerous and requires explicit approval.
 - Added a contract test for the sandbox filesystem scope. Actual Windows enforcement still requires a real runner/desktop smoke test.
+
+
+**Additional isolation hardening / Дополнительная изоляция:** the Remotion process receives a minimal environment rather than the user's full environment; inherited npm auth variables are not propagated. npm cache, config, HOME/APPDATA and temp are project-local. The application rejects workspace escapes and symlinked project/output/npm/runtime artifact paths before installation or rendering.
