@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from app.agents.video.models import VideoProject
 
@@ -28,6 +29,9 @@ def generate_voiceover_assets(
     project: VideoProject,
     provider: VoiceoverProvider,
     output_dir: Path,
+    *,
+    duration_probe: Callable[[Path], float] | None = None,
+    duration_tolerance_seconds: float = 0.35,
 ) -> dict[str, Path]:
     """Generate one narration asset per scene and a verifiable manifest.
 
@@ -35,6 +39,10 @@ def generate_voiceover_assets(
     files and prevents paths escaping the selected project directory. It does
     not claim audio/video synchronization or final MP4 rendering.
     """
+    if not math.isfinite(duration_tolerance_seconds) or duration_tolerance_seconds < 0:
+        raise ValueError("duration_tolerance_seconds must be a finite non-negative number")
+    if duration_probe is not None and not callable(duration_probe):
+        raise TypeError("duration_probe must be callable")
     output_dir.mkdir(parents=True, exist_ok=True)
     audio_dir = output_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -62,6 +70,19 @@ def generate_voiceover_assets(
             raise ValueError(f"unsupported voiceover format: {audio_path.suffix}")
         digest = hashlib.sha256(audio_path.read_bytes()).hexdigest()
         assets[f"scene_{index:03d}"] = audio_path
+        measured_duration = duration_probe(audio_path) if duration_probe is not None else None
+        if measured_duration is not None and (
+            not isinstance(measured_duration, (int, float))
+            or isinstance(measured_duration, bool)
+            or not math.isfinite(float(measured_duration))
+            or measured_duration <= 0
+        ):
+            raise ValueError(f"duration probe returned an invalid duration for scene {index}")
+        if measured_duration is not None and measured_duration > scene.duration_seconds + duration_tolerance_seconds:
+            raise ValueError(
+                f"voiceover for scene {index} exceeds storyboard duration: "
+                f"{measured_duration:.3f}s > {scene.duration_seconds:.3f}s"
+            )
         manifest_scenes.append({
             "scene_index": index,
             "scene_title": scene.title,
@@ -70,7 +91,8 @@ def generate_voiceover_assets(
             "storyboard_duration_seconds": scene.duration_seconds,
             "audio_path": relative.as_posix(),
             "sha256": digest,
-            "audio_status": "generated",
+            "audio_duration_seconds": round(float(measured_duration), 3) if measured_duration is not None else None,
+            "audio_status": "measured" if measured_duration is not None else "generated_unmeasured",
         })
         cursor += scene.duration_seconds
 
@@ -81,7 +103,8 @@ def generate_voiceover_assets(
         "provider": type(provider).__name__,
         "voice_name": project.voice_name,
         "language": project.language,
-        "synchronization_status": "not_measured",
+        "synchronization_status": "measured_within_tolerance" if duration_probe is not None else "not_measured",
+        "duration_tolerance_seconds": duration_tolerance_seconds,
         "scenes": manifest_scenes,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     assets["manifest"] = manifest_path
