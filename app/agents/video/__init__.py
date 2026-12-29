@@ -12,6 +12,7 @@ from app.agents.video.production import build_srt, render_remotion_source, write
 from app.agents.video.rendering import RenderCommandError, RenderResult, VideoProbe, render_remotion_project, probe_video_file
 from app.agents.video.render_jobs import RenderJob, RenderJobStore
 from app.agents.video.render_worker import RenderWorkerResult, run_next_render_job
+from app.agents.video.render_queue_adapter import enqueue_video_project_render
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options, select_scenario_option, revise_scenario_option
 from app.agents.video.scenario_store import ScenarioPlanStore, ScenarioPlanSession
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
@@ -31,7 +32,7 @@ __all__ = [
     "build_render_segments", "validate_video_duration",
     "build_srt", "render_remotion_source", "write_video_project",
     "RenderCommandError", "RenderResult", "VideoProbe", "render_remotion_project", "probe_video_file",
-    "RenderJob", "RenderJobStore", "RenderWorkerResult", "run_next_render_job",
+    "RenderJob", "RenderJobStore", "RenderWorkerResult", "run_next_render_job", "enqueue_video_project_render",
     "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
     "create_topic_scenario_plan", "validate_scenario_options", "select_scenario_option", "revise_scenario_option",
     "ScenarioPlanStore", "ScenarioPlanSession",
