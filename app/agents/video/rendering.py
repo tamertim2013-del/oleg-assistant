@@ -298,11 +298,11 @@ def probe_video_file(
         width, height = int(video_stream["width"]), int(video_stream["height"])
         codec = str(video_stream["codec_name"])
         rate_text = str(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate") or "")
-        frame_rate = float(Fraction(rate_text))
+        frame_rate = float(Fraction(rate_text)) if rate_text else 0.0
         format_name = str(data["format"]["format_name"])
     except (KeyError, StopIteration, TypeError, ValueError, ZeroDivisionError, json.JSONDecodeError) as exc:
         raise RenderCommandError("ffprobe returned incomplete or invalid video metadata") from exc
-    if not isfinite(duration) or not isfinite(frame_rate) or duration <= 0 or width <= 0 or height <= 0 or frame_rate <= 0 or not format_name:
+    if not isfinite(duration) or not isfinite(frame_rate) or duration <= 0 or width <= 0 or height <= 0 or not format_name:
         raise RenderCommandError("ffprobe reported invalid duration, dimensions or frame rate")
     audio_count = sum(stream.get("codec_type") == "audio" for stream in streams)
     subtitle_count = sum(stream.get("codec_type") == "subtitle" for stream in streams)
