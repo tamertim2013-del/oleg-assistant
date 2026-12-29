@@ -123,3 +123,13 @@ FPS, dimensions and frame count are preserved. `RenderJobStore` constrains outpu
 Added a concrete ffprobe-backed helper, app.agents.video.voiceover.probe_audio_duration(). It validates a non-empty file, invokes ffprobe without a shell, selects the first audio stream, parses JSON, and fails closed on non-zero exit, timeout, missing/invalid metadata, or non-positive/non-finite duration. Its runner is injectable so tests do not require an installed ffprobe binary. The workflow still accepts voiceover_duration_probe explicitly; the Oleg core integration must pass probe_audio_duration to record measured durations. This measures duration only; it does not time-stretch audio or claim automatic synchronization.
 
 **Verification / Проверка:** three runner-injected ffprobe contract tests were added. Execution remains unconfirmed until a GitHub Actions run exposes completed job steps and results.
+
+### MP4 subtitle mux / Встраивание субтитров в MP4
+
+#### RU
+Финальный FFmpeg mux теперь обнаруживает непустой subtitles.srt в каталоге проекта и добавляет его в MP4 как отдельную выбираемую subtitle-дорожку с кодеком mov_text (язык rus). Видео и аудио берутся из склеенного Remotion render; субтитры не вшиваются в изображение этим этапом. Если SRT отсутствует или пуст, прежний путь mux сохраняется. Добавлены два теста построения команды, а тестовый файл включён в cross-platform CI.
+
+#### EN
+The final FFmpeg mux now detects a non-empty project subtitles.srt and adds it to the MP4 as a selectable mov_text subtitle stream (language rus). Video and audio are mapped from the concatenated Remotion render; this stage does not burn subtitles into the picture. If the SRT is absent or empty, the existing mux path is preserved. Two command-construction tests were added and included in cross-platform CI.
+
+**Verification / Проверка:** command-construction tests are authored; real FFmpeg mux and ffprobe subtitle-stream validation remain pending CI execution and Windows render.
