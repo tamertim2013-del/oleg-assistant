@@ -114,7 +114,7 @@ def main() -> int:
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "oleg-video-agent-worker", "version": "0.4.0"},
+                    "serverInfo": {"name": "oleg-video-agent-worker", "version": "0.5.0"},
                 },
             })
             continue
