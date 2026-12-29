@@ -125,3 +125,26 @@ def test_core_spec_collects_oleg_core_package_explicitly() -> None:
     assert 'collect_data_files("oleg_core")' in core_spec
     assert 'collect_submodules("oleg_core")' in core_spec
     assert "could not be collected" in core_spec.lower()
+
+
+def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    helper = (ROOT / "scripts" / "windows" / "Build-Oleg.Workspace.ps1").read_text(encoding="utf-8")
+    assert "Build-Oleg.Workspace.ps1" in script
+    assert ". $workspaceHelper" in script
+    assert "New-OlegBuildWorkspace -SourceRoot $repoRoot" in script
+    assert "Invoke-FullBuild -Root $buildRoot" in script
+    assert "source_branch = $script:SourceBranch" in script
+    assert "git worktree add --detach" in helper
+    assert "OlegAssistant\\source-workspaces" in helper
+    assert "known pinned Video Agent patch" in helper
+    assert "worktree status" in helper.lower() or "status --porcelain" in helper
+
+
+def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "Invoke-VideoRuntimeProvisioning -Root $buildRoot" in script
+    assert "Invoke-DeskDiveProvisioning -Root $buildRoot" in script
+    assert "Invoke-UIAXProvisioning -Root $buildRoot" in script
+    assert "Invoke-FullBuild -Root $buildRoot" in script
+    assert "Invoke-FullBuild -Root $repoRoot" not in script
