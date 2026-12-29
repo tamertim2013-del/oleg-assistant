@@ -17,7 +17,7 @@ def test_build_registry_declares_existing_python_extras() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     declared = project["project"]["optional-dependencies"]
 
-    assert registry["schema_version"] == 1
+    assert registry["schema_version"] == 2
     assert registry["product"] == "Oleg"
     assert registry["python_version"] == "3.12"
     assert registry["python_extras"]
@@ -25,7 +25,7 @@ def test_build_registry_declares_existing_python_extras() -> None:
 
 
 def test_enabled_build_modules_have_unique_safe_ids_and_paths() -> None:
-    modules = [item for item in _registry()["modules"] if item.get("enabled") is True]
+    modules = [item for item in _registry()["modules"] if item.get("enabled") is True and item["kind"] == "pyinstaller_spec"]
     assert modules
 
     ids: set[str] = set()
@@ -153,4 +153,36 @@ def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
 def test_oleg_core_build_install_is_non_editable() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
     assert 'pip install --disable-pip-version-check $coreSpec' in script
+    assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
+
+
+def test_registry_covers_runtime_packages_and_in_process_agents() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    assert modules["oleg-core-package"]["kind"] == "python_package"
+    assert modules["oleg-core-package"]["path"] == "oleg_core"
+    assert modules["video-runtime"]["handler"] == "video"
+    assert modules["deskdive-runtime"]["handler"] == "deskdive"
+    assert modules["uiax-runtime"]["handler"] == "uiax"
+    assert modules["figma-agent"]["kind"] == "in_process"
+    assert modules["photoshop-agent"]["kind"] == "in_process"
+    assert modules["adult-creative-studio"]["kind"] == "in_process"
+    assert modules["knowledge-and-task-engine"]["kind"] == "in_process"
+    assert modules["android-companion"]["kind"] == "android_gradle"
+    assert modules["android-companion"]["enabled"] is False
+
+
+def test_registry_runtime_handlers_are_dispatched_by_build_orchestrator() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-RegisteredRuntimeProvisioning" in script
+    assert '"video" { Invoke-VideoRuntimeProvisioning -Root $Root }' in script
+    assert '"deskdive" { Invoke-DeskDiveProvisioning -Root $Root }' in script
+    assert '"uiax" { Invoke-UIAXProvisioning -Root $Root }' in script
+    assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
+    assert "registry.windows_modules | Where-Object { $_.kind -eq "pyinstaller_spec" }" in script
+
+
+def test_python_packages_are_installed_from_registry_without_editable_mode() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'Where-Object { $_.kind -eq "python_package" }' in script
+    assert 'Python package installation for ' in script
     assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
