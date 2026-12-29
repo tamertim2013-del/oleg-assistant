@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.core.engine_contracts import EngineState
+from app.core.engine_manager import EngineManager
 from app.skills.video_agent.process_worker import (
     VideoAgentProcessWorker,
     VideoWorkerProcessError,
@@ -139,4 +140,14 @@ def test_unmanaged_capability_call_reaps_its_temporary_process(tmp_path: Path) -
         correlation_id="run-transient",
     )
     assert result["capability"] == "video.project.list"
+    assert worker.health().details["process_alive"] is False
+
+
+def test_engine_manager_owns_video_worker_lifecycle(tmp_path: Path) -> None:
+    manager = EngineManager()
+    worker = make_worker(tmp_path)
+    manager.register(worker)
+    assert manager.start("video-agent") is True
+    assert manager.health("video-agent")["state"] == "running"
+    assert manager.stop("video-agent", timeout=3) is True
     assert worker.health().details["process_alive"] is False
