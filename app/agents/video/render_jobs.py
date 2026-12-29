@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from math import isfinite
 import re
 import threading
 import time
@@ -63,8 +64,41 @@ class RenderJobStore:
             job = RenderJob.from_dict(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError(f"render job record is corrupt: {job_id}") from exc
+        if not isinstance(job, RenderJob):
+            raise ValueError(f"render job record is invalid: {job_id}")
+        if job.job_id != job_id:
+            raise ValueError(f"render job id does not match its record filename: {job_id}")
         if job.status not in _STATES:
             raise ValueError(f"render job has an unknown state: {job.status}")
+        for name, value in (
+            ("duration_frames", job.duration_frames),
+            ("fps", job.fps),
+            ("width", job.width),
+            ("height", job.height),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                raise ValueError(f"render job has invalid {name}: {job_id}")
+        if not isinstance(job.attempts, int) or isinstance(job.attempts, bool) or job.attempts < 0:
+            raise ValueError(f"render job has invalid attempts: {job_id}")
+        for name, value in (("created_at", job.created_at), ("updated_at", job.updated_at)):
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value) or value <= 0:
+                raise ValueError(f"render job has invalid {name}: {job_id}")
+        if not isinstance(job.project_dir, str) or not job.project_dir.strip():
+            raise ValueError(f"render job has invalid project directory: {job_id}")
+        if not isinstance(job.output_path, str) or not job.output_path.strip():
+            raise ValueError(f"render job has invalid output path: {job_id}")
+        project = Path(job.project_dir)
+        output = Path(job.output_path)
+        if not project.is_absolute() or not output.is_absolute():
+            raise ValueError(f"render job paths must be absolute: {job_id}")
+        if project.is_symlink() or output.is_symlink():
+            raise ValueError(f"render job paths cannot be symbolic links: {job_id}")
+        if not output.resolve().is_relative_to(project.resolve()):
+            raise ValueError(f"render output escapes its project directory: {job_id}")
+        if job.error is not None and not isinstance(job.error, str):
+            raise ValueError(f"render job has invalid error field: {job_id}")
+        if job.verification is not None and not isinstance(job.verification, dict):
+            raise ValueError(f"render job has invalid verification field: {job_id}")
         return job
 
     def _write(self, job: RenderJob) -> None:
