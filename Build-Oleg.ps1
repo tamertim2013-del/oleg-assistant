@@ -408,25 +408,30 @@ function Invoke-PackagedRuntimeVerification {
     $coreInstallRoot = Join-Path $DistRoot "Олег"
     $coreInternal = Join-Path $coreInstallRoot "_internal"
     $requiredRelative = @(
-        "Олег/_internal/tools/node26/node.exe",
-        "Олег/_internal/tools/ffmpeg/bin/ffmpeg.exe",
-        "Олег/_internal/tools/ffmpeg/bin/ffprobe.exe",
-        "Олег/_internal/tools/ffmpeg/LICENSE.txt",
-        "Олег/_internal/tools/ffmpeg/NOTICE_RU_EN.txt",
-        "Олег/_internal/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
-        "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
         "Олег/_internal/tools/deskdive/deskdive.exe",
         "Олег/_internal/tools/deskdive/deskdive.manifest.json",
         "Олег/_internal/app/skills/video_agent/voice_pipeline.py",
-        "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py",
-        "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
-        "Олег/_internal/scripts/provision_video_bundle.ps1",
-        "Олег/_internal/scripts/setup_video_runtime.ps1",
-        "Олег/_internal/runtime/video-canvas/package-lock.json",
-        "Олег/_internal/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md",
-        "Олег/_internal/docs/DEV29_USER_HANDOFF_RU_EN.md",
-        "Олег/_internal/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md"
+        "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py"
     )
+    if (-not $SkipVideoRuntimeProvisioning) {
+        $requiredRelative += @(
+            "Олег/_internal/tools/node26/node.exe",
+            "Олег/_internal/tools/ffmpeg/bin/ffmpeg.exe",
+            "Олег/_internal/tools/ffmpeg/bin/ffprobe.exe",
+            "Олег/_internal/tools/ffmpeg/LICENSE.txt",
+            "Олег/_internal/tools/ffmpeg/NOTICE_RU_EN.txt",
+            "Олег/_internal/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
+            "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
+            "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
+            "Олег/_internal/scripts/provision_video_bundle.ps1",
+            "Олег/_internal/scripts/setup_video_runtime.ps1",
+            "Олег/_internal/runtime/video-canvas/package-lock.json",
+            "Олег/_internal/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md",
+            "Олег/_internal/docs/DEV29_USER_HANDOFF_RU_EN.md",
+            "Олег/_internal/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md"
+        )
+    }
+
     $runtimeAssets = New-Object System.Collections.Generic.List[object]
     foreach ($relative in $requiredRelative) {
         $normalized = $relative.Replace("/", [string][IO.Path]::DirectorySeparatorChar)
@@ -443,26 +448,32 @@ function Invoke-PackagedRuntimeVerification {
         })
     }
 
-    $smokeVideo = Join-Path $Root "scripts\smoke_video_runtime.py"
     $smokeWorker = Join-Path $Root "scripts\smoke_video_worker_process.py"
     $smokeDeskDive = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
-    foreach ($smoke in @($smokeVideo, $smokeWorker, $smokeDeskDive)) {
-        if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Packaged runtime smoke script is missing: $smoke" }
+    if (-not (Test-Path -LiteralPath $smokeDeskDive -PathType Leaf)) { throw "Packaged DeskDive smoke script is missing: $smokeDeskDive" }
+    if (-not $SkipVideoRuntimeProvisioning -and -not (Test-Path -LiteralPath $smokeWorker -PathType Leaf)) {
+        throw "Packaged Video Agent Worker smoke script is missing: $smokeWorker"
     }
 
     $oldProjectRoot = $env:OLEG_VIDEO_PROJECT_ROOT
     $oldRuntimeRoot = $env:OLEG_VIDEO_RUNTIME_ROOT
     $oldDeskDiveExe = $env:OLEG_DESKDIVE_EXECUTABLE
     try {
-        $env:OLEG_VIDEO_PROJECT_ROOT = $coreInternal
-        $env:OLEG_VIDEO_RUNTIME_ROOT = $coreInternal
-        Write-Step "Smoke-testing silent MP4 render against packaged Node/FFmpeg/Canvas assets"
-        & $script:PythonPath $smokeVideo 2>&1 | Out-Host
-        Assert-NativeSuccess "Packaged Video Agent silent MP4 smoke render"
+        if (-not $SkipVideoRuntimeProvisioning) {
+            $env:OLEG_VIDEO_PROJECT_ROOT = $coreInternal
+            $env:OLEG_VIDEO_RUNTIME_ROOT = $coreInternal
+            $smokeVideo = Join-Path $Root "scripts\smoke_video_runtime.py"
+            if (-not (Test-Path -LiteralPath $smokeVideo -PathType Leaf)) { throw "Packaged Video Agent render smoke script is missing: $smokeVideo" }
+            Write-Step "Smoke-testing silent MP4 render against packaged Node/FFmpeg/Canvas assets"
+            & $script:PythonPath $smokeVideo 2>&1 | Out-Host
+            Assert-NativeSuccess "Packaged Video Agent silent MP4 smoke render"
 
-        Write-Step "Smoke-testing the packaged Video Agent Worker process and health handshake"
-        & $script:PythonPath $smokeWorker --install-root $coreInstallRoot 2>&1 | Out-Host
-        Assert-NativeSuccess "Packaged Video Agent Worker process smoke test"
+            Write-Step "Smoke-testing the packaged Video Agent Worker process and health handshake"
+            & $script:PythonPath $smokeWorker --install-root $coreInstallRoot 2>&1 | Out-Host
+            Assert-NativeSuccess "Packaged Video Agent Worker process smoke test"
+        } else {
+            Write-Host "Packaged Video Agent render/Worker smoke checks skipped because -SkipVideoRuntimeProvisioning was explicitly supplied." -ForegroundColor Yellow
+        }
 
         $env:OLEG_DESKDIVE_EXECUTABLE = Join-Path $coreInternal "tools\deskdive\deskdive.exe"
         Write-Step "Smoke-testing packaged DeskDive MCP initialize and tools/list"
