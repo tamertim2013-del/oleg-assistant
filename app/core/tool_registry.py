@@ -606,6 +606,14 @@ class ToolRegistry:
                 }, "additionalProperties": False},
             }},
             {"type": "function", "function": {
+                "name": "read_explainer_video_project_file",
+                "description": "Прочитать конкретный UTF-8 файл из allowlist существующего видеопроекта для анализа и доработки. Разрешены только файлы проекта и сценарного workflow; произвольные пути и symlink запрещены.",
+                "parameters": {"type": "object", "required": ["project_id", "file_name"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "file_name": {"type": "string", "enum": ["idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs", "PROJECT.md", "scenarios.json", "selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json"]}
+                }, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
                 "name": "generate_explainer_video_animation_code",
                 "description": "После явного выбора сценария и ready=true автоматически создать первый сценарно-привязанный Canvas animation pass из проверенного animation_plan.json. Записывает film.mjs и sound.mjs, но не запускает код и не выполняет рендер.",
                 "parameters": {"type": "object", "required": ["project_id"], "properties": {
@@ -939,6 +947,13 @@ class ToolRegistry:
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.scenario.validate", {"project_id": project_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "read_explainer_video_project_file":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            file_name = self._require_text(arguments.get("file_name"), "file_name", 40)
+            result = self._invoke_video_worker(
+                "video.project.read", {"project_id": project_id, "file_name": file_name},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "generate_explainer_video_animation_code":
