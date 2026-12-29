@@ -13,6 +13,7 @@ from app.agents.video.rendering import RenderCommandError, RenderResult, VideoPr
 from app.agents.video.render_jobs import RenderJob, RenderJobStore
 from app.agents.video.render_worker import RenderWorkerResult, run_next_render_job
 from app.agents.video.planning import ScenarioOption, ScenarioPlanner, TopicAnalysis, TopicScenarioPlan, create_topic_scenario_plan, validate_scenario_options, select_scenario_option, revise_scenario_option
+from app.agents.video.scenario_store import ScenarioPlanStore
 from app.agents.video.workflow import plan_video_from_topic, prepare_selected_video, build_artifact_manifest, plan_video_with_local_ollama
 from app.agents.video.voiceover import VoiceoverProvider, generate_voiceover_assets
 from app.agents.video.audio_sync import AudioDurationProbe, PyAVAudioDurationProbe, measure_voiceover_synchronization
@@ -31,6 +32,7 @@ __all__ = [
     "RenderJob", "RenderJobStore", "RenderWorkerResult", "run_next_render_job",
     "ScenarioOption", "ScenarioPlanner", "TopicAnalysis", "TopicScenarioPlan",
     "create_topic_scenario_plan", "validate_scenario_options", "select_scenario_option", "revise_scenario_option",
+    "ScenarioPlanStore",
     "plan_video_from_topic", "prepare_selected_video", "build_artifact_manifest",
     "VoiceoverProvider", "generate_voiceover_assets", "AudioDurationProbe",
     "PyAVAudioDurationProbe", "measure_voiceover_synchronization",
