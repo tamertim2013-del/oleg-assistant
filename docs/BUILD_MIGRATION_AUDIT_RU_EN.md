@@ -61,7 +61,7 @@ Statuses distinguish presence in the selected tree from verification and build p
 | Shared `oleg_core` package | PR #58 integration line | Present | Verify package collection and runtime integration |
 | Desktop Core composition | PR #59 / Phase 6H | Present in selected HEAD | Chat still does not route through ModelRouter; monitor service lifecycle incomplete |
 | Figma Agent + plugin/export | PR #33–40 and UIAX integration line | Present | Treat as in-process Core capabilities; verify manifests, plugin assets, Qt imports |
-| UIA-X / DeskDive | PR #41 and integration line | Present | Add explicit runtime/dependency provisioning and packaged smoke gates |
+| UIA-X / DeskDive | PR #41 and integration line | Present | UIA-X provisioning and MCP smoke are now wired; verify Windows packaging |
 | Photoshop Agent | PR #21 ancestry | Present | Treat as in-process capability; verify imports/assets and runtime prerequisites |
 | Google Workspace / Sheets | PR #15/#21 ancestry | Present | Verify OAuth assets, optional dependencies, safe first-run setup |
 | Adult Creative Studio | PR #31 | Present | Treat as in-process capability; define optional Blender/runtime handling |
@@ -85,7 +85,7 @@ Statuses distinguish presence in the selected tree from verification and build p
 
 ### RU
 
-The current script is approximately 712 lines and has a useful foundation: Python 3.12 x64 checks, isolated build venv, registry validation, project and `oleg_core` pytest invocation, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification, and packaged smoke hooks.
+The current script is approximately 763 lines and has a useful foundation: Python 3.12 x64 checks, isolated build venv, registry validation, project and `oleg_core` pytest invocation, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification, and packaged smoke hooks.
 
 However, it is not yet a complete product orchestrator:
 
@@ -102,7 +102,7 @@ However, it is not yet a complete product orchestrator:
 
 ### EN
 
-The approximately 712-line script already has a useful base: Python 3.12 x64 validation, isolated build venv, registry validation, main and `oleg_core` pytest hooks, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification and packaged smoke hooks.
+The approximately 763-line script already has a useful base: Python 3.12 x64 validation, isolated build venv, registry validation, main and `oleg_core` pytest hooks, Video Agent/DeskDive provisioning, PyInstaller ordering, candidate manifest, SHA-256 verification and packaged smoke hooks.
 
 It is not yet a complete product orchestrator:
 
@@ -110,7 +110,7 @@ It is not yet a complete product orchestrator:
 2. Dependency profiles omit declared `desktop_uia` and `mobile` extras; these should be target-specific.
 3. Provisioning and Worker bundling mutate the repository checkout. Generated assets must move into an isolated, versioned build workspace.
 4. Numeric `build_order` is not a validated dependency graph.
-5. `oleg_core` is installed editable, but its PyInstaller collection contract is not explicit.
+5. `oleg_core` is now installed non-editably from its project metadata, and its package data/submodules are explicitly collected by the PyInstaller spec.
 6. UIA-X assets are conditionally collected by the spec; the migration branch now invokes the UIA-X setup flow and verifies both the provisioned and packaged sidecar through MCP smoke checks. Windows acceptance remains pending.
 7. Android needs a Gradle build target, not a PyInstaller module.
 8. There is no transactional install, user-data migration, installed-app health check or rollback.
@@ -273,9 +273,9 @@ The migration branch now makes Core package collection explicit:
 - If the package is unavailable in the build environment, PyInstaller analysis fails with a clear error instead of silently producing an incomplete EXE.
 - Regression assertions were added to `tests/test_build_module_registry.py`.
 
-The package is installed from `oleg_core/pyproject.toml`; an actual EXE build and launch check have not yet been performed.
+The package is installed non-editably from `oleg_core/pyproject.toml`; an actual EXE build and launch check have not yet been performed.
 
-**Remaining build blocker:** runtime provisioning still writes generated assets into the isolated source checkout. The next refactor must move all provisioning and Worker bundling into a disposable Git worktree/staging root before this builder is safe for repeated use.
+**Remaining build blocker:** the isolated worktree is implemented but not yet Windows-verified. A bounded cleanup/retention policy for old commit worktrees and full release/install lifecycle are still required.
 
 
 ### RU — Изоляция сборочного workspace
