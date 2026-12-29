@@ -356,6 +356,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Final FFmpeg runtime verification failed." }
     $finalFfmpegLine = ($finalFfmpegVersion -split "`r?`n" | Select-Object -First 1).Trim()
 
+    $manifestPath = Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
+    $manifestStage = Join-Path $tempRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt.stage"
     @"
 Target: $Target
 Node.js: $finalNodeVersion
@@ -365,7 +367,29 @@ FFmpeg license: LGPL v3+
 FFmpeg archive SHA-256: $ffmpegSha256
 Canvas: @napi-rs/canvas 1.2.1 (MIT)
 Canvas smoke: $("$finalCanvas".Trim())
-"@ | Set-Content -LiteralPath (Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt") -Encoding UTF8
+"@ | Set-Content -LiteralPath $manifestStage -Encoding UTF8
+    if (!(Test-Path -LiteralPath $manifestStage) -or (Get-Item -LiteralPath $manifestStage).Length -lt 64) {
+        throw "Runtime manifest staging failed; refusing to commit the runtime transaction."
+    }
+    $manifestBackup = "$manifestPath.backup-$transactionId"
+    if (Test-Path -LiteralPath $manifestBackup) {
+        throw "Runtime manifest backup already exists; refusing to overwrite it: $manifestBackup"
+    }
+    $hadManifest = Test-Path -LiteralPath $manifestPath
+    if ($hadManifest) { Move-Item -LiteralPath $manifestPath -Destination $manifestBackup | Out-Null }
+    try {
+        Move-Item -LiteralPath $manifestStage -Destination $manifestPath | Out-Null
+    }
+    catch {
+        if ($hadManifest -and (Test-Path -LiteralPath $manifestBackup)) {
+            Move-Item -LiteralPath $manifestBackup -Destination $manifestPath | Out-Null
+        }
+        throw
+    }
+    $installedDestinations.Add([pscustomobject]@{
+        Destination = $manifestPath
+        Backup = if ($hadManifest) { $manifestBackup } else { "" }
+    })
 }
 catch {
     for ($i = $installedDestinations.Count - 1; $i -ge 0; $i--) {
