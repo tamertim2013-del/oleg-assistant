@@ -1133,6 +1133,8 @@ class MainWindow(QMainWindow):
         self._emit_video_agent_state()
         worker = VideoAgentWorker(self.video_agent_engine, action, payload)
         self.video_agent_worker = worker
+        if action == "render":
+            self.video_agent_poll_timer.start()
         worker.completed.connect(self._video_agent_worker_completed)
         worker.failed.connect(self._video_agent_worker_failed)
         worker.finished.connect(worker.deleteLater)
