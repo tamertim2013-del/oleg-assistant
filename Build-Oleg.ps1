@@ -136,7 +136,7 @@ function Invoke-FullBuild {
     $files = @($coreExe, $workerExe) | ForEach-Object {
         $item = Get-Item -LiteralPath $_
         $hash = Get-FileHash -LiteralPath $_ -Algorithm SHA256
-        [ordered]@{ path = [IO.Path]::GetRelativePath($distRoot, $item.FullName); size_bytes = $item.Length; sha256 = $hash.Hash.ToLowerInvariant() }
+        [ordered]@{ path = $item.FullName.Substring($distRoot.Length).TrimStart([char]92, [char]47); size_bytes = $item.Length; sha256 = $hash.Hash.ToLowerInvariant() }
     }
     $manifest = [ordered]@{
         product = "Oleg"
