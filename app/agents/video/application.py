@@ -147,13 +147,13 @@ class FirstRenderApplication:
             "assert callable(PiperVoice.load)"
         )
         voice_python = getattr(self.renderer, "video_python", None) if self.renderer is not None else None
-        piper_python = Path(voice_python).expanduser().resolve() if voice_python else Path(sys.executable).resolve()
+        piper_python = Path(voice_python).expanduser() if voice_python else Path(sys.executable)
         if piper_python.is_symlink() or not piper_python.is_file():
             checks["piper_runtime"] = False
             diagnostics["piper_runtime"] = f"isolated Piper Python is missing or unsafe: {piper_python}"
         else:
             checks["piper_runtime"], diagnostics["piper_runtime"] = self._runtime_command_status(
-                [str(piper_python), "-c", piper_probe]
+                [str(piper_python.resolve()), "-c", piper_probe]
             )
         if not checks["piper_model"]:
             diagnostics["piper_model"] = "model missing, empty or symbolic link"
@@ -273,7 +273,7 @@ class FirstRenderApplication:
             )
         voiceover_options: dict[str, Any] = {"voiceover_data_dir": self.data_dir}
         voice_python = getattr(self.renderer, "video_python", None) if self.renderer is not None else None
-        if voice_python is not None and Path(voice_python).is_file():
+        if voice_python is not None and not Path(voice_python).is_symlink() and Path(voice_python).is_file():
             voiceover_options = {
                 "voiceover_provider": PiperVoiceoverProvider.from_data_dir(
                     self.data_dir, python_executable=Path(voice_python)
