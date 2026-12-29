@@ -42,9 +42,42 @@ function Get-CommandPath {
     return $command.Source
 }
 function Get-RepoRoot {
-    $candidate = (Get-Location).Path
-    if (Test-Path -LiteralPath (Join-Path $candidate ".git")) { return (Resolve-Path -LiteralPath $candidate).Path }
-    if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".git"))) { return (Resolve-Path -LiteralPath $PSScriptRoot).Path }
+    $candidates = @((Get-Location).Path)
+    if ($PSScriptRoot) { $candidates += $PSScriptRoot }
+    $candidates = @($candidates | Select-Object -Unique)
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate ".git")) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    # The acceptance-only mode may run from a source snapshot (for example,
+    # a ZIP download) without .git metadata. Require the exact files it tests.
+    if ($VideoAgentAcceptance) {
+        foreach ($candidate in $candidates) {
+            $requiredFiles = @(
+                "pyproject.toml",
+                "tests/test_video_first_render_application.py",
+                "tests/test_video_render_jobs.py",
+                "tests/test_video_render_worker.py",
+                "tests/test_video_rendering_subtitles.py",
+                "tests/test_video_voiceover.py",
+                "tests/test_first_render_worker_recovery.py",
+                "tests/test_tool_registry.py",
+                "scripts/video_agent_narrated_smoke.py"
+            )
+            $missing = @($requiredFiles | Where-Object {
+                -not (Test-Path -LiteralPath (Join-Path $candidate $_) -PathType Leaf)
+            })
+            if ($missing.Count -eq 0) {
+                Write-Host "Git metadata not found; using a validated source snapshot for acceptance-only mode." -ForegroundColor Yellow
+                return (Resolve-Path -LiteralPath $candidate).Path
+            }
+        }
+        throw "Acceptance-only mode needs the complete Oleg source tree. This folder is not a Git checkout and is missing required source/test files. Download the complete repository ZIP or clone the PR branch."
+    }
+
     throw "Run this script from the root of a Git checkout of tamertim2013-del/oleg-assistant."
 }
 
@@ -844,8 +877,16 @@ function Invoke-VideoAgentAcceptance {
 
     Push-Location $Root
     try {
-        $report.branch = (& git rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
-        $report.commit = (& git rev-parse HEAD 2>$null | Out-String).Trim()
+        if (Test-Path -LiteralPath (Join-Path $Root ".git")) {
+            $git = Get-CommandPath "git.exe"
+            if (-not $git) { $git = Get-CommandPath "git" }
+            if ($git) {
+                $report.branch = (& $git -C $Root rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+                $report.commit = (& $git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
+            }
+        } else {
+            $report.notes += "Source snapshot has no Git metadata; branch and commit are unavailable."
+        }
         $report.python_version = (& $python --version 2>&1 | Out-String).Trim()
 
         Write-Step "Running focused First Render contract and recovery tests"
