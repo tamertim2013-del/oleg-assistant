@@ -995,3 +995,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 Windows re-acceptance is still required: the next run must prove Chrome Headless Shell downloads/caches successfully and the new Remotion queue creates a verified MP4.
 - 🟡 GitHub Actions run 52564403586 (Video Agent Windows Render Smoke) and 52564403263 (Oleg Windows CI) terminated with failed jobs but no runner steps/logs (`steps=null`, `logs_url=null`); this is not evidence of a source-test failure or pass.
 - 🔴 No real First Render Remotion MP4 has been accepted yet. PR #67 remains Draft.
+
+### 2026-12-29 — First Render acceptance decoupled from legacy VideoEngine / Независимая приёмка First Render
+
+- 🟢 The canonical `Build-Oleg.ps1 -VideoAgentAcceptance` path now targets the new `FirstRenderApplication → durable queue → Piper → Remotion → FFmpeg/ffprobe` pipeline directly.
+- 🟢 Removed the legacy explainer-video submodule initialization and mandatory Whisper narrated smoke from this acceptance path. First Render does not need the legacy Canvas/Whisper stack; the legacy smoke remains a separate verification concern.
+- 🟢 The acceptance entry point now checks only the pinned Node.js 26, FFmpeg/FFprobe, isolated Piper Python and shared Dmitri model/config prerequisites before launching the live First Render smoke. Missing prerequisites fail with a precise list; no legacy runtime is silently installed or invoked.
+- 🟢 The live smoke now independently enforces the MVP output profile (MP4/H.264, 1920×1080, 30 FPS), audio and embedded subtitle streams, measured narration duration, completed durable job/manifest, and an independently recomputed SHA-256 matching both worker verification and the artifact manifest.
+- 🟡 Changes are committed to PR #67. Static review only: PowerShell parsing, focused pytest execution and the real Windows Remotion render have not yet been confirmed. GitHub Actions jobs on the latest commits still terminate before runner steps are created.
+- RU: убрана обязательная зависимость новой приёмки от старого Whisper/Canvas/submodule-конвейера; First Render проверяется напрямую, с отдельным подтверждением технического профиля MP4 и независимой сверкой SHA-256. Выполнение на Windows ещё требуется.
+
