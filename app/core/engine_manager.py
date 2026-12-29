@@ -237,6 +237,15 @@ class EngineManager:
             names = list(self._engines)
         return [self.health(name) for name in names]
 
+    def get_engine(self, name: str) -> Engine:
+        """Return a registered engine adapter for trusted Core gateways.
+
+        Callers must still enforce SecurityManager authorization and the
+        engine's declared capability manifest before invoking worker methods.
+        """
+        with self._lock:
+            return self._require(name)
+
     def _require(self, name: str) -> Engine:
         try:
             return self._engines[name]
