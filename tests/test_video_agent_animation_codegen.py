@@ -125,3 +125,22 @@ def test_generator_does_not_replace_symlinked_animation_files(tmp_path):
     with pytest.raises(VideoAnimationCodeError, match="unsafe project file"):
         generator.generate(created["project_id"])
     assert target.read_text(encoding="utf-8") == "do not overwrite"
+
+
+def test_animation_codegen_is_allowlisted_end_to_end():
+    from app.skills.video_agent.process_worker import VIDEO_CAPABILITIES
+    from app.skills.video_agent.worker_server import CAPABILITIES
+    from app.skills.video_agent.runtime import VideoAgentEngine
+
+    assert "video.animation.generate" in VIDEO_CAPABILITIES
+    assert "video.animation.generate" in CAPABILITIES
+    engine = VideoAgentEngine(Path.cwd())
+    assert "video.animation.generate" in engine.manifest.capabilities
+    assert engine.manifest.version == "0.7.0"
+    with pytest.raises(ValueError, match="Invalid video.animation.generate arguments"):
+        engine.invoke(
+            "video.animation.generate",
+            {"project_id": "project", "unexpected": True},
+            request_id="test",
+            correlation_id="test",
+        )
