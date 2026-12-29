@@ -93,6 +93,9 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert [scene["sound_cue_id"] for scene in plan["scenes"]] == ["oleg_scene_001", "oleg_scene_002"]
     assert "s.put(generated.sound, \"cue:\" + event.cue_id, generated.level)" in sound
     assert "s.body(" in sound and "s.noise(" in sound and "s.room(" in sound
+    assert "const MUSIC =" in sound and "function musicSample(t)" in sound
+    assert "duckAt(t)" in sound and "MUSIC.voice_windows" in sound
+    assert "s.make(MUSIC.duration, musicSample)" in sound
     assert "export default s => {};" not in sound
 
 
