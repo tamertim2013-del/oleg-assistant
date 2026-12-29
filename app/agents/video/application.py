@@ -438,9 +438,23 @@ class FirstRenderApplication:
             permission_flags = build_node_permission_flags(
                 project_dir, node.parent, ffmpeg_bin, npm_cache, temp_dir,
             )
-            # NODE_OPTIONS carries the same restrictions into the Node child
-            # process spawned by npx; the top-level Node process receives them
-            # explicitly as well. No network permission is granted.
+
+            # Download Remotion's pinned Chrome Headless Shell before rendering.
+            # Network permission is granted only to this fixed browser-bootstrap
+            # command; the actual generated-project render remains offline.
+            browser_setup_flags = [*permission_flags, "--allow-net"]
+            env["NODE_OPTIONS"] = subprocess.list2cmdline(browser_setup_flags)
+            browser_setup = runner(
+                [str(node), *browser_setup_flags, str(npx_cli), "remotion", "browser", "ensure"],
+                cwd=str(project_dir), capture_output=True, text=True,
+                timeout=900, check=False,
+            )
+            if browser_setup.returncode != 0:
+                details = (browser_setup.stderr or browser_setup.stdout or "Remotion browser setup failed").strip()
+                raise RuntimeError("Remotion browser provisioning failed: " + details[-3000:])
+
+            # Rendering inherits filesystem/process permissions but deliberately
+            # does not inherit network access after the browser is provisioned.
             env["NODE_OPTIONS"] = subprocess.list2cmdline(permission_flags)
             def sandboxed_runner(command, **run_kwargs):
                 return subprocess.run(command, env=env, **run_kwargs)
