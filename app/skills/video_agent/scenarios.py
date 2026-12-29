@@ -199,6 +199,8 @@ class VideoScenarioManager:
 
     @staticmethod
     def _animation_plan(scenario: dict[str, Any], score: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(score, dict):
+            raise ValueError("score.json root must be an object.")
         cursor = 0
         timeline: list[dict[str, Any]] = []
         for index, scene in enumerate(scenario["scenes"], start=1):
@@ -340,7 +342,7 @@ class VideoScenarioManager:
                 checks["animation_plan_matches"] = animation_plan == expected_plan
                 if not checks["animation_plan_matches"]:
                     errors.append("animation_plan.json does not match the selected storyboard and project settings.")
-            except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
                 checks["animation_plan_matches"] = False
                 errors.append("animation_plan.json is invalid or unreadable.")
         else:
