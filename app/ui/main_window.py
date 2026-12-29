@@ -398,6 +398,7 @@ class MainWindow(QMainWindow):
 
         runtime = complete_runtime_services(foundation)
         self.runtime_services = runtime
+        self.core_coordination = runtime.core_coordination
         self.tool_registry = runtime.tool_registry
         self.agent_orchestrator = runtime.agent_orchestrator
         self.shutdown_coordinator = runtime.shutdown_coordinator
