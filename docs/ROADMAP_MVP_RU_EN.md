@@ -151,8 +151,8 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | 🟢 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | CI #96 provisioned Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 with SHA-256 verification; packaged runtime checks, pre-package and post-package Video Agent renders passed |
 | 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
 | 🟢 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | CI #96 PyInstaller build passed; packaged runtime contents verified; post-package Video Agent render passed against _internal; frozen Олег.exe alive for 15 seconds; bilingual concept comparison included; ZIP/SHA artifact #17973681337 uploaded |
-| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Dedicated Draft branch feat/video-agent-animation-codegen. VideoAnimationCodeGenerator reads only a validated selected scenario and canonical animation_plan.json, creates scenario-bound film.mjs / sound.mjs, and produces animated Canvas compositions for data, city, nature, people, space and abstract scenes with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
-| 🟡 | Original sound design from storyboard cues / Оригинальный звуковой дизайн по cues раскадровки | Scene sound cues remain in animation_plan.json; first codegen pass deliberately writes a silent, scenario-bound sound module until the pinned renderer sound API is verified. Original effects, mix and audio QA remain open. |
+| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Unified migration PR #61 now includes scenario-bound Canvas compositions for data, city, nature, people, space, abstract, technology/AI, transport, industry, finance, biology and product scenes, with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
+| 🟡 | Original sound design and music bed / Звуковые эффекты и музыкальная подложка | Scenario-bound procedural effects plus optional original music moods (calm/bright/pulse/cinematic) are generated through the pinned sound API; narration windows automatically duck the bed. Music defaults to off for backward compatibility. Real mix, loudness, masking and listening QA remain open. |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -523,11 +523,12 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
 | Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 60% | 0% | 🟡 |
-| Procedural sound cues and sound.mjs generation / Процедурные звуковые cues и генерация sound.mjs | 55% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 65% | 0% | 🟡 |
+| Procedural sound cues and sound.mjs generation / Процедурные звуковые cues и генерация sound.mjs | 65% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
+| Procedural music moods, narration ducking and semantic visual domains / Музыкальные настроения, ducking речи и семантические визуальные домены | 60% | 0% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
-| **Video Agent MVP overall / Video Agent MVP в целом** | **47%** | **18%** | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **50%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
@@ -535,7 +536,7 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
 - Draft PR [#55](https://github.com/tamertim2013-del/oleg-assistant/pull/55): cumulative Windows build/update orchestrator, with the module registry, Video Agent/DeskDive runtime provisioning and packaged-runtime smoke checks.
 - Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts.
-- Draft PR [#61](https://github.com/tamertim2013-del/oleg-assistant/pull/61), current unified migration line: selected scene sound notes now produce stable `oleg_scene_NNN` cues in `score.json` and `animation_plan.json`; validation rejects cue tampering; `sound.mjs` creates original procedural impact, click, whoosh, water, paper, chime, electronic and generic effects through the pinned sound API. Explicit silence remains silent. Music-bed generation and mix acceptance are still open.
+- Draft PR [#61](https://github.com/tamertim2013-del/oleg-assistant/pull/61), current unified migration line: selected scene sound notes produce stable `oleg_scene_NNN` cues; `sound.mjs` synthesizes original effects and optional mood-based music (off/calm/bright/pulse/cinematic) through the pinned sound API, with automatic narration ducking. The semantic Canvas generator now includes technology/AI, transport, industry, finance, biology and product domains. Tests and actual render/mix acceptance remain pending.
 - Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
 - The unified Build-Oleg path now runs the silent renderer smoke and procedural-sound MP4 smoke after Video runtime provisioning and before PyInstaller; the manifest records pass/skip status and report location. The Video Agent workflow also includes the scenario/code-generation regression suite and uploads the sound-render report. These gates are authored but have not executed.
 - Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
@@ -654,6 +655,14 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 ### Animation code generation — progress note / Комментарий к прогрессу генерации анимации
 
 Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
+
+### 2026-12-29 — Music and semantic visual expansion / Музыка и расширение визуальной семантики
+
+- Added storyboard-level music moods: off, calm, bright, pulse and cinematic. Off is the safe default for backward compatibility.
+- Generated an original deterministic music bed with chord pads, bass and a motif through the pinned sound API. Narration scene windows duck the bed with smooth transitions; no finished music recordings are downloaded.
+- Expanded the deterministic Canvas scene classifier with technology/AI, transport, industry, finance, biology and product-specific compositions.
+- Added tests for mood validation, explicit off, music synthesis/ducking and semantic renderer domains; extended the Windows sound smoke to require the music bed and include its status in the report. These tests and smoke gates are authored but not executed.
+- Implementation estimate: animation/code generation 65%, sound generation 65%, music/semantic expansion 60%; verified acceptance for this new work remains 0%.
 
 ## Shared Oleg Core package / Общий пакет Oleg Core
 
