@@ -115,3 +115,70 @@ def test_animated_explainer_style_is_available_and_descriptive():
     board = build_style_preview_board(storyboard(), style, max_frames=2)
     assert len(board.frames) == 2
     assert all("animated explainer illustration" in frame.generation_prompt for frame in board.frames)
+
+
+
+@pytest.mark.parametrize(
+    "ratio,expected",
+    [
+        (AspectRatio.PORTRAIT_4_5, (1080, 1350)),
+        (AspectRatio.LANDSCAPE_3_2, (1620, 1080)),
+        (AspectRatio.PORTRAIT_2_3, (1080, 1620)),
+        (AspectRatio.LANDSCAPE_4_3, (1440, 1080)),
+        (AspectRatio.PORTRAIT_3_4, (1080, 1440)),
+    ],
+)
+def test_social_aspect_ratios_resolve_against_resolution_short_edge(ratio, expected):
+    settings = VideoOutputSettings(aspect_ratio=ratio, resolution=Resolution.FULL_HD)
+    assert (settings.width, settings.height) == expected
+
+
+def test_output_settings_serialize_container_and_quality():
+    from app.agents.video.visual_style import QualityPreset, VideoContainer
+
+    settings = VideoOutputSettings(
+        container=VideoContainer.WEBM,
+        quality_preset=QualityPreset.MAXIMUM,
+    )
+    assert settings.to_dict()["container"] == "webm"
+    assert settings.to_dict()["quality_preset"] == "maximum"
+
+
+def test_output_settings_support_validated_custom_dimensions():
+    from app.agents.video.visual_style import VideoContainer
+
+    settings = VideoOutputSettings(
+        aspect_ratio=AspectRatio.CUSTOM,
+        resolution=Resolution.CUSTOM,
+        container=VideoContainer.MOV,
+        custom_width=1600,
+        custom_height=900,
+    )
+    assert (settings.width, settings.height) == (1600, 900)
+    assert settings.to_dict()["container"] == "mov"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"aspect_ratio": AspectRatio.CUSTOM},
+        {"resolution": Resolution.CUSTOM},
+        {"custom_width": 1600},
+        {"aspect_ratio": AspectRatio.PORTRAIT_4_5, "custom_width": 1600, "custom_height": 900},
+        {"aspect_ratio": AspectRatio.CUSTOM, "resolution": Resolution.CUSTOM, "custom_width": 1599, "custom_height": 900},
+    ],
+)
+def test_output_settings_reject_incomplete_or_incompatible_custom_dimensions(kwargs):
+    with pytest.raises(ValueError):
+        VideoOutputSettings(**kwargs)
+
+
+def test_builtin_style_library_covers_major_visual_families():
+    style_ids = {style.style_id for style in DEFAULT_VISUAL_STYLES}
+    assert {
+        "cinematic_3d", "photoreal", "anime_original", "documentary",
+        "paper_cutout", "clay_stop_motion", "miniature_world", "whiteboard",
+    }.issubset(style_ids)
+    boards = build_all_style_preview_boards(storyboard())
+    assert len(boards) == len(style_ids)
+    assert all(board.frames and board.style.style_id in style_ids for board in boards)
