@@ -7,7 +7,6 @@ from uuid import uuid4
 
 from oleg_core import (
     CoordinatedResourceManager,
-    GenerationRequest,
     HardwareMonitor,
     HardwareMonitorService,
     ModelCoordinationBusy,
@@ -64,14 +63,24 @@ class CoordinatedOllamaProvider:
 
     async def generate(self, model: str, request, profile):
         lease_id = str(uuid4())
-        await asyncio.to_thread(
+        acquire_task = asyncio.create_task(asyncio.to_thread(
             self.store.acquire,
             model,
             lease_id,
             self.owner_id,
             self.lease_ttl_seconds,
             request.timeout_seconds,
-        )
+        ))
+        try:
+            await asyncio.shield(acquire_task)
+        except asyncio.CancelledError:
+            try:
+                await acquire_task
+            except Exception:
+                pass
+            else:
+                await asyncio.to_thread(self.store.release, lease_id, self.owner_id)
+            raise
         parent = asyncio.current_task()
         heartbeat = asyncio.create_task(self._heartbeat(lease_id, parent, eviction=False))
         try:
@@ -83,13 +92,25 @@ class CoordinatedOllamaProvider:
 
     async def unload_model(self, model: str):
         lease_id = str(uuid4())
-        acquired = await asyncio.to_thread(
+        acquire_task = asyncio.create_task(asyncio.to_thread(
             self.store.acquire_eviction,
             model,
             lease_id,
             self.owner_id,
             self.lease_ttl_seconds,
-        )
+        ))
+        try:
+            acquired = await asyncio.shield(acquire_task)
+        except asyncio.CancelledError:
+            try:
+                acquired_during_cancel = await acquire_task
+            except Exception:
+                acquired_during_cancel = False
+            if acquired_during_cancel:
+                await asyncio.to_thread(
+                    self.store.release_eviction, lease_id, self.owner_id
+                )
+            raise
         if not acquired:
             raise ModelCoordinationBusy(
                 f"Model {model} is active in another Oleg process; eviction was blocked"
