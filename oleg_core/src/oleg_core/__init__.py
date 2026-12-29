@@ -29,6 +29,11 @@ from .model_runtime import (
 )
 from .models import ActionRisk, Event, Task, TaskStatus, ToolResult, ToolSpec
 from .policy import PolicyEngine, PolicyRequest, PolicyVerdict
+from .resource_coordination import (
+    CoordinatedResourceLease,
+    CoordinatedResourceManager,
+    SharedResourceStore,
+)
 from .resource_manager import (
     ResourceBudget,
     ResourceLease,
@@ -50,6 +55,8 @@ __all__ = [
     "BrokerResult",
     "ChatMessage",
     "CpuUsageProbe",
+    "CoordinatedResourceLease",
+    "CoordinatedResourceManager",
     "Event",
     "EventBus",
     "GenerationRequest",
@@ -85,6 +92,7 @@ __all__ = [
     "ResourceRequestTooLarge",
     "ResourceWaitTimeout",
     "RunningModel",
+    "SharedResourceStore",
     "SkillManifest",
     "SkillRegistry",
     "SkillRunner",
