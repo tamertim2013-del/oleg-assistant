@@ -93,3 +93,18 @@ The remaining limits are PC resources, render time, local voice-model availabili
 ### Acceptance boundary
 
 The render smoke proves silent MP4 rendering and visual QA on a Windows runner. The procedural sound smoke separately verifies scenario-bound effects/music, a narration ducking window, MP4 audio-stream muxing, and finite mean/peak levels below clipping. It does not prove subjective listening quality, voice/music masking, Piper/Whisper availability on the user's PC, word-level alignment, or user-PC Windows acceptance. These checks remain open.
+
+
+## Engine consolidation and final artifact verification / Консолидация движка и проверка итогового файла
+
+### RU
+- Удалены затенявшие друг друга повторные определения методов VideoEngine. Оставлена одна каноническая реализация с сохранением отмены рендера, progress callbacks, сценарной привязки film.mjs/sound.mjs и безопасного восстановления checkpoint.
+- Возвращена проверка quality preset (draft/standard/high/maximum), ошибки сегментного рендера фиксируются в render_plan.json; провал визуального QA не запускает финальный рендер.
+- Финальный MP4 теперь проверяется по фактическому кодеку, разрешению, FPS, длительности и размеру файла через ffprobe. Постер обязателен и проверяется на целостность.
+- Добавлены regression tests против повторных методов, нарушения static binding, неправильного профиля и подмены размера файла. Тесты написаны, но ещё не исполнены из-за инфраструктурной ошибки GitHub Actions.
+
+### EN
+- Removed shadowing duplicate VideoEngine method definitions, leaving one canonical implementation while preserving render cancellation, progress callbacks, scenario binding for film.mjs/sound.mjs and checkpoint recovery.
+- Restored strict quality-preset validation (draft/standard/high/maximum); segment failures are recorded in render_plan.json, and failed visual QA prevents final rendering.
+- Final MP4 is now checked through ffprobe for actual codec, dimensions, FPS, duration and file size. The poster is mandatory and validated.
+- Regression tests cover duplicate methods, static binding, profile mismatch and file-size tampering. Tests are authored but not executed because GitHub Actions fails before steps start.
