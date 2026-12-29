@@ -45,7 +45,10 @@ class RenderJobStore:
     def _job_path(self, job_id: str) -> Path:
         if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
             raise ValueError("job_id must be a 3-64 character lowercase slug")
-        path = (self.queue_dir / f"{job_id}.json").resolve()
+        candidate = self.queue_dir / f"{job_id}.json"
+        if candidate.is_symlink():
+            raise ValueError("render job record cannot be a symbolic link")
+        path = candidate.resolve()
         try:
             path.relative_to(self.queue_dir)
         except ValueError as exc:
@@ -67,6 +70,10 @@ class RenderJobStore:
     def _write(self, job: RenderJob) -> None:
         path = self._job_path(job.job_id)
         temp = path.with_suffix(".json.tmp")
+        if path.is_symlink() or temp.is_symlink():
+            raise ValueError("render job and temporary records cannot be symbolic links")
+        if not temp.resolve().is_relative_to(self.queue_dir):
+            raise ValueError("render job temporary path escapes queue directory")
         try:
             with temp.open("w", encoding="utf-8", newline="\n") as stream:
                 json.dump(asdict(job), stream, ensure_ascii=False, indent=2, sort_keys=True)
