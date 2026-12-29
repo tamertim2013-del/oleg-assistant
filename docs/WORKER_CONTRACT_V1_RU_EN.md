@@ -31,7 +31,7 @@
 ### Ограничения текущего этапа
 
 - Первый транспорт — вызов Python-адаптера в том же процессе. Это **контракт и граница диспетчеризации**, но ещё не отдельный OS-процесс.
-- Лимиты payload: 256 KiB на запрос и 1 MiB на ответ по умолчанию.
+- Лимиты payload: 1 MiB на запрос и 1 MiB на ответ по умолчанию.
 - Worker обязан возвращать JSON-объект; произвольные Python-объекты запрещены.
 - Таймауты, отмена долгих задач, heartbeat, process isolation, crash restart и streaming progress должны быть добавлены в следующем транспортном слое. Текущий gateway не обещает принудительную отмену Python-вызова.
 - Общая БД и секреты остаются под управлением Core. Worker не получает прямых прав на произвольные инструменты.
@@ -55,7 +55,7 @@ All existing Video Agent tools are routed through the gateway: runtime preflight
 ### Current limitations
 
 - The first transport invokes a Python adapter in the same process. This establishes the contract and dispatch boundary, but is not yet an OS-process microservice.
-- Default payload limits: 256 KiB request and 1 MiB response.
+- Default payload limits: 1 MiB request and 1 MiB response.
 - Workers must return JSON objects; arbitrary Python objects are rejected.
 - Timeouts, long-running cancellation, heartbeat, process isolation, crash restart and streaming progress belong to the next transport layer. The current gateway does not claim to forcibly cancel a Python call.
 - Core retains ownership of shared persistence and secrets; workers receive no unrestricted tool access.
