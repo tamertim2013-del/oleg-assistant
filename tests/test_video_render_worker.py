@@ -41,7 +41,7 @@ def test_worker_marks_wrong_dimensions_as_failed(tmp_path):
     store, _ = setup_job(tmp_path)
 
     def probe(path):
-        return VideoProbe(10.0, 1280, 720, "h264", 1, 0, 30.0)
+        return VideoProbe(10.0, 1280, 720, "h264", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert not result.succeeded
@@ -53,7 +53,7 @@ def test_worker_rejects_output_without_audio_by_default(tmp_path):
     store, _ = setup_job(tmp_path)
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 0, 0, 30.0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 0, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert not result.succeeded
@@ -65,7 +65,7 @@ def test_worker_allows_explicit_silent_render(tmp_path):
     store, _ = setup_job(tmp_path)
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 0, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(
         store, render=fake_render, probe=probe, require_audio_stream=False
@@ -99,7 +99,7 @@ def test_worker_rejects_missing_embedded_subtitle_when_srt_exists(tmp_path):
     )
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert not result.succeeded
@@ -114,7 +114,7 @@ def test_worker_completes_when_expected_subtitle_stream_is_present(tmp_path):
     )
 
     def probe(path):
-        return VideoProbe(10.0, 1920, 1080, "h264", 1, 1, 30.0)
+        return VideoProbe(10.0, 1920, 1080, "h264", 1, 1, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=probe)
     assert result.succeeded
