@@ -152,3 +152,46 @@ def test_generated_voiceover_is_copied_into_remotion_public_assets(tmp_path: Pat
     assert files["audio_001"].is_file()
     assert files["audio_002"].is_file()
     assert files["audio_001"].parent.name == "audio"
+
+
+
+def test_ffprobe_audio_duration_uses_first_audio_stream_and_parses_json(tmp_path: Path):
+    from subprocess import CompletedProcess
+    from app.agents.video.voiceover import probe_audio_duration
+
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"fake-audio")
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append((command, kwargs))
+        return CompletedProcess(command, 0, '{"streams":[{"duration":"2.375"}],"format":{"duration":"2.4"}}', "")
+
+    assert probe_audio_duration(audio, runner=runner) == 2.375
+    assert calls[0][0][1:5] == ["-v", "error", "-select_streams", "a:0"]
+
+
+def test_ffprobe_audio_duration_fails_closed_on_missing_or_invalid_metadata(tmp_path: Path):
+    from subprocess import CompletedProcess
+    from app.agents.video.voiceover import VoiceoverProbeError, probe_audio_duration
+
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"fake-audio")
+    with pytest.raises(VoiceoverProbeError, match="invalid audio metadata"):
+        probe_audio_duration(
+            audio,
+            runner=lambda command, **kwargs: CompletedProcess(command, 0, '{"streams":[],"format":{}}', ""),
+        )
+
+
+def test_ffprobe_audio_duration_reports_process_failure(tmp_path: Path):
+    from subprocess import CompletedProcess
+    from app.agents.video.voiceover import VoiceoverProbeError, probe_audio_duration
+
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"fake-audio")
+    with pytest.raises(VoiceoverProbeError, match="ffprobe failed"):
+        probe_audio_duration(
+            audio,
+            runner=lambda command, **kwargs: CompletedProcess(command, 1, "", "bad media"),
+        )
