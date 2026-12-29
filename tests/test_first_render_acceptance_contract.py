@@ -56,3 +56,13 @@ def test_ci_compiles_live_smoke_and_runs_acceptance_contract_test():
     assert 'scripts/provision_piper_dmitri_model.ps1' in windows_job
     assert 'scripts/video_agent_first_render_smoke.py' in windows_job
     assert 'artifacts/first-render-remotion' in windows_job
+
+
+def test_piper_model_provisioning_is_pinned_and_transactional():
+    provisioner = read_repo_file("scripts/provision_piper_dmitri_model.ps1")
+    assert 'a31bce3ed50c05399b2a830efd1c607df03cf4b5' in provisioner
+    assert 'f073356ebc4bd0f80c5af58df2953a5988bd5bdab1eb38635ce960b071fbefcb' in provisioner
+    assert 'Get-FileHash -LiteralPath $stagedModel -Algorithm SHA256' in provisioner
+    assert 'Move-Item -LiteralPath $stagedModel -Destination $modelPath' in provisioner
+    assert 'Refusing to overwrite it' in provisioner
+    assert 'ConvertFrom-Json' in provisioner
