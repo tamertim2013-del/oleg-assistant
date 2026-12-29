@@ -71,3 +71,20 @@
 - Правила `say` поддерживают только замены один-к-одному. Числа, сокращения и имена лучше писать так, как они должны произноситься.
 - Видеомодуль не скачивает шрифты, изображения, музыку и модели. Используются установленные локальные ресурсы.
 - Стиль, сценарий, визуальные кадры и звуковой дизайн остаются работой агента; проверяющие скрипты — автоматическая страховка, а не замена редакторской оценки.
+
+
+## Music bed and semantic visuals / Музыкальная подложка и семантическая визуализация
+
+### RU
+- Каждая альтернатива раскадровки может выбрать music_mood: off, calm, bright, pulse или cinematic. По умолчанию off, чтобы старые и явно беззвучные проекты не получили музыку неожиданно.
+- Для выбранного mood генератор создаёт оригинальную процедурную музыкальную подложку из синтезированных тонов, аккордов, баса и короткого мотива. Готовые записи и внешние аудио не загружаются.
+- Подложка автоматически приглушается на сценах с дикторским текстом; используются плавные атака/возврат и fade-in/fade-out. Эффекты сцен остаются отдельными cue-событиями.
+- Семантический Canvas-рендерер распознаёт дополнительные визуальные домены: технологии/ИИ, транспорт, промышленность, финансы, биология и продуктовые объекты — помимо города, данных, природы, людей, космоса и абстракции.
+- Реальное качество музыки, loudness, отсутствие маскировки речи, JavaScript syntax, кадры и Windows render всё ещё требуют запуска smoke/QA.
+
+### EN
+- Each storyboard alternative may select music_mood: off, calm, bright, pulse or cinematic. The default is off, so legacy and explicitly silent projects do not unexpectedly gain music.
+- For a selected mood, the generator creates an original procedural bed from synthesized tones, chords, bass and a short motif. No finished recordings or external audio are loaded.
+- The bed is automatically ducked during narrated scenes with smooth attack/release and fade-in/fade-out. Scene effects remain separate cue events.
+- The semantic Canvas renderer now recognizes additional visual domains: technology/AI, transport, industry, finance, biology and product objects, alongside city, data, nature, people, space and abstract scenes.
+- Actual musical quality, loudness, speech masking, JavaScript syntax, frames and Windows render still require smoke/QA execution.
