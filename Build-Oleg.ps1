@@ -64,6 +64,13 @@ function Get-BuildRegistry {
         $executableKey = ([string]$module.expected_executable).Replace("/", "\").ToLowerInvariant()
         if ($seenExecutables.ContainsKey($executableKey)) { throw "Duplicate expected executable path in build registry: $($module.expected_executable)" }
         $seenExecutables[$executableKey] = $true
+        if ($null -ne $module.build_order -and $module.build_order -isnot [int]) { throw "build_order must be an integer for module $($module.id)." }
+        if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
+            $bundlePath = [string]$module.bundle_into_core
+            if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
+                throw "Unsafe bundle_into_core path for module $($module.id): $bundlePath"
+            }
+        }
         foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
             if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
                 throw "Unsafe or empty relative path in build registry for module $($module.id): $relative"
@@ -277,7 +284,7 @@ function Invoke-FullBuild {
 
     $files = New-Object System.Collections.Generic.List[object]
     $components = New-Object System.Collections.Generic.List[string]
-    foreach ($module in @($registry.modules | Where-Object { $_.enabled -eq $true })) {
+    foreach ($module in @($registry.modules | Where-Object { $_.enabled -eq $true } | Sort-Object @{ Expression = { if ($null -eq $_.build_order) { 1000 } else { [int]$_.build_order } } }, id)) {
         $moduleId = [string]$module.id
         $moduleName = [string]$module.display_name
         $specPath = Join-Path $Root ([string]$module.spec)
@@ -303,6 +310,63 @@ function Invoke-FullBuild {
             sha256 = $hash.Hash.ToLowerInvariant()
         })
         $components.Add($moduleName)
+
+        if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
+            $bundleDestination = Join-Path $Root ([string]$module.bundle_into_core)
+            $bundleParent = Split-Path -Parent $bundleDestination
+            New-Item -ItemType Directory -Force -Path $bundleParent | Out-Null
+            $existingBundle = Get-Item -LiteralPath $bundleDestination -Force -ErrorAction SilentlyContinue
+            if ($existingBundle -and ($existingBundle.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Refusing to replace a reparse-point module bundle: $bundleDestination"
+            }
+
+            $bundleStage = $bundleDestination + ".stage-" + $stamp
+            $bundleBackup = $bundleDestination + ".backup-" + $stamp
+            if (Test-Path -LiteralPath $bundleStage) { Remove-Item -LiteralPath $bundleStage -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $bundleStage | Out-Null
+            $bundleSource = Split-Path -Parent $expectedPath
+            Copy-Item -Path (Join-Path $bundleSource "*") -Destination $bundleStage -Recurse -Force
+            $stagedExecutable = Join-Path $bundleStage (Split-Path -Leaf $expectedPath)
+            if (-not (Test-Path -LiteralPath $stagedExecutable -PathType Leaf)) {
+                throw "Staged module executable is missing: $stagedExecutable"
+            }
+
+            $hadBundle = Test-Path -LiteralPath $bundleDestination
+            if ($hadBundle) { Move-Item -LiteralPath $bundleDestination -Destination $bundleBackup }
+            try {
+                Move-Item -LiteralPath $bundleStage -Destination $bundleDestination
+            }
+            catch {
+                if (Test-Path -LiteralPath $bundleDestination) { Remove-Item -LiteralPath $bundleDestination -Recurse -Force }
+                if ($hadBundle -and (Test-Path -LiteralPath $bundleBackup)) {
+                    Move-Item -LiteralPath $bundleBackup -Destination $bundleDestination
+                }
+                throw
+            }
+            if ($hadBundle) {
+                Write-Host ("Previous bundled module retained for rollback at: {0}" -f $bundleBackup) -ForegroundColor Yellow
+            }
+            Write-Host ("Staged {0} into Core package source: {1}" -f $moduleName, $bundleDestination) -ForegroundColor Green
+        }
+    }
+
+    $bundledFiles = New-Object System.Collections.Generic.List[object]
+    foreach ($module in @($registry.modules | Where-Object { $_.enabled -eq $true -and -not [string]::IsNullOrWhiteSpace([string]$_.bundle_into_core) })) {
+        $coreInternal = Join-Path $distRoot "Олег\_internal"
+        $embeddedPath = Join-Path (Join-Path $coreInternal ([string]$module.bundle_into_core)) (Split-Path -Leaf ([string]$module.expected_executable))
+        if (-not (Test-Path -LiteralPath $embeddedPath -PathType Leaf)) {
+            throw ("Core package is missing bundled module {0}: {1}" -f $module.id, $embeddedPath)
+        }
+        $embeddedItem = Get-Item -LiteralPath $embeddedPath
+        $embeddedHash = Get-FileHash -LiteralPath $embeddedPath -Algorithm SHA256
+        $embeddedRelative = $embeddedPath.Substring($distRoot.Length).TrimStart([char[]]@([char]92, [char]47))
+        $bundledFiles.Add([ordered]@{
+            module_id = [string]$module.id
+            module_name = [string]$module.display_name
+            path = $embeddedRelative
+            size_bytes = $embeddedItem.Length
+            sha256 = $embeddedHash.Hash.ToLowerInvariant()
+        })
     }
 
     $manifest = [ordered]@{
@@ -316,6 +380,7 @@ function Invoke-FullBuild {
         video_runtime_status = $script:RuntimeProvisioningStatus
         components = @($components.ToArray())
         executables = @($files.ToArray())
+        bundled_executables = @($bundledFiles.ToArray())
         runtime_note = "Video runtime provisioning status is recorded separately. A successful PyInstaller build alone is not a verified Windows release or GUI/worker acceptance."
     }
     $manifestPath = Join-Path $script:BuildRoot "build-manifest.json"
@@ -341,7 +406,8 @@ function Invoke-VerifyLatest {
     $distRoot = Join-Path $latest.FullName "dist"
     if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Build manifest is missing: $manifestPath" }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    foreach ($entry in $manifest.executables) {
+    $entries = @($manifest.executables) + @($manifest.bundled_executables)
+    foreach ($entry in $entries) {
         $path = Join-Path $distRoot $entry.path
         if (-not (Test-Path -LiteralPath $path)) { throw "Build executable is missing: $path" }
         $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
