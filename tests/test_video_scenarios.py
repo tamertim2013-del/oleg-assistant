@@ -231,3 +231,45 @@ def test_sound_design_source_must_identify_the_selected_scenario(tmp_path: Path)
         "// OLEG_VIDEO_SCENARIO_ID: story-b\nexport default s => {};",
     )
     assert result["success"] is True
+
+
+def test_storyboard_markdown_tampering_blocks_animation_generation(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Markdown integrity")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    path = project_dir / "storyboard.md"
+    path.write_text(path.read_text(encoding="utf-8") + "\nTampered scene text.\n", encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["storyboard_markdown"] is False
+    with pytest.raises(VideoEngineError, match="storyboard.md отсутствует или не соответствует"):
+        engine.renderer.write_project_file(
+            project_id, "film.mjs",
+            "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+        )
+
+
+def test_non_finite_score_duration_blocks_animation_generation(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Non finite duration")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    score_path = project_dir / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["duration"] = float("nan")
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["duration_matches"] is False
+    with pytest.raises(VideoEngineError, match="Длительность score.json"):
+        engine.renderer.write_project_file(
+            project_id, "film.mjs",
+            "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+        )
