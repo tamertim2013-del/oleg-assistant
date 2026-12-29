@@ -262,9 +262,15 @@ def test_selected_workflow_auto_injects_ffprobe_for_piper(monkeypatch, tmp_path:
         target_duration_seconds=3,
         scenes=(scene,),
     )
+    from dataclasses import replace
+
     plan = TopicScenarioPlan(
         TopicAnalysis("Город", "Рассказать о городе", "Широкая аудитория", "Город развивается", "Вдохновляющий", "cinematic", 3),
-        (option,),
+        (
+            option,
+            replace(option, title="Город ночью", premise="Ночная история города"),
+            replace(option, title="Город будущего", premise="Будущее развитие города"),
+        ),
         selected_option_index=0,
     )
     provider = PiperVoiceoverProvider(tmp_path / "models" / "ru.onnx")
