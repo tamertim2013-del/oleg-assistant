@@ -7,6 +7,7 @@
     "plan_first_render_video",
     "select_first_render_video_scenario",
     "enqueue_saved_first_render_video",
+    "list_first_render_video_jobs",
     "first_render_video_job_status",
     "retry_first_render_video_job",
     "run_first_render_video_job",
