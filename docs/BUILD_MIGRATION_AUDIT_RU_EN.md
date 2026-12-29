@@ -414,3 +414,28 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 - Before deleting branches: finish file-level migration review, validate Build-Oleg.ps1, obtain executable CI jobs, complete Windows acceptance, create release tags and retain only necessary recovery backups.
 - PR #16/#18 cannot be treated as fully migrated: their unique changes touch Core/Memory/Task Engine and must comply with the immutable-Core constraint.
 - The current GitHub connector does not expose a branch-ref deletion operation. No destructive cleanup has been performed. Once migration is verified, branch deletion will be centralized, leaving one working line and the required recovery points.
+
+
+## 15. Build orchestrator runtime dispatch repair / Восстановление диспетчеризации runtime в сборщике
+
+### RU
+- Повторная проверка Build-Oleg.ps1 выявила, что основной сценарий вызывал Invoke-RegisteredRuntimeProvisioning и Invoke-PackagedRuntimeVerification, но определения отсутствовали. Реальная FullBuild/Build ветка могла останавливаться до PyInstaller. Восстановлены пять функций: Invoke-VideoRuntimeProvisioning, Invoke-DeskDiveProvisioning, Invoke-UIAXProvisioning, Invoke-RegisteredRuntimeProvisioning и Invoke-PackagedRuntimeVerification.
+- Все три runtime handlers теперь вызываются из build registry и получают только изолированный commit-keyed worktree:
+  - Video: transactional Node.js/FFmpeg/Canvas provisioning, проверка/подготовка voice venv.
+  - DeskDive: официальный pinned v0.5.2 archive, SHA-256 verification, MCP handshake, staged install/rollback.
+  - UIA-X: build sidecar из build Python, MCP handshake, backup/rollback.
+- После PyInstaller проверяются фактические runtime-файлы внутри dist, SHA-256 сверяется с источником; выполняются packaged UIA-X и DeskDive MCP smoke, Node/FFmpeg/ffprobe и Canvas smoke.
+- Устранён duplicate key desktop_uia в pyproject.toml, из-за которого TOML parser мог отвергать project metadata.
+- Allow-list известных изменений pinned explainer-video submodule расширен на score.mjs: caption-disable patch больше не блокирует повторное использование build worktree и безопасный Update.
+- Обновлены статические regression tests и workflow path/test list. Тесты пока не запускались: последние GitHub Actions завершились до первого шага, Windows PC offline. PowerShell parser, PyInstaller и packaged smoke acceptance остаются непроверенными.
+
+### EN
+- A fresh Build-Oleg.ps1 audit found that the main flow called Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification without defining them. FullBuild/Build could stop before PyInstaller. Restored five functions: Invoke-VideoRuntimeProvisioning, Invoke-DeskDiveProvisioning, Invoke-UIAXProvisioning, Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification.
+- All three runtime handlers are now dispatched from the build registry and receive only the isolated commit-keyed worktree:
+  - Video: transactional Node.js/FFmpeg/Canvas provisioning and voice-venv verification/setup.
+  - DeskDive: official pinned v0.5.2 archive, SHA-256 verification, MCP handshake and staged install/rollback.
+  - UIA-X: sidecar build with the build Python, MCP handshake and backup/rollback.
+- After PyInstaller, actual runtime files inside dist are verified and SHA-256 compared with their sources; packaged UIA-X and DeskDive MCP smoke plus Node/FFmpeg/ffprobe and Canvas smoke are run.
+- Removed the duplicate desktop_uia key from pyproject.toml, which could make TOML parsing reject project metadata.
+- Extended the pinned explainer-video submodule allow-list to include score.mjs, so the caption-disable patch no longer blocks reusable worktrees or safe Update.
+- Updated static regression tests and workflow path/test lists. Tests remain unexecuted: the latest GitHub Actions runs failed before step 1 and the Windows PC is offline. PowerShell parsing, PyInstaller and packaged-smoke acceptance remain unverified.
