@@ -34,12 +34,14 @@ def run_next_render_job(
     render_options: dict | None = None,
     probe_options: dict | None = None,
     duration_tolerance_seconds: float = 1.0,
+    require_audio_stream: bool = True,
 ) -> RenderWorkerResult | None:
     """Claim, render, technically validate and finalize one queued job.
 
     A job is marked completed only after ffprobe confirms the expected frame
-    size and approximate duration. Any exception is persisted as a failed job
-    so the user can inspect and explicitly retry it.
+    size, approximate duration and (by default) an audio stream. Callers that
+    intentionally create silent videos may explicitly disable the audio gate.
+    Any exception is persisted as a failed job for inspection and retry.
     """
     if duration_tolerance_seconds < 0:
         raise ValueError("duration_tolerance_seconds cannot be negative")
@@ -65,6 +67,8 @@ def run_next_render_job(
                 f"render dimensions mismatch: expected {job.width}x{job.height}, "
                 f"got {probe_result.width}x{probe_result.height}"
             )
+        if require_audio_stream and probe_result.audio_streams < 1:
+            raise RenderCommandError("render output is missing the required narration/audio stream")
         if abs(probe_result.duration_seconds - expected_duration) > duration_tolerance_seconds:
             raise RenderCommandError(
                 f"render duration mismatch: expected about {expected_duration:.3f}s, "
