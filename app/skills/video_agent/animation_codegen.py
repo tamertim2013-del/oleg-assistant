@@ -203,9 +203,9 @@ const drawScene = (g, k, scene, local, index) => {{
   const fade=ease(Math.min(1,local/0.18));
   g.globalAlpha=fade; g.fillStyle=palette[3]; g.textAlign="left";
   g.font="800 "+Math.round(W*0.075)+"px Arial";
-  wrap(g,headline,W*0.08,H*0.79,W*0.82,Math.round(W*0.09),2);
+  wrap(g,headline,W*0.08,H*0.70,W*0.82,Math.round(W*0.075),2);
   g.globalAlpha=0.82; g.font="500 "+Math.round(W*0.031)+"px Arial";
-  wrap(g,scene.visual,W*0.08,H*0.9,W*0.82,Math.round(W*0.043),2);
+  wrap(g,scene.visual,W*0.08,H*0.76,W*0.82,Math.round(W*0.028),2);
   g.globalAlpha=1;
   g.fillStyle=palette[2]; g.fillRect(W*0.08,H*0.965,W*0.84,Math.max(3,H*0.004));
   g.fillRect(W*0.08,H*0.965,W*0.84*clamp(local),Math.max(3,H*0.004));
@@ -221,8 +221,8 @@ const drawScene = (g, k, scene, local, index) => {{
       const text=active.map(w=>w.w).join(" ");
       g.font="700 "+Math.round(W*0.036)+"px Arial";
       const tw=Math.min(W*0.84,g.measureText(text).width+W*0.08);
-      g.fillStyle="rgba(0,0,0,0.58)"; g.fillRect((W-tw)/2,H*0.84,tw,H*0.065);
-      g.fillStyle=palette[3]; g.textAlign="center"; g.fillText(text,W/2,H*0.882); g.textAlign="left";
+      g.fillStyle="rgba(0,0,0,0.58)"; g.fillRect((W-tw)/2,H*0.62,tw,H*0.06);
+      g.fillStyle=palette[3]; g.textAlign="center"; g.fillText(text,W/2,H*0.66); g.textAlign="left";
     }}
   }}
 }};
