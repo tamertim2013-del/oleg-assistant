@@ -20,7 +20,22 @@
       ],
       "spec": "oleg.spec",
       "expected_executable": "Олег/Олег.exe",
-      "build_order": 20
+      "build_order": 20,
+      "depends_on": [
+        "video-agent-worker",
+        "oleg-core-package",
+        "video-runtime",
+        "deskdive-runtime",
+        "uiax-runtime",
+        "figma-agent",
+        "photoshop-agent",
+        "desktop-agent",
+        "adult-creative-studio",
+        "google-workspace",
+        "video-agent",
+        "knowledge-and-task-engine",
+        "voice-output"
+      ]
     },
     {
       "id": "video-agent-worker",
@@ -33,7 +48,10 @@
       "spec": "video_agent_worker.spec",
       "expected_executable": "video-agent-worker/video-agent-worker.exe",
       "build_order": 10,
-      "bundle_into_core": "tools/video-agent-worker"
+      "bundle_into_core": "tools/video-agent-worker",
+      "depends_on": [
+        "video-runtime"
+      ]
     },
     {
       "id": "oleg-core-package",
@@ -48,7 +66,8 @@
       "extras": [
         "dev"
       ],
-      "include_in": "core"
+      "include_in": "core",
+      "depends_on": []
     },
     {
       "id": "video-runtime",
@@ -58,7 +77,8 @@
       "platforms": [
         "windows"
       ],
-      "handler": "video"
+      "handler": "video",
+      "depends_on": []
     },
     {
       "id": "deskdive-runtime",
@@ -68,7 +88,8 @@
       "platforms": [
         "windows"
       ],
-      "handler": "deskdive"
+      "handler": "deskdive",
+      "depends_on": []
     },
     {
       "id": "uiax-runtime",
@@ -78,7 +99,8 @@
       "platforms": [
         "windows"
       ],
-      "handler": "uiax"
+      "handler": "uiax",
+      "depends_on": []
     },
     {
       "id": "figma-agent",
@@ -90,7 +112,8 @@
       ],
       "source_paths": [
         "app/skills/figma"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "photoshop-agent",
@@ -102,7 +125,8 @@
       ],
       "source_paths": [
         "app/skills/photoshop"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "desktop-agent",
@@ -114,7 +138,8 @@
       ],
       "source_paths": [
         "app/skills/desktop_agent"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "adult-creative-studio",
@@ -126,7 +151,8 @@
       ],
       "source_paths": [
         "app/agents/adult_studio"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "google-workspace",
@@ -138,7 +164,8 @@
       ],
       "source_paths": [
         "app/skills/google_workspace"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "video-agent",
@@ -150,7 +177,8 @@
       ],
       "source_paths": [
         "app/skills/video_agent"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "knowledge-and-task-engine",
@@ -164,7 +192,8 @@
         "app/core/knowledge_graph.py",
         "app/core/task_engine.py",
         "app/core/memory.py"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "voice-output",
@@ -176,7 +205,8 @@
       ],
       "source_paths": [
         "app/core/speech_output.py"
-      ]
+      ],
+      "depends_on": []
     },
     {
       "id": "android-companion",
