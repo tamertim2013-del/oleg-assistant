@@ -312,6 +312,10 @@ class CoordinatedResourceLease:
                 )
                 self._released = True
 
+    @property
+    def request(self) -> ResourceRequest:
+        return self._local_lease.request
+
     async def __aenter__(self) -> CoordinatedResourceLease:
         return self
 
@@ -381,8 +385,12 @@ class CoordinatedResourceManager:
         timeout_seconds: float | None = None,
         priority: int = 0,
     ) -> CoordinatedResourceLease:
-        if timeout_seconds is not None and timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive")
+        if timeout_seconds is not None and (
+            not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("timeout_seconds must be finite and positive")
+        if not isinstance(priority, int):
+            raise TypeError("priority must be an integer")
         waiter_ttl = max(60.0, (timeout_seconds or 3600.0) + 60.0)
         enqueue_task = asyncio.create_task(
             asyncio.to_thread(
