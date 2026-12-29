@@ -3,7 +3,8 @@ param(
     [ValidateSet("Prepare", "Build", "Update", "FullBuild", "Verify")]
     [string]$Action = "FullBuild",
     [switch]$SkipTests,
-    [switch]$KeepBuildWork
+    [switch]$KeepBuildWork,
+    [switch]$SkipVideoRuntimeProvisioning
 )
 
 Set-StrictMode -Version Latest
@@ -143,6 +144,112 @@ function Invoke-ProjectTests {
     & $script:PythonPath -m pytest -q
     Assert-NativeSuccess "pytest"
 }
+
+function Invoke-VideoRuntimeProvisioning {
+    param([string]$Root)
+
+    if ($SkipVideoRuntimeProvisioning) {
+        Write-Host "Video runtime provisioning skipped by explicit -SkipVideoRuntimeProvisioning switch." -ForegroundColor Yellow
+        return
+    }
+
+    $git = Get-CommandPath "git.exe"
+    if (-not $git) { $git = Get-CommandPath "git" }
+    if (-not $git) { throw "Git is required to initialize and patch the pinned Video Agent submodule." }
+
+    $submodule = Join-Path $Root "third_party\explainer-video"
+    $filmEntry = Join-Path $submodule "skills\make\scripts\film\film.mjs"
+    $patch = Join-Path $Root "patches\explainer-video\0001-configurable-ffmpeg-encoder.patch"
+    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
+        Write-Step "Initializing the pinned explainer-video Git submodule"
+        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video
+        Assert-NativeSuccess "Explainer-video submodule initialization"
+    }
+    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
+        throw "Pinned explainer-video submodule is unavailable: $submodule"
+    }
+    if (-not (Test-Path -LiteralPath $patch -PathType Leaf)) {
+        throw "Required encoder compatibility patch is missing: $patch"
+    }
+
+    $expectedModified = @(
+        " M skills/make/scripts/film/film.mjs",
+        " M skills/make/scripts/render.mjs"
+    )
+    $submoduleStatus = @(& $git -C $submodule status --porcelain)
+    Assert-NativeSuccess "Explainer-video submodule status"
+    if ($submoduleStatus.Count -gt 0) {
+        $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
+        $expected = @($expectedModified | Sort-Object)
+        if (($actual -join "|") -ne ($expected -join "|")) {
+            throw "Explainer-video submodule contains unrelated local changes. Runtime provisioning stopped without modifying them."
+        }
+    }
+
+    & $git -C $submodule apply --check $patch
+    $patchCheck = $LASTEXITCODE
+    if ($patchCheck -eq 0) {
+        Write-Step "Applying the pinned Windows FFmpeg encoder compatibility patch"
+        & $git -C $submodule apply $patch
+        Assert-NativeSuccess "Explainer-video encoder patch application"
+    } else {
+        & $git -C $submodule apply --reverse --check $patch
+        $reverseCheck = $LASTEXITCODE
+        if ($reverseCheck -ne 0) {
+            throw "Encoder patch is neither cleanly applicable nor already applied. Manual submodule review is required."
+        }
+        Write-Host "Encoder compatibility patch is already applied." -ForegroundColor Green
+    }
+
+    $toolsRoot = Join-Path $Root "tools"
+    $node = Join-Path $toolsRoot "node26\node.exe"
+    $ffmpeg = Join-Path $toolsRoot "ffmpeg\bin\ffmpeg.exe"
+    $ffprobe = Join-Path $toolsRoot "ffmpeg\bin\ffprobe.exe"
+    $canvasRoot = Join-Path $toolsRoot "video-node-cache\canvas"
+    $canvasEntry = Join-Path $canvasRoot "node_modules\@napi-rs\canvas\index.js"
+    $runtimeManifest = Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
+    $runtimeReady = $true
+    foreach ($required in @($node, $ffmpeg, $ffprobe, $canvasEntry, $runtimeManifest)) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { $runtimeReady = $false }
+    }
+
+    if ($runtimeReady) {
+        $nodeVersion = (& $node --version 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne "v26.15.1") { $runtimeReady = $false }
+        $ffmpegEncoders = (& $ffmpeg -hide_banner -encoders 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $ffmpegEncoders -notmatch "h264_mf") { $runtimeReady = $false }
+        if ($runtimeReady) {
+            Push-Location $canvasRoot
+            try {
+                $canvasCheck = (& $node -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)" 2>&1 | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0 -or $canvasCheck -ne "16") { $runtimeReady = $false }
+            } finally { Pop-Location }
+        }
+    }
+
+    if (-not $runtimeReady) {
+        $provisioner = Join-Path $Root "scripts\provision_video_bundle.ps1"
+        if (-not (Test-Path -LiteralPath $provisioner -PathType Leaf)) { throw "Video runtime provisioner is missing: $provisioner" }
+        Write-Step "Provisioning pinned Node.js, LGPL FFmpeg and Canvas runtimes"
+        & $provisioner -Target Repo
+        if ($LASTEXITCODE -ne 0) { throw "Video runtime bundle provisioning failed with exit code $LASTEXITCODE." }
+    } else {
+        Write-Host "Pinned Node.js, FFmpeg and Canvas runtimes already pass preflight; download/provisioning skipped." -ForegroundColor Green
+    }
+
+    $voiceSetup = Join-Path $Root "scripts\setup_video_runtime.ps1"
+    if (-not (Test-Path -LiteralPath $voiceSetup -PathType Leaf)) { throw "Video Agent voice runtime setup script is missing: $voiceSetup" }
+    Write-Step "Checking/installing the isolated pinned Video Agent voice runtime"
+    & $voiceSetup
+    if ($LASTEXITCODE -ne 0) { throw "Video Agent voice runtime setup failed with exit code $LASTEXITCODE." }
+
+    $smoke = Join-Path $Root "scripts\smoke_video_runtime.py"
+    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Video Agent runtime smoke test is missing: $smoke" }
+    Write-Step "Running a short silent Video Agent render smoke test"
+    & $script:PythonPath $smoke
+    Assert-NativeSuccess "Video Agent runtime smoke render"
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -264,6 +371,7 @@ try {
             } elseif ($Action -eq "Build") {
                 Write-Host "Build action skips pytest. Use FullBuild or Update for test-gated builds." -ForegroundColor Yellow
             }
+            Invoke-VideoRuntimeProvisioning -Root $repoRoot
             Invoke-FullBuild -Root $repoRoot
         }
     }
