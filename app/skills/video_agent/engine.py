@@ -1462,8 +1462,8 @@ export default k => {
             "lines": lines,
             "cues": [],
         }
+        score["duration"] = float(target_duration)
         if not lines:
-            score["duration"] = float(target_duration)
             score["captions"] = False
         (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
         render_plan = {
