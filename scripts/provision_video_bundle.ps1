@@ -14,7 +14,7 @@ $targetRoot = if ($Target -eq "Repo") {
     Join-Path $env:LOCALAPPDATA "OlegAssistant"
 }
 $toolsRoot = Join-Path $targetRoot "tools"
-$tempRoot = Join-Path $env:TEMP ("OlegVideoBundleSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ"))
+$tempRoot = Join-Path $env:TEMP ("OlegVideoBundleSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ"))
 New-Item -ItemType Directory -Force -Path $toolsRoot, $tempRoot | Out-Null
 
 $nodeVersion = "26.15.1"
@@ -43,7 +43,7 @@ function Get-VerifiedDownload {
 function Replace-DirectorySafely {
     param([string]$Stage, [string]$Destination)
 
-    $backup = $Destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+    $backup = $Destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
     $hadDestination = Test-Path -LiteralPath $Destination
     if (Test-Path -LiteralPath $backup) {
         throw "Timestamped runtime backup path already exists; refusing to overwrite it: $backup"
