@@ -622,14 +622,58 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {}, "required": []},
             }},
             {"type": "function", "function": {
+                "name": "list_explainer_video_styles",
+                "description": "Показать встроенные и установленные стили Video Agent с описаниями и ограничениями.",
+                "parameters": {"type": "object", "properties": {
+                    "category": {"type": "string", "maxLength": 64},
+                    "tags": {"type": "array", "items": {"type": "string", "maxLength": 160}, "maxItems": 32}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
+                "name": "get_explainer_video_style",
+                "description": "Получить описание конкретного стиля и его версию.",
+                "parameters": {"type": "object", "required": ["style_id"], "properties": {
+                    "style_id": {"type": "string", "minLength": 2, "maxLength": 64},
+                    "version": {"type": "string", "maxLength": 48}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
+                "name": "install_explainer_video_style_pack",
+                "description": "Установить декларативный JSON style pack из выбранной пользователем локальной папки. Код из пакета не выполняется.",
+                "parameters": {"type": "object", "required": ["source_dir"], "properties": {
+                    "source_dir": {"type": "string", "minLength": 1, "maxLength": 1024}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
+                "name": "remove_explainer_video_style_pack",
+                "description": "Удалить установленный пользовательский style pack по ID. Требует подтверждения.",
+                "parameters": {"type": "object", "required": ["style_id"], "properties": {
+                    "style_id": {"type": "string", "minLength": 2, "maxLength": 64}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
+                "name": "configure_explainer_video_output",
+                "description": "Настроить формат кадра, разрешение, FPS, контейнер и профиль качества видеопроекта. Применённые параметры и ещё не поддерживаемые настройки отмечаются отдельно.",
+                "parameters": {"type": "object", "required": ["project_id"], "properties": {
+                    "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:5", "3:2", "2:3", "4:3", "3:4", "custom"]},
+                    "resolution": {"type": "string", "enum": ["480p", "720p", "1080p", "1440p", "2160p", "custom"]},
+                    "fps": {"type": "integer", "enum": [24, 25, 30, 50, 60]},
+                    "output_container": {"type": "string", "enum": ["mp4", "webm", "mov"]},
+                    "quality_preset": {"type": "string", "enum": ["draft", "standard", "high", "maximum"]},
+                    "custom_width": {"type": "integer", "minimum": 320, "maximum": 7680},
+                    "custom_height": {"type": "integer", "minimum": 320, "maximum": 7680}
+                }, "additionalProperties": false},
+            }},
+            {"type": "function", "function": {
                 "name": "create_explainer_video_project",
                 "description": "Создать локальный проект видео внутри настроенной рабочей папки. Это только scaffold; сцена ещё не отрисована.",
                 "parameters": {"type": "object", "required": ["title"], "properties": {
                     "title": {"type": "string", "minLength": 1, "maxLength": 160},
                     "narration": {"type": "string", "maxLength": 8000},
-                    "aspect_ratio": {"type": "string", "enum": ["9:16", "4:5", "1:1", "16:9"], "default": "9:16"},
+                    "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:5", "3:2", "2:3", "4:3", "3:4"], "default": "9:16"},
                     "target_duration": {"type": "integer", "minimum": 1, "maximum": 180, "default": 30},
-                    "style": {"type": "string", "maxLength": 240, "default": "modern editorial"}}, "additionalProperties": False},
+                    "style": {"type": "string", "maxLength": 240, "default": "modern editorial"}, "style_id": {"type": "string", "maxLength": 64}, "style_version": {"type": "string", "maxLength": 48}}, "additionalProperties": False},
             }},
             {"type": "function", "function": {
                 "name": "save_explainer_video_scenarios",
@@ -977,7 +1021,48 @@ class ToolRegistry:
                     "aspect_ratio": arguments.get("aspect_ratio", "9:16"),
                     "target_duration": arguments.get("target_duration", 30),
                     "style": arguments.get("style", "modern editorial"),
+                    **({"style_id": arguments["style_id"]} if "style_id" in arguments else {}),
+                    **({"style_version": arguments["style_version"]} if "style_version" in arguments else {}),
                 },
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "list_explainer_video_styles":
+            category = arguments.get("category")
+            tags = arguments.get("tags", [])
+            if category is not None and not isinstance(category, str):
+                raise ToolExecutionError("category должен быть строкой.")
+            if not isinstance(tags, list) or any(not isinstance(item, str) for item in tags):
+                raise ToolExecutionError("tags должен быть списком строк.")
+            result = self._invoke_video_worker(
+                "video.styles.list", {"category": category, "tags": tags},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "get_explainer_video_style":
+            style_id = self._require_text(arguments.get("style_id"), "style_id", 64)
+            version = arguments.get("version")
+            if version is not None and not isinstance(version, str):
+                raise ToolExecutionError("version должен быть строкой.")
+            result = self._invoke_video_worker(
+                "video.styles.get", {"style_id": style_id, **({"version": version} if version else {})},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "install_explainer_video_style_pack":
+            source_dir = self._require_text(arguments.get("source_dir"), "source_dir", 1024)
+            result = self._invoke_video_worker(
+                "video.styles.install", {"source_dir": source_dir},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "remove_explainer_video_style_pack":
+            style_id = self._require_text(arguments.get("style_id"), "style_id", 64)
+            result = self._invoke_video_worker(
+                "video.styles.remove", {"style_id": style_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "configure_explainer_video_output":
+            project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
+            output_arguments = {key: value for key, value in arguments.items() if key != "project_id"}
+            result = self._invoke_video_worker(
+                "video.output.configure", {"project_id": project_id, **output_arguments},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "save_explainer_video_scenarios":
