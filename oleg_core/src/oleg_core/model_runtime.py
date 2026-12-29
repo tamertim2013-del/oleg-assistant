@@ -397,6 +397,11 @@ class ModelRouter:
                         priority=request.resource_priority,
                     ):
                         return await self._generate_and_observe(profile.model, request, profile)
-            except (ModelRuntimeError, ResourceError, ModelQueueTimeout, ModelCoordinationBusy) as exc:
+            except (
+                ModelRuntimeError,
+                ResourceError,
+                ModelQueueTimeout,
+                ModelCoordinationBusy,
+            ) as exc:
                 errors.append(f"{profile.name}: {exc}")
         raise ModelUnavailableError("All candidate models failed: " + "; ".join(errors))
