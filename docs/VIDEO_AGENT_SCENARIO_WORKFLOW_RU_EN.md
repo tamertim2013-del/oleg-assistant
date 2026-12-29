@@ -26,6 +26,8 @@ Video Agent не должен сразу переходить от темы к �
 - `video.scenario.select`: arguments = `{project_id, scenario_id}`
 - `video.scenario.validate`: arguments = `{project_id}`
 - `video.animation.generate`: arguments = `{project_id}` — only after `ready=true`; writes a scenario-bound initial Canvas animation pass and a safe silent sound module
+- `video.project.read`: arguments = `{project_id, file_name}` — reads only an allowlisted UTF-8 project/workflow file (maximum 250 KiB) for source review
+- `video.project.read`: arguments = `{project_id, file_name}` — reads only an allowlisted UTF-8 project/workflow file (maximum 250 KiB) for source review
 - `video.animation.generate`: arguments = `{project_id}` — only after `ready=true`; writes a scenario-bound initial Canvas animation pass and a safe silent sound module
 
 `animation_plan.json` формируется детерминированно из выбранной раскадровки и настроек проекта. Он содержит упорядоченные таймкоды начала/окончания сцен, озвучку, визуальное действие, камеру, экранный текст и звуковые заметки.
