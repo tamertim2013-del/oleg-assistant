@@ -74,10 +74,6 @@ def prepare_selected_video(
     files = write_video_project(project, output_dir, voiceover_files)
     if voiceover_files:
         files["voiceover_manifest"] = output_dir / "voiceover_assets" / "voiceover_manifest.json"
-        files["voiceover_manifest"].write_text(
-            (output_dir / "voiceover_assets" / "voiceover_manifest.json").read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
     manifest = build_artifact_manifest(project, files, output_dir)
     manifest_path = output_dir / "artifact_manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
