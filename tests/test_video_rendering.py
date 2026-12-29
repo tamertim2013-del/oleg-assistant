@@ -88,3 +88,16 @@ def test_probe_video_parses_stream_metadata(tmp_path: Path):
     assert probe.audio_streams == 1
     assert probe.frame_rate == 30.0
     assert "mp4" in probe.format_name.split(",")
+
+
+def test_probe_video_rejects_undefined_frame_rate(tmp_path: Path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"placeholder")
+
+    def runner(command, **kwargs):
+        payload = '{"format":{"duration":"12.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":['
+        payload += '{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"0/0","r_frame_rate":"0/0"}]}'
+        return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
+
+    with pytest.raises(RenderCommandError, match="incomplete or invalid"):
+        probe_video_file(video, runner=runner)
