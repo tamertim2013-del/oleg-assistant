@@ -209,3 +209,9 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 - The application facade recovers interrupted jobs before claiming the next render.
 - Queue IDs are deterministic per plan revision; repeat requests reuse the same job.
 - Failed jobs can be retried explicitly, while a completed job is not re-rendered by clicking the same completed queue action.
+
+
+### Video Agent skill ownership / Владение инструментами Video Agent skill
+- Added all six First Render tool names to `app/skills/video_agent/manifest.json`, so SkillRegistry owns and gates the new tools consistently with the existing Video Agent skill.
+- Updated `SKILL.md` to make First Render the primary MVP path and define the explicit plan → user selection → storyboard/Piper queue → approved render → ffprobe acceptance sequence. Legacy workflow remains documented for compatibility.
+- Added a contract assertion that every First Render tool is owned by the enabled `video_agent` skill.
