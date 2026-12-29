@@ -1437,7 +1437,7 @@
       source_repo: 'Renderer source', node26: 'Node.js 26', node_runtime: 'Node.js runtime',
       ffmpeg: 'FFmpeg', ffmpeg_runtime: 'FFmpeg runtime', ffprobe: 'ffprobe',
       ffprobe_runtime: 'ffprobe runtime', canvas: 'Canvas module', canvas_runtime: 'Canvas smoke check',
-      ffmpeg_encoder_patch: 'Encoder patch', video_encoder_available: 'H.264 encoder',
+      ffmpeg_encoder_patch: 'Encoder patch', caption_disable_patch: 'Caption controls', video_encoder_available: 'H.264 encoder',
       voice_pipeline: 'Voice pipeline', voice_python: 'Voice Python', piper_voice: 'Piper voice', whisper_small: 'Whisper model'
     };
     const host = $('videoRuntimeChecks');
