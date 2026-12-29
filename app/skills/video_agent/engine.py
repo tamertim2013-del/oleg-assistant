@@ -429,19 +429,23 @@ class VideoEngine:
     def _video_encoder(self) -> str:
         if self._video_encoder_cache:
             return self._video_encoder_cache
+        env = os.environ.copy()
+        # Shared FFmpeg DLLs live beside ffmpeg.exe; use the same PATH as preflight.
+        env["PATH"] = str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
         try:
             result = subprocess.run(
                 [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
-                cwd=str(self.film_dir), capture_output=True, text=True,
+                cwd=str(self.film_dir), env=env, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=10,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             available = (result.stdout + result.stderr) if result.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):
             available = ""
-        for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
+        # Prefer the Windows Media Foundation encoder in the pinned LGPL bundle.
+        for encoder in ("h264_mf", "h264_nvenc", "mpeg4", "libx264"):
             if any(
-                re.search(r"^\s*[A-Z.]{6}\s+" + re.escape(encoder) + r"(?:\s|$)", line)
+                re.search(r"^\\s*[A-Z.]{6}\\s+" + re.escape(encoder) + r"(?:\\s|$)", line)
                 for line in available.splitlines()
             ):
                 self._video_encoder_cache = encoder
