@@ -72,8 +72,7 @@ function Get-RepoRoot {
             "tests/test_video_rendering_subtitles.py",
             "tests/test_video_voiceover.py",
             "tests/test_first_render_worker_recovery.py",
-            "tests/test_tool_registry.py",
-            "scripts/video_agent_narrated_smoke.py"
+            "tests/test_tool_registry.py"
         )
         $diagnostics = New-Object System.Collections.Generic.List[string]
         foreach ($candidate in $candidates) {
