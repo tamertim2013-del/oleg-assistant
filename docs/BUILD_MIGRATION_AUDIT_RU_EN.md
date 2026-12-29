@@ -427,7 +427,7 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 - После PyInstaller проверяются фактические runtime-файлы внутри dist, SHA-256 сверяется с источником; выполняются packaged UIA-X и DeskDive MCP smoke, Node/FFmpeg/ffprobe и Canvas smoke.
 - Устранён duplicate key desktop_uia в pyproject.toml, из-за которого TOML parser мог отвергать project metadata.
 - Allow-list известных изменений pinned explainer-video submodule расширен на score.mjs: caption-disable patch больше не блокирует повторное использование build worktree и безопасный Update.
-- Обновлены статические regression tests и workflow path/test list. Тесты пока не запускались: последние GitHub Actions завершились до первого шага, Windows PC offline. PowerShell parser, PyInstaller и packaged smoke acceptance остаются непроверенными.
+- Обновлены статические regression tests и workflow path/test list. Тесты пока не запускались: Oleg Windows CI run 52496679290 и Video Agent Render Smoke run 52496679270 завершились до первого шага (steps=null), Windows PC offline. PowerShell parser, PyInstaller и packaged smoke acceptance остаются непроверенными.
 
 ### EN
 - A fresh Build-Oleg.ps1 audit found that the main flow called Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification without defining them. FullBuild/Build could stop before PyInstaller. Restored five functions: Invoke-VideoRuntimeProvisioning, Invoke-DeskDiveProvisioning, Invoke-UIAXProvisioning, Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification.
@@ -438,4 +438,4 @@ For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1
 - After PyInstaller, actual runtime files inside dist are verified and SHA-256 compared with their sources; packaged UIA-X and DeskDive MCP smoke plus Node/FFmpeg/ffprobe and Canvas smoke are run.
 - Removed the duplicate desktop_uia key from pyproject.toml, which could make TOML parsing reject project metadata.
 - Extended the pinned explainer-video submodule allow-list to include score.mjs, so the caption-disable patch no longer blocks reusable worktrees or safe Update.
-- Updated static regression tests and workflow path/test lists. Tests remain unexecuted: the latest GitHub Actions runs failed before step 1 and the Windows PC is offline. PowerShell parsing, PyInstaller and packaged-smoke acceptance remain unverified.
+- Updated static regression tests and workflow path/test lists. Tests remain unexecuted: Oleg Windows CI run 52496679290 and Video Agent Render Smoke run 52496679270 failed before step 1 (steps=null), and the Windows PC is offline. PowerShell parsing, PyInstaller and packaged-smoke acceptance remain unverified.
