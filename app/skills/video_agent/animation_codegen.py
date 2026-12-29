@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import uuid
+from pathlib import Path
+from typing import Any
+
+
+class VideoAnimationCodeError(RuntimeError):
+    """The selected storyboard cannot be converted into a safe animation draft."""
+
+
+class VideoAnimationCodeGenerator:
+    """Create deterministic, scenario-bound Canvas animation source from a validated timeline."""
+
+    MAX_PLAN_BYTES = 256 * 1024
+
+    def __init__(self, renderer: Any, scenarios: Any) -> None:
+        self.renderer = renderer
+        self.scenarios = scenarios
+
+    @staticmethod
+    def _safe_text(value: Any, field: str, maximum: int = 1200) -> str:
+        if not isinstance(value, str):
+            raise VideoAnimationCodeError(f"{field} must be a string.")
+        value = value.strip()
+        if len(value) > maximum:
+            raise VideoAnimationCodeError(f"{field} exceeds {maximum} characters.")
+        return value
+
+    def _load_plan(self, project_id: str) -> tuple[Path, dict[str, Any]]:
+        project = self.renderer._project_path(project_id)
+        if not project.is_dir() or project.is_symlink():
+            raise VideoAnimationCodeError("Video project is missing or unsafe.")
+        validation = self.scenarios.validate(project_id)
+        if validation.get("ready") is not True:
+            raise VideoAnimationCodeError(
+                "Animation generation is blocked until storyboard validation is ready: "
+                + "; ".join(validation.get("errors", []))
+            )
+        path = project / "animation_plan.json"
+        if path.is_symlink() or not path.is_file():
+            raise VideoAnimationCodeError("animation_plan.json must be a regular file.")
+        if path.stat().st_size > self.MAX_PLAN_BYTES:
+            raise VideoAnimationCodeError("animation_plan.json exceeds the size limit.")
+        try:
+            plan = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoAnimationCodeError("animation_plan.json is invalid or unreadable.") from exc
+        if not isinstance(plan, dict) or not isinstance(plan.get("scenes"), list):
+            raise VideoAnimationCodeError("animation_plan.json has an invalid structure.")
+        scenario_id = validation.get("selected_scenario_id")
+        if not isinstance(scenario_id, str) or plan.get("scenario_id") != scenario_id:
+            raise VideoAnimationCodeError("Animation plan does not match the explicitly selected scenario.")
+        return project, plan
+
+    @staticmethod
+    def _film_source(plan: dict[str, Any]) -> str:
+        scenario_id = plan["scenario_id"]
+        scenes = []
+        previous_end = 0.0
+        for index, raw in enumerate(plan["scenes"], start=1):
+            if not isinstance(raw, dict):
+                raise VideoAnimationCodeError(f"Scene {index} must be an object.")
+            start = raw.get("start_seconds")
+            end = raw.get("end_seconds")
+            duration = raw.get("duration_seconds")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in (start, end, duration)):
+                raise VideoAnimationCodeError(f"Scene {index} contains invalid timing.")
+            if abs(start - previous_end) > 0.001 or end <= start or abs((end - start) - duration) > 0.001:
+                raise VideoAnimationCodeError(f"Scene {index} contains a non-contiguous or invalid timeline.")
+            previous_end = end
+            scenes.append({
+                "id": VideoAnimationCodeGenerator._safe_text(raw.get("scene_id"), f"scenes[{index}].scene_id", 80),
+                "start": float(start),
+                "end": float(end),
+                "narration": VideoAnimationCodeGenerator._safe_text(raw.get("narration", ""), f"scenes[{index}].narration", 3000),
+                "visual": VideoAnimationCodeGenerator._safe_text(raw.get("visual", ""), f"scenes[{index}].visual", 1200),
+                "camera": VideoAnimationCodeGenerator._safe_text(raw.get("camera", ""), f"scenes[{index}].camera", 500),
+                "text": VideoAnimationCodeGenerator._safe_text(raw.get("on_screen_text", ""), f"scenes[{index}].on_screen_text", 500),
+                "sound": VideoAnimationCodeGenerator._safe_text(raw.get("sound", ""), f"scenes[{index}].sound", 500),
+            })
+        if not 2 <= len(scenes) <= 12:
+            raise VideoAnimationCodeError("Animation plan must contain between 2 and 12 scenes.")
+        if previous_end <= 0 or abs(previous_end - float(plan.get("duration_seconds", -1))) > 0.001:
+            raise VideoAnimationCodeError("Animation plan duration does not match its final scene.")
+        if plan.get("aspect_ratio") not in {"9:16", "4:5", "1:1", "16:9"}:
+            raise VideoAnimationCodeError("Animation plan contains an unsupported aspect ratio.")
+        fps = plan.get("fps")
+        if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
+            raise VideoAnimationCodeError("Animation plan contains an unsupported FPS value.")
+
+        payload = json.dumps(scenes, ensure_ascii=False, separators=(",", ":"))
+        total = json.dumps(float(previous_end))
+        title = json.dumps(VideoAnimationCodeGenerator._safe_text(plan.get("title", "Video"), "title", 160), ensure_ascii=False)
+        return f'''// OLEG_VIDEO_SCENARIO_ID: {scenario_id}
+// Generated deterministically from the validated animation_plan.json.
+// Original Canvas animation; no network, filesystem, or process access.
+const SCENES = {payload};
+const TOTAL = {total};
+const TITLE = {title};
+const PALETTES = [
+  ["#101827", "#1d3557", "#f4b942", "#f5f1e8"],
+  ["#102a2a", "#1f6f68", "#e7c46a", "#f4f0e6"],
+  ["#241b35", "#563d67", "#e79a72", "#f8eee5"],
+  ["#182536", "#315b76", "#72c7c2", "#f1f5f9"],
+  ["#2b2118", "#72583e", "#d9a441", "#f7edd8"]
+];
+const clamp = (v, a=0, b=1) => Math.max(a, Math.min(b, v));
+const ease = v => {{ v=clamp(v); return v*v*(3-2*v); }};
+const hash = text => {{ let h=2166136261; for (let i=0;i<text.length;i++) h=Math.imul(h^text.charCodeAt(i),16777619); return h>>>0; }};
+const wrap = (g, text, x, y, maxWidth, lineHeight, maxLines=3) => {{
+  const words = String(text || "").split(/\\s+/).filter(Boolean);
+  let line="", row=0;
+  for (const word of words) {{
+    const test = line ? line+" "+word : word;
+    if (line && g.measureText(test).width > maxWidth) {{
+      g.fillText(line,x,y+row*lineHeight); row++; line=word;
+      if (row>=maxLines) break;
+    }} else line=test;
+  }}
+  if (line && row<maxLines) g.fillText(line,x,y+row*lineHeight);
+}};
+const drawScene = (g, k, scene, local, index) => {{
+  const W=k.W, H=k.H, p=ease(local), palette=PALETTES[hash(scene.id)%PALETTES.length];
+  const words=(scene.visual+" "+scene.narration).toLowerCase();
+  const cx=W*(0.5+0.08*Math.sin(local*Math.PI*2)), cy=H*0.43;
+  const radius=Math.min(W,H)*0.18;
+  g.fillStyle=palette[0]; g.fillRect(0,0,W,H);
+  const glow=g.createRadialGradient(cx,cy,1,cx,cy,Math.max(W,H)*0.72);
+  glow.addColorStop(0,palette[1]); glow.addColorStop(1,palette[0]);
+  g.fillStyle=glow; g.fillRect(0,0,W,H);
+  g.save();
+  const camera=scene.camera.toLowerCase();
+  const panX=(camera.includes("left") || camera.includes("слева"))?-1:(camera.includes("right") || camera.includes("справа"))?1:0;
+  const panY=(camera.includes("up") || camera.includes("вверх"))?-1:(camera.includes("down") || camera.includes("вниз"))?1:0;
+  const zoom=camera.includes("zoom")?1+0.12*p:1+0.025*Math.sin(local*Math.PI);
+  g.translate(W/2 + panX*W*0.035*p,H/2 + panY*H*0.035*p);
+  g.scale(zoom,zoom); g.translate(-W/2,-H/2);
+  g.globalAlpha=0.16;
+  g.strokeStyle=palette[3]; g.lineWidth=Math.max(1,W*0.0015);
+  for(let n=0;n<8;n++) {{
+    const rr=radius*(0.55+n*0.23)+p*W*0.025;
+    g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke();
+  }}
+  g.globalAlpha=1;
+  const mode=words.match(/city|город|дом|здание|архитект|дом|строитель/)?"city":
+    words.match(/data|данн|цифр|граф|аналит|рост|процент|эконом/)?"data":
+    words.match(/nature|природ|лес|дерев|растен|земл|вода|океан|климат/)?"nature":
+    words.match(/people|человек|команд|семь|люд|общест|врач|ученик/)?"people":
+    words.match(/rocket|космос|планет|звезд|запуск|будущ/)?"space":"abstract";
+  g.fillStyle=palette[2]; g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.008);
+  if(mode==="city") {{
+    const count=7;
+    for(let n=0;n<count;n++) {{
+      const bw=W*0.075, bh=H*(0.12+0.1*((n*7+index)%5)/4);
+      const x=W*(0.08+n*0.125), y=H*0.69-bh;
+      g.globalAlpha=0.55+0.45*p; g.fillRect(x,y,bw,bh);
+      g.globalAlpha=0.7; for(let q=0;q<3;q++) g.fillRect(x+bw*0.2+q*bw*0.24,y+bh*0.18,bw*0.1,bh*0.08);
+    }}
+    g.globalAlpha=1; g.fillRect(0,H*0.7,W,H*0.012);
+  }} else if(mode==="data") {{
+    for(let n=0;n<7;n++) {{
+      const bh=H*(0.12+0.32*((hash(scene.id+n)%100)/100))*p;
+      g.globalAlpha=0.5+0.5*p; g.fillRect(W*(0.12+n*0.11),H*0.68-bh,W*0.065,bh);
+    }}
+    g.globalAlpha=1; g.beginPath(); g.moveTo(W*0.1,H*0.57);
+    for(let n=0;n<7;n++) g.lineTo(W*(0.14+n*0.11),H*(0.48-0.18*Math.sin((n+local*2)*0.7)));
+    g.stroke();
+  }} else if(mode==="nature") {{
+    for(let n=0;n<9;n++) {{
+      const x=W*(0.08+n*0.105), h=H*(0.12+0.18*((n*13)%7)/6);
+      g.beginPath(); g.moveTo(x,H*0.72); g.lineTo(x,H*0.72-h); g.stroke();
+      g.beginPath(); g.arc(x,H*0.72-h,radius*(0.24+0.08*Math.sin(local*3+n)),0,Math.PI*2); g.fill();
+    }}
+    g.globalAlpha=0.4; g.fillRect(0,H*0.72,W,H*0.012); g.globalAlpha=1;
+  }} else if(mode==="people") {{
+    for(let n=0;n<5;n++) {{
+      const x=W*(0.2+n*0.15), y=H*(0.54+0.025*Math.sin(local*3+n));
+      g.beginPath(); g.arc(x,y,radius*0.22,0,Math.PI*2); g.fill();
+      g.fillRect(x-radius*0.25,y+radius*0.3,radius*0.5,radius*0.85);
+    }}
+  }} else if(mode==="space") {{
+    for(let n=0;n<24;n++) {{
+      const x=(hash(scene.id+":"+n)%1000)/1000*W, y=(hash("star"+scene.id+n)%1000)/1000*H;
+      g.globalAlpha=0.3+0.7*Math.abs(Math.sin(local*2+n)); g.beginPath(); g.arc(x,y,Math.max(1,W*0.003),0,Math.PI*2); g.fill();
+    }}
+    g.globalAlpha=1; g.beginPath(); g.arc(cx,cy,radius*(0.7+0.12*Math.sin(local*2)),0,Math.PI*2); g.fill();
+    g.strokeStyle=palette[3]; g.beginPath(); g.ellipse(cx,cy,radius*1.6,radius*0.42,-0.25,0,Math.PI*2); g.stroke();
+  }} else {{
+    for(let n=0;n<6;n++) {{
+      const a=local*Math.PI*2+n*Math.PI/3, r=radius*(0.6+0.2*Math.sin(local*3+n));
+      const x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r;
+      g.globalAlpha=0.65; g.beginPath(); g.arc(x,y,radius*(0.12+0.035*Math.sin(local*4+n)),0,Math.PI*2); g.fill();
+    }}
+    g.globalAlpha=1;
+    g.beginPath(); g.arc(cx,cy,radius*(0.38+0.05*Math.sin(local*4)),0,Math.PI*2); g.stroke();
+  }}
+  g.restore();
+  const headline=scene.text || scene.id;
+  const fade=ease(Math.min(1,local/0.18));
+  g.globalAlpha=fade; g.fillStyle=palette[3]; g.textAlign="left";
+  g.font="800 "+Math.round(W*0.075)+"px Arial";
+  wrap(g,headline,W*0.08,H*0.70,W*0.82,Math.round(W*0.075),2);
+  g.globalAlpha=0.82; g.font="500 "+Math.round(W*0.031)+"px Arial";
+  wrap(g,scene.visual,W*0.08,H*0.76,W*0.82,Math.round(W*0.028),2);
+  g.globalAlpha=1;
+  g.fillStyle=palette[2]; g.fillRect(W*0.08,H*0.965,W*0.84,Math.max(3,H*0.004));
+  g.fillRect(W*0.08,H*0.965,W*0.84*clamp(local),Math.max(3,H*0.004));
+  g.fillStyle=palette[3]; g.textAlign="left"; g.font="600 "+Math.round(W*0.024)+"px Arial";
+  g.fillText(TITLE,W*0.08,H*0.075);
+  g.textAlign="right";
+  g.fillText(String(index+1).padStart(2,"0")+" / "+String(SCENES.length).padStart(2,"0"),W*0.92,H*0.075);
+  g.textAlign="left";
+  const caption=k.caption(tGlobal);
+  if(caption && caption.words && caption.words.length) {{
+    const active=caption.words.filter(w=>w.state==="now" || w.state==="next").slice(0,7);
+    if(active.length) {{
+      const text=active.map(w=>w.w).join(" ");
+      g.font="700 "+Math.round(W*0.036)+"px Arial";
+      const tw=Math.min(W*0.84,g.measureText(text).width+W*0.08);
+      g.fillStyle="rgba(0,0,0,0.58)"; g.fillRect((W-tw)/2,H*0.62,tw,H*0.06);
+      g.fillStyle=palette[3]; g.textAlign="center"; g.fillText(text,W/2,H*0.66); g.textAlign="left";
+    }}
+  }}
+}};
+let tGlobal=0;
+export default k => (g,t) => {{
+  tGlobal=t;
+  const sceneIndex=SCENES.findIndex(s=>t>=s.start && t<s.end);
+  const index=sceneIndex<0?(t>=TOTAL?SCENES.length-1:0):sceneIndex;
+  const scene=SCENES[index];
+  const local=clamp((t-scene.start)/Math.max(0.001,scene.end-scene.start));
+  const next=SCENES[index+1];
+  drawScene(g,k,scene,local,index);
+  if(next && local>0.88) {{
+    const alpha=ease((local-0.88)/0.12);
+    g.save(); g.globalAlpha=alpha; g.fillStyle=PALETTES[hash(next.id)%PALETTES.length][0]; g.fillRect(0,0,k.W,k.H); g.restore();
+  }}
+}};
+'''
+    @staticmethod
+    def _sound_source(scenario_id: str) -> str:
+        return (
+            f"// OLEG_VIDEO_SCENARIO_ID: {scenario_id}\n"
+            "// Sound cues are preserved in animation_plan.json. This safe initial pass is intentionally silent;\n"
+            "// the audio design pass can add original local effects after the renderer's sound API is verified.\n"
+            "export default s => {};\n"
+        )
+
+    def generate(self, project_id: str) -> dict[str, Any]:
+        project, plan = self._load_plan(project_id)
+        film = self._film_source(plan)
+        sound = self._sound_source(plan["scenario_id"])
+        targets = (project / "film.mjs", project / "sound.mjs")
+        for target in targets:
+            if target.is_symlink() or (target.exists() and not target.is_file()):
+                raise VideoAnimationCodeError(f"Refusing to replace unsafe project file: {target.name}")
+
+        previous = {target.name: target.read_bytes() if target.exists() else None for target in targets}
+        staged: list[tuple[Path, Path]] = []
+        try:
+            for target, content in zip(targets, (film, sound)):
+                temp = project / f".{target.name}.{uuid.uuid4().hex}.tmp"
+                with temp.open("x", encoding="utf-8", newline="\n") as handle:
+                    handle.write(content)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                staged.append((temp, target))
+            for temp, target in staged:
+                os.replace(temp, target)
+        except Exception:
+            for target in targets:
+                old = previous[target.name]
+                if old is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    rollback = project / f".{target.name}.{uuid.uuid4().hex}.rollback"
+                    rollback.write_bytes(old)
+                    os.replace(rollback, target)
+            raise
+        finally:
+            for temp, _ in staged:
+                temp.unlink(missing_ok=True)
+
+        return {
+            "success": True,
+            "project_id": project.name,
+            "scenario_id": plan["scenario_id"],
+            "scene_count": len(plan["scenes"]),
+            "duration_seconds": plan["duration_seconds"],
+            "film_path": str(targets[0]),
+            "sound_path": str(targets[1]),
+            "film_bytes": len(film.encode("utf-8")),
+            "sound_bytes": len(sound.encode("utf-8")),
+            "generator": "deterministic-canvas-v1",
+            "sound_design": "deferred",
+            "next": "Inspect the generated film.mjs, run a draft render, review the frames and refine the scene code before final-render approval.",
+        }
