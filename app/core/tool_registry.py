@@ -710,7 +710,7 @@ class ToolRegistry:
                 "description": "Прочитать конкретный UTF-8 файл из allowlist существующего видеопроекта для анализа и доработки. Разрешены только файлы проекта и сценарного workflow; произвольные пути и symlink запрещены.",
                 "parameters": {"type": "object", "required": ["project_id", "file_name"], "properties": {
                     "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "file_name": {"type": "string", "enum": ["idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs", "PROJECT.md", "scenarios.json", "selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json"]}
+                    "file_name": {"type": "string", "enum": ["idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs", "PROJECT.md", "scenarios.json", "selected_scenario.json", "storyboard.json", "storyboard.md", "animation_plan.json", "render_plan.json", "render_state.json"]}
                 }, "additionalProperties": False},
             }},
             {"type": "function", "function": {
