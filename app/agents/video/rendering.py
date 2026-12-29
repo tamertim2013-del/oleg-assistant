@@ -107,7 +107,7 @@ def validate_srt_file(subtitle_path: Path, *, duration_seconds: float) -> int:
         content = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise RenderCommandError("subtitle file is not readable UTF-8 text") from exc
-    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip()
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     if not normalized:
         raise RenderCommandError("subtitle file contains no cues")
     blocks = re.split(r"\n[ \t]*\n", normalized)
