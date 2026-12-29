@@ -420,6 +420,8 @@ export default k => {
         video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         fmt = metadata.get("format", {})
+        if cancel_event is not None and cancel_event.is_set():
+            raise VideoRenderCancelled("Рендер отменён пользователем.")
         self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
         return {
             "success": True,
