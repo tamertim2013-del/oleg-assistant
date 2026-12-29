@@ -112,6 +112,42 @@ class FirstRenderApplication:
                     continue
                 if verification.get("sha256") != expected_hash or verification.get("artifact_size_bytes") != size:
                     continue
+                # The manifest must satisfy this exact queued job's technical
+                # profile; a valid hash alone must not bless a stale artifact
+                # rendered for a different resolution, frame rate or duration.
+                expected_duration = job.duration_frames / job.fps
+                try:
+                    width = verification["width"]
+                    height = verification["height"]
+                    fps = verification["frame_rate"]
+                    duration = verification["duration_seconds"]
+                    audio_streams = verification["audio_streams"]
+                    subtitle_streams = verification["subtitle_streams"]
+                    container = verification["container"]
+                    codec = verification["video_codec"]
+                except (KeyError, TypeError):
+                    continue
+                if (
+                    width != job.width
+                    or height != job.height
+                    or not isinstance(fps, (int, float))
+                    or isinstance(fps, bool)
+                    or abs(fps - job.fps) > 0.01
+                    or not isinstance(duration, (int, float))
+                    or isinstance(duration, bool)
+                    or abs(duration - expected_duration) > 1.0
+                    or not isinstance(audio_streams, int)
+                    or isinstance(audio_streams, bool)
+                    or audio_streams < 1
+                    or not isinstance(subtitle_streams, int)
+                    or isinstance(subtitle_streams, bool)
+                    or subtitle_streams < (1 if (root / "subtitles.srt").is_file() and (root / "subtitles.srt").stat().st_size > 0 else 0)
+                    or not isinstance(container, str)
+                    or "mp4" not in container.split(",")
+                    or not isinstance(codec, str)
+                    or codec.lower() != "h264"
+                ):
+                    continue
                 reconciled.append(
                     self.render_store.complete(job.job_id, verification=verification)
                 )
