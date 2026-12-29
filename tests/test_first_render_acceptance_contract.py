@@ -51,3 +51,8 @@ def test_ci_compiles_live_smoke_and_runs_acceptance_contract_test():
     assert 'python -m py_compile scripts/video_agent_first_render_smoke.py' in workflow
     command = workflow.split("Run Video Agent contract tests", 1)[1]
     assert 'tests/test_first_render_acceptance_contract.py' in command
+    windows_job = workflow.split("real-windows-render:", 1)[1]
+    assert 'scripts/setup_video_runtime.ps1' in windows_job
+    assert 'scripts/provision_piper_dmitri_model.ps1' in windows_job
+    assert 'scripts/video_agent_first_render_smoke.py' in windows_job
+    assert 'artifacts/first-render-remotion' in windows_job
