@@ -84,6 +84,12 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
     assert [line["text"] for line in score["lines"]] == ["Another opening.", "Another explanation."]
     assert "The everyday analogy" in (project_dir / "storyboard.md").read_text(encoding="utf-8")
+    validation = engine.invoke(
+        "video.scenario.validate", {"project_id": project_id},
+        request_id="scenario-validate", correlation_id="video-run",
+    )
+    assert validation["ready"] is True
+    assert validation["scene_count"] == 2
 
 
 def test_scenario_package_requires_multiple_complete_options(tmp_path: Path) -> None:
@@ -113,3 +119,38 @@ def test_video_runtime_and_process_worker_share_the_same_capability_contract(tmp
     assert set(engine.manifest.capabilities) == set(VIDEO_CAPABILITIES)
     assert set(VIDEO_CAPABILITIES) == SERVER_CAPABILITIES
     assert {"video.scenario.save", "video.scenario.inspect", "video.scenario.select"}.issubset(SERVER_CAPABILITIES)
+
+
+def test_storyboard_validation_blocks_tampered_narration_and_animation_code(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Storyboard integrity")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+
+    score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
+    score["lines"][0]["text"] = "Tampered narration."
+    (project_dir / "score.json").write_text(json.dumps(score), encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["narration_handoff"] is False
+    assert any("narration" in error for error in result["errors"])
+    with pytest.raises(VideoEngineError, match="озвучку, отличающуюся"):
+        engine.renderer.write_project_file(project_id, "film.mjs", "export default k => (g, t) => {};")
+
+
+def test_storyboard_validation_requires_selection_and_all_capability_layers_match(tmp_path: Path) -> None:
+    engine = VideoAgentEngine(tmp_path, workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
+    project_id = engine.create_project("Storyboard not selected")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    result = engine.invoke(
+        "video.scenario.validate", {"project_id": project_id},
+        request_id="scenario-validate-blocked", correlation_id="video-run",
+    )
+    assert result["ready"] is False
+    assert result["checks"]["explicit_selection"] is False
+    assert set(engine.manifest.capabilities) == set(VIDEO_CAPABILITIES)
+    assert set(VIDEO_CAPABILITIES) == SERVER_CAPABILITIES
+    assert "video.scenario.validate" in SERVER_CAPABILITIES
