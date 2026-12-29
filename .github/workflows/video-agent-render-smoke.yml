@@ -35,6 +35,8 @@ on:
       - "app/ui/web_bridge.py"
       - "app/webui/**"
       - "app/agents/video/planning.py"
+      - "app/agents/video/ollama_planner.py"
+      - "tests/test_video_planning.py"
       - "app/agents/video/storyboard_animatic.py"
       - ".gitmodules"
       - ".github/workflows/video-agent-render-smoke.yml"
