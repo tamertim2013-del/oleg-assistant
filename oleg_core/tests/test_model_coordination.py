@@ -1,10 +1,10 @@
 import asyncio
+import time
 
 import pytest
 
 from oleg_core.model_activity import ModelActivityRegistry
 from oleg_core.model_coordination import ModelCoordinationBusy, ModelCoordinationStore
-
 
 @pytest.mark.asyncio
 async def test_activity_is_shared_between_registry_instances(tmp_path):
@@ -91,8 +91,6 @@ async def test_cancelled_request_releases_cross_process_lease(tmp_path):
 def test_expired_lease_is_pruned_and_cannot_be_renewed(tmp_path):
     store = ModelCoordinationStore(tmp_path / "expiry.sqlite3")
     store.acquire("stale-model", "lease-1", "owner-1", 0.01)
-    import time
-
     time.sleep(0.03)
 
     assert store.active_models() == frozenset()
@@ -150,7 +148,6 @@ async def test_eviction_guard_blocks_new_shared_leases_until_release(tmp_path):
     release_request.set()
     await task
     assert requester.active_models == frozenset()
-
 
 
 def test_eviction_fence_rejects_new_lease_until_released(tmp_path):
