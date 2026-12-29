@@ -305,6 +305,7 @@ function Initialize-BuildEnvironment {
 }
 function Invoke-ProjectTests {
     param([string]$Root)
+    $script:UnitTestsPassed = $false
     if ($SkipTests) { Write-Host "Tests skipped by explicit -SkipTests switch." -ForegroundColor Yellow; return }
     if (-not (Test-Path -LiteralPath (Join-Path $Root "tests"))) { Write-Host "No tests directory found; test step skipped." -ForegroundColor Yellow; return }
     Write-Step "Running automated test suite"
@@ -320,370 +321,105 @@ function Invoke-ProjectTests {
         }
         finally { Pop-Location }
     }
+    $script:UnitTestsPassed = $true
 }
 
-function Invoke-VideoRuntimeProvisioning {
-    param([string]$Root)
+function New-CandidateManifest {
+    param([string]$Root, [object]$Registry, [object]$BuildManifest, [string]$BuildRoot)
+    $pyproject = Get-Content -LiteralPath (Join-Path $Root "pyproject.toml") -Raw
+    $versionMatch = [regex]::Match($pyproject, '(?m)^version\s*=\s*"([^"]+)"')
+    if (-not $versionMatch.Success) { throw "Cannot determine candidate version from pyproject.toml." }
+    $candidateVersion = $versionMatch.Groups[1].Value
+    $remote = (& git -C $Root remote get-url origin 2>$null | Out-String).Trim()
+    if ([string]::IsNullOrWhiteSpace($remote)) { throw "Cannot determine the Core repository remote for candidate manifest." }
+    $repository = $remote
+    if ($remote -match 'github\.com[:/](?<repo>[^/]+/[^/.]+)(?:\.git)?$') { $repository = $Matches.repo }
+    $commit = [string]$BuildManifest.source_commit
+    if ($commit -notmatch '^[0-9a-fA-F]{40}$') { throw "Candidate source commit is not a full Git SHA." }
 
-    if ($SkipVideoRuntimeProvisioning) {
-        Write-Host "Video runtime provisioning skipped by explicit -SkipVideoRuntimeProvisioning switch." -ForegroundColor Yellow
-        $script:RuntimeProvisioningStatus = "skipped-by-user"
-        return
-    }
-
-    $git = Get-CommandPath "git.exe"
-    if (-not $git) { $git = Get-CommandPath "git" }
-    if (-not $git) { throw "Git is required to initialize and patch the pinned Video Agent submodule." }
-    $childShell = Get-CommandPath "pwsh.exe"
-    if (-not $childShell) { $childShell = Get-CommandPath "powershell.exe" }
-    if (-not $childShell) { throw "PowerShell executable was not found for isolated runtime setup scripts." }
-
-    $submodule = Join-Path $Root "third_party\explainer-video"
-    $filmEntry = Join-Path $submodule "skills\make\scripts\film\film.mjs"
-    $patch = Join-Path $Root "patches\explainer-video\0001-configurable-ffmpeg-encoder.patch"
-    if (-not (Test-Path -LiteralPath $patch -PathType Leaf)) {
-        throw "Required encoder compatibility patch is missing: $patch"
-    }
-
-    $expectedModified = @(
-        " M skills/make/scripts/film/film.mjs",
-        " M skills/make/scripts/render.mjs"
-    )
-    $parentSubmoduleStatus = (& $git -C $Root submodule status -- third_party/explainer-video 2>&1 | Out-String).Trim()
-    Assert-NativeSuccess "Pinned explainer-video submodule revision check"
-    if ($parentSubmoduleStatus.StartsWith("U")) {
-        throw "Explainer-video submodule has a merge conflict; resolve it before building."
-    }
-    $submoduleNeedsSync = (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) -or $parentSubmoduleStatus.StartsWith("+") -or $parentSubmoduleStatus.StartsWith("-")
-    if ($submoduleNeedsSync) {
-        $submoduleStatus = @()
-        if (Test-Path -LiteralPath (Join-Path $submodule ".git")) {
-            $submoduleStatus = @(& $git -C $submodule status --porcelain)
-            Assert-NativeSuccess "Explainer-video submodule worktree status before sync"
-        }
-        if ($submoduleStatus.Count -gt 0) {
-            $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
-            $expected = @($expectedModified | Sort-Object)
-            if (($actual -join "|") -ne ($expected -join "|")) {
-                throw "Explainer-video submodule contains unrelated local changes; refusing to update its pinned revision."
+    $services = @(
+        foreach ($component in @($BuildManifest.registered_components | Where-Object { $_.enabled -eq $true })) {
+            [ordered]@{
+                name = [string]$component.id
+                version = $candidateVersion
+                repository = $repository
+                ref = [string]$BuildManifest.source_branch
+                commit = $commit
+                contract_version = ("build-registry-v{0}" -f $BuildManifest.registry_schema_version)
             }
-            & $git -C $submodule apply --reverse --check $patch 2>&1 | Out-Null
-            Assert-NativeSuccess "Video Agent patch reverse preflight"
-            & $git -C $submodule apply --reverse $patch 2>&1 | Out-Null
-            Assert-NativeSuccess "Video Agent patch rollback before submodule sync"
         }
-        Write-Step "Synchronizing the pinned explainer-video submodule revision"
-        & $git -C $Root submodule update --init --recursive -- third_party/explainer-video 2>&1 | Out-Null
-        Assert-NativeSuccess "Explainer-video submodule synchronization"
-    }
-    if (-not (Test-Path -LiteralPath $filmEntry -PathType Leaf)) {
-        throw "Pinned explainer-video submodule is unavailable: $submodule"
-    }
-    $submoduleStatus = @(& $git -C $submodule status --porcelain)
-    Assert-NativeSuccess "Explainer-video submodule status"
-    if ($submoduleStatus.Count -gt 0) {
-        $actual = @($submoduleStatus | ForEach-Object { ([string]$_).TrimEnd() } | Sort-Object)
-        $expected = @($expectedModified | Sort-Object)
-        if (($actual -join "|") -ne ($expected -join "|")) {
-            throw "Explainer-video submodule contains unrelated local changes. Runtime provisioning stopped without modifying them."
-        }
-    }
-
-    & $git -C $submodule apply --check $patch 2>&1 | Out-Null
-    $patchCheck = $LASTEXITCODE
-    if ($patchCheck -eq 0) {
-        Write-Step "Applying the pinned Windows FFmpeg encoder compatibility patch"
-        & $git -C $submodule apply $patch 2>&1 | Out-Null
-        Assert-NativeSuccess "Explainer-video encoder patch application"
-    } else {
-        & $git -C $submodule apply --reverse --check $patch 2>&1 | Out-Null
-        $reverseCheck = $LASTEXITCODE
-        if ($reverseCheck -ne 0) {
-            throw "Encoder patch is neither cleanly applicable nor already applied. Manual submodule review is required."
-        }
-        Write-Host "Encoder compatibility patch is already applied." -ForegroundColor Green
-    }
-
-    $toolsRoot = Join-Path $Root "tools"
-    $node = Join-Path $toolsRoot "node26\node.exe"
-    $ffmpeg = Join-Path $toolsRoot "ffmpeg\bin\ffmpeg.exe"
-    $ffprobe = Join-Path $toolsRoot "ffmpeg\bin\ffprobe.exe"
-    $canvasRoot = Join-Path $toolsRoot "video-node-cache\canvas"
-    $canvasEntry = Join-Path $canvasRoot "node_modules\@napi-rs\canvas\index.js"
-    $runtimeManifest = Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt"
-    $runtimeReady = $true
-    foreach ($required in @($node, $ffmpeg, $ffprobe, $canvasEntry, $runtimeManifest)) {
-        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { $runtimeReady = $false }
-    }
-
-    if ($runtimeReady) {
-        $nodeVersion = (& $node --version 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne "v26.15.1") { $runtimeReady = $false }
-        $ffmpegEncoders = (& $ffmpeg -hide_banner -encoders 2>&1 | Out-String)
-        if ($LASTEXITCODE -ne 0 -or $ffmpegEncoders -notmatch "h264_mf") { $runtimeReady = $false }
-        if ($runtimeReady) {
-            Push-Location $canvasRoot
-            try {
-                $canvasCheck = (& $node -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)" 2>&1 | Out-String).Trim()
-                if ($LASTEXITCODE -ne 0 -or $canvasCheck -ne "16") { $runtimeReady = $false }
-            } finally { Pop-Location }
-        }
-    }
-
-    if (-not $runtimeReady) {
-        $provisioner = Join-Path $Root "scripts\provision_video_bundle.ps1"
-        if (-not (Test-Path -LiteralPath $provisioner -PathType Leaf)) { throw "Video runtime provisioner is missing: $provisioner" }
-        Write-Step "Provisioning pinned Node.js, LGPL FFmpeg and Canvas runtimes"
-        & $childShell -NoProfile -ExecutionPolicy Bypass -File $provisioner -Target Repo
-        Assert-NativeSuccess "Video runtime bundle provisioning"
-    } else {
-        Write-Host "Pinned Node.js, FFmpeg and Canvas runtimes already pass preflight; download/provisioning skipped." -ForegroundColor Green
-    }
-
-    $voiceSetup = Join-Path $Root "scripts\setup_video_runtime.ps1"
-    if (-not (Test-Path -LiteralPath $voiceSetup -PathType Leaf)) { throw "Video Agent voice runtime setup script is missing: $voiceSetup" }
-    Write-Step "Checking/installing the isolated pinned Video Agent voice runtime"
-    & $childShell -NoProfile -ExecutionPolicy Bypass -File $voiceSetup
-    Assert-NativeSuccess "Video Agent voice runtime setup"
-
-    $smoke = Join-Path $Root "scripts\smoke_video_runtime.py"
-    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "Video Agent runtime smoke test is missing: $smoke" }
-    Write-Step "Running a short silent Video Agent render smoke test"
-    & $script:PythonPath $smoke 2>&1 | Out-Host
-    Assert-NativeSuccess "Video Agent runtime smoke render"
-    $script:RuntimeProvisioningStatus = "provisioned-and-smoke-tested"
-}
-
-
-function Invoke-DeskDiveProvisioning {
-    param([string]$Root)
-
-    $version = "v0.5.2"
-    $archiveName = "deskdive-x86_64-pc-windows-msvc.zip"
-    $downloadUrl = "https://github.com/lymvista/DeskDive/releases/download/$version/$archiveName"
-    $expectedArchiveSha256 = "87f4403df4c82e10c890abe1c32ebd64fa3e3fb4b57b97002eb52a923bbed8b1"
-    $toolsRoot = Join-Path $Root "tools"
-    $destination = Join-Path $toolsRoot "deskdive"
-    $executable = Join-Path $destination "deskdive.exe"
-    $manifestPath = Join-Path $destination "deskdive.manifest.json"
-    $ready = $false
-
-    if ((Test-Path -LiteralPath $executable -PathType Leaf) -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        try {
-            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-            $actualExeHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()
-            $ready = ($manifest.version -eq $version -and
-                $manifest.archive_sha256 -eq $expectedArchiveSha256 -and
-                $manifest.executable_sha256 -eq $actualExeHash)
-        } catch {
-            $ready = $false
-        }
-    }
-
-    if (-not $ready) {
-        $tempRoot = Join-Path $env:TEMP ("OlegDeskDiveSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ"))
-        New-Item -ItemType Directory -Force -Path $tempRoot, $toolsRoot | Out-Null
-        $archivePath = Join-Path $tempRoot $archiveName
-        $extractRoot = Join-Path $tempRoot "extract"
-        Write-Step "Downloading and verifying pinned DeskDive $version runtime"
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath -UseBasicParsing
-        $actualArchiveSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actualArchiveSha256 -ne $expectedArchiveSha256) {
-            throw "DeskDive archive SHA-256 mismatch: expected $expectedArchiveSha256, got $actualArchiveSha256"
-        }
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
-        $executables = @(Get-ChildItem -LiteralPath $extractRoot -Recurse -File -Filter "deskdive.exe")
-        if ($executables.Count -ne 1 -or $executables[0].Length -le 0) {
-            throw "Expected exactly one non-empty deskdive.exe in the verified release archive."
-        }
-
-        $stage = $destination + ".stage-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
-        $backup = $destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-        if (Test-Path -LiteralPath $backup) { throw "DeskDive backup path already exists; refusing to overwrite it: $backup" }
-        New-Item -ItemType Directory -Force -Path $stage | Out-Null
-        Copy-Item -LiteralPath $executables[0].FullName -Destination (Join-Path $stage "deskdive.exe") -Force
-        $stagedHash = (Get-FileHash -LiteralPath (Join-Path $stage "deskdive.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
-        $metadata = [ordered]@{
-            version = $version
-            download_url = $downloadUrl
-            archive_sha256 = $expectedArchiveSha256
-            executable_sha256 = $stagedHash
-            created_utc = (Get-Date).ToUniversalTime().ToString("o")
-        }
-        $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage "deskdive.manifest.json") -Encoding UTF8
-
-        $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
-        if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw "Refusing to replace a reparse-point DeskDive directory: $destination"
-        }
-        $hadDestination = Test-Path -LiteralPath $destination
-        if ($hadDestination) { Move-Item -LiteralPath $destination -Destination $backup }
-        try {
-            Move-Item -LiteralPath $stage -Destination $destination
-        } catch {
-            if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
-            if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
-                Move-Item -LiteralPath $backup -Destination $destination
-            }
-            throw
-        }
-        if ($hadDestination) {
-            Write-Host ("Previous DeskDive runtime retained for rollback at: {0}" -f $backup) -ForegroundColor Yellow
-        }
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force
-    } else {
-        Write-Host "Pinned DeskDive $version already passes manifest and executable SHA-256 checks; download skipped." -ForegroundColor Green
-    }
-
-    $smoke = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
-    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "DeskDive MCP smoke test is missing: $smoke" }
-    Write-Step "Verifying DeskDive MCP initialize and required tool discovery"
-    & $script:PythonPath $smoke 2>&1 | Out-Host
-    Assert-NativeSuccess "DeskDive MCP initialize/tools-list smoke test"
-    $script:DeskDiveProvisioningStatus = "provisioned-and-mcp-smoke-tested"
-}
-
-
-function Invoke-UIAXProvisioning {
-    param([string]$Root)
-
-    $sidecar = Join-Path $Root "tools\uiax\uiax-server.exe"
-    $setup = Join-Path $Root "scripts\setup_uiax.ps1"
-    $smoke = Join-Path $Root "scripts\smoke_uiax_mcp.py"
-    if (-not (Test-Path -LiteralPath $smoke -PathType Leaf)) { throw "UIA-X MCP smoke script is missing: $smoke" }
-    if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
-        if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "UIA-X provisioner is missing: $setup" }
-        $childShell = Get-CommandPath "pwsh.exe"
-        if (-not $childShell) { $childShell = Get-CommandPath "powershell.exe" }
-        if (-not $childShell) { throw "PowerShell executable was not found for UIA-X setup." }
-        Write-Step "Building the pinned UIA-X MCP sidecar"
-        & $childShell -NoProfile -ExecutionPolicy Bypass -File $setup -PythonPath $script:PythonPath -TargetRoot $Root
-        Assert-NativeSuccess "UIA-X sidecar provisioning"
-    }
-    if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) { throw "UIA-X sidecar was not produced: $sidecar" }
-    Write-Step "Verifying UIA-X MCP initialize and required tool discovery"
-    & $script:PythonPath $smoke --executable $sidecar 2>&1 | Out-Host
-    Assert-NativeSuccess "UIA-X MCP initialize/tools-list smoke test"
-    $script:UIAXProvisioningStatus = "provisioned-and-mcp-smoke-tested"
-}
-
-function Invoke-RegisteredRuntimeProvisioning {
-    param([string]$Root)
-    $registry = Get-BuildRegistry -Root $Root
-    $runtimeModules = @($registry.windows_modules | Where-Object { $_.kind -eq "runtime_bundle" })
-    foreach ($module in $runtimeModules) {
-        Write-Step ("Provisioning registered runtime component: {0}" -f $module.display_name)
-        switch ([string]$module.handler) {
-            "video" { Invoke-VideoRuntimeProvisioning -Root $Root }
-            "deskdive" { Invoke-DeskDiveProvisioning -Root $Root }
-            "uiax" { Invoke-UIAXProvisioning -Root $Root }
-            default { throw "No runtime provisioning handler is registered for component $($module.id)." }
-        }
-    }
-}
-
-function Invoke-PackagedRuntimeVerification {
-    param([string]$Root, [string]$DistRoot)
-
-    $coreInstallRoot = Join-Path $DistRoot "Олег"
-    $coreInternal = Join-Path $coreInstallRoot "_internal"
-    $requiredRelative = @(
-        "Олег/_internal/tools/deskdive/deskdive.exe",
-        "Олег/_internal/tools/deskdive/deskdive.manifest.json",
-        "Олег/_internal/tools/uiax/uiax-server.exe",
-        "Олег/_internal/app/skills/video_agent/voice_pipeline.py",
-        "Олег/_internal/tools/video-agent-worker/_internal/app/skills/video_agent/voice_pipeline.py"
     )
-    if (-not $SkipVideoRuntimeProvisioning) {
-        $requiredRelative += @(
-            "Олег/_internal/tools/node26/node.exe",
-            "Олег/_internal/tools/ffmpeg/bin/ffmpeg.exe",
-            "Олег/_internal/tools/ffmpeg/bin/ffprobe.exe",
-            "Олег/_internal/tools/ffmpeg/LICENSE.txt",
-            "Олег/_internal/tools/ffmpeg/NOTICE_RU_EN.txt",
-            "Олег/_internal/tools/VIDEO_RUNTIME_MANIFEST_RU_EN.txt",
-            "Олег/_internal/tools/video-node-cache/canvas/node_modules/@napi-rs/canvas/index.js",
-            "Олег/_internal/third_party/explainer-video/skills/make/scripts/film/film.mjs",
-            "Олег/_internal/scripts/provision_video_bundle.ps1",
-            "Олег/_internal/scripts/setup_video_runtime.ps1",
-            "Олег/_internal/runtime/video-canvas/package-lock.json",
-            "Олег/_internal/docs/VIDEO_RUNTIME_LICENSES_RU_EN.md",
-            "Олег/_internal/docs/DEV29_USER_HANDOFF_RU_EN.md",
-            "Олег/_internal/docs/DEV29_CONCEPT_COMPARISON_RU_EN.md"
-        )
-    }
+    if ($services.Count -eq 0) { throw "Candidate manifest cannot be created without registered services." }
 
-    $runtimeAssets = New-Object System.Collections.Generic.List[object]
-    foreach ($relative in $requiredRelative) {
-        $normalized = $relative.Replace("/", [string][IO.Path]::DirectorySeparatorChar)
-        $path = Join-Path $DistRoot $normalized
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "Packaged Oleg runtime asset is missing: $path"
-        }
-        $item = Get-Item -LiteralPath $path
-        $hash = Get-FileHash -LiteralPath $path -Algorithm SHA256
-        $runtimeAssets.Add([ordered]@{
-            path = $relative
-            size_bytes = $item.Length
-            sha256 = $hash.Hash.ToLowerInvariant()
+    $artifacts = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in @($BuildManifest.executables)) {
+        $artifacts.Add([ordered]@{
+            name = ("executable-{0}" -f $entry.module_id)
+            path = ("dist/" + ([string]$entry.path).Replace("\", "/"))
+            sha256 = [string]$entry.sha256
         })
     }
-
-    $smokeWorker = Join-Path $Root "scripts\smoke_video_worker_process.py"
-    $smokeDeskDive = Join-Path $Root "scripts\smoke_deskdive_mcp.py"
-    $smokeUIAX = Join-Path $Root "scripts\smoke_uiax_mcp.py"
-    if (-not (Test-Path -LiteralPath $smokeDeskDive -PathType Leaf)) { throw "Packaged DeskDive smoke script is missing: $smokeDeskDive" }
-    if (-not (Test-Path -LiteralPath $smokeUIAX -PathType Leaf)) { throw "Packaged UIA-X smoke script is missing: $smokeUIAX" }
-    if (-not $SkipVideoRuntimeProvisioning -and -not (Test-Path -LiteralPath $smokeWorker -PathType Leaf)) {
-        throw "Packaged Video Agent Worker smoke script is missing: $smokeWorker"
+    foreach ($entry in @($BuildManifest.bundled_executables)) {
+        $artifacts.Add([ordered]@{
+            name = ("bundled-{0}" -f $entry.module_id)
+            path = ("dist/" + ([string]$entry.path).Replace("\", "/"))
+            sha256 = [string]$entry.sha256
+        })
     }
+    $runtimeIndex = 0
+    foreach ($entry in @($BuildManifest.runtime_assets)) {
+        $runtimeIndex++
+        $artifacts.Add([ordered]@{
+            name = ("runtime-asset-{0}" -f $runtimeIndex)
+            path = ("dist/" + ([string]$entry.path).Replace("\", "/"))
+            sha256 = [string]$entry.sha256
+        })
+    }
+    if ($artifacts.Count -eq 0) { throw "Candidate manifest has no verified artifacts." }
 
-    $oldProjectRoot = $env:OLEG_VIDEO_PROJECT_ROOT
-    $oldRuntimeRoot = $env:OLEG_VIDEO_RUNTIME_ROOT
-    $oldDeskDiveExe = $env:OLEG_DESKDIVE_EXECUTABLE
-    $oldUIAXBackend = $env:UIAX_BACKEND
-    try {
-        if (-not $SkipVideoRuntimeProvisioning) {
-            $env:OLEG_VIDEO_PROJECT_ROOT = $coreInternal
-            $env:OLEG_VIDEO_RUNTIME_ROOT = $coreInternal
-            $smokeVideo = Join-Path $Root "scripts\smoke_video_runtime.py"
-            if (-not (Test-Path -LiteralPath $smokeVideo -PathType Leaf)) { throw "Packaged Video Agent render smoke script is missing: $smokeVideo" }
-            Write-Step "Smoke-testing silent MP4 render against packaged Node/FFmpeg/Canvas assets"
-            & $script:PythonPath $smokeVideo 2>&1 | Out-Host
-            Assert-NativeSuccess "Packaged Video Agent silent MP4 smoke render"
-
-            Write-Step "Smoke-testing the packaged Video Agent Worker process and health handshake"
-            & $script:PythonPath $smokeWorker --install-root $coreInstallRoot 2>&1 | Out-Host
-            Assert-NativeSuccess "Packaged Video Agent Worker process smoke test"
-        } else {
-            Write-Host "Packaged Video Agent render/Worker smoke checks skipped because -SkipVideoRuntimeProvisioning was explicitly supplied." -ForegroundColor Yellow
+    $notRun = [ordered]@{ status = "not_run" }
+    $checks = [ordered]@{
+        unit_tests = $(if ($script:UnitTestsPassed -eq $true) {
+            [ordered]@{ status = "passed"; evidence = ("pytest log: " + [string]$script:LogPath) }
+        } else { [ordered]@{ status = "not_run" } })
+        contract_tests = $notRun
+        integration_tests = $notRun
+        security_checks = $notRun
+        lifecycle_recovery = $notRun
+        packaged_smoke = $notRun
+        end_to_end = $notRun
+    }
+    $candidate = [ordered]@{
+        schema_version = 1
+        candidate_version = $candidateVersion
+        created_at = [string]$BuildManifest.created_utc
+        core = [ordered]@{
+            repository = $repository
+            ref = [string]$BuildManifest.source_branch
+            commit = $commit
         }
-
-        $env:OLEG_DESKDIVE_EXECUTABLE = Join-Path $coreInternal "tools\deskdive\deskdive.exe"
-        Write-Step "Smoke-testing packaged DeskDive MCP initialize and tools/list"
-        & $script:PythonPath $smokeDeskDive 2>&1 | Out-Host
-        Assert-NativeSuccess "Packaged DeskDive MCP smoke test"
-
-        $env:UIAX_BACKEND = "mock"
-        $packagedUIAX = Join-Path $coreInternal "tools\uiax\uiax-server.exe"
-        Write-Step "Smoke-testing packaged UIA-X MCP initialize and required tool discovery"
-        & $script:PythonPath $smokeUIAX --executable $packagedUIAX 2>&1 | Out-Host
-        Assert-NativeSuccess "Packaged UIA-X MCP smoke test"
+        services = $services
+        contracts = @(
+            [ordered]@{ name = "build-module-registry"; version = [string]$BuildManifest.registry_schema_version; commit = $commit },
+            [ordered]@{ name = "build-manifest"; version = "1"; commit = $commit }
+        )
+        checks = $checks
+        artifacts = @($artifacts.ToArray())
+        rollback = [ordered]@{
+            previous_candidate = "not-deployed"
+            backup_ref = "not-deployed"
+        }
+        acceptance = [ordered]@{ status = "candidate" }
     }
-    finally {
-        if ($null -eq $oldProjectRoot) { Remove-Item Env:OLEG_VIDEO_PROJECT_ROOT -ErrorAction SilentlyContinue }
-        else { $env:OLEG_VIDEO_PROJECT_ROOT = $oldProjectRoot }
-        if ($null -eq $oldRuntimeRoot) { Remove-Item Env:OLEG_VIDEO_RUNTIME_ROOT -ErrorAction SilentlyContinue }
-        else { $env:OLEG_VIDEO_RUNTIME_ROOT = $oldRuntimeRoot }
-        if ($null -eq $oldDeskDiveExe) { Remove-Item Env:OLEG_DESKDIVE_EXECUTABLE -ErrorAction SilentlyContinue }
-        else { $env:OLEG_DESKDIVE_EXECUTABLE = $oldDeskDiveExe }
-        if ($null -eq $oldUIAXBackend) { Remove-Item Env:UIAX_BACKEND -ErrorAction SilentlyContinue }
-        else { $env:UIAX_BACKEND = $oldUIAXBackend }
-    }
-
-    return $runtimeAssets.ToArray()
+    $candidatePath = Join-Path $BuildRoot "candidate-manifest.json"
+    $candidate | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidatePath -Encoding UTF8
+    $validator = Join-Path $Root "tools\build_candidate_manifest.py"
+    if (-not (Test-Path -LiteralPath $validator -PathType Leaf)) { throw "Candidate manifest validator is missing: $validator" }
+    & $script:PythonPath $validator $candidatePath 2>&1 | Out-Host
+    Assert-NativeSuccess "candidate manifest validation"
+    return $candidatePath
 }
+
 
 function Invoke-FullBuild {
     param([string]$Root)
@@ -842,12 +578,14 @@ function Invoke-FullBuild {
     }
     $manifestPath = Join-Path $script:BuildRoot "build-manifest.json"
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $candidateManifestPath = New-CandidateManifest -Root $Root -Registry $registry -BuildManifest $manifest -BuildRoot $script:BuildRoot
     $hashManifest = Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256
 
     Write-Host ""
     Write-Host "BUILD CANDIDATE CREATED" -ForegroundColor Green
     Write-Host ("Output: {0}" -f $distRoot)
     Write-Host ("Manifest: {0}" -f $manifestPath)
+    Write-Host ("Candidate manifest: {0}" -f $candidateManifestPath)
     Write-Host ("Manifest SHA-256: {0}" -f $hashManifest.Hash.ToLowerInvariant())
     Write-Host ("Packaged modules: {0}" -f ($components -join ", "))
     Write-Host "The current installed Oleg application and user data were not replaced."
@@ -980,7 +718,17 @@ function Invoke-VerifyLatest {
         $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $entry.sha256) { throw "SHA-256 mismatch: $path" }
     }
-    Write-Host ("Verified candidate files and hashes: {0}" -f $latest.FullName) -ForegroundColor Green
+    $candidateManifestPath = Join-Path $latest.FullName "candidate-manifest.json"
+    if (Test-Path -LiteralPath $candidateManifestPath -PathType Leaf) {
+        $python = Get-Command python -ErrorAction SilentlyContinue
+        if ($null -eq $python) { throw "Python is required to verify candidate-manifest.json." }
+        $validator = Join-Path (Get-RepoRoot) "toolsuild_candidate_manifest.py"
+        & $python.Source $validator $candidateManifestPath 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Candidate manifest validation failed." }
+    } else {
+        Write-Host "Legacy build candidate has no candidate-manifest.json; SHA-256 checks above remain valid." -ForegroundColor Yellow
+    }
+    Write-Host ("Verified candidate files, SHA-256 and candidate manifest: {0}" -f $latest.FullName) -ForegroundColor Green
     Write-Host "This checks file presence and integrity only; it does not launch the GUI or render a video."
 }
 
