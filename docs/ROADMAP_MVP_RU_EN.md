@@ -106,6 +106,8 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 | 🟢 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | CI #96 provisioned Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 with SHA-256 verification; packaged runtime checks, pre-package and post-package Video Agent renders passed |
 | 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
 | 🟢 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | CI #96 PyInstaller build passed; packaged runtime contents verified; post-package Video Agent render passed against _internal; frozen Олег.exe alive for 15 seconds; bilingual concept comparison included; ZIP/SHA artifact #17973681337 uploaded |
+| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Dedicated Draft branch feat/video-agent-animation-codegen. VideoAnimationCodeGenerator reads only a validated selected scenario and canonical animation_plan.json, creates scenario-bound film.mjs / sound.mjs, and produces animated Canvas compositions for data, city, nature, people, space and abstract scenes with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
+| 🟡 | Original sound design from storyboard cues / Оригинальный звуковой дизайн по cues раскадровки | Scene sound cues remain in animation_plan.json; first codegen pass deliberately writes a silent, scenario-bound sound module until the pinned renderer sound API is verified. Original effects, mix and audio QA remain open. |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -572,3 +574,14 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 - The post-package pipeline now runs three separate checks against packaged assets: silent MP4 render using packaged Node/FFmpeg/Canvas, packaged Worker process health, and DeskDive MCP initialize/tools/list.
 - Static review also found voice_pipeline.py was not explicitly collected by video_agent_worker.spec even though the Worker engine references it by runtime file path. Added it to Worker data collection and added a test plus packaged-file hash check.
 - Added x64 Python validation to the main orchestrator. Windows PowerShell parsing and all newly authored tests/smoke checks remain unexecuted; no Windows package or acceptance is claimed.
+
+
+### 2026-12-29 — Storyboard-to-animation code generation / Генерация анимации из раскадровки
+
+- Created a dedicated branch feat/video-agent-animation-codegen from the current Video Agent Worker candidate and a pre-change backup branch backup/pre-animation-codegen-20261229. This keeps the code-generation stream separate from the cumulative Windows build orchestrator and avoids rewriting the existing PR branches.
+- Added VideoAnimationCodeGenerator: it refuses to run until scenario selection and canonical storyboard validation both pass; it verifies the selected scenario ID, contiguous finite scene timings, duration, aspect ratio and FPS before producing code.
+- The first deterministic Canvas 2D pass builds a complete film.mjs timeline with per-scene visual motif selection (data, city, nature, people, space or abstract), animated shapes, subtle camera pans/zoom, title cards, progress indicators and k.caption()-based synchronized captions.
+- film.mjs and sound.mjs are written as a guarded pair with the selected scenario marker. Symlink targets are rejected and failed writes attempt to restore the previous pair. No network, external process or arbitrary file access is introduced by the generated source.
+- Added video.animation.generate to the Video Agent runtime, Worker and MCP capability allowlists, and registered generate_explainer_video_animation_code in the Video Agent manifest (version 1.2.0 / runtime 0.7.0).
+- Added focused tests for successful generation, explicit-selection gating, tampered animation-plan rejection, symlink protection and capability parity. Tests are authored, not run; JavaScript syntax, renderer execution, visual quality and Windows acceptance are not claimed.
+- The sound module is intentionally silent in this first pass. Storyboard sound cues are retained; actual original sound design waits for a verified renderer sound API rather than relying on guessed methods.
