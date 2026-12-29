@@ -1019,9 +1019,38 @@ export default k => {
         progress_callback: Any = None,
         cancel_event: Any = None,
     ) -> dict[str, Any]:
+        project = self._project_path(project_id)
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        checkpoint = RenderCheckpointStore(project)
+        initial_attempt = int(checkpoint.snapshot().get("attempt", 0))
+        try:
+            return self._render_project_attempt(
+                project_id, quality=quality, generate_voice=generate_voice,
+                progress_callback=progress_callback, cancel_event=cancel_event,
+            )
+        except Exception as exc:
+            try:
+                if int(checkpoint.snapshot().get("attempt", 0)) > initial_attempt:
+                    checkpoint.fail(str(exc))
+            except Exception:
+                pass
+            raise
+
+    def _render_project_attempt(
+        self,
+        project_id: str,
+        *,
+        quality: str = "draft",
+        generate_voice: bool = True,
+        progress_callback: Any = None,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        checkpoint = RenderCheckpointStore(project)
+        checkpoint.start(quality)
         selected_scenario_id = self._require_selected_scenario(project)
         score_path, scene_path = project / "score.json", project / "film.mjs"
         if score_path.is_symlink() or scene_path.is_symlink():
@@ -1049,6 +1078,7 @@ export default k => {
         if missing:
             raise VideoEngineError("Видеодвижок не готов: " + ", ".join(missing))
         self._report_progress(progress_callback, 1, "Проверка проекта и runtime")
+        checkpoint.mark("voice", "running")
         if has_narration and generate_voice:
             self._report_progress(progress_callback, 5, "Подготовка локальной озвучки")
             voice = self._run([
@@ -1058,16 +1088,20 @@ export default k => {
             if voice["returncode"] != 0:
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
         self._report_progress(progress_callback, 12, "Озвучка подготовлена")
+        checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
 
         node = str(self.node)
         self._report_progress(progress_callback, 16, "Расчёт временной шкалы")
+        checkpoint.mark("timeline", "running")
         times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90, cancel_event=cancel_event)
         if times["returncode"] != 0:
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
+        checkpoint.mark("timeline", "completed")
 
         self._report_progress(progress_callback, 25, "Черновой рендер кадров")
+        checkpoint.mark("draft", "running")
         output_profile = score.get("oleg_output") or {}
         render_env = {"OLEG_VIDEO_QUALITY_PRESET": str(output_profile.get("quality_preset", "high"))}
         draft_segments = self._render_segment_set(
@@ -1075,9 +1109,13 @@ export default k => {
             cancel_event=cancel_event, progress_callback=progress_callback,
         )
         draft = {"returncode": 0, "output": draft_segments["output"]}
+        checkpoint.mark("draft", "completed", segment_count=len(draft_segments["segments"]), rendered_segments=draft_segments["rendered_segments"], reused_segments=draft_segments["reused_segments"])
         self._report_progress(progress_callback, 55, "Проверка качества кадров")
+        checkpoint.mark("visual_qa", "running")
         checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900, cancel_event=cancel_event)
         quality_ok = checks["returncode"] == 0
+        checkpoint.mark("visual_qa", "completed", passed=quality_ok, report=checks["output"][-2000:])
+        checkpoint.mark("final_picture", "running")
         if quality == "final" and quality_ok:
             self._report_progress(progress_callback, 68, "Финальный рендер изображения")
             final_segments = self._render_segment_set(
@@ -1085,10 +1123,15 @@ export default k => {
                 cancel_event=cancel_event, progress_callback=progress_callback,
             )
             final_picture = {"returncode": 0, "output": final_segments["output"]}
+            checkpoint.mark("final_picture", "completed", segment_count=len(final_segments["segments"]), rendered_segments=final_segments["rendered_segments"], reused_segments=final_segments["reused_segments"])
         elif quality == "final" and not quality_ok:
+            checkpoint.mark("final_picture", "failed", error="Visual QA did not pass; final render was not started.")
             quality = "draft"
+        else:
+            checkpoint.mark("final_picture", "completed", skipped=True)
 
         self._report_progress(progress_callback, 82, "Сборка MP4 и аудио")
+        checkpoint.mark("audio_mix", "running")
         mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600, cancel_event=cancel_event)
         video_path = project / f"{project.name}.mp4"
         if mixed["returncode"] != 0:
@@ -1116,8 +1159,10 @@ export default k => {
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
         if not video_path.is_file() or video_path.stat().st_size < 2048:
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
+        checkpoint.mark("audio_mix", "completed")
         poster = project / "poster.jpg"
         self._report_progress(progress_callback, 92, "Создание постера и проверка MP4")
+        checkpoint.mark("output_probe", "running")
         poster_result = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
@@ -1139,6 +1184,7 @@ export default k => {
         if cancel_event is not None and cancel_event.is_set():
             raise VideoRenderCancelled("Рендер отменён пользователем.")
         self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
+        checkpoint.mark("output_probe", "completed", video_path=str(video_path), file_size_bytes=int(fmt.get("size") or video_path.stat().st_size))
         return {
             "success": True,
             "project_id": project.name,
