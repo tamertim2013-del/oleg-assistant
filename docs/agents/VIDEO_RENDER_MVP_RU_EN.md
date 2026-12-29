@@ -108,3 +108,22 @@ The render smoke proves silent MP4 rendering and visual QA on a Windows runner. 
 - Restored strict quality-preset validation (draft/standard/high/maximum); segment failures are recorded in render_plan.json, and failed visual QA prevents final rendering.
 - Final MP4 is now checked through ffprobe for actual codec, dimensions, FPS, duration and file size. The poster is mandatory and validated.
 - Regression tests cover duplicate methods, static binding, profile mismatch and file-size tampering. Tests are authored but not executed because GitHub Actions fails before steps start.
+
+
+## Transactional runtime provisioning / Транзакционная установка runtime
+
+### RU
+- scripts/provision_video_bundle.ps1 теперь устанавливает Node.js, FFmpeg и Canvas как одну транзакцию. Сначала все три компонента скачиваются/распаковываются и проходят проверки, затем заменяются по очереди.
+- Для каждой замены создаётся уникальная резервная копия, привязанная к ID транзакции. При ошибке любой последующей установки или финальной проверки выполняется rollback всех уже заменённых компонентов в обратном порядке.
+- VIDEO_RUNTIME_MANIFEST_RU_EN.txt также записывается во временный файл, проверяется и включается в ту же rollback-транзакцию.
+- Для нативных команд PowerShell отключён автоматический throw по stderr; вместо этого явно проверяются $LASTEXITCODE для Node, FFmpeg license/build/encoder/version probes и Canvas smoke.
+- Старые runtime backups удаляются только после успешной проверки всех компонентов и manifest. До этого они сохраняются для восстановления.
+- Добавлен статический regression contract test tests/test_video_runtime_provisioner_contract.py. Он проверяет структуру транзакции и rollback, но ещё не исполнялся из-за недоступного GitHub Actions runner.
+
+### EN
+- scripts/provision_video_bundle.ps1 now installs Node.js, FFmpeg and Canvas as one transaction. All three components are staged and verified before replacement begins.
+- Each replacement receives a unique transaction-scoped backup. If any later installation or final verification fails, all replaced components are rolled back in reverse order.
+- VIDEO_RUNTIME_MANIFEST_RU_EN.txt is written to a staging file, validated and included in the same rollback transaction.
+- PowerShell native-command stderr auto-termination is disabled; $LASTEXITCODE is checked explicitly for Node, FFmpeg license/build/encoder/version probes and the Canvas smoke test.
+- Previous runtime backups are removed only after every component and the manifest pass verification.
+- Added tests/test_video_runtime_provisioner_contract.py to guard the transaction/rollback structure. It is authored but has not run because GitHub Actions runners remain unavailable.
