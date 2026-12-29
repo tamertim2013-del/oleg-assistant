@@ -631,3 +631,20 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
                   correlation_id="skills-disable", call_index=1)
     with pytest.raises(ToolExecutionError, match="отключён"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "save_explainer_video_scenarios",
+        "inspect_explainer_video_scenarios",
+        "select_explainer_video_scenario",
+        "validate_explainer_video_storyboard",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["inspect_explainer_video_scenarios"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["validate_explainer_video_storyboard"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"
