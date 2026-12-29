@@ -15,7 +15,8 @@
       "kind": "pyinstaller_spec",
       "enabled": true,
       "spec": "oleg.spec",
-      "expected_executable": "Олег/Олег.exe"
+      "expected_executable": "Олег/Олег.exe",
+      "build_order": 20
     },
     {
       "id": "video-agent-worker",
@@ -23,7 +24,9 @@
       "kind": "pyinstaller_spec",
       "enabled": true,
       "spec": "video_agent_worker.spec",
-      "expected_executable": "video-agent-worker/video-agent-worker.exe"
+      "expected_executable": "video-agent-worker/video-agent-worker.exe",
+      "build_order": 10,
+      "bundle_into_core": "tools/video-agent-worker"
     }
   ]
 }
