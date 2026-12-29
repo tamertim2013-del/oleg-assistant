@@ -5,6 +5,7 @@ param(
     [switch]$SkipTests,
     [switch]$KeepBuildWork,
     [switch]$SkipVideoRuntimeProvisioning,
+    [switch]$VideoAgentAcceptance,
     [string]$InstallPath
 )
 
@@ -795,6 +796,112 @@ function Invoke-VideoAgentRuntimeSmoke {
     Write-Host ("Video Agent runtime smoke reports: {0}" -f $smokeRoot) -ForegroundColor Green
 }
 
+
+function Invoke-VideoAgentAcceptance {
+    param([string]$Root)
+
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $acceptanceRoot = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\acceptance\video-agent") $stamp
+    $artifactRoot = Join-Path $acceptanceRoot "artifacts"
+    New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
+
+    $pythonCandidates = @(
+        (Join-Path $Root ".build-venv\Scripts\python.exe"),
+        (Join-Path $Root ".venv\Scripts\python.exe"),
+        (Join-Path $Root "venv\Scripts\python.exe")
+    )
+    $python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $python) { $python = Get-Python312 }
+    $python = (Resolve-Path -LiteralPath $python).Path
+
+    $report = [ordered]@{
+        schema_version = 1
+        acceptance = "Oleg Video Agent local acceptance"
+        started_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        repository = $Root
+        python = $python
+        python_version = $null
+        branch = $null
+        commit = $null
+        contract_tests = [ordered]@{ status = "not-run"; exit_code = $null; selection = @(
+            "tests/test_video_first_render_application.py",
+            "tests/test_video_render_jobs.py",
+            "tests/test_video_render_worker.py",
+            "tests/test_video_rendering_subtitles.py",
+            "tests/test_video_voiceover.py",
+            "tests/test_first_render_worker_recovery.py",
+            "tests/test_tool_registry.py"
+        ) }
+        narrated_render = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
+        result = "failed"
+        notes = @(
+            "This mode does not build, install, deploy, or modify the Oleg executable.",
+            "The real narrated smoke uses the repository's integrated VideoEngine pipeline.",
+            "First Render application/queue contracts are checked by pytest; this report does not claim a FirstRenderApplication Remotion queue render."
+        )
+        report_path = (Join-Path $acceptanceRoot "acceptance-report.json")
+    }
+
+    Push-Location $Root
+    try {
+        $report.branch = (& git rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+        $report.commit = (& git rev-parse HEAD 2>$null | Out-String).Trim()
+        $report.python_version = (& $python --version 2>&1 | Out-String).Trim()
+
+        Write-Step "Running focused First Render contract and recovery tests"
+        $testPaths = @($report.contract_tests.selection)
+        & $python -m pytest -q @testPaths 2>&1 | Out-Host
+        $testExit = $LASTEXITCODE
+        $report.contract_tests.exit_code = $testExit
+        $report.contract_tests.status = if ($testExit -eq 0) { "passed" } else { "failed" }
+        if ($testExit -ne 0) { throw "First Render contract tests failed with exit code $testExit." }
+
+        $smokeScript = Join-Path $Root "scripts\video_agent_narrated_smoke.py"
+        if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
+            throw "Narrated Video Agent smoke script is missing: $smokeScript"
+        }
+        Write-Step "Running a real local Piper + Whisper narrated MP4 smoke"
+        & $python $smokeScript --output-dir $artifactRoot --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant") 2>&1 | Out-Host
+        $smokeExit = $LASTEXITCODE
+        if ($smokeExit -ne 0) { throw "Narrated MP4 smoke failed with exit code $smokeExit." }
+
+        $smokeReportPath = Join-Path $artifactRoot "narrated-render-report.json"
+        if (-not (Test-Path -LiteralPath $smokeReportPath -PathType Leaf)) {
+            throw "Narrated render did not produce its acceptance report: $smokeReportPath"
+        }
+        $smokeReport = Get-Content -LiteralPath $smokeReportPath -Raw | ConvertFrom-Json
+        if ($smokeReport.status -ne "verified") { throw "Narrated render report is not verified." }
+        $mp4Path = [string]$smokeReport.video_path
+        if (-not (Test-Path -LiteralPath $mp4Path -PathType Leaf)) { throw "Verified MP4 is missing: $mp4Path" }
+        $mp4Item = Get-Item -LiteralPath $mp4Path
+        if ($mp4Item.Length -lt 2048) { throw "Verified MP4 is unexpectedly small." }
+        $hash = (Get-FileHash -LiteralPath $mp4Path -Algorithm SHA256).Hash.ToLowerInvariant()
+
+        $report.narrated_render.status = "verified"
+        $report.narrated_render.report = $smokeReportPath
+        $report.narrated_render.mp4 = $mp4Path
+        $report.narrated_render.sha256 = $hash
+        $report.narrated_render.size_bytes = $mp4Item.Length
+        $report.result = "passed"
+    }
+    catch {
+        $report.result = "failed"
+        $report.failure = $_.Exception.Message
+        throw
+    }
+    finally {
+        $report.finished_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        $json = $report | ConvertTo-Json -Depth 8
+        $json | Set-Content -LiteralPath $report.report_path -Encoding UTF8
+        Write-Host ("Video Agent acceptance report: {0}" -f $report.report_path) -ForegroundColor Cyan
+        Pop-Location
+    }
+
+    Write-Host "Video Agent local acceptance passed." -ForegroundColor Green
+    Write-Host ("MP4: {0}" -f $report.narrated_render.mp4)
+    Write-Host ("SHA-256: {0}" -f $report.narrated_render.sha256)
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -1139,7 +1246,9 @@ try {
     Write-Host ("Repository: {0}" -f $repoRoot)
     Write-Host ("Log: {0}" -f $script:LogPath)
 
-    if ($Action -eq "Verify") {
+    if ($VideoAgentAcceptance) {
+        Invoke-VideoAgentAcceptance -Root $repoRoot
+    } elseif ($Action -eq "Verify") {
         Invoke-VerifyLatest
     } elseif ($Action -eq "Rollback") {
         Invoke-OlegRollback -DestinationRoot $InstallPath
