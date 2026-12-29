@@ -278,7 +278,7 @@ def test_first_render_rejects_symlinked_workspace_subdirectory(tmp_path):
         raise AssertionError("symlinked workspace path must be rejected")
 
 
-def test_first_render_runtime_readiness_does_not_depend_on_legacy_engine_checks(tmp_path):
+def test_first_render_runtime_readiness_executes_all_runtime_probes(tmp_path):
     node_dir = tmp_path / "runtime" / "node26"
     npm_bin = node_dir / "node_modules" / "npm" / "bin"
     npm_bin.mkdir(parents=True)
@@ -294,17 +294,60 @@ def test_first_render_runtime_readiness_does_not_depend_on_legacy_engine_checks(
     model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
     model.parent.mkdir(parents=True)
     model.write_bytes(b"model")
-    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+    model.with_suffix(".onnx.json").write_text('{"audio":{"sample_rate":22050}}', encoding="utf-8")
+    commands = []
+
+    def successful_runner(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout="v-test\n", stderr="")
 
     app = FirstRenderApplication(
         data_dir, tmp_path / "workspace",
         renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin),
+        runtime_runner=successful_runner,
     )
     status = app.runtime_status()
 
     assert status["ready_for_narrated_video"] is True
+    assert status["execution_verified"] is True
+    assert status["verification_scope"] == "executed_binary_version_and_python_import_checks"
     assert all(status["checks"].values())
+    assert len(commands) == 6
+    assert all(command for command in commands)
 
+
+def test_first_render_runtime_readiness_fails_closed_on_unexecutable_binary(tmp_path):
+    node_dir = tmp_path / "runtime" / "node26"
+    npm_bin = node_dir / "node_modules" / "npm" / "bin"
+    npm_bin.mkdir(parents=True)
+    node = node_dir / "node.exe"
+    (npm_bin / "npm-cli.js").write_text("", encoding="utf-8")
+    (npm_bin / "npx-cli.js").write_text("", encoding="utf-8")
+    node.write_bytes(b"node")
+    ffmpeg_bin = tmp_path / "runtime" / "ffmpeg" / "bin"
+    ffmpeg_bin.mkdir(parents=True)
+    (ffmpeg_bin / "ffmpeg.exe").write_bytes(b"ffmpeg")
+    (ffmpeg_bin / "ffprobe.exe").write_bytes(b"ffprobe")
+    data_dir = tmp_path / "data"
+    model = data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"model")
+    model.with_suffix(".onnx.json").write_text('{"audio":{"sample_rate":22050}}', encoding="utf-8")
+
+    def broken_runner(command, **kwargs):
+        return SimpleNamespace(returncode=1, stdout="", stderr="synthetic execution failure")
+
+    app = FirstRenderApplication(
+        data_dir, tmp_path / "workspace",
+        renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin),
+        runtime_runner=broken_runner,
+    )
+    status = app.runtime_status()
+
+    assert status["ready_for_narrated_video"] is False
+    assert status["execution_verified"] is False
+    assert status["checks"]["node"] is False
+    assert "synthetic execution failure" in status["diagnostics"]["node"]
 
 def test_first_render_lists_durable_jobs_newest_first_and_filters_status(tmp_path):
     app = FirstRenderApplication(tmp_path / "data", tmp_path / "workspace")
