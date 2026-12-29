@@ -121,7 +121,7 @@ def test_scenario_music_mood_is_validated_and_preserved_in_timeline(tmp_path: Pa
 
     invalid = _package()
     invalid["options"][0]["music_mood"] = "heavy-metal"
-    with pytest.raises(Exception, match="music_mood must be"):
+    with pytest.raises(VideoScenarioError, match="music_mood must be"):
         scenarios.save(project_id, invalid)
 
 
