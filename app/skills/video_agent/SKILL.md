@@ -88,3 +88,18 @@
 - The bed is automatically ducked during narrated scenes with smooth attack/release and fade-in/fade-out. Scene effects remain separate cue events.
 - The semantic Canvas renderer now recognizes additional visual domains: technology/AI, transport, industry, finance, biology and product objects, alongside city, data, nature, people, space and abstract scenes.
 - Actual musical quality, loudness, speech masking, JavaScript syntax, frames and Windows render still require smoke/QA execution.
+
+
+## Camera direction and narration-safe music / Движение камеры и музыка без маскировки речи
+
+### RU
+- Поле camera в каждой сцене — режиссёрская команда, а не декоративная подпись. Генератор понимает push-in/наезд/приближение, pull-out/отъезд, pan left/right/панораму влево-вправо, tilt up/down/наклон вверх-вниз, orbit/облёт, tracking/сопровождение, handheld/съёмку с рук и static/неподвижный кадр.
+- Направления камеры преобразуются в масштабирование, сдвиг, вращение и детерминированную микротряску. Команда static отключает автоматическое масштабирование; остальные неизвестные команды сохраняют мягкое движение по умолчанию.
+- Во время дикторской речи музыкальная подложка снижается до 18% исходного уровня (приглушение примерно на 15 dB), начинается заранее за 280 ms и плавно возвращается в течение 550 ms после окончания реплики.
+- Это режиссёрская процедурная анимация Canvas 2D; сложная 3D-камера, физика и motion blur остаются отдельным будущим уровнем.
+
+### EN
+- Each scene's camera field is an actionable direction, not a decorative label. The generator recognizes push-in, pull-out, pan left/right, tilt up/down, orbit, tracking, handheld and static/locked shots in English and Russian.
+- Camera directions map to scale, translation, rotation and deterministic micro-shake. Static shots disable automatic zoom; unknown directions retain a subtle default motion.
+- During narration, the music bed is reduced to 18% of its base level (about 15 dB attenuation), starts ducking 280 ms ahead and smoothly recovers over 550 ms after speech ends.
+- This is procedural Canvas 2D camera animation; advanced 3D camera rigs, physics and motion blur remain future work.
