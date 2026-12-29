@@ -808,7 +808,7 @@ export default k => {
         encoder = os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER") or os.environ.get("FFMPEG_VIDEO_ENCODER") or render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
         codec = "mpeg4" if encoder == "mpeg4" else "h264"
         node_identity = self._run([str(self.node), "--version"], timeout=15, cancel_event=cancel_event)
-        ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15)
+        ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15, cancel_event=cancel_event)
         if node_identity["returncode"] != 0 or ffmpeg_identity["returncode"] != 0:
             raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
         try:
@@ -921,7 +921,7 @@ export default k => {
                     str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
                     "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
                     "-of", "json", str(video_path),
-                ], timeout=30)
+                ], timeout=30, cancel_event=cancel_event)
                 if probe["returncode"] != 0:
                     raise VideoEngineError(f"ffprobe не смог проверить сегмент {segment.index}.")
                 try:
