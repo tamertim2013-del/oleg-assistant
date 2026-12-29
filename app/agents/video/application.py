@@ -17,7 +17,7 @@ from app.agents.video.render_jobs import RenderJobStore
 from app.agents.video.render_worker import run_next_render_job
 from app.agents.video.rendering import render_remotion_project, probe_video_file
 from app.agents.video.scenario_store import ScenarioPlanStore
-from app.agents.video.voiceover import probe_audio_duration
+from app.agents.video.voiceover import PiperVoiceoverProvider, probe_audio_duration
 from app.agents.video.workflow import (
     generate_selected_storyboard,
     prepare_and_enqueue_selected_video,
@@ -265,15 +265,23 @@ class FirstRenderApplication:
             duration_probe = lambda audio_path: probe_audio_duration(
                 audio_path, ffprobe_command=str(ffprobe_path)
             )
+        voiceover_options: dict[str, Any] = {"voiceover_data_dir": self.data_dir}
+        voice_python = getattr(self.renderer, "video_python", None) if self.renderer is not None else None
+        if voice_python is not None and Path(voice_python).is_file():
+            voiceover_options = {
+                "voiceover_provider": PiperVoiceoverProvider.from_data_dir(
+                    self.data_dir, python_executable=Path(voice_python)
+                )
+            }
         project, files, job = prepare_and_enqueue_selected_video(
             plan,
             project_dir,
             self.render_store,
             job_id=job_id,
             option_index=option_index,
-            voiceover_data_dir=self.data_dir,
             voiceover_duration_probe=duration_probe,
             output_path=Path("output") / "final.mp4",
+            **voiceover_options,
         )
         return {
             "success": True,
