@@ -46,3 +46,26 @@ def test_first_render_does_not_requeue_a_live_job_on_each_worker_poll(tmp_path):
     # An idle poll must not reinterpret the active worker's lease as a crash.
     assert app.run_next_job() is None
     assert app.render_store.get("fr-active-job").status == "running"
+
+
+def test_first_render_runtime_readiness_does_not_claim_execution_was_verified(tmp_path):
+    from types import SimpleNamespace
+
+    data_dir = tmp_path / "data"
+    workspace = tmp_path / "workspace"
+    node = tmp_path / "runtime" / "node.exe"
+    ffmpeg_bin = tmp_path / "runtime" / "ffmpeg"
+    npm_bin = node.parent / "node_modules" / "npm" / "bin"
+    for path in (node, npm_bin / "npm-cli.js", npm_bin / "npx-cli.js",
+                 ffmpeg_bin / "ffmpeg.exe", ffmpeg_bin / "ffprobe.exe",
+                 data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx",
+                 data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx.json"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"placeholder")
+
+    renderer = SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin)
+    status = FirstRenderApplication(data_dir, workspace, renderer=renderer).runtime_status()
+
+    assert status["ready_for_narrated_video"] is True
+    assert status["verification_scope"] == "file_presence_only"
+    assert status["execution_verified"] is False
