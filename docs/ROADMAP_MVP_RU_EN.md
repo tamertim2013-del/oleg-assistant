@@ -810,10 +810,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 First Render now has its own readiness report for Node/npm/npx, FFmpeg/FFprobe and Piper model/config. It no longer depends on legacy Canvas/Whisper/source-patch checks that are irrelevant to the Remotion route.
 - 🟢 Desktop UI preserves the selected scenario index across the worker boundary, shows generated storyboard scenes after selection, and routes the render button to the new queue.
 - 🟡 The latest Video Agent and Oleg CI jobs still terminate with empty step arrays and no logs; no test execution is confirmed.
-- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 90%, render 70%, TTS 90%, subtitles 85%, core integration 85%; overall MVP ≈62%, verified execution 0%.
+- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 95%, render 70%, TTS 90%, subtitles 85%, core integration 90%; overall MVP ≈65%, verified execution 0%.
 
 
 ## First Render — durable queue history / История очереди First Render
 
 - RU: добавлен безопасный инструмент `list_first_render_video_jobs` для чтения durable render queue после перезапуска Олега. Поддерживаются фильтры `queued/running/failed/completed`, ограничение выдачи 1–200, сортировка от новых задач к старым и диагностические поля (attempts, output path, error, timestamps). API проведён через FirstRenderApplication, VideoAgentEngine, ToolRegistry и SecurityManager; инструмент включён в Video Agent skill manifest (1.3.1). Добавлены тесты на историю, фильтрацию, ограничение выдачи и dispatch. Выполнение тестов ещё не подтверждено CI.
 - EN: added the safe `list_first_render_video_jobs` tool to inspect the durable render queue after Oleg restarts. It supports `queued/running/failed/completed` filters, a bounded 1–200 result limit, newest-first ordering and diagnostic fields (attempts, output path, error and timestamps). The API is wired through FirstRenderApplication, VideoAgentEngine, ToolRegistry and SecurityManager and registered in Video Agent skill manifest 1.3.1. Tests cover history, filtering, bounds and dispatch; CI execution is still unverified.
+
+
+- Queue recovery increment / Прирост очереди: durable First Render history is now queryable through a bounded, status-filtered safe tool and survives application reconstruction. This improves queue observability and core agent integration; the new restart test is authored but awaits CI execution. Implementation estimate raised from 62% to 65%; verified acceptance remains 0%.
