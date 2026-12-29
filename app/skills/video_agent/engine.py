@@ -174,6 +174,70 @@ def _validate_final_audio_stream(
         )
     return duration
 
+def _validate_video_output_metadata(metadata: Any, score: dict[str, Any], video_path: Path) -> dict[str, Any]:
+    """Fail closed unless ffprobe confirms the MP4 matches its requested timeline and profile."""
+    if not isinstance(metadata, dict):
+        raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.")
+    streams = metadata.get("streams")
+    fmt = metadata.get("format")
+    if not isinstance(streams, list) or not isinstance(fmt, dict):
+        raise VideoEngineError("ffprobe вернул некорректную структуру метаданных MP4.")
+    video_stream = next(
+        (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "video"),
+        None,
+    )
+    audio_stream = next(
+        (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "audio"),
+        {},
+    )
+    if video_stream is None:
+        raise VideoEngineError("Итоговый MP4 не содержит видеопоток.")
+    try:
+        actual_duration = float(fmt.get("duration") or 0)
+        reported_size = int(fmt.get("size") or 0)
+        actual_size = video_path.stat().st_size
+        width = int(video_stream.get("width") or 0)
+        height = int(video_stream.get("height") or 0)
+        expected_width, expected_height = _score_dimensions(score)
+    except (OSError, TypeError, ValueError, OverflowError) as exc:
+        raise VideoEngineError(f"Не удалось проверить размеры и длительность MP4: {exc}") from exc
+    fps = score.get("fps", 30)
+    if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
+        raise VideoEngineError("FPS в score.json должен быть положительным целым числом.")
+    raw_rate = video_stream.get("avg_frame_rate")
+    try:
+        numerator, denominator = str(raw_rate).split("/", 1)
+        actual_fps = float(numerator) / float(denominator)
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        actual_fps = 0.0
+    codec = video_stream.get("codec_name")
+    expected_duration = score.get("duration")
+    if isinstance(expected_duration, bool) or not isinstance(expected_duration, (int, float)):
+        expected_duration = actual_duration
+    tolerance = max(0.1, 1.0 / fps + 0.02)
+    if (
+        not isinstance(codec, str) or not codec.strip()
+        or not math.isfinite(actual_duration) or actual_duration <= 0
+        or not math.isfinite(actual_fps) or abs(actual_fps - fps) > 0.01
+        or width != expected_width or height != expected_height
+        or reported_size <= 0 or actual_size <= 0 or reported_size != actual_size
+        or not math.isfinite(float(expected_duration))
+        or abs(actual_duration - float(expected_duration)) > tolerance
+    ):
+        raise VideoEngineError(
+            "Метаданные MP4 не совпадают с ожидаемыми кодеком, размером кадра, FPS, длительностью или размером файла."
+        )
+    return {
+        "video_stream": video_stream,
+        "audio_stream": audio_stream,
+        "duration_seconds": actual_duration,
+        "file_size_bytes": actual_size,
+        "resolution": f"{width}x{height}",
+        "fps": actual_fps,
+        "video_codec": codec,
+    }
+
+
 def _score_has_sound_cues(score: dict[str, Any]) -> bool:
     cues = score.get("cues")
     return isinstance(cues, list) and any(
