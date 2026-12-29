@@ -61,7 +61,9 @@ class ModelActivityRegistry:
             return local
         return max(local, self.coordination_store.active_count(model))
 
-    async def _acquire_lease(self, model: str) -> tuple[str, asyncio.Task[None]] | None:
+    async def _acquire_lease(
+        self, model: str, *, wait_timeout_seconds: float = 30.0
+    ) -> tuple[str, asyncio.Task[None]] | None:
         if self.coordination_store is None:
             return None
         lease_id = str(uuid4())
@@ -71,6 +73,7 @@ class ModelActivityRegistry:
             lease_id,
             self._owner_id,
             self.lease_ttl_seconds,
+            wait_timeout_seconds,
         )
         parent = asyncio.current_task()
         heartbeat = asyncio.create_task(self._renew_lease(lease_id, parent))
@@ -220,7 +223,9 @@ class ModelActivityRegistry:
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
 
-        lease = await self._acquire_lease(model)
+        lease = await self._acquire_lease(
+            model, wait_timeout_seconds=timeout_seconds or 30.0
+        )
         try:
             ticket = object()
             async with self._condition:
