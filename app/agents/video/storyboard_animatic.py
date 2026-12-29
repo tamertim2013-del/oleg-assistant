@@ -71,14 +71,39 @@ def validate_scenario_payload(payload: Mapping[str, Any]) -> ScenarioOption:
         values["color_palette"] = tuple(palette)
         values["sound_effects"] = tuple(effects)
         scenes.append(SceneSpec(**values))
+    scene_narration = "\\n".join(scene.narration for scene in scenes)
+    generated_script = "\\n\\n".join(
+        f"{scene.title}: {scene.visual_description}\\n{scene.narration}"
+        for scene in scenes
+    )
+    script = scenario_text("script", 20_000, required=False) or generated_script
+    narration = scenario_text("narration", 20_000, required=False) or scene_narration
+    raw_target_duration = payload.get(
+        "target_duration_seconds",
+        round(sum(scene.duration_seconds for scene in scenes)),
+    )
+    if isinstance(raw_target_duration, bool) or not isinstance(raw_target_duration, int):
+        raise ValueError("target_duration_seconds must be an integer")
+    raw_key_points = payload.get("key_points", ())
+    if not isinstance(raw_key_points, (list, tuple)) or any(
+        not isinstance(item, str) or not item.strip() for item in raw_key_points
+    ):
+        raise ValueError("key_points must be a list of non-empty strings")
     return ScenarioOption(
         title=str(payload.get("title", "")),
         premise=str(payload.get("premise", "")),
         creative_direction=str(payload.get("creative_direction", "")),
         audience=str(payload.get("audience", "General")),
+        script=script,
+        narration=narration,
+        target_duration_seconds=raw_target_duration,
+        hook=str(payload.get("hook", scenes[0].narration[:240])),
+        key_points=tuple(raw_key_points),
+        ending=str(payload.get("ending", scenes[-1].narration)),
         scenes=tuple(scenes),
         music_direction=str(payload.get("music_direction", "")),
         sound_design=str(payload.get("sound_design", "")),
+        music_mood=str(payload.get("music_mood", "off")).casefold(),
     )
 
 
