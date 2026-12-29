@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtWidgets import QFileDialog
 
 
 class OlegWebBridge(QObject):
@@ -269,6 +270,21 @@ class OlegWebBridge(QObject):
     @Slot()
     def refreshExtensions(self) -> None:
         self.main_window.refresh_extensions_from_ui()
+
+    @Slot(result=str)
+    def chooseFolder(self) -> str:
+        selected, _ = QFileDialog.getExistingDirectory(
+            self.main_window, "Выберите папку", "",
+        ), ""
+        return str(selected or "")
+
+    @Slot(result=str)
+    def chooseApplication(self) -> str:
+        selected, _filter = QFileDialog.getOpenFileName(
+            self.main_window, "Выберите приложение", "",
+            "Приложения Windows (*.exe);;Все файлы (*.*)",
+        )
+        return str(selected or "")
 
     @Slot()
     def chooseDeveloperWorkspace(self) -> None:
