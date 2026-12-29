@@ -61,3 +61,15 @@ def test_current_registry_covers_core_and_video_agent_worker() -> None:
     assert modules["video-agent-worker"]["expected_executable"] == (
         "video-agent-worker/video-agent-worker.exe"
     )
+
+
+def test_video_worker_is_built_before_core_and_staged_into_core_bundle() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    worker = modules["video-agent-worker"]
+    core = modules["core"]
+
+    assert worker["build_order"] < core["build_order"]
+    assert worker["bundle_into_core"] == "tools/video-agent-worker"
+    bundle_path = Path(worker["bundle_into_core"])
+    assert not bundle_path.is_absolute()
+    assert ".." not in bundle_path.parts
