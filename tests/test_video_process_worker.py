@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -71,6 +72,8 @@ def test_video_worker_process_starts_checks_contract_and_dispatches(tmp_path: Pa
         worker.start()
         assert worker.health().state == EngineState.RUNNING
         assert worker.health().details["process_alive"] is True
+        if os.name == "nt":
+            assert worker.health().details["process_tree_managed"] is True
 
         result = worker.invoke(
             "video.project.list",
@@ -127,6 +130,8 @@ def test_real_video_worker_server_exposes_only_video_invoke(tmp_path: Path) -> N
         worker.start()
         assert worker.health().details["process_alive"] is True
         assert worker.health().state in {EngineState.RUNNING, EngineState.DEGRADED}
+        if os.name == "nt":
+            assert worker.health().details["process_tree_managed"] is True
     finally:
         worker.stop()
 
