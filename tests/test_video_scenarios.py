@@ -307,3 +307,25 @@ def test_animation_plan_tampering_blocks_animation_generation(tmp_path: Path) ->
             project_id, "film.mjs",
             "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
         )
+
+
+def test_unsupported_fps_blocks_animation_generation(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Unsupported FPS")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    score_path = project_dir / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["fps"] = 0
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["project_settings"] is False
+    with pytest.raises(VideoEngineError, match="неподдерживаемый формат кадра или FPS"):
+        engine.renderer.write_project_file(
+            project_id, "film.mjs",
+            "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+        )
