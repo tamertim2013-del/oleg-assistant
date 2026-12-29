@@ -268,8 +268,8 @@ def test_selected_workflow_auto_injects_ffprobe_for_piper(monkeypatch, tmp_path:
         TopicAnalysis("Город", "Рассказать о городе", "Широкая аудитория", "Город развивается", "Вдохновляющий", "cinematic", 3),
         (
             option,
-            replace(option, title="Город ночью", premise="Ночная история города"),
-            replace(option, title="Город будущего", premise="Будущее развитие города"),
+            replace(option, title="Город ночью", premise="Ночная история города", creative_direction="documentary"),
+            replace(option, title="Город будущего", premise="Будущее развитие города", creative_direction="futuristic"),
         ),
         selected_option_index=0,
     )
