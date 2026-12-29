@@ -191,3 +191,12 @@ The preparation workflow now also accepts `voiceover_data_dir` directly. When su
 
 
 **Runtime hardening / Дополнительная защита runtime:** narrated WAV duration measurement now receives the absolute bundled `ffprobe.exe` path from the existing VideoEngine runtime; it no longer relies on a global PATH lookup. Failed render jobs can be explicitly retried from the desktop render control; retry increments the attempt count and requeues only that failed job.
+
+
+### Oleg ToolRegistry integration / Интеграция с ToolRegistry ядра
+
+#### RU
+Добавлены шесть инструментов First Render в общий ToolRegistry: `plan_first_render_video`, `select_first_render_video_scenario`, `enqueue_saved_first_render_video`, `first_render_video_job_status`, `retry_first_render_video_job`, `run_first_render_video_job`. Ядро использует текущую локальную Ollama-модель из настроек Олега. Планирование и постановка storyboard в очередь журналируются как sensitive-действия; запуск рендера имеет категорию dangerous и требует одноразового подтверждения SecurityManager. Таким образом, First Render доступен не только через desktop UI, но и через общий инструментальный контур агента. Добавлены проверки регистрации и политик; выполнение этих тестов ещё ожидает CI.
+
+#### EN
+Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_first_render_video`, `select_first_render_video_scenario`, `enqueue_saved_first_render_video`, `first_render_video_job_status`, `retry_first_render_video_job`, and `run_first_render_video_job`. The core uses Oleg's currently configured local Ollama model. Planning and storyboard enqueue are audited as sensitive actions; render execution is classified as dangerous and requires one-time SecurityManager approval. First Render is therefore accessible through both the desktop UI and the agent's shared tool plane. Registration and policy tests were added; execution still awaits CI.
