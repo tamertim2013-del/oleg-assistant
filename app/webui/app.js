@@ -1567,7 +1567,9 @@
       : !!(state.video.runtime || {}).ready_for_silent_video;
     $('videoRenderBtn').disabled = !!state.video.busy || (!state.video.project_id && !hasFirstRenderJob) || !renderReady;
     $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering', 'run_first_render'].includes(state.video.status)
-      ? 'Рендер выполняется…' : (hasFirstRenderJob ? 'Запустить First Render' : 'Запустить рендер');
+      ? 'Рендер выполняется…' : (hasFirstRenderJob
+        ? (state.video.first_render_job_status === 'failed' ? 'Повторить First Render' : 'Запустить First Render')
+        : 'Запустить рендер');
 
     const analysis = state.video.analysis || {};
     const analysisHost = $('videoTopicAnalysis');
