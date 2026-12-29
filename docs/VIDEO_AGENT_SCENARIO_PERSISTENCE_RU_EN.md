@@ -228,3 +228,9 @@ Six First Render tools are now registered in Oleg's shared ToolRegistry: `plan_f
 
 
 **Path containment / Контроль путей:** First Render resolves project paths against the active workspace and rejects symlinked project roots, output targets, npm configuration/cache, node_modules and render work directories. The render subprocess receives a minimal environment with project-local HOME/APPDATA/TEMP and no inherited user/npm authentication variables.
+
+
+### Independent First Render readiness / Независимая готовность First Render
+- Added `FirstRenderApplication.runtime_status()` to check only the runtime components required by this path: bundled Node/npm/npx, FFmpeg/FFprobe and the configured Piper model/config.
+- Desktop render readiness now uses these checks instead of the legacy explainer-video runtime gate (which also requires Canvas, Whisper and legacy source patches not used by Remotion).
+- The runtime panel displays both legacy engine diagnostics and the independent First Render component checks.
