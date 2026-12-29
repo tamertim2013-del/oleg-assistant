@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from fractions import Fraction
+from math import isfinite
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -235,9 +236,9 @@ def probe_video_file(
         rate_text = str(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate") or "")
         frame_rate = float(Fraction(rate_text))
         format_name = str(data["format"]["format_name"])
-    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (KeyError, StopIteration, TypeError, ValueError, ZeroDivisionError, json.JSONDecodeError) as exc:
         raise RenderCommandError("ffprobe returned incomplete or invalid video metadata") from exc
-    if duration <= 0 or width <= 0 or height <= 0 or frame_rate <= 0 or not format_name:
+    if not isfinite(duration) or not isfinite(frame_rate) or duration <= 0 or width <= 0 or height <= 0 or frame_rate <= 0 or not format_name:
         raise RenderCommandError("ffprobe reported invalid duration, dimensions or frame rate")
     audio_count = sum(stream.get("codec_type") == "audio" for stream in streams)
     subtitle_count = sum(stream.get("codec_type") == "subtitle" for stream in streams)
