@@ -745,7 +745,7 @@ def test_disabled_skill_is_denied_before_tool_dispatch(tmp_path):
             return False
 
     tools.skill_registry = DisabledSkillRegistry()
-    with pytest.raises(ToolExecutionError, match="отключён"):
+    with pytest.raises(ToolExecutionError, match="sample_skill"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-disabled-skill", call_index=1,
