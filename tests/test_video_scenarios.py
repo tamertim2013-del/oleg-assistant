@@ -84,6 +84,13 @@ def test_scenario_package_is_saved_and_requires_explicit_selection(tmp_path: Pat
     assert "OLEG_VIDEO_SCENARIO_ID" in project_guide
     assert json.loads((project_dir / "selected_scenario.json").read_text(encoding="utf-8"))["scenario_id"] == "story-b"
     assert json.loads((project_dir / "storyboard.json").read_text(encoding="utf-8"))["id"] == "story-b"
+    animation_plan = json.loads((project_dir / "animation_plan.json").read_text(encoding="utf-8"))
+    assert animation_plan["scenario_id"] == "story-b"
+    assert animation_plan["duration_seconds"] == 10
+    assert animation_plan["scenes"][0]["start_seconds"] == 0
+    assert animation_plan["scenes"][0]["end_seconds"] == 5
+    assert animation_plan["scenes"][1]["start_seconds"] == 5
+    assert animation_plan["scenes"][1]["end_seconds"] == 10
     score = json.loads((project_dir / "score.json").read_text(encoding="utf-8"))
     assert [line["text"] for line in score["lines"]] == ["Another opening.", "Another explanation."]
     assert "The everyday analogy" in (project_dir / "storyboard.md").read_text(encoding="utf-8")
@@ -186,6 +193,7 @@ def test_replacing_scenario_options_invalidates_previous_selection_and_storyboar
 
     assert not (project_dir / "selected_scenario.json").exists()
     assert not (project_dir / "storyboard.json").exists()
+    assert not (project_dir / "animation_plan.json").exists()
     assert not (project_dir / "film.mjs").exists()
     assert not (project_dir / "sound.mjs").exists()
     assert engine.validate_scenario(project_id)["ready"] is False
@@ -272,6 +280,28 @@ def test_non_finite_score_duration_blocks_animation_generation(tmp_path: Path) -
     assert result["ready"] is False
     assert result["checks"]["duration_matches"] is False
     with pytest.raises(VideoEngineError, match="Длительность score.json"):
+        engine.renderer.write_project_file(
+            project_id, "film.mjs",
+            "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
+        )
+
+
+def test_animation_plan_tampering_blocks_animation_generation(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Animation plan integrity")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+    plan_path = project_dir / "animation_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["scenes"][1]["start_seconds"] = 999
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert result["checks"]["animation_plan_matches"] is False
+    with pytest.raises(VideoEngineError, match="animation_plan.json не соответствует"):
         engine.renderer.write_project_file(
             project_id, "film.mjs",
             "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
