@@ -586,11 +586,23 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "render_explainer_video",
-                "description": "Запустить локальный рендер через Node.js 26 permission sandbox, проверить кадры, смешать локальную озвучку и собрать MP4/SRT/poster. Требует отдельного подтверждения пользователя.",
+                "description": "Поставить локальный рендер в очередь через Node.js 26 permission sandbox. Возвращает job_id; проверяй прогресс через get_video_render_job_status. Требует отдельного подтверждения пользователя.",
                 "parameters": {"type": "object", "required": ["project_id"], "properties": {
                     "project_id": {"type": "string", "minLength": 1, "maxLength": 200},
                     "quality": {"type": "string", "enum": ["draft", "final"], "default": "final"},
                     "generate_voice": {"type": "boolean", "default": True}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "get_video_render_job_status",
+                "description": "Получить состояние, процент прогресса, текущий этап и итог render job по job_id.",
+                "parameters": {"type": "object", "required": ["job_id"], "properties": {
+                    "job_id": {"type": "string", "minLength": 1, "maxLength": 64}}, "additionalProperties": False},
+            }},
+            {"type": "function", "function": {
+                "name": "cancel_video_render_job",
+                "description": "Запросить безопасную отмену локального рендера по job_id. Остановка применяется на ближайшей границе процесса рендера.",
+                "parameters": {"type": "object", "required": ["job_id"], "properties": {
+                    "job_id": {"type": "string", "minLength": 1, "maxLength": 64}}, "additionalProperties": False},
             }},
             {"type": "function", "function": {
                 "name": "inspect_explainer_video_project",
@@ -900,8 +912,20 @@ class ToolRegistry:
                 health = self.engine_manager.health("video-agent")
                 raise ToolExecutionError(health.get("message") or "Video Agent не запустился.")
             result = self._invoke_video_worker(
-                "video.render",
+                "video.job.submit",
                 {"project_id": project_id, "quality": quality, "generate_voice": generate_voice},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "get_video_render_job_status":
+            job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+            result = self._invoke_video_worker(
+                "video.job.status", {"job_id": job_id},
+                authorization=authorization, correlation_id=correlation_id,
+            )
+        elif name == "cancel_video_render_job":
+            job_id = self._require_text(arguments.get("job_id"), "job_id", 64)
+            result = self._invoke_video_worker(
+                "video.job.cancel", {"job_id": job_id},
                 authorization=authorization, correlation_id=correlation_id,
             )
         elif name == "inspect_explainer_video_project":
