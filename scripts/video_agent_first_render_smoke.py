@@ -128,7 +128,7 @@ def main() -> int:
         report["report_path"] = str(report_path)
         temporary = report_path.with_name(report_path.name + ".tmp")
         temporary.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2, default=str),
+            json.dumps(report, ensure_ascii=True, indent=2, default=str),
             encoding="utf-8",
         )
         temporary.replace(report_path)
@@ -305,9 +305,9 @@ def main() -> int:
         persist_report()
     except Exception as report_error:
         print(f"CRITICAL: unable to persist First Render acceptance report {report_path}: {report_error}", file=sys.stderr)
-        print(json.dumps(report, ensure_ascii=False, indent=2, default=str), file=sys.stderr)
+        print(json.dumps(report, ensure_ascii=True, indent=2, default=str), file=sys.stderr)
         return 2
-    print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(report, ensure_ascii=True, indent=2, default=str))
     return 0 if report["status"] == "verified" else 1
 
 if __name__ == "__main__":
