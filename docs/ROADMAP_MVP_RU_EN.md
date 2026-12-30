@@ -1131,3 +1131,14 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟢 Fixed an independent Figma CI environment defect: install Ubuntu's libegl1 and libgl1 runtime libraries before importing PySide6, which previously failed collection with missing libEGL.so.1.
 - 🟡 The fixes are committed, but the latest commit's fresh workflows still need to complete. Do not treat earlier failed runs as a pass; Windows First Render and actual MP4 acceptance remain pending.
 - RU: устранена причина падения установки проекта: неверный синтаксис PEP 508 в зависимости UIA-X. Добавлен тест, который разбирает все optional dependencies и отдельно проверяет маркер Windows. Для Figma CI добавлены системные EGL/GL библиотеки, необходимые PySide6.
+
+
+### Runner-backed contract alignment / Согласование контрактов с runner-backed CI
+
+- 🟢 Corrected stale regression expectations for the current 1-second–60-minute duration policy, supported aspect ratios, three-option scenario plans, current diagnostics and versioned capability manifest.
+- 🟢 Updated test doubles for render cancellation/progress callbacks and Whisper retry prompt capture. Render queue tests now assert explicit retry resets the attempt budget while preserving history, and verify the hardened symlink/hardlink rejection boundary.
+- 🟢 Video Agent Linux CI now provisions Qt EGL/GL libraries, checks out Oleg Core recursively and installs its test package explicitly. Windows and Linux dependency installation now use separate shell commands.
+- 🟢 Figma export CI passed on commit e23a29d1 after installing Qt runtime libraries, creating a persistent offscreen QGuiApplication and generating a valid PNG source fixture. UIA-X adapter contract tests also passed on commit 3fec568f; sidecar build/handshake remain in progress.
+- 🟡 The full Oleg suite exposed a separate test-collection decorator placement defect in tests/test_skill_ui_integration.py; the parameterization was moved to its intended test. A fresh full-suite run is still pending.
+- 🟡 Video Agent Windows Render Smoke for the latest branch revision is queued. No fresh First Render Windows MP4 artifact has been produced; end-to-end acceptance remains unverified.
+- RU: обновлены устаревшие проверки и тестовые заглушки, отражающие текущие правила длительности, форматы кадра, трёхвариантные сценарии, callbacks и лимит повторов. Figma export CI подтверждён успешно на отдельном коммите. Полный прогон Олега и Windows First Render ещё ожидают повторной проверки.
