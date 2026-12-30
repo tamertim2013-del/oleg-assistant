@@ -114,3 +114,13 @@ def test_piper_model_config_requires_a_valid_audio_sample_rate():
     assert "$existingSampleRate -ge 8000 -and $existingSampleRate -le 192000" in provisioner
     assert "$sampleRate -lt 8000 -or $sampleRate -gt 192000" in provisioner
     assert "supported audio.sample_rate" in provisioner
+
+
+
+def test_procedural_sound_smoke_uses_a_valid_three_option_narration_plan():
+    smoke = read_repo_file("scripts/video_agent_sound_smoke.py")
+    assert '"narration": "A brief narration window for soundtrack ducking verification."' in smoke
+    assert '_option("sound-smoke-c"' in smoke
+    workflow = read_repo_file(".github/workflows/video-agent-render-smoke.yml")
+    assert "scripts/video_agent_sound_smoke.py" in workflow
+    assert "if: always()" in workflow
