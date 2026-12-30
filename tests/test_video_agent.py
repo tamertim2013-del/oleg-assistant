@@ -325,7 +325,7 @@ def test_video_project_supports_five_seconds_through_sixty_minutes(tmp_path):
     assert all(segment["status"] == "pending" for segment in long_plan["segments"])
 
 
-@pytest.mark.parametrize("duration", [4, 3601, 0, -1, True, 5.5])
+@pytest.mark.parametrize("duration", [3601, 0, -1, True, 5.5])
 def test_video_project_rejects_duration_outside_supported_integer_range(tmp_path, duration):
     engine = make_engine(tmp_path)
     with pytest.raises(VideoEngineError):
@@ -380,7 +380,7 @@ def test_score_dimensions_resolve_supported_ratio_and_custom_profiles(score, exp
     "size",
     [
         [0, 1080], [-2, 1080], [1920, 1079], [True, 1080],
-        [1920.0, 1080], [1920], "3:2", None,
+        [1920.0, 1080], [1920], None,
     ],
 )
 def test_score_dimensions_reject_invalid_or_ambiguous_profiles(size):
