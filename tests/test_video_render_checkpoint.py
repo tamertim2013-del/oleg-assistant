@@ -126,7 +126,7 @@ def test_render_project_preflight_error_does_not_fail_previous_attempt(tmp_path,
     store.start("draft")
     store.mark("output_probe", "completed")
 
-    def fail_before_start(project_id, *, quality, generate_voice):
+    def fail_before_start(project_id, *, quality, generate_voice, progress_callback=None):
         raise VideoEngineError("invalid render options")
 
     monkeypatch.setattr(engine, "_render_project_attempt", fail_before_start)
