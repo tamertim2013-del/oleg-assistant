@@ -337,3 +337,16 @@ def test_silent_storyboard_can_generate_animation_without_voice(tmp_path):
     sound = (Path(created["project_path"]) / "sound.mjs").read_text(encoding="utf-8")
     assert "const EVENTS = [];" in sound
     assert "s.put(" in sound
+
+
+def test_scenario_validation_accepts_custom_even_pixel_dimensions(tmp_path):
+    engine, scenarios, _generator, created = _ready_generator(tmp_path)
+    score_path = Path(created["project_path"]) / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["size"] = [1280, 720]
+    score["fps"] = 24
+    score_path.write_text(json.dumps(score, ensure_ascii=False), encoding="utf-8")
+
+    validation = scenarios.validate(created["project_id"])
+
+    assert validation["checks"]["project_settings"] is True
