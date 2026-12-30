@@ -1121,3 +1121,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 Tests are authored but still require runner-backed execution. The queue remains single-process; this change does not claim cross-process locking or live Windows render acceptance.
 
 - RU: добавлен лимит автоматических попыток (по умолчанию 3), чтобы аварийно прерванные задания не возвращались в очередь бесконечно. Исчерпавшее лимит задание переводится в терминальную ошибку и не блокирует следующие задания. Ручной повтор сбрасывает счётчик попыток, но сохраняет историю. История ограничена последними 100 событиями; старые JSON-записи без нового поля продолжают читаться.
+
+
+### CI dependency metadata and Qt runtime repair / Исправление CI-зависимостей и Qt runtime
+
+- 🟢 Runner-backed logs identified the real blocker: the uia-x direct-reference requirement in pyproject.toml omitted the required whitespace before its PEP 508 environment marker. Editable installation therefore failed before any test suite could start on both Windows and Linux.
+- 🟢 Corrected the dependency declaration and added tests/test_pyproject_dependency_contract.py, which parses every optional dependency using packaging.requirements.Requirement and asserts the Windows-only UIA-X marker.
+- 🟢 Added the new contract test to Video Agent CI and UIA-X workflow path filters / execution.
+- 🟢 Fixed an independent Figma CI environment defect: install Ubuntu's libegl1 and libgl1 runtime libraries before importing PySide6, which previously failed collection with missing libEGL.so.1.
+- 🟡 The fixes are committed, but the latest commit's fresh workflows still need to complete. Do not treat earlier failed runs as a pass; Windows First Render and actual MP4 acceptance remain pending.
+- RU: устранена причина падения установки проекта: неверный синтаксис PEP 508 в зависимости UIA-X. Добавлен тест, который разбирает все optional dependencies и отдельно проверяет маркер Windows. Для Figma CI добавлены системные EGL/GL библиотеки, необходимые PySide6.
