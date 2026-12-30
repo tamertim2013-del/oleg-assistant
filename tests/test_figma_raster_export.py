@@ -1,11 +1,19 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QGuiApplication, QImage
 
 from app.agents.figma.export_result import export_selected_product_card
 from app.agents.figma.export_selection import ExportSelection, ProductCardExportFormat
 from app.agents.figma.product_card import ProductCardSpec
+
+
+@pytest.fixture(scope="session", autouse=True)
+def qt_application():
+    # QImage/QPainter rasterization must run with a persistent Qt GUI application
+    # in headless CI; the workflow selects the offscreen platform plugin.
+    app = QGuiApplication.instance() or QGuiApplication([])
+    yield app
 
 
 PNG_1X1 = bytes.fromhex(
