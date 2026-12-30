@@ -120,7 +120,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
 
     monkeypatch.setattr(engine, "_run", fake_run)
 
-    def fake_segment_set(project_root, score, *, quality, render_env, cancel_event=None):
+    def fake_segment_set(project_root, score, *, quality, render_env, progress_callback=None, cancel_event=None):
         render_envs.append(dict(render_env))
         return {
             "path": str(project / "look" / "picture.mp4"),
