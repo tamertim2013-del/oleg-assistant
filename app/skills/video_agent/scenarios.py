@@ -57,8 +57,11 @@ class VideoScenarioManager:
             if not isinstance(raw, dict):
                 raise VideoScenarioError(f"Scenario option {index} must be an object.")
             allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "music_mood", "scenes"}
-            if set(raw) - allowed:
-                raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
+            unsupported_fields = sorted(set(raw) - allowed)
+            if unsupported_fields:
+                raise VideoScenarioError(
+                    f"Scenario option {index} contains unsupported fields: {unsupported_fields}."
+                )
             scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
             if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
                 raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
