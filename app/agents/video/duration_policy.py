@@ -10,8 +10,8 @@ DEFAULT_RENDER_SEGMENT_SECONDS = 5 * 60
 
 def validate_video_duration(seconds: float) -> float:
     """Validate the supported video duration: 1 second to 60 minutes."""
-    if isinstance(seconds, bool) or not isinstance(seconds, int):
-        raise ValueError("video duration must be an integer number of seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        raise ValueError("video duration must be a finite number of seconds")
     value = float(seconds)
     if not math.isfinite(value) or value < MIN_VIDEO_DURATION_SECONDS or value > MAX_VIDEO_DURATION_SECONDS:
         raise ValueError(
