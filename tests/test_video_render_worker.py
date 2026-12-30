@@ -269,7 +269,7 @@ def test_worker_never_truncates_hardlinked_manifest_temp_target(tmp_path):
                                       "mov,mp4,m4a,3gp,3g2,mj2"),
     )
     assert not result.succeeded
-    assert "FileExistsError" in result.job.error
+    assert "temporary path is not safe to remove" in result.job.error
     assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
 
 
