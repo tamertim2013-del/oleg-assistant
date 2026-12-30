@@ -540,6 +540,8 @@ class VideoEngine:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
             raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9, 3:2, 2:3, 4:3, 3:4.")
+        if isinstance(target_duration, bool) or not isinstance(target_duration, int):
+            raise VideoEngineError("Длительность проекта должна быть целым числом секунд.")
         from app.agents.video.duration_policy import build_render_segments, validate_video_duration
         try:
             validate_video_duration(target_duration)
