@@ -33,6 +33,8 @@ def build_node_permission_flags(
     ffmpeg_dir: Path,
     npm_cache_dir: Path,
     temp_dir: Path | None = None,
+    *,
+    allow_net: bool = False,
 ) -> list[str]:
     """Constrain Remotion's Node processes to project/runtime/cache/temp paths."""
     project = Path(project_dir).resolve()
@@ -46,6 +48,10 @@ def build_node_permission_flags(
     flags.extend("--allow-fs-read=" + str(path) for path in read_roots)
     flags.extend("--allow-fs-write=" + str(path) for path in write_roots)
     flags.extend(("--allow-child-process", "--allow-worker"))
+    if allow_net:
+        # Remotion controls its local headless browser over a loopback WebSocket.
+        # Chromium receives a separate host-resolver policy that blocks external hosts.
+        flags.append("--allow-net")
     return flags
 
 
@@ -536,14 +542,16 @@ class FirstRenderApplication:
                     raise RuntimeError("Remotion dependency installation failed: " + details[-3000:])
 
             npm_cache = Path(env["npm_config_cache"])
+            # Remotion uses a loopback WebSocket between Node and its headless
+            # Chrome process. Node 25+ blocks all sockets under --permission unless
+            # --allow-net is present; Chrome separately blocks external hostnames.
             permission_flags = build_node_permission_flags(
                 project_dir, node.parent, ffmpeg_bin, npm_cache, temp_dir,
+                allow_net=True,
             )
 
             # Download Remotion's pinned Chrome Headless Shell before rendering.
-            # Network permission is granted only to this fixed browser-bootstrap
-            # command; the actual generated-project render remains offline.
-            browser_setup_flags = [*permission_flags, "--allow-net"]
+            browser_setup_flags = permission_flags
             env["NODE_OPTIONS"] = subprocess.list2cmdline(browser_setup_flags)
             browser_setup = runner(
                 [str(node), *browser_setup_flags, str(npx_cli), "remotion", "browser", "ensure"],
@@ -566,6 +574,10 @@ class FirstRenderApplication:
                 remotion_command=[str(node), *permission_flags, str(npx_cli)],
                 ffmpeg_command=str(ffmpeg),
                 video_encoder="h264_mf",
+                chromium_flags={
+                    "disable-background-networking": True,
+                    "host-resolver-rules": "MAP * ~NOTFOUND, EXCLUDE localhost",
+                },
                 runner=sandboxed_runner,
                 **kwargs,
             )
