@@ -167,10 +167,12 @@ jobs:
         run: |
           python scripts/video_agent_sound_smoke.py --output-dir artifacts/video-agent-sound
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - name: Upload Video Agent render and procedural sound evidence
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: oleg-video-agent-windows-render
           path: |
             artifacts/video-agent-render
             artifacts/video-agent-sound
-          if-no-files-found: error
+          if-no-files-found: warn
