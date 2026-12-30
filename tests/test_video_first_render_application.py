@@ -301,6 +301,9 @@ def test_first_render_runtime_readiness_executes_all_runtime_probes(tmp_path):
     model.parent.mkdir(parents=True)
     model.write_bytes(b"model")
     model.with_suffix(".onnx.json").write_text('{"audio":{"sample_rate":22050}}', encoding="utf-8")
+    video_python = tmp_path / "runtime" / "video-python" / "Scripts" / "python.exe"
+    video_python.parent.mkdir(parents=True, exist_ok=True)
+    video_python.write_bytes(b"python")
     commands = []
 
     def successful_runner(command, **kwargs):
