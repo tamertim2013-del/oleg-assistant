@@ -312,7 +312,7 @@ def test_first_render_runtime_readiness_executes_all_runtime_probes(tmp_path):
 
     app = FirstRenderApplication(
         data_dir, tmp_path / "workspace",
-        renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin),
+        renderer=SimpleNamespace(node=node, ffmpeg_bin=ffmpeg_bin, video_python=video_python),
         runtime_runner=successful_runner,
     )
     status = app.runtime_status()
