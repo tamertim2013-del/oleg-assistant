@@ -334,8 +334,19 @@ class VideoScenarioManager:
                 duration = score.get("duration") if isinstance(score, dict) else None
                 aspect_ratio = score.get("size") if isinstance(score, dict) else None
                 fps = score.get("fps") if isinstance(score, dict) else None
-                checks["project_settings"] = (
+                valid_aspect_ratio = (
                     aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}
+                    if isinstance(aspect_ratio, str)
+                    else isinstance(aspect_ratio, list)
+                    and len(aspect_ratio) == 2
+                    and all(
+                        isinstance(value, int) and not isinstance(value, bool)
+                        and value > 0 and value % 2 == 0
+                        for value in aspect_ratio
+                    )
+                )
+                checks["project_settings"] = (
+                    valid_aspect_ratio
                     and isinstance(fps, int) and not isinstance(fps, bool) and 1 <= fps <= 120
                 )
                 if not checks["project_settings"]:
