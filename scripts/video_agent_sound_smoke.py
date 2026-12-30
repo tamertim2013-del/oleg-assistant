@@ -53,7 +53,7 @@ def _option(scenario_id: str, title: str, first_visual: str) -> dict:
         "hook": "A quick visual and sound check.",
         "summary": "A short procedural sound test with one narration timing window and two original sound events.",
         "audience": "Build verification",
-        "narration": "",
+        "narration": "A brief narration window for soundtrack ducking verification.",
         "visual_direction": "Minimal motion design for runtime verification.",
         "music_mood": "pulse",
         "scenes": scenes,
