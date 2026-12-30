@@ -378,7 +378,7 @@ class VideoScenarioManager:
                     [{
                         "id": "oleg_music_bed",
                         "at": 0,
-                        "see": scenario["scenes"][0]["visual"][:500],
+                        "see": "Continuous original music bed for the selected storyboard.",
                         "sound": f"Original {scenario.get('music_mood', 'off')} music bed.",
                     }]
                     if scenario.get("music_mood", "off") != "off" else []
