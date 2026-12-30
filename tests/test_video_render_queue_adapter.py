@@ -82,7 +82,7 @@ def test_queued_project_runs_through_existing_worker_and_ffprobe_gate(tmp_path: 
 
     def fake_probe(path):
         assert path.read_bytes() == b"fake-mp4"
-        return VideoProbe(10.0, 1280, 720, "h264", 0)
+        return VideoProbe(10.0, 1280, 720, "h264", 1, 0, 30.0, "mov,mp4,m4a,3gp,3g2,mj2")
 
     result = run_next_render_job(store, render=fake_render, probe=fake_probe)
 
