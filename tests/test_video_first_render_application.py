@@ -250,7 +250,12 @@ def test_remotion_node_permission_flags_scope_filesystem_and_process_access(tmp_
     assert str(temp.resolve()) in write_paths
     assert "--allow-child-process" in flags
     assert "--allow-worker" in flags
-    assert not any("allow-net" in value for value in flags)
+    assert "--allow-net" not in flags
+
+    render_flags = build_node_permission_flags(
+        project, node, ffmpeg, npm_cache, temp, allow_net=True,
+    )
+    assert "--allow-net" in render_flags
 
 
 def test_first_render_rejects_project_paths_outside_workspace(tmp_path):
@@ -627,6 +632,8 @@ def test_first_render_uses_distinct_npm_user_and_global_config_files(tmp_path, m
     assert "--allow-net" in browser_kwargs["env"]["NODE_OPTIONS"]
     render_command = render_calls[0]["remotion_command"]
     assert render_calls[0]["video_encoder"] == "h264_mf"
-    assert "--allow-net" not in render_command
+    assert "--allow-net" in render_command
     render_env = install_calls[2][1]["env"]
-    assert "--allow-net" not in render_env["NODE_OPTIONS"]
+    assert "--allow-net" in render_env["NODE_OPTIONS"]
+    assert render_calls[0]["chromium_flags"]["disable-background-networking"] is True
+    assert render_calls[0]["chromium_flags"]["host-resolver-rules"] == "MAP * ~NOTFOUND, EXCLUDE localhost"
