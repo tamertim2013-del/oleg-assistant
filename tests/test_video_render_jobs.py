@@ -34,7 +34,10 @@ def test_failed_job_can_be_retried_but_completed_job_cannot(tmp_path):
     assert failed.status == "failed" and "FFmpeg" in failed.error
     assert store.retry(running.job_id).status == "queued"
     again = store.claim_next()
-    assert again.attempts == 2
+    # Explicit retry starts a fresh attempt budget while retaining diagnostics.
+    assert again.attempts == 1
+    assert again.history[-1]["event"] == "attempt_started"
+    assert any(event["event"] == "manual_retry" for event in again.history)
     store.complete(again.job_id)
     with pytest.raises(ValueError, match="only failed"):
         store.retry(again.job_id)
