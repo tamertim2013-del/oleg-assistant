@@ -201,9 +201,8 @@ def test_worker_rejects_symlinked_output(tmp_path):
         return RenderResult(output_path, (), kwargs["duration_frames"], kwargs["fps"],
                             kwargs["width"], kwargs["height"])
 
-    result = run_next_render_job(store, render=symlink_render, probe=lambda path: None)
-    assert not result.succeeded
-    assert "symbolic link" in result.job.error
+    with pytest.raises(ValueError, match="symbolic links"):
+        run_next_render_job(store, render=symlink_render, probe=lambda path: None)
     assert external.read_bytes() == b"outside"
 
 
