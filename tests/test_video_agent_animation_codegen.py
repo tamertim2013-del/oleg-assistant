@@ -350,3 +350,5 @@ def test_scenario_validation_accepts_custom_even_pixel_dimensions(tmp_path):
     validation = scenarios.validate(created["project_id"])
 
     assert validation["checks"]["project_settings"] is True
+    generated = _generator.generate(created["project_id"])
+    assert generated["success"] is True
