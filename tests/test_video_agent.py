@@ -100,7 +100,7 @@ def test_video_render_without_narration_allows_video_only_output(tmp_path, monke
     calls = []
     render_envs = []
 
-    def fake_run(args, timeout=900, env_overrides=None):
+    def fake_run(args, timeout=900, env_overrides=None, cancel_event=None):
         if env_overrides is not None:
             render_envs.append(dict(env_overrides))
         command = [str(part) for part in args]
