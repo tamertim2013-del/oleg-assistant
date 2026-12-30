@@ -34,7 +34,10 @@ def test_failed_job_can_be_retried_but_completed_job_cannot(tmp_path):
     assert failed.status == "failed" and "FFmpeg" in failed.error
     assert store.retry(running.job_id).status == "queued"
     again = store.claim_next()
-    assert again.attempts == 2
+    # Explicit retry starts a fresh attempt budget while retaining diagnostics.
+    assert again.attempts == 1
+    assert again.history[-1]["event"] == "attempt_started"
+    assert any(event["event"] == "manual_retry" for event in again.history)
     store.complete(again.job_id)
     with pytest.raises(ValueError, match="only failed"):
         store.retry(again.job_id)
@@ -68,7 +71,6 @@ def test_queue_rejects_invalid_ids_and_frame_counts(tmp_path):
                       duration_frames=0, fps=30, width=640, height=360)
 
 # Additional worker lifecycle coverage from the Video Agent process-worker stream.
-from __future__ import annotations
 
 import json
 import threading
@@ -199,3 +201,129 @@ def test_render_manager_rejects_concurrent_jobs_for_shared_renderer(tmp_path: Pa
         manager.submit("project-second")
     renderer.release.set()
     assert _wait_for(manager, submitted["job_id"], {"completed"})["status"] == "completed"
+
+
+
+def test_queue_rejects_symlinked_job_records(tmp_path):
+    store, project = make_store(tmp_path)
+    enqueue(store, project)
+    queue_dir = tmp_path / "queue"
+    record = queue_dir / "video-002.json"
+    try:
+        record.symlink_to(queue_dir / "video-001.json")
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    with pytest.raises(ValueError, match="symbolic link"):
+        store.get("video-002")
+
+
+def test_queue_rejects_symlinked_atomic_write_target(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    external = tmp_path / "outside.json"
+    external.write_text("{}", encoding="utf-8")
+    try:
+        (queue_dir / "video-001.json.tmp").symlink_to(external)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    with pytest.raises(ValueError, match="symbolic links"):
+        enqueue(store, project)
+    assert external.read_text(encoding="utf-8") == "{}"
+
+
+
+def test_queue_never_truncates_hardlinked_temp_target(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    external = tmp_path / "external.json"
+    external.write_text('{"keep":"intact"}', encoding="utf-8")
+    try:
+        (queue_dir / "video-001.json.tmp").hardlink_to(external)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable on this platform")
+
+    with pytest.raises(FileExistsError):
+        enqueue(store, project)
+    assert external.read_text(encoding="utf-8") == '{"keep":"intact"}'
+
+
+
+def _write_raw_job(queue_dir: Path, job_id: str, payload: dict) -> None:
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    (queue_dir / f"{job_id}.json").write_text(
+        __import__("json").dumps(payload), encoding="utf-8"
+    )
+
+
+def _valid_job_payload(tmp_path: Path, job_id: str = "video-001") -> dict:
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    now = 1700000000.0
+    return {
+        "job_id": job_id,
+        "project_dir": str(project.resolve()),
+        "output_path": str((project / "output.mp4").resolve()),
+        "duration_frames": 300,
+        "fps": 30,
+        "width": 1920,
+        "height": 1080,
+        "status": "queued",
+        "attempts": 0,
+        "created_at": now,
+        "updated_at": now,
+        "error": None,
+        "verification": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda data, root: data.update(job_id="different-id"), "does not match"),
+        (lambda data, root: data.update(fps=True), "invalid fps"),
+        (lambda data, root: data.update(attempts=-1), "invalid attempts"),
+        (lambda data, root: data.update(created_at=float("nan")), "invalid created_at"),
+        (lambda data, root: data.update(output_path=str(root / "outside.mp4")), "escapes"),
+        (lambda data, root: data.update(status="rendering"), "unknown state"),
+        (lambda data, root: data.update(status=[]), "unknown state"),
+        (lambda data, root: data.update(verification=[]), "invalid verification"),
+    ],
+)
+def test_queue_rejects_malformed_persisted_job_contract(tmp_path, mutate, message):
+    queue_dir = tmp_path / "queue"
+    payload = _valid_job_payload(tmp_path)
+    mutate(payload, tmp_path)
+    _write_raw_job(queue_dir, "video-001", payload)
+    store = RenderJobStore(queue_dir)
+    with pytest.raises(ValueError, match=message):
+        store.get("video-001")
+
+
+def test_queue_rejects_non_string_status_filter(tmp_path):
+    store = RenderJobStore(tmp_path / "queue")
+    with pytest.raises(ValueError, match="unknown render status"):
+        store.list_jobs(status=[])
+
+
+def test_queue_accepts_valid_legacy_job_record_without_verification(tmp_path):
+    queue_dir = tmp_path / "queue"
+    payload = _valid_job_payload(tmp_path)
+    payload.pop("verification")
+    _write_raw_job(queue_dir, "video-001", payload)
+    store = RenderJobStore(queue_dir)
+    assert store.get("video-001").verification is None
+
+
+
+def test_queue_recovers_orphaned_single_link_staging_file_after_interrupted_write(tmp_path):
+    store, project = make_store(tmp_path)
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir(exist_ok=True)
+    stale_temp = queue_dir / "video-001.json.tmp"
+    stale_temp.write_text('{"partial":', encoding="utf-8")
+
+    job = enqueue(store, project)
+
+    assert job.status == "queued"
+    assert store.get("video-001").status == "queued"
+    assert not stale_temp.exists()

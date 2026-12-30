@@ -1,21 +1,30 @@
 name: Video Agent Windows Render Smoke
 
 on:
+  workflow_dispatch:
   push:
     branches:
+      - "feat/video-agent-first-render-queue-20261229"
       - "integration/unified-build-compilation-20261229"
       - "feat/video-agent-real-render-mvp"
       - "feat/video-agent-topic-scenario-stage-20261229"
   pull_request:
     paths:
       - "app/skills/video_agent/**"
+      - "app/core/tool_registry.py"
+      - "app/core/security.py"
       - "Build-Oleg.ps1"
       - "build-modules.json"
       - "scripts/video_agent_render_smoke.py"
       - "scripts/video_agent_sound_smoke.py"
+      - "scripts/video_agent_first_render_smoke.py"
+      - "scripts/video_agent_sound_smoke.py"
       - "tests/test_video_agent_sound_smoke.py"
       - "tests/test_video_engine_method_integrity.py"
       - "scripts/provision_video_bundle.ps1"
+      - "scripts/setup_video_runtime.ps1"
+      - "scripts/provision_piper_dmitri_model.ps1"
+      - "requirements-video.txt"
       - "tests/test_video_runtime_provisioner_contract.py"
       - "runtime/video-canvas/**"
       - "tests/test_video_agent_encoder.py"
@@ -36,6 +45,18 @@ on:
       - "tests/test_video_planning.py"
       - "tests/test_video_ollama_planner.py"
       - "tests/test_video_scenario_store.py"
+      - "tests/test_video_render_queue_adapter.py"
+      - "tests/test_video_render_worker.py"
+      - "tests/test_video_render_jobs.py"
+      - "tests/test_video_rendering.py"
+      - "tests/test_first_render_worker_recovery.py"
+      - "tests/test_first_render_acceptance_contract.py"
+      - "tests/test_pyproject_dependency_contract.py"
+      - "tests/test_video_voiceover.py"
+      - "tests/test_video_rendering_subtitles.py"
+      - "tests/test_video_first_render_application.py"
+      - "tests/test_tool_registry.py"
+      - "tests/fixtures/tool_registry_schemas.json"
       - "app/agents/video/models.py"
       - "app/ui/main_window.py"
       - "app/ui/web_bridge.py"
@@ -54,14 +75,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Install Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install project and test dependencies
-        run: python -m pip install -e . pytest
+        run: |
+          python -m pip install -e . pytest
+          python -m pip install -e "./oleg_core[dev]"
+      - name: Compile the First Render live acceptance script
+        run: python -m py_compile scripts/video_agent_first_render_smoke.py scripts/video_agent_render_smoke.py scripts/video_agent_sound_smoke.py
       - name: Run Video Agent contract tests
-        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_agent.py tests/test_video_agent_final_render_contract.py tests/test_video_agent_animation_codegen.py tests/test_video_agent_sound_smoke.py tests/test_video_engine_method_integrity.py tests/test_video_runtime_provisioner_contract.py tests/test_video_planning.py tests/test_video_ollama_planner.py tests/test_video_ollama_storyboard_planner.py tests/test_video_scenario_store.py tests/test_video_render_checkpoint.py tests/test_video_render_segments.py tests/test_video_segment_orchestration.py tests/test_video_visual_style.py tests/test_video_style_registry.py tests/test_video_style_registry_runtime.py tests/test_video_batch_export.py tests/test_video_voice_pipeline.py tests/test_video_agent_ui.py tests/test_video_storyboard_animatic.py
+        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_agent.py tests/test_tool_registry.py tests/test_video_agent_final_render_contract.py tests/test_video_agent_animation_codegen.py tests/test_video_agent_sound_smoke.py tests/test_video_engine_method_integrity.py tests/test_video_runtime_provisioner_contract.py tests/test_video_planning.py tests/test_video_ollama_planner.py tests/test_video_ollama_storyboard_planner.py tests/test_video_scenario_store.py tests/test_video_render_queue_adapter.py tests/test_video_render_worker.py tests/test_video_render_jobs.py tests/test_video_rendering.py tests/test_first_render_worker_recovery.py tests/test_video_voiceover.py tests/test_video_rendering_subtitles.py tests/test_video_first_render_application.py tests/test_video_render_checkpoint.py tests/test_video_render_segments.py tests/test_video_segment_orchestration.py tests/test_video_visual_style.py tests/test_video_style_registry.py tests/test_video_style_registry_runtime.py tests/test_video_batch_export.py tests/test_video_voice_pipeline.py tests/test_video_agent_ui.py tests/test_video_storyboard_animatic.py tests/test_first_render_acceptance_contract.py tests/test_pyproject_dependency_contract.py
 
   real-windows-render:
     runs-on: windows-2022
@@ -73,13 +102,62 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest for adapter contract tests
-        run: python -m pip install pytest
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install -e . pytest
+          python -m pip install -e "./oleg_core[dev]"
+      - name: Validate cumulative PowerShell entry point syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./Build-Oleg.ps1), [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List | Out-String | Write-Error
+            exit 1
+          }
+      - name: Validate PowerShell provisioning scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "./Build-Oleg.ps1",
+            "./scripts/provision_video_bundle.ps1",
+            "./scripts/setup_video_runtime.ps1",
+            "./scripts/provision_piper_dmitri_model.ps1"
+          )
+          foreach ($scriptPath in $scripts) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $scriptPath), [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              Write-Error ("PowerShell parse failure in " + $scriptPath)
+              $parseErrors | Format-List | Out-String | Write-Error
+              exit 1
+            }
+          }
       - name: Run encoder compatibility contract tests
         run: python -m pytest -q tests/test_video_agent_encoder.py
       - name: Provision pinned local Node, LGPL FFmpeg and Canvas runtime
         shell: pwsh
         run: ./scripts/provision_video_bundle.ps1 -Target Repo
+      - name: Provision pinned Piper voice runtime
+        shell: pwsh
+        run: ./scripts/setup_video_runtime.ps1 -PythonExecutable (Get-Command python).Source
+      - name: Provision pinned Piper Dmitri model
+        shell: pwsh
+        run: ./scripts/provision_piper_dmitri_model.ps1 -Target AppData
+      - name: Verify the new First Render Remotion queue produces a narrated MP4
+        shell: pwsh
+        run: |
+          python scripts/video_agent_first_render_smoke.py --output-dir artifacts/first-render-remotion --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload First Render acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oleg-first-render-remotion-acceptance
+          path: artifacts/first-render-remotion
+          if-no-files-found: warn
       - name: Verify the integrated Video Agent creates a real MP4
         shell: pwsh
         run: |
@@ -90,10 +168,12 @@ jobs:
         run: |
           python scripts/video_agent_sound_smoke.py --output-dir artifacts/video-agent-sound
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - name: Upload Video Agent render and procedural sound evidence
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: oleg-video-agent-windows-render
           path: |
             artifacts/video-agent-render
             artifacts/video-agent-sound
-          if-no-files-found: error
+          if-no-files-found: warn

@@ -3,9 +3,23 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
+# A machine-wide PYTHONPATH may point at another Oleg checkout. The acceptance
+# smoke must always import the source tree that owns this script.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
 from app.skills.video_agent.engine import VideoEngine
+
+ENGINE_MODULE_PATH = Path(__import__("app.skills.video_agent.engine", fromlist=["VideoEngine"]).__file__).resolve()
+try:
+    ENGINE_MODULE_PATH.relative_to(REPO_ROOT)
+except ValueError as exc:
+    raise RuntimeError(
+        f"VideoEngine was imported outside the acceptance checkout: {ENGINE_MODULE_PATH}; expected under {REPO_ROOT}"
+    ) from exc
 
 
 def main() -> int:
@@ -29,7 +43,7 @@ def main() -> int:
     workspace.mkdir(parents=True, exist_ok=True)
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = REPO_ROOT
     engine = VideoEngine(
         workspace_dir=workspace,
         data_dir=data_dir,
@@ -43,7 +57,17 @@ def main() -> int:
             + json.dumps(status, ensure_ascii=False)
         )
     if status.get("video_encoder") != "h264_mf":
-        raise SystemExit(f"Expected the pinned LGPL h264_mf encoder, got {status.get('video_encoder')!r}")
+        diagnostics = {
+            "engine_module": str(Path(__import__("app.skills.video_agent.engine", fromlist=["VideoEngine"]).__file__).resolve()),
+            "engine_class": f"{engine.__class__.__module__}.{engine.__class__.__qualname__}",
+            "status_keys": sorted(status.keys()),
+            "status": status,
+            "ffmpeg_path": str((repo_root / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe").resolve()),
+        }
+        raise SystemExit(
+            "Expected the pinned LGPL h264_mf encoder. Runtime diagnostic: "
+            + json.dumps(diagnostics, ensure_ascii=False, default=str)
+        )
 
     created = engine.create_project(
         "Oleg Narrated Video Smoke",
@@ -81,6 +105,7 @@ def main() -> int:
     report = {
         "status": "verified",
         "renderer": "integrated VideoEngine / explainer-video",
+        "engine_module": str(ENGINE_MODULE_PATH),
         "video_path": str(video_path),
         "video_bytes": video_path.stat().st_size,
         "poster_path": str(poster_path),

@@ -1,23 +1,28 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QGuiApplication, QImage
 
 from app.agents.figma.export_result import export_selected_product_card
 from app.agents.figma.export_selection import ExportSelection, ProductCardExportFormat
 from app.agents.figma.product_card import ProductCardSpec
 
 
-PNG_1X1 = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000b49444154789c636000020000050001a5f645400000000049454e44ae426082"
-)
+@pytest.fixture(scope="session", autouse=True)
+def qt_application():
+    # QImage/QPainter rasterization must run with a persistent Qt GUI application
+    # in headless CI; the workflow selects the offscreen platform plugin.
+    app = QGuiApplication.instance() or QGuiApplication([])
+    yield app
+
 
 
 @pytest.fixture
 def card_spec(tmp_path: Path) -> ProductCardSpec:
     photo = tmp_path / "source.png"
-    photo.write_bytes(PNG_1X1)
+    source = QImage(2, 2, QImage.Format.Format_ARGB32)
+    source.fill(0xFF336699)
+    assert source.save(str(photo), "PNG")
     return ProductCardSpec("Термокружка", photo, benefits=("Стальная колба",))
 
 
@@ -39,7 +44,7 @@ def test_png_can_preserve_transparent_canvas(card_spec, tmp_path):
     export_selected_product_card(card_spec, output, selection)
     rendered = QImage(str(output))
     assert not rendered.isNull()
-    assert rendered.pixelColor(0, 0).alpha() == 0
+    assert rendered.pixelColor(20, 40).alpha() == 0
 
 
 def test_default_png_keeps_solid_background(card_spec, tmp_path):

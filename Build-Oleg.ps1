@@ -5,6 +5,7 @@ param(
     [switch]$SkipTests,
     [switch]$KeepBuildWork,
     [switch]$SkipVideoRuntimeProvisioning,
+    [switch]$VideoAgentAcceptance,
     [string]$InstallPath
 )
 
@@ -41,9 +42,54 @@ function Get-CommandPath {
     return $command.Source
 }
 function Get-RepoRoot {
-    $candidate = (Get-Location).Path
-    if (Test-Path -LiteralPath (Join-Path $candidate ".git")) { return (Resolve-Path -LiteralPath $candidate).Path }
-    if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".git"))) { return (Resolve-Path -LiteralPath $PSScriptRoot).Path }
+    param(
+        [switch]$AllowSourceSnapshot,
+        [string]$ScriptRoot
+    )
+
+    $candidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($ScriptRoot)) { $candidates += $ScriptRoot }
+    if ($PSScriptRoot) { $candidates += $PSScriptRoot }
+    $candidates += (Get-Location).Path
+    $candidates = @($candidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate ".git")) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    # Acceptance-only mode may run from a ZIP source snapshot without .git.
+    # The permission and script directory are passed explicitly from the entry point.
+    if ($AllowSourceSnapshot) {
+        $requiredFiles = @(
+            "pyproject.toml",
+            "tests/test_video_first_render_application.py",
+            "tests/test_video_render_jobs.py",
+            "tests/test_video_render_queue_adapter.py",
+            "tests/test_video_render_worker.py",
+            "tests/test_video_rendering.py",
+            "tests/test_video_rendering_subtitles.py",
+            "tests/test_video_voiceover.py",
+            "tests/test_first_render_worker_recovery.py",
+            "tests/test_first_render_acceptance_contract.py",
+            "tests/test_tool_registry.py"
+        )
+        $diagnostics = New-Object System.Collections.Generic.List[string]
+        foreach ($candidate in $candidates) {
+            $missing = @($requiredFiles | Where-Object {
+                -not (Test-Path -LiteralPath (Join-Path $candidate $_) -PathType Leaf)
+            })
+            if ($missing.Count -eq 0) {
+                $resolved = (Resolve-Path -LiteralPath $candidate).Path
+                Write-Host "Git metadata not found; using validated source snapshot: $resolved" -ForegroundColor Yellow
+                return $resolved
+            }
+            $diagnostics.Add(("{0}: missing [{1}]" -f $candidate, ($missing -join ", ")))
+        }
+        throw ("Acceptance-only source snapshot validation failed. Checked: " + ($diagnostics -join " | "))
+    }
+
     throw "Run this script from the root of a Git checkout of tamertim2013-del/oleg-assistant."
 }
 
@@ -91,7 +137,7 @@ function Get-BuildRegistry {
                 $seenExecutables[$executableKey] = $true
                 foreach ($relative in @([string]$module.spec, [string]$module.expected_executable)) {
                     if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe or empty relative path in build registry for module $id: $relative"
+                        throw "Unsafe or empty relative path in build registry for module ${id}: $relative"
                     }
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path $Root $module.spec) -PathType Leaf)) {
@@ -106,7 +152,7 @@ function Get-BuildRegistry {
                 if (-not [string]::IsNullOrWhiteSpace([string]$module.bundle_into_core)) {
                     $bundlePath = [string]$module.bundle_into_core
                     if ([IO.Path]::IsPathRooted($bundlePath) -or $bundlePath -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe bundle_into_core path for module $id: $bundlePath"
+                        throw "Unsafe bundle_into_core path for module ${id}: $bundlePath"
                     }
                 }
             }
@@ -118,10 +164,10 @@ function Get-BuildRegistry {
             "python_package" {
                 $relative = [string]$module.path
                 if ([string]::IsNullOrWhiteSpace($relative) -or [IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') {
-                    throw "Unsafe Python package path for module $id: $relative"
+                    throw "Unsafe Python package path for module ${id}: $relative"
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Root $relative) "pyproject.toml") -PathType Leaf)) {
-                    throw "Python package project metadata is missing for module $id: $relative"
+                    throw "Python package project metadata is missing for module ${id}: $relative"
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$module.package_name)) { throw "Python package module $id must declare package_name." }
                 foreach ($extra in @($module.extras)) {
@@ -134,7 +180,7 @@ function Get-BuildRegistry {
                 foreach ($relative in $sources) {
                     $path = [string]$relative
                     if ([string]::IsNullOrWhiteSpace($path) -or [IO.Path]::IsPathRooted($path) -or $path -match '(^|[\\/])\.\.([\\/]|$)') {
-                        throw "Unsafe source path for in-process component $id: $path"
+                        throw "Unsafe source path for in-process component ${id}: $path"
                     }
                     if (-not (Test-Path -LiteralPath (Join-Path $Root $path))) {
                         throw "Source path for in-process component $id is missing: $path"
@@ -151,7 +197,7 @@ function Get-BuildRegistry {
                     throw "Unsafe Android artifact path for module $id."
                 }
                 if (-not (Test-Path -LiteralPath (Join-Path $Root $projectDir) -PathType Container)) {
-                    throw "Android project directory is missing for module $id: $projectDir"
+                    throw "Android project directory is missing for module ${id}: $projectDir"
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$module.gradle_task)) { throw "Android module $id must declare gradle_task." }
             }
@@ -795,6 +841,146 @@ function Invoke-VideoAgentRuntimeSmoke {
     Write-Host ("Video Agent runtime smoke reports: {0}" -f $smokeRoot) -ForegroundColor Green
 }
 
+
+function Invoke-VideoAgentAcceptance {
+    param([string]$Root)
+
+    $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $acceptanceRoot = Join-Path (Join-Path $env:LOCALAPPDATA "OlegAssistant\acceptance\video-agent") $stamp
+    $artifactRoot = Join-Path $acceptanceRoot "artifacts"
+    New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
+
+    $pythonCandidates = @(
+        (Join-Path $Root ".build-venv\Scripts\python.exe"),
+        (Join-Path $Root ".venv\Scripts\python.exe"),
+        (Join-Path $Root "venv\Scripts\python.exe")
+    )
+    $python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $python) { $python = Get-Python312 }
+    $python = (Resolve-Path -LiteralPath $python).Path
+    $report = [ordered]@{
+        schema_version = 1
+        acceptance = "Oleg Video Agent local acceptance"
+        started_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        repository = $Root
+        python = $python
+        python_version = $null
+        branch = $null
+        commit = $null
+        contract_tests = [ordered]@{ status = "not-run"; exit_code = $null; selection = @(
+            "tests/test_video_first_render_application.py",
+            "tests/test_video_render_jobs.py",
+            "tests/test_video_render_queue_adapter.py",
+            "tests/test_video_render_worker.py",
+            "tests/test_video_rendering.py",
+            "tests/test_video_rendering_subtitles.py",
+            "tests/test_video_voiceover.py",
+            "tests/test_first_render_worker_recovery.py",
+            "tests/test_tool_registry.py"
+        ) }
+        first_render_remotion = [ordered]@{ status = "not-run"; report = $null; mp4 = $null; sha256 = $null; size_bytes = $null }
+        result = "failed"
+        notes = @(
+            "This mode does not build, install, deploy, or modify the Oleg executable.",
+            "This acceptance targets the new First Render pipeline only; legacy VideoEngine/Whisper acceptance is deliberately separate.",
+            "The First Render smoke validates FirstRenderApplication, durable queue, isolated Piper, Remotion render, MP4 audio/subtitle streams and ffprobe acceptance."
+        )
+        report_path = (Join-Path $acceptanceRoot "acceptance-report.json")
+    }
+
+    Push-Location $Root
+    try {
+        & $python -c "import sys, pytest; assert sys.version_info[:2] == (3, 12), sys.version; assert sys.maxsize > 2**32, '64-bit Python is required'; print('PYTEST_RUNTIME_OK', sys.version.split()[0])" 2>&1 | Out-Host
+        Assert-NativeSuccess "First Render Python 3.12 + pytest environment check"
+
+        if (Test-Path -LiteralPath (Join-Path $Root ".git")) {
+            $git = Get-CommandPath "git.exe"
+            if (-not $git) { $git = Get-CommandPath "git" }
+            if ($git) {
+                $report.branch = (& $git -C $Root rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+                $report.commit = (& $git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
+            }
+        } else {
+            $report.notes += "Source snapshot has no Git metadata; branch and commit are unavailable."
+        }
+        $report.python_version = (& $python --version 2>&1 | Out-String).Trim()
+
+        Write-Step "Running focused First Render contract and recovery tests"
+        $testPaths = @($report.contract_tests.selection)
+        & $python -m pytest -q @testPaths 2>&1 | Out-Host
+        $testExit = $LASTEXITCODE
+        $report.contract_tests.exit_code = $testExit
+        $report.contract_tests.status = if ($testExit -eq 0) { "passed" } else { "failed" }
+        if ($testExit -ne 0) { throw "First Render contract tests failed with exit code $testExit." }
+
+        # First Render has no dependency on the legacy explainer-video submodule,
+        # Canvas or Whisper. Reuse the pinned Node/FFmpeg bundle and Piper model only.
+        $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
+        $voicePython = Join-Path (Join-Path (Join-Path $dataDir "tools") "video-python") "Scripts\python.exe"
+        $nodePath = Join-Path (Join-Path (Join-Path $Root "tools") "node26") "node.exe"
+        $ffmpegPath = Join-Path (Join-Path (Join-Path (Join-Path $Root "tools") "ffmpeg") "bin") "ffmpeg.exe"
+        $ffprobePath = Join-Path (Join-Path (Join-Path (Join-Path $Root "tools") "ffmpeg") "bin") "ffprobe.exe"
+        $piperModel = Join-Path (Join-Path (Join-Path $dataDir "models") "piper") "ru_RU-dmitri-medium.onnx"
+        $piperConfig = Join-Path (Join-Path (Join-Path $dataDir "models") "piper") "ru_RU-dmitri-medium.onnx.json"
+        $requiredRuntime = @($nodePath, $ffmpegPath, $ffprobePath, $voicePython, $piperModel, $piperConfig)
+        $missingRuntime = @($requiredRuntime | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+        if ($missingRuntime.Count -gt 0) {
+            throw ("First Render runtime prerequisites are missing. Run the cumulative Oleg build/update to provision the pinned runtime, then retry. Missing: " + ($missingRuntime -join "; "))
+        }
+        Write-Step "Checking the isolated Piper runtime used by First Render"
+        & $voicePython -c "try:`n from piper_tts import PiperVoice`nexcept ImportError:`n from piper import PiperVoice`nassert callable(PiperVoice.load)`nprint('PIPER_LOADER_OK')" 2>&1 | Out-Host
+        Assert-NativeSuccess "First Render Piper runtime loader check"
+
+        $firstRenderSmokeScript = Join-Path $Root "scripts\video_agent_first_render_smoke.py"
+        if (-not (Test-Path -LiteralPath $firstRenderSmokeScript -PathType Leaf)) {
+            throw "First Render Remotion smoke script is missing: $firstRenderSmokeScript"
+        }
+        $firstRenderOutputRoot = Join-Path $artifactRoot "first-render-remotion"
+        New-Item -ItemType Directory -Force -Path $firstRenderOutputRoot | Out-Null
+        Write-Step "Running a real FirstRenderApplication + Piper + Remotion durable-queue MP4 smoke"
+        & $python $firstRenderSmokeScript --output-dir $firstRenderOutputRoot --data-dir (Join-Path $env:LOCALAPPDATA "OlegAssistant") 2>&1 | Out-Host
+        $firstRenderExit = $LASTEXITCODE
+        if ($firstRenderExit -ne 0) { throw "First Render Remotion smoke failed with exit code $firstRenderExit." }
+
+        $firstRenderReportPath = Join-Path $firstRenderOutputRoot "first-render-remotion-report.json"
+        if (-not (Test-Path -LiteralPath $firstRenderReportPath -PathType Leaf)) {
+            throw "First Render Remotion smoke did not produce its report: $firstRenderReportPath"
+        }
+        $firstRenderReport = Get-Content -LiteralPath $firstRenderReportPath -Raw | ConvertFrom-Json
+        if ($firstRenderReport.status -ne "verified") { throw "First Render Remotion report is not verified." }
+        $firstRenderMp4Path = [string]$firstRenderReport.video_path
+        if (-not (Test-Path -LiteralPath $firstRenderMp4Path -PathType Leaf)) {
+            throw "Verified First Render Remotion MP4 is missing: $firstRenderMp4Path"
+        }
+        $firstRenderMp4Item = Get-Item -LiteralPath $firstRenderMp4Path
+        if ($firstRenderMp4Item.Length -lt 2048) { throw "First Render Remotion MP4 is unexpectedly small." }
+        $firstRenderHash = (Get-FileHash -LiteralPath $firstRenderMp4Path -Algorithm SHA256).Hash.ToLowerInvariant()
+
+        $report.first_render_remotion.status = "verified"
+        $report.first_render_remotion.report = $firstRenderReportPath
+        $report.first_render_remotion.mp4 = $firstRenderMp4Path
+        $report.first_render_remotion.sha256 = $firstRenderHash
+        $report.first_render_remotion.size_bytes = $firstRenderMp4Item.Length
+        $report.result = "passed"
+    }
+    catch {
+        $report.result = "failed"
+        $report.failure = $_.Exception.Message
+        throw
+    }
+    finally {
+        $report.finished_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        $json = $report | ConvertTo-Json -Depth 8
+        $json | Set-Content -LiteralPath $report.report_path -Encoding UTF8
+        Write-Host ("Video Agent acceptance report: {0}" -f $report.report_path) -ForegroundColor Cyan
+        Pop-Location
+    }
+
+    Write-Host "Video Agent local acceptance passed." -ForegroundColor Green
+    Write-Host ("First Render MP4: {0}" -f $report.first_render_remotion.mp4)
+    Write-Host ("SHA-256: {0}" -f $report.first_render_remotion.sha256)
+}
+
 function Invoke-FullBuild {
     param([string]$Root)
     $registry = Get-BuildRegistry -Root $Root
@@ -1128,7 +1314,7 @@ try {
     if (-not [Environment]::Is64BitOperatingSystem) { throw "Oleg Windows build requires 64-bit Windows." }
     if ($PSVersionTable.PSVersion -lt [version]"5.1") { throw "Windows PowerShell 5.1 or PowerShell 7+ is required." }
 
-    $repoRoot = Get-RepoRoot
+    $repoRoot = Get-RepoRoot -AllowSourceSnapshot:$VideoAgentAcceptance -ScriptRoot $PSScriptRoot
     $transcriptRoot = Join-Path $env:LOCALAPPDATA "OlegAssistant\logs"
     New-Item -ItemType Directory -Force -Path $transcriptRoot | Out-Null
     $script:LogPath = Join-Path $transcriptRoot ("build-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ") + ".log")
@@ -1139,7 +1325,9 @@ try {
     Write-Host ("Repository: {0}" -f $repoRoot)
     Write-Host ("Log: {0}" -f $script:LogPath)
 
-    if ($Action -eq "Verify") {
+    if ($VideoAgentAcceptance) {
+        Invoke-VideoAgentAcceptance -Root $repoRoot
+    } elseif ($Action -eq "Verify") {
         Invoke-VerifyLatest
     } elseif ($Action -eq "Rollback") {
         Invoke-OlegRollback -DestinationRoot $InstallPath

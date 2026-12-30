@@ -239,6 +239,21 @@ class AgentTaskDispatcher:
         except TimeoutError:
             return {"status": "running", "task_id": task_id, "message": "Задача продолжает выполняться в фоне."}
 
+    def complete_if_not_cancelled(
+        self, task_id: str, cancel_event: threading.Event | None = None,
+    ) -> bool:
+        """Atomically commit plan completion against a concurrent cancel request."""
+        with self._lock:
+            if cancel_event is not None and cancel_event.is_set():
+                return False
+            task = self.db.get_agent_task(task_id)
+            if not task:
+                raise ValueError("Задача не найдена.")
+            if task["status"] != "running":
+                return False
+            self.task_engine.complete_agent_task(task_id)
+            return True
+
     def cancel(self, task_id: str) -> dict[str, Any]:
         with self._lock:
             future = self._futures.get(task_id)

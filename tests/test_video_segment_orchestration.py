@@ -134,7 +134,7 @@ def test_segment_orchestration_fails_closed_on_symlink_cache_path(tmp_path, monk
         except (OSError, NotImplementedError):
             pytest.skip("directory symlinks are unavailable without Windows symlink privilege")
 
-    def fake_run(args, timeout=900, env_overrides=None):
+    def fake_run(args, timeout=900, env_overrides=None, cancel_event=None):
         command = [str(value) for value in args]
         if command[0] == str(engine.node) and command[1:] == ["--version"]:
             return {"returncode": 0, "output": "v26.0.0"}
@@ -187,7 +187,7 @@ def test_segment_orchestration_resumes_after_partial_render_failure(tmp_path, mo
     render_attempts = []
     fail_second_once = True
 
-    def fake_run(args, timeout=900, env_overrides=None):
+    def fake_run(args, timeout=900, env_overrides=None, cancel_event=None):
         nonlocal fail_second_once
         command = [str(value) for value in args]
         if command[0] == str(engine.node) and command[1:] == ["--version"]:

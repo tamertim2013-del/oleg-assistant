@@ -9,6 +9,32 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 $ProgressPreference = "SilentlyContinue"
 
+
+function Invoke-NativeCommandCapture {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    # Windows PowerShell 5.1 turns native stderr into ErrorRecords. With
+    # ErrorActionPreference=Stop this aborts even when the native exit code is 0.
+    # Temporarily use Continue only for the native invocation, then restore policy.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $captured = @(& $FilePath @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+        $outputText = ($captured | ForEach-Object { "$_" }) -join [Environment]::NewLine
+        return [pscustomobject]@{
+            ExitCode = $exitCode
+            Output = $outputText
+        }
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
 $targetRoot = if ($Target -eq "Repo") {
@@ -260,8 +286,9 @@ if (Test-Path $nodeStage) { Remove-Item $nodeStage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $nodeStage | Out-Null
 Copy-Item -Path (Join-Path $nodeSource "*") -Destination $nodeStage -Recurse -Force
 $stagedNode = Join-Path $nodeStage "node.exe"
-$nodeActualVersion = (& $stagedNode --version).Trim()
-if ($LASTEXITCODE -ne 0) { throw "Node.js version probe failed with exit code $LASTEXITCODE." }
+$nodeProbe = Invoke-NativeCommandCapture -FilePath $stagedNode -Arguments @("--version")
+if ($nodeProbe.ExitCode -ne 0) { throw "Node.js version probe failed with exit code $($nodeProbe.ExitCode): $($nodeProbe.Output)" }
+$nodeActualVersion = $nodeProbe.Output.Trim()
 if ($nodeActualVersion -ne "v$nodeVersion") { throw "Unexpected Node.js version: $nodeActualVersion" }
 
 # FFmpeg: shared LGPL build (not the GPL libx264 build). It includes h264_mf for Windows encoding.
@@ -291,21 +318,25 @@ Build source: https://github.com/FFmpeg-Builds/FFmpeg-Builds
 The executable is a separate process; this distribution does not link FFmpeg libraries into Oleg.
 "@ | Set-Content -LiteralPath (Join-Path $ffmpegStage "NOTICE_RU_EN.txt") -Encoding UTF8
 $stagedFfmpeg = Join-Path $ffmpegStage "bin\ffmpeg.exe"
-$licenseText = (& $stagedFfmpeg -L 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "FFmpeg license probe failed with exit code $LASTEXITCODE." }
+$licenseProbe = Invoke-NativeCommandCapture -FilePath $stagedFfmpeg -Arguments @("-L")
+if ($licenseProbe.ExitCode -ne 0) { throw "FFmpeg license probe failed with exit code $($licenseProbe.ExitCode): $($licenseProbe.Output)" }
+$licenseText = $licenseProbe.Output
 if ($licenseText -notmatch "GNU Lesser General Public License" -or $licenseText -match "GNU General Public License version 3") {
     throw "FFmpeg license verification failed; expected LGPL-only build."
 }
-$buildConfig = (& $stagedFfmpeg -buildconf 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "FFmpeg build configuration probe failed with exit code $LASTEXITCODE." }
+$buildConfigProbe = Invoke-NativeCommandCapture -FilePath $stagedFfmpeg -Arguments @("-buildconf")
+if ($buildConfigProbe.ExitCode -ne 0) { throw "FFmpeg build configuration probe failed with exit code $($buildConfigProbe.ExitCode): $($buildConfigProbe.Output)" }
+$buildConfig = $buildConfigProbe.Output
 if ($buildConfig -match "--enable-gpl" -or $buildConfig -match "--enable-nonfree") {
     throw "Refusing to bundle a GPL/nonfree FFmpeg build."
 }
-$encoderText = (& $stagedFfmpeg -hide_banner -encoders 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "FFmpeg encoder probe failed with exit code $LASTEXITCODE." }
+$encoderProbe = Invoke-NativeCommandCapture -FilePath $stagedFfmpeg -Arguments @("-hide_banner", "-encoders")
+if ($encoderProbe.ExitCode -ne 0) { throw "FFmpeg encoder probe failed with exit code $($encoderProbe.ExitCode): $($encoderProbe.Output)" }
+$encoderText = $encoderProbe.Output
 if ($encoderText -notmatch "h264_mf") { throw "FFmpeg build does not expose the required h264_mf encoder." }
-$ffmpegVersionText = (& $stagedFfmpeg -version 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "FFmpeg version probe failed with exit code $LASTEXITCODE." }
+$ffmpegVersionProbe = Invoke-NativeCommandCapture -FilePath $stagedFfmpeg -Arguments @("-version")
+if ($ffmpegVersionProbe.ExitCode -ne 0) { throw "FFmpeg version probe failed with exit code $($ffmpegVersionProbe.ExitCode): $($ffmpegVersionProbe.Output)" }
+$ffmpegVersionText = $ffmpegVersionProbe.Output
 $ffmpegVersionLine = ($ffmpegVersionText -split "`r?`n" | Select-Object -First 1).Trim()
 
 # Canvas: npm lockfile is checked into the repository; lifecycle scripts are disabled.
@@ -318,10 +349,10 @@ Copy-Item -LiteralPath (Join-Path $canvasSource "package-lock.json") -Destinatio
 $npmCmd = Join-Path $nodeStage "npm.cmd"
 Push-Location $canvasStage
 try {
-    & $npmCmd ci --ignore-scripts --no-audit --no-fund
-    if ($LASTEXITCODE -ne 0) { throw "npm ci failed with exit code $LASTEXITCODE" }
-    $canvasCheck = & $stagedNode -e "const c=require('@napi-rs/canvas'); const x=c.createCanvas(16,16); console.log(x.width === 16 ? 'CANVAS_OK' : 'CANVAS_FAILED')"
-    if ($canvasCheck -notmatch "CANVAS_OK") { throw "Canvas native module smoke test failed: $canvasCheck" }
+    $npmProbe = Invoke-NativeCommandCapture -FilePath $npmCmd -Arguments @("ci", "--ignore-scripts", "--no-audit", "--no-fund")
+    if ($npmProbe.ExitCode -ne 0) { throw "npm ci failed with exit code $($npmProbe.ExitCode): $($npmProbe.Output)" }
+    $canvasProbe = Invoke-NativeCommandCapture -FilePath $stagedNode -Arguments @("-e", "const c=require('@napi-rs/canvas'); const x=c.createCanvas(16,16); console.log(x.width === 16 ? 'CANVAS_OK' : 'CANVAS_FAILED')")
+    if ($canvasProbe.ExitCode -ne 0 -or $canvasProbe.Output -notmatch "CANVAS_OK") { throw "Canvas native module smoke test failed (exit $($canvasProbe.ExitCode)): $($canvasProbe.Output)" }
 }
 finally {
     Pop-Location
@@ -341,19 +372,22 @@ try {
 
     Push-Location $canvasDestination
     try {
-        $finalCanvas = & $nodeFinal -e "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)"
-        if ($LASTEXITCODE -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed." }
+        $finalCanvasProbe = Invoke-NativeCommandCapture -FilePath $nodeFinal -Arguments @("-e", "const c=require('@napi-rs/canvas'); console.log(c.createCanvas(16,16).width)")
+        $finalCanvas = $finalCanvasProbe.Output
+        if ($finalCanvasProbe.ExitCode -ne 0 -or "$finalCanvas".Trim() -ne "16") { throw "Final Canvas runtime verification failed (exit $($finalCanvasProbe.ExitCode)): $finalCanvas" }
     }
     finally {
         Pop-Location
     }
 
-    $finalNodeVersion = (& $nodeFinal --version 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $finalNodeVersion -ne "v$nodeVersion") {
-        throw "Final Node.js runtime verification failed: $finalNodeVersion"
+    $finalNodeProbe = Invoke-NativeCommandCapture -FilePath $nodeFinal -Arguments @("--version")
+    $finalNodeVersion = $finalNodeProbe.Output.Trim()
+    if ($finalNodeProbe.ExitCode -ne 0 -or $finalNodeVersion -ne "v$nodeVersion") {
+        throw "Final Node.js runtime verification failed (exit $($finalNodeProbe.ExitCode)): $finalNodeVersion"
     }
-    $finalFfmpegVersion = (& $ffmpegFinal -version 2>&1 | Out-String)
-    if ($LASTEXITCODE -ne 0) { throw "Final FFmpeg runtime verification failed." }
+    $finalFfmpegProbe = Invoke-NativeCommandCapture -FilePath $ffmpegFinal -Arguments @("-version")
+    $finalFfmpegVersion = $finalFfmpegProbe.Output
+    if ($finalFfmpegProbe.ExitCode -ne 0) { throw "Final FFmpeg runtime verification failed (exit $($finalFfmpegProbe.ExitCode)): $finalFfmpegVersion" }
     $finalFfmpegLine = ($finalFfmpegVersion -split "`r?`n" | Select-Object -First 1).Trim()
 
     $manifestPath = Join-Path $toolsRoot "VIDEO_RUNTIME_MANIFEST_RU_EN.txt"

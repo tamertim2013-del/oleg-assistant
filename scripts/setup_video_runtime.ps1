@@ -1,3 +1,6 @@
+[CmdletBinding()]
+param([string]$PythonExecutable)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -33,17 +36,26 @@ if (Test-Path -LiteralPath $stageVenv) {
 }
 
 try {
-    $pyLauncher = Get-Command 'py.exe' -ErrorAction SilentlyContinue
-    if ($null -ne $pyLauncher) {
-        & $pyLauncher.Source -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+    $pythonCommandPath = $PythonExecutable
+    if ([string]::IsNullOrWhiteSpace($pythonCommandPath)) {
+        $pyLauncher = Get-Command 'py.exe' -ErrorAction SilentlyContinue
+        if ($null -ne $pyLauncher) {
+            & $pyLauncher.Source -3.12 -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+            if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 is required for the Video Agent voice runtime.' }
+            & $pyLauncher.Source -3.12 -m venv $stageVenv
+        } else {
+            $pythonCommand = Get-Command 'python.exe' -ErrorAction SilentlyContinue
+            if ($null -eq $pythonCommand) { throw 'Python 3.12 was not found. Install Python 3.12 and rerun this script.' }
+            $pythonCommandPath = $pythonCommand.Source
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($pythonCommandPath)) {
+        if (-not (Test-Path -LiteralPath $pythonCommandPath -PathType Leaf)) {
+            throw "Configured Python executable does not exist: $pythonCommandPath"
+        }
+        & $pythonCommandPath -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
         if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 is required for the Video Agent voice runtime.' }
-        & $pyLauncher.Source -3.12 -m venv $stageVenv
-    } else {
-        $pythonCommand = Get-Command 'python.exe' -ErrorAction SilentlyContinue
-        if ($null -eq $pythonCommand) { throw 'Python 3.12 was not found. Install Python 3.12 and rerun this script.' }
-        & $pythonCommand.Source -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
-        if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 is required for the Video Agent voice runtime.' }
-        & $pythonCommand.Source -m venv $stageVenv
+        & $pythonCommandPath -m venv $stageVenv
     }
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $stagedPython -PathType Leaf)) {
         throw 'Failed to create the isolated Video Agent Python staging environment.'

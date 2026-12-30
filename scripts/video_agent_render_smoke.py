@@ -31,13 +31,14 @@ SMOKE_FILM = r'''export default k => {
     g.arc(orbX, orbY, k.H * 0.16 * pulse, 0, Math.PI * 2);
     g.fill();
 
-    g.fillStyle = "#f4f1e8";
+    // Dark ink maintains WCAG-like 3:1 contrast on the warm panel throughout the animation.
+    g.fillStyle = "#101b2b";
     g.font = `bold ${Math.round(k.W * 0.075)}px "${F}"`;
     g.fillText("OLEG", k.W * 0.09, k.H * 0.48);
     g.font = `bold ${Math.round(k.W * 0.036)}px "${F}"`;
     g.fillText("VIDEO ENGINE", k.W * 0.095, k.H * 0.61);
 
-    g.fillStyle = "rgba(244,241,232,0.85)";
+    g.fillStyle = "rgba(16,27,43,0.85)";
     g.fillRect(k.W * 0.095, k.H * 0.68, k.W * 0.25 * slide, 5);
   };
 };

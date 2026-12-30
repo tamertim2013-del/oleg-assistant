@@ -81,7 +81,7 @@ def test_scenario_requires_complete_script_and_valid_duration():
     with pytest.raises(ValueError):
         make_option("Bad duration", "documentary").__class__(
             "Bad duration", "Premise", "documentary", "General",
-            "Script", "Narration", 4
+            "Script", "Narration", 0
         )
 
 

@@ -1546,20 +1546,30 @@
     const statusLabels = {
       idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
       plan: 'Создание сценариев…', scenarios_ready: 'Сценарии готовы',
+      select_first_render: 'Подготовка раскадровки…', first_render_queued: 'Ожидает рендера', first_render: 'Рендер First Render…', run_first_render: 'Рендер First Render…',
       create: 'Создание…', create_scenario: 'Сборка проекта…',
       project_created: 'Проект создан', render: 'Рендер…',
       rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
     };
     $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
     $('videoStatusText').textContent = state.video.message || '';
-    $('videoCreateBtn').disabled = !!state.video.busy ||
+    const firstRenderQueued = !!state.video.first_render_job_id;
+    $('videoCreateBtn').disabled = !!state.video.busy || firstRenderQueued ||
       ((state.video.scenario_options || []).length > 0 && !state.video.selected_scenario);
     $('videoPlanBtn').disabled = !!state.video.busy;
     $('videoPlanBtn').textContent = state.video.busy && state.video.status === 'plan' ? 'Готовлю варианты…' : 'Создать 3 сценария';
-    $('videoCreateBtn').textContent = state.video.busy && ['create', 'create_scenario'].includes(state.video.status)
-      ? 'Создаётся…' : (state.video.selected_scenario ? 'Создать проект из выбранного сценария' : 'Создать пустой проект');
-    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id || !(state.video.runtime || {}).ready_for_silent_video;
-    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
+    $('videoCreateBtn').textContent = firstRenderQueued ? 'Задача First Render поставлена в очередь'
+      : (state.video.busy && ['create', 'create_scenario', 'select_first_render'].includes(state.video.status)
+        ? 'Подготавливаю…' : (state.video.selected_scenario ? 'Подготовить раскадровку и очередь' : 'Создать пустой проект'));
+    const hasFirstRenderJob = !!state.video.first_render_job_id;
+    const renderReady = hasFirstRenderJob
+      ? !!(state.video.first_render_runtime || {}).ready_for_narrated_video
+      : !!(state.video.runtime || {}).ready_for_silent_video;
+    $('videoRenderBtn').disabled = !!state.video.busy || (!state.video.project_id && !hasFirstRenderJob) || !renderReady;
+    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering', 'run_first_render'].includes(state.video.status)
+      ? 'Рендер выполняется…' : (hasFirstRenderJob
+        ? (state.video.first_render_job_status === 'failed' ? 'Повторить First Render' : 'Запустить First Render')
+        : 'Запустить рендер');
 
     const analysis = state.video.analysis || {};
     const analysisHost = $('videoTopicAnalysis');
@@ -1573,6 +1583,50 @@
         el('div', '', 'Рекомендуемая длительность: ' + (analysis.suggested_duration_seconds || '—') + ' сек. · Визуальный язык: ' + (analysis.visual_style || '—'))
       );
     } else analysisHost.hidden = true;
+
+    const historyHost = $('videoRenderHistory');
+    if (historyHost) {
+      historyHost.replaceChildren();
+      const history = Array.isArray(state.video.first_render_jobs) ? state.video.first_render_jobs : [];
+      if (!history.length) {
+        historyHost.appendChild(el(
+          'div',
+          'empty-state-card',
+          state.video.first_render_history_error
+            ? 'Не удалось загрузить историю очереди: ' + state.video.first_render_history_error
+            : 'Сохранённых задач First Render пока нет.'
+        ));
+      } else {
+        historyHost.appendChild(el('strong', '', 'История First Render · ' + history.length + ' последних задач'));
+        history.forEach(job => {
+          const row = el('article', 'video-project-item');
+          const heading = el('div', 'video-project-heading');
+          heading.append(el('strong', '', job.job_id || 'Задача без ID'), el('span', 'video-state-pill', job.status || 'unknown'));
+          row.appendChild(heading);
+          row.appendChild(el('small', '', 'Попытки: ' + Number(job.attempts || 0) + ' · Обновлено: ' + (job.updated_at || '—')));
+          if (job.error) row.appendChild(el('small', '', 'Ошибка: ' + job.error));
+          if (job.output_path) row.appendChild(el('small', '', 'Выходной файл: ' + job.output_path));
+          const verification = job.verification;
+          if (job.status === 'completed' && verification) {
+            const sizeMb = (Number(verification.artifact_size_bytes || 0) / (1024 * 1024)).toFixed(2);
+            row.appendChild(el(
+              'small',
+              'video-render-verification',
+              'Проверка MP4: ' + verification.width + '×' + verification.height
+                + ' · ' + Number(verification.frame_rate || 0).toFixed(2) + ' FPS'
+                + ' · ' + String(verification.video_codec || '').toUpperCase()
+                + ' · аудио: ' + Number(verification.audio_streams || 0)
+                + ' · субтитры: ' + Number(verification.subtitle_streams || 0)
+                + ' · ' + sizeMb + ' МБ'
+            ));
+            if (verification.sha256) {
+              row.appendChild(el('small', '', 'SHA-256: ' + verification.sha256));
+            }
+          }
+          historyHost.appendChild(row);
+        });
+      }
+    }
 
     const scenarioHost = $('videoScenarioOptions');
     scenarioHost.replaceChildren();
@@ -1663,6 +1717,22 @@
         host.appendChild(card);
       });
     }
+    const firstRuntime = state.video.first_render_runtime || {};
+    const firstChecks = firstRuntime.checks || {};
+    const firstLabels = {
+      node: 'First Render · Node.js 26', npm_cli: 'First Render · npm CLI',
+      npx_cli: 'First Render · npx CLI', ffmpeg: 'First Render · FFmpeg',
+      ffprobe: 'First Render · ffprobe', piper_model: 'First Render · Piper model',
+      piper_config: 'First Render · Piper config'
+    };
+    host.appendChild(el('strong', 'video-runtime-subheading', 'First Render · независимый runtime'));
+    Object.entries(firstLabels).forEach(([key, label]) => {
+      const card = el('div', 'video-check-card');
+      const name = el('strong', '', label);
+      const value = el('span', firstChecks[key] ? 'video-check-ok' : 'video-check-fail', firstChecks[key] ? 'Доступно' : 'Не готово');
+      card.append(name, value);
+      host.appendChild(card);
+    });
     const project = state.video.project || (state.video.result && state.video.result.project_path ? state.video.result : null);
     if (project) {
       $('videoProjectMeta').textContent = 'Проект: ' + (project.project_id || state.video.project_id || 'создан');
@@ -1781,10 +1851,14 @@
       state.video.selected_scenario_index = -1;
       state.video.scenario_options = [];
       state.video.analysis = {};
+      state.video.plan_id = '';
+      state.video.first_render_job_id = '';
       state.bridge?.generateVideoScenarios(topic);
     });
     $('videoCreateBtn')?.addEventListener('click', () => {
-      if (state.video.selected_scenario) {
+      if (state.video.plan_id && Number.isInteger(state.video.selected_scenario_index) && state.video.selected_scenario_index >= 0) {
+        state.bridge?.selectVideoScenarioForFirstRender(state.video.plan_id, state.video.selected_scenario_index);
+      } else if (state.video.selected_scenario) {
         state.bridge?.createVideoProjectFromScenario(
           $('videoTitle').value, $('videoAspect').value, $('videoResolution').value,
           $('videoFps').value, $('videoQuality').value, JSON.stringify(state.video.selected_scenario)

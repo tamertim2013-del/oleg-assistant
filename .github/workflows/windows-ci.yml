@@ -27,7 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Install Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
       - name: Checkout
+        with:
+          submodules: recursive
         uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5

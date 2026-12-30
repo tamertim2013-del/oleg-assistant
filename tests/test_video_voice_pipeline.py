@@ -42,7 +42,7 @@ class FakeWhisperModel:
         assert kwargs["word_timestamps"] is True
         prompted = "initial_prompt" in kwargs
         line_index = self.call_index - 1 if prompted else self.call_index
-        self.last_initial_prompt = kwargs.get("initial_prompt")
+        type(self).last_initial_prompt = kwargs.get("initial_prompt")
         if prompted and self.prompt_token_sets is not None:
             tokens = self.prompt_token_sets[line_index]
         else:

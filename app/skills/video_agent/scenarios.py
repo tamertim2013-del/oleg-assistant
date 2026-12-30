@@ -56,9 +56,12 @@ class VideoScenarioManager:
         for index, raw in enumerate(options, start=1):
             if not isinstance(raw, dict):
                 raise VideoScenarioError(f"Scenario option {index} must be an object.")
-            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "music_mood", "scenes"}
-            if set(raw) - allowed:
-                raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
+            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "music_mood", "duration_seconds", "scenes"}
+            unsupported_fields = sorted(set(raw) - allowed)
+            if unsupported_fields:
+                raise VideoScenarioError(
+                    f"Scenario option {index} contains unsupported fields: {unsupported_fields}."
+                )
             scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
             if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
                 raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
@@ -99,6 +102,15 @@ class VideoScenarioManager:
                 })
             if total_duration > 180:
                 raise VideoScenarioError(f"Scenario {scenario_id} exceeds the 180-second renderer limit.")
+            declared_duration = raw.get("duration_seconds")
+            if declared_duration is not None and (
+                isinstance(declared_duration, bool)
+                or not isinstance(declared_duration, int)
+                or declared_duration != total_duration
+            ):
+                raise VideoScenarioError(
+                    f"Scenario {scenario_id} duration_seconds must match the sum of its scene durations."
+                )
             narration = self._text(raw.get("narration", ""), "scenario.narration", 8000, required=False)
             narration_lines = [line.strip() for line in narration.splitlines() if line.strip()]
             scene_narration_lines = [
@@ -322,8 +334,19 @@ class VideoScenarioManager:
                 duration = score.get("duration") if isinstance(score, dict) else None
                 aspect_ratio = score.get("size") if isinstance(score, dict) else None
                 fps = score.get("fps") if isinstance(score, dict) else None
-                checks["project_settings"] = (
+                valid_aspect_ratio = (
                     aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}
+                    if isinstance(aspect_ratio, str)
+                    else isinstance(aspect_ratio, list)
+                    and len(aspect_ratio) == 2
+                    and all(
+                        isinstance(value, int) and not isinstance(value, bool)
+                        and value > 0 and value % 2 == 0
+                        for value in aspect_ratio
+                    )
+                )
+                checks["project_settings"] = (
+                    valid_aspect_ratio
                     and isinstance(fps, int) and not isinstance(fps, bool) and 1 <= fps <= 120
                 )
                 if not checks["project_settings"]:
@@ -366,7 +389,7 @@ class VideoScenarioManager:
                     [{
                         "id": "oleg_music_bed",
                         "at": 0,
-                        "see": scenario["scenes"][0]["visual"][:500],
+                        "see": "Continuous original music bed for the selected storyboard.",
                         "sound": f"Original {scenario.get('music_mood', 'off')} music bed.",
                     }]
                     if scenario.get("music_mood", "off") != "off" else []

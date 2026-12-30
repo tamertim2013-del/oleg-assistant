@@ -119,6 +119,16 @@ def test_workflow_attaches_storyboard_only_to_selected_scenario():
         target_duration_seconds=20,
     )
 
+    third = ScenarioOption(
+        title="Третий подход",
+        premise="Третья история",
+        creative_direction="Инфографический подход",
+        audience="Широкая аудитория",
+        script="Третий сценарий.",
+        narration="Третий дикторский текст.",
+        target_duration_seconds=20,
+    )
+
     class Planner:
         def generate_storyboard(self, selected):
             assert selected is first
@@ -132,7 +142,7 @@ def test_workflow_attaches_storyboard_only_to_selected_scenario():
 
     plan = TopicScenarioPlan(
         TopicAnalysis("Город", "Объяснить", "Все", "Технологии", "Спокойный", "Кино", 20),
-        (first, second),
+        (first, second, third),
     )
     selected = __import__("dataclasses").replace(plan, selected_option_index=0)
     result = generate_selected_storyboard(selected, Planner())

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
+from fractions import Fraction
+from math import isfinite
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -70,6 +73,67 @@ def _concat_quote(path: Path) -> str:
     return f"file '{value}'"
 
 
+
+_SRT_TIMESTAMP = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})$")
+
+
+def _srt_milliseconds(value: str) -> int:
+    match = _SRT_TIMESTAMP.fullmatch(value)
+    if match is None:
+        raise RenderCommandError(f"invalid SRT timestamp: {value!r}")
+    hours, minutes, seconds, milliseconds = (int(part) for part in match.groups())
+    return (((hours * 60 + minutes) * 60 + seconds) * 1000) + milliseconds
+
+
+def validate_srt_file(subtitle_path: Path, *, duration_seconds: float) -> int:
+    """Validate generated SRT structure and timeline before spending time rendering.
+
+    Returns the cue count. Rejects malformed, overlapping, empty, oversized,
+    symlinked or out-of-range subtitle files before Remotion/FFmpeg are started.
+    """
+    path = Path(subtitle_path)
+    if path.is_symlink():
+        raise RenderCommandError("subtitle file cannot be a symbolic link")
+    if not path.is_file():
+        raise FileNotFoundError(f"subtitle file does not exist: {path}")
+    size = path.stat().st_size
+    if size <= 0:
+        raise RenderCommandError("subtitle file is empty")
+    if size > 10 * 1024 * 1024:
+        raise RenderCommandError("subtitle file exceeds the 10 MiB safety limit")
+    if not isfinite(duration_seconds) or duration_seconds <= 0:
+        raise ValueError("subtitle timeline duration must be a finite positive number")
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as exc:
+        raise RenderCommandError("subtitle file is not readable UTF-8 text") from exc
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    if not normalized:
+        raise RenderCommandError("subtitle file contains no cues")
+    blocks = re.split(r"\n[ \t]*\n", normalized)
+    previous_end_ms = -1
+    maximum_ms = round((duration_seconds + 0.001) * 1000)
+    for expected_index, block in enumerate(blocks, start=1):
+        lines = block.split("\n")
+        if len(lines) < 3 or lines[0].strip() != str(expected_index):
+            raise RenderCommandError(f"subtitle cue {expected_index} has an invalid index or structure")
+        timing = lines[1].split(" --> ")
+        if len(timing) != 2:
+            raise RenderCommandError(f"subtitle cue {expected_index} has an invalid timing line")
+        start_ms = _srt_milliseconds(timing[0].strip())
+        end_ms = _srt_milliseconds(timing[1].strip())
+        if start_ms >= end_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} has a non-positive duration")
+        if start_ms < previous_end_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} overlaps the previous cue")
+        if end_ms > maximum_ms:
+            raise RenderCommandError(f"subtitle cue {expected_index} exceeds the video duration")
+        if not "\n".join(lines[2:]).strip():
+            raise RenderCommandError(f"subtitle cue {expected_index} has empty text")
+        previous_end_ms = end_ms
+    return len(blocks)
+
+
 def render_remotion_project(
     project_dir: Path,
     output_path: Path,
@@ -79,9 +143,11 @@ def render_remotion_project(
     width: int,
     height: int,
     segment_seconds: int = 300,
-    remotion_command: str = "npx",
+    remotion_command: str | Sequence[str] = "npx",
     ffmpeg_command: str = "ffmpeg",
+    video_encoder: str = "libx264",
     timeout_seconds: int = 60 * 60,
+    chromium_flags: dict[str, str | bool] | None = None,
     runner: CommandRunner = subprocess.run,
 ) -> RenderResult:
     """Render a generated Remotion project in bounded chunks and join them with FFmpeg.
@@ -104,12 +170,23 @@ def render_remotion_project(
         raise ValueError("video dimensions must be positive")
     if timeout_seconds < 1:
         raise ValueError("timeout_seconds must be positive")
+    if video_encoder not in {"libx264", "h264_mf"}:
+        raise ValueError("video_encoder must be one of the supported H.264 encoders: libx264, h264_mf")
+    if chromium_flags is not None:
+        if not isinstance(chromium_flags, dict) or any(
+            not isinstance(key, str) or not key or not isinstance(value, (str, bool))
+            for key, value in chromium_flags.items()
+        ):
+            raise ValueError("chromium_flags must map non-empty names to string or boolean values")
 
     destination = _inside(root, Path(output_path) if Path(output_path).is_absolute() else root / output_path)
     if destination == root:
         raise ValueError("output_path must name a file inside the project directory")
     destination.parent.mkdir(parents=True, exist_ok=True)
     total_seconds = duration_frames / fps
+    subtitle_file = root / "subtitles.srt"
+    if subtitle_file.exists() or subtitle_file.is_symlink():
+        validate_srt_file(subtitle_file, duration_seconds=total_seconds)
     segments = build_render_segments(total_seconds, segment_seconds)
     work_root = root / ".oleg_render_work"
     if work_root.exists():
@@ -122,7 +199,7 @@ def render_remotion_project(
         last_frame = min(duration_frames - 1, round(segment.end_seconds * fps) - 1)
         segment_path = work_root / f"segment_{segment.index:04d}.mp4"
         command = [
-            remotion_command,
+            *(list(remotion_command) if isinstance(remotion_command, (list, tuple)) else [remotion_command]),
             "remotion",
             "render",
             "index.ts",
@@ -132,6 +209,11 @@ def render_remotion_project(
             "--codec=h264",
             "--audio-codec=aac",
         ]
+        if chromium_flags:
+            command.append(
+                "--chromium-flags="
+                + json.dumps(chromium_flags, ensure_ascii=True, separators=(",", ":"))
+            )
         _run(command, cwd=root, timeout_seconds=timeout_seconds, runner=runner)
         if not segment_path.is_file() or segment_path.stat().st_size <= 0:
             raise RenderCommandError(f"Remotion did not create a non-empty segment: {segment_path.name}")
@@ -149,12 +231,25 @@ def render_remotion_project(
         "0",
         "-i",
         str(concat_file),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
-        "-crf",
-        "18",
+    ]
+    if subtitle_file.is_file() and subtitle_file.stat().st_size > 0:
+        # MP4 uses the mov_text subtitle codec. Keep video/audio from the
+        # concatenated render and add the SRT as a selectable subtitle stream.
+        ffmpeg.extend([
+            "-i", str(subtitle_file),
+            "-map", "0:v:0",
+            "-map", "0:a?",
+            "-map", "1:0",
+            "-c:s", "mov_text",
+            "-metadata:s:s:0", "language=rus",
+        ])
+    if video_encoder == "h264_mf":
+        # The pinned Windows LGPL FFmpeg bundle intentionally ships Media Foundation
+        # H.264 rather than GPL libx264. Keep pixel format compatible with h264_mf.
+        ffmpeg.extend(["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85", "-pix_fmt", "nv12"])
+    else:
+        ffmpeg.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "18"])
+    ffmpeg.extend([
         "-c:a",
         "aac",
         "-b:a",
@@ -162,7 +257,7 @@ def render_remotion_project(
         "-movflags",
         "+faststart",
         str(destination),
-    ]
+    ])
     _run(ffmpeg, cwd=root, timeout_seconds=timeout_seconds, runner=runner)
     if not destination.is_file() or destination.stat().st_size <= 0:
         raise RenderCommandError("FFmpeg did not create a non-empty final MP4")
@@ -183,6 +278,9 @@ class VideoProbe:
     height: int
     video_codec: str
     audio_streams: int
+    subtitle_streams: int = 0
+    frame_rate: float = 0.0
+    format_name: str = ""
 
 
 def probe_video_file(
@@ -201,7 +299,7 @@ def probe_video_file(
         "-v",
         "error",
         "-show_entries",
-        "format=duration:stream=codec_type,codec_name,width,height",
+        "format=duration,format_name:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate",
         "-of",
         "json",
         str(path),
@@ -214,9 +312,13 @@ def probe_video_file(
         duration = float(data["format"]["duration"])
         width, height = int(video_stream["width"]), int(video_stream["height"])
         codec = str(video_stream["codec_name"])
-    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError) as exc:
+        rate_text = str(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate") or "")
+        frame_rate = float(Fraction(rate_text)) if rate_text else 0.0
+        format_name = str(data["format"]["format_name"])
+    except (KeyError, StopIteration, TypeError, ValueError, ZeroDivisionError, json.JSONDecodeError) as exc:
         raise RenderCommandError("ffprobe returned incomplete or invalid video metadata") from exc
-    if duration <= 0 or width <= 0 or height <= 0:
-        raise RenderCommandError("ffprobe reported invalid duration or dimensions")
+    if not isfinite(duration) or not isfinite(frame_rate) or duration <= 0 or width <= 0 or height <= 0 or not format_name:
+        raise RenderCommandError("ffprobe reported invalid duration, dimensions or frame rate")
     audio_count = sum(stream.get("codec_type") == "audio" for stream in streams)
-    return VideoProbe(duration, width, height, codec, audio_count)
+    subtitle_count = sum(stream.get("codec_type") == "subtitle" for stream in streams)
+    return VideoProbe(duration, width, height, codec, audio_count, subtitle_count, frame_rate, format_name)

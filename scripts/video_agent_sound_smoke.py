@@ -53,7 +53,7 @@ def _option(scenario_id: str, title: str, first_visual: str) -> dict:
         "hook": "A quick visual and sound check.",
         "summary": "A short procedural sound test with one narration timing window and two original sound events.",
         "audience": "Build verification",
-        "narration": "",
+        "narration": "A brief narration window for soundtrack ducking verification.",
         "visual_direction": "Minimal motion design for runtime verification.",
         "music_mood": "pulse",
         "scenes": scenes,
@@ -107,6 +107,7 @@ def main() -> int:
         "options": [
             _option("sound-smoke-a", "Sound smoke A", "A large metal ring moves into a dark frame."),
             _option("sound-smoke-b", "Sound smoke B", "A warm geometric panel opens into a city silhouette."),
+            _option("sound-smoke-c", "Sound smoke C", "A bright signal travels across a layered abstract landscape."),
         ],
     }
     scenarios.save(project_id, package)

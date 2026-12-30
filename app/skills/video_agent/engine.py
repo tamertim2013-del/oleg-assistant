@@ -429,23 +429,26 @@ class VideoEngine:
     def _video_encoder(self) -> str:
         if self._video_encoder_cache:
             return self._video_encoder_cache
+        env = os.environ.copy()
+        # Shared FFmpeg DLLs live beside ffmpeg.exe; use the same PATH as preflight.
+        env["PATH"] = str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
         try:
             result = subprocess.run(
                 [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
-                cwd=str(self.film_dir), capture_output=True, text=True,
+                cwd=str(self.film_dir), env=env, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=10,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             available = (result.stdout + result.stderr) if result.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):
             available = ""
-        for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
-            if any(
-                re.search(r"^\s*[A-Z.]{6}\s+" + re.escape(encoder) + r"(?:\s|$)", line)
-                for line in available.splitlines()
-            ):
-                self._video_encoder_cache = encoder
-                return encoder
+        # Prefer the Windows Media Foundation encoder in the pinned LGPL bundle.
+        for encoder in ("h264_mf", "h264_nvenc", "mpeg4", "libx264"):
+            for line in available.splitlines():
+                columns = line.split()
+                if len(columns) >= 2 and re.fullmatch(r"[A-Z.]{6}", columns[0]) and columns[1] == encoder:
+                    self._video_encoder_cache = encoder
+                    return encoder
         return "unavailable"
 
     @staticmethod
@@ -537,6 +540,8 @@ class VideoEngine:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
             raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9, 3:2, 2:3, 4:3, 3:4.")
+        if isinstance(target_duration, bool) or not isinstance(target_duration, int):
+            raise VideoEngineError("Длительность проекта должна быть целым числом секунд.")
         from app.agents.video.duration_policy import build_render_segments, validate_video_duration
         try:
             validate_video_duration(target_duration)
@@ -1292,8 +1297,6 @@ export default k => {
             raise VideoEngineError("Длительность проекта в score.json должна быть конечной и неотрицательной.")
         voice_duration = 0.0
         words_metadata: dict[str, Any] | None = None
-        if has_narration and not generate_voice:
-            raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
         required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch"]
         if has_narration and generate_voice:
@@ -1395,7 +1398,7 @@ export default k => {
             raise VideoEngineError("Итоговый MP4 не может быть символической ссылкой.")
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
-            no_narration = not score.get("lines")
+            no_narration = not (has_narration and generate_voice)
             no_sound_cues = not any(
                 isinstance(cue, dict) and cue.get("sound")
                 for cue in (score.get("cues") or [])
@@ -1445,10 +1448,10 @@ export default k => {
             metadata, score, video_path, expected_duration=expected_duration,
         )
         audio_stream = video_info["audio_stream"]
-        if has_narration or has_sound_cues:
+        if (has_narration and generate_voice) or has_sound_cues:
             _validate_final_audio_stream(
                 audio_stream, expected_duration,
-                minimum_duration=voice_duration if has_narration else 0.0,
+                minimum_duration=voice_duration if has_narration and generate_voice else 0.0,
             )
         if has_narration and generate_voice:
             subtitle_path = project / f"{project.name}.srt"

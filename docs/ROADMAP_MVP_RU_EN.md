@@ -717,3 +717,438 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 RHVoice follow-up and Android Companion deltas: reconcile source/runtime contracts and add acceptance gates.
 - 🟡 Release-candidate manifest adapter: only after Build Manifest mapping and evidence-backed acceptance gates are defined.
 - 🟢 Separate installer PR #53 was deliberately folded into the single Build-Oleg entry point rather than adding a second user-facing script.
+
+
+### 2026-12-29 — Piper integration into First Render workflow / Подключение Piper к First Render
+
+#### RU
+- 🟢 Добавлен `PiperVoiceoverProvider`, использующий существующий локальный runtime `piper-tts==1.9.2` и ONNX-модель Дмитрия.
+- 🟢 `from_data_dir(data_dir)` разрешает тот же путь модели, что и legacy VideoEngine: `data_dir/models/piper/ru_RU-dmitri-medium.onnx`.
+- 🟢 `prepare_selected_video` и `prepare_and_enqueue_selected_video` принимают `voiceover_data_dir`; workflow сам создаёт Piper provider и автоматически включает ffprobe duration probe.
+- 🟢 Добавлены контрактные тесты генерации WAV, повторного использования модели, разрешения общего пути и автоматического подключения duration probe.
+- 🟢 Path filter Video Agent workflow дополнен тестом MP4 subtitle mux.
+- 🟡 Подключение вызова workflow из desktop composition root, выполнение тестов, реальный озвученный Remotion render и воспроизведение MP4.
+- PR #67 остаётся Draft. Последние Actions jobs для текущего head созданы, но Windows/render jobs завершаются до появления steps, а другие jobs остаются queued; тестовый запуск не засчитан.
+- Оценка реализации этого направления: Piper adapter 90%, workflow integration seam 65%, end-to-end core integration 30%; verification 0%.
+
+#### EN
+- 🟢 Added `PiperVoiceoverProvider` using the existing local `piper-tts==1.9.2` runtime and Dmitri ONNX voice model.
+- 🟢 `from_data_dir(data_dir)` resolves the same model path as the legacy VideoEngine: `data_dir/models/piper/ru_RU-dmitri-medium.onnx`.
+- 🟢 `prepare_selected_video` and `prepare_and_enqueue_selected_video` accept `voiceover_data_dir`; the workflow constructs Piper and automatically enables the ffprobe duration probe.
+- 🟢 Added contract tests for WAV generation, provider reuse, shared model path resolution and automatic duration-probe injection.
+- 🟢 Added the MP4 subtitle mux test to the Video Agent workflow path filter.
+- 🟡 Wire the workflow invocation into the desktop composition root, execute tests, render a real narrated Remotion video and play back the resulting MP4.
+- PR #67 remains Draft. Actions checks for the current head have been created, but Windows/render jobs terminate before publishing steps while other jobs remain queued; no test run is counted as passed.
+- Implementation estimate for this slice: Piper adapter 90%, workflow integration seam 65%, end-to-end core integration 30%; verification 0%.
+
+
+### 2026-12-29 — First Render application and desktop path / Прикладной сервис и desktop-маршрут
+
+#### RU
+- 🟢 Добавлен FirstRenderApplication: persistence сценариев, выбор, storyboard, сохранение ревизии и постановка в существующую durable render queue.
+- 🟢 VideoAgentEngine предоставляет facade API для plan/select/enqueue/status/run.
+- 🟢 Desktop UI использует сохранённый plan_id; выбор варианта запускает storyboard pipeline и ставит озвученный проект в очередь; отдельная кнопка запускает рендер.
+- 🟢 Remotion worker использует bundled Node.js/npm/FFmpeg/FFprobe, устанавливает package dependencies при первом рендере и проверяет MP4 streams.
+- 🟢 Добавлены application facade tests и проверка Node+npx command prefix.
+- 🟡 Проверить фактическую доступность npm CLI в упакованном runtime, выполнить Windows CI, сделать настоящий озвученный MP4 и проверить воспроизведение.
+- PR #67 остаётся Draft до подтверждённого тестового запуска и реального MP4.
+
+#### EN
+- 🟢 Added FirstRenderApplication for scenario persistence, selection, storyboard generation, revision storage and enqueue into the existing durable render queue.
+- 🟢 VideoAgentEngine exposes plan/select/enqueue/status/run facade APIs.
+- 🟢 Desktop UI persists and uses plan_id; selecting a concept generates the storyboard and queues a narrated project; a separate button starts rendering.
+- 🟢 Remotion worker uses bundled Node.js/npm/FFmpeg/FFprobe, installs package dependencies on first render and validates MP4 streams.
+- 🟢 Added application-facade tests and Node+npx command-prefix coverage.
+- 🟡 Verify npm CLI availability in the packaged runtime, execute Windows CI, produce a real narrated MP4 and validate playback.
+- PR #67 remains Draft until tests and a real MP4 are confirmed.
+
+
+### Oleg core ToolRegistry / Инструменты ядра Олега
+- 🟢 Зарегистрированы шесть First Render tools для создания плана, выбора сценария, повторной постановки storyboard, статуса, retry и запуска рендера.
+- 🟢 Для планирования/подготовки применяются audit policies sensitive; фактический render защищён dangerous approval SecurityManager.
+- 🟢 CI path filters и cross-platform command включают ToolRegistry/security contract tests.
+- 🟡 Выполнить тесты, проверить реальное подтверждение render approval и получить первый MP4.
+
+
+### 2026-12-29 — First Render connected to Oleg core / First Render подключён к ядру Олега
+
+#### RU
+- 🟢 Desktop UI: сохранение `plan_id`, выбор концепции, генерация и сохранение storyboard, подготовка озвученного проекта, постановка задачи в очередь.
+- 🟢 `VideoAgentEngine` facade: plan/select/enqueue/status/retry/run.
+- 🟢 Shared ToolRegistry: шесть инструментов для планирования, выбора, очереди, статуса, retry и рендера.
+- 🟢 SecurityManager: планирование/подготовка — sensitive и журналируются; выполнение рендера — dangerous с одноразовым подтверждением.
+- 🟢 Idempotency: один job ID на plan revision; повторная постановка не создаёт дубликат.
+- 🟢 Recovery: перед запуском очереди восстанавливаются прерванные jobs; failed jobs можно повторить.
+- 🟢 Remotion dependencies ставятся из сгенерированного package.json; Node/npm/FFmpeg/FFprobe разрешаются из runtime Олега, а ffprobe для Piper передаётся абсолютным путём.
+- 🟡 Выполнить cross-platform pytest и Windows smoke. GitHub Actions на текущем head создаёт задания, но Windows/render jobs снова завершаются до появления steps; cross-platform job остаётся queued. Тесты не засчитаны.
+- 🟡 Получить и воспроизвести первый настоящий озвученный MP4.
+- Текущая оценка реализации: сценарии 80%, выбор/версии 85%, storyboard 75%, очередь/worker 90%, рендер 65%, TTS 90%, субтитры 85%, интеграция с ядром 70%. Общий MVP ≈59%; подтверждённая проверка 0%.
+
+#### EN
+- 🟢 Desktop UI persists `plan_id`, supports concept selection, generates and saves the storyboard, prepares narration and enqueues the render.
+- 🟢 `VideoAgentEngine` facade exposes plan/select/enqueue/status/retry/run.
+- 🟢 Shared ToolRegistry exposes six tools for planning, selection, queueing, status, retry and rendering.
+- 🟢 SecurityManager classifies planning/preparation as audited sensitive actions and actual rendering as dangerous with one-time approval.
+- 🟢 Idempotency: one deterministic job ID per plan revision; repeated enqueue does not create duplicates.
+- 🟢 Recovery: interrupted jobs are recovered before queue execution; failed jobs can be retried.
+- 🟢 Remotion dependencies install from the generated package manifest; Node/npm/FFmpeg/FFprobe resolve from Oleg's runtime, and Piper duration probing uses an absolute ffprobe path.
+- 🟡 Execute cross-platform pytest and Windows smoke. Actions jobs on the current head still terminate before Windows/render steps are published; the cross-platform job remains queued. Tests are not counted as passed.
+- 🟡 Produce and play back the first real narrated MP4.
+- Current implementation estimates: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 90%, render 65%, TTS 90%, subtitles 85%, core integration 70%. Overall MVP ≈59%; verified execution 0%.
+
+
+### 2026-12-29 — Render containment and path hardening / Изоляция рендера и защита путей
+- 🟢 Remotion Node.js 26 process now receives explicit permission flags for project/runtime/cache/temp filesystem roots; no Node network permission is granted.
+- 🟢 Render process receives a minimal environment, with project-local HOME/APPDATA/TEMP/npm cache/config and no inherited user/npm auth tokens.
+- 🟢 npm first install disables lifecycle scripts and bypasses user/global npm configuration.
+- 🟢 Workspace escapes, symlinked project/output/npm/cache paths are rejected.
+- 🟡 Windows permission enforcement, Remotion dependency installation and MP4 smoke remain unverified because Actions jobs still fail before step creation.
+
+
+### 2026-12-29 — Desktop runtime readiness correction / Исправлена диагностика готовности desktop
+
+- 🟢 First Render now has its own readiness report for Node/npm/npx, FFmpeg/FFprobe and Piper model/config. It no longer depends on legacy Canvas/Whisper/source-patch checks that are irrelevant to the Remotion route.
+- 🟢 Desktop UI preserves the selected scenario index across the worker boundary, shows generated storyboard scenes after selection, and routes the render button to the new queue.
+- 🟡 The latest Video Agent and Oleg CI jobs still terminate with empty step arrays and no logs; no test execution is confirmed.
+- Updated implementation estimate: scenarios 80%, selection/versioning 85%, storyboard 75%, queue/worker 97%, render 70%, TTS 90%, subtitles 85%, core integration 93%; overall MVP ≈66%, verified execution 0%.
+
+
+## First Render — durable queue history / История очереди First Render
+
+- RU: добавлен безопасный инструмент `list_first_render_video_jobs` для чтения durable render queue после перезапуска Олега. Поддерживаются фильтры `queued/running/failed/completed`, ограничение выдачи 1–200, сортировка от новых задач к старым и диагностические поля (attempts, output path, error, timestamps). API проведён через FirstRenderApplication, VideoAgentEngine, ToolRegistry и SecurityManager; инструмент включён в Video Agent skill manifest (1.3.1). Добавлены тесты на историю, фильтрацию, ограничение выдачи и dispatch. Выполнение тестов ещё не подтверждено CI.
+- EN: added the safe `list_first_render_video_jobs` tool to inspect the durable render queue after Oleg restarts. It supports `queued/running/failed/completed` filters, a bounded 1–200 result limit, newest-first ordering and diagnostic fields (attempts, output path, error and timestamps). The API is wired through FirstRenderApplication, VideoAgentEngine, ToolRegistry and SecurityManager and registered in Video Agent skill manifest 1.3.1. Tests cover history, filtering, bounds and dispatch; CI execution is still unverified.
+
+
+- Queue recovery increment / Прирост очереди: durable First Render history is now queryable through a bounded, status-filtered safe tool and survives application reconstruction. This improves queue observability and core agent integration; the new restart test is authored but awaits CI execution. Implementation estimate raised from 62% to 65%; verified acceptance remains 0%.
+
+
+## Desktop queue recovery and history / Восстановление очереди в desktop UI
+
+- RU: при открытии Video Studio фоновая диагностика теперь загружает последние 20 задач First Render из durable queue. Олег восстанавливает активную queued/running/failed задачу, поэтому после перезапуска интерфейс снова знает её ID и состояние; повтор ошибки использует существующий retry path. В Video Studio добавлена панель истории с ID, статусом, числом попыток, временем обновления, ошибкой и путём результата. Сценарии без API истории сохраняют обратную совместимость. Добавлены worker-тесты восстановления и fallback. Тесты ещё ожидают CI.
+- EN: opening Video Studio now loads the latest 20 jobs from the durable First Render queue in the background. Oleg restores the active queued/running/failed job, so the desktop UI regains its job ID and status after restart; failed jobs continue through the existing retry path. The studio now displays job ID, status, attempts, update time, error and output path. Engines without the history API remain backward-compatible. Worker tests cover restoration and fallback; CI execution is pending.
+
+- RU: после завершения или ошибки First Render итоговая задача сразу upsert-ится в локальную историю UI (без дублей, newest-first, лимит 20), поэтому панель не остаётся в устаревшем queued/running состоянии до следующего открытия. Логику вынесли в чистую функцию и покрыли тестами обновление, порядок и ограничение размера.
+- EN: after First Render succeeds or fails, the terminal job is immediately upserted into the UI history (deduplicated, newest-first, bounded to 20), so the panel does not remain stale in queued/running state until the next visit. The merge logic is a pure helper with tests for replacement, ordering and bounds.
+- RU: обработка ошибок истории очереди изолирована от runtime-диагностики: если чтение истории временно падает, панель Video Agent всё равно показывает состояние runtime, сохраняет последнее известное состояние активной задачи и выводит явную ошибку истории вместо ложного сообщения об отсутствии задач. Добавлен регрессионный тест.
+- EN: queue-history failures are isolated from runtime diagnostics. If history loading temporarily fails, the Video Agent runtime panel remains available, the last known active job state is preserved, and the UI displays the history error rather than falsely reporting that no jobs exist. Added a regression test.
+
+- Desktop recovery increment / Прирост desktop-восстановления: implementation estimate **66%** (previously 65%); verified acceptance remains **0%** because Actions jobs still fail before exposing any step logs and no MP4 has been produced/inspected.
+
+
+### First Render queue recovery correction / Корректировка восстановления очереди First Render
+
+**RU:** восстановление прерванных заданий теперь выполняется один раз при создании FirstRenderApplication (то есть при старте приложения). Повторный вызов worker больше не переводит все активные задания со статусом running обратно в queued. Это устраняет гонку, при которой второй опрос/worker мог повторно захватить задание, пока первый worker ещё выполнял рендер. Добавлен регрессионный тест на восстановление при старте и сохранение статуса активного задания при idle poll. Тесты пока не исполнены из-за недоступного GitHub runner.
+
+**EN:** interrupted First Render jobs are now recovered once when FirstRenderApplication is constructed (application startup). A subsequent worker poll no longer moves every active running job back to queued. This removes a race in which a second poll/worker could claim the same job while the first worker was still rendering. Regression coverage was added for startup recovery and preserving a live job across an idle poll. Tests have not yet run because GitHub runners remain unavailable.
+
+
+### Runtime readiness honesty / Точность диагностики runtime
+
+**RU:** диагностика First Render теперь явно сообщает, что текущая проверка подтверждает только наличие файлов Node/npm/npx, FFmpeg/FFprobe и Piper-модели. Добавлены поля verification_scope=file_presence_only и execution_verified=false, чтобы наличие файлов не воспринималось как успешный запуск бинарников. Добавлен тест на этот контракт.
+
+**EN:** First Render diagnostics now explicitly state that the current check confirms only the presence of Node/npm/npx, FFmpeg/FFprobe and Piper model files. The response includes verification_scope=file_presence_only and execution_verified=false so file presence cannot be mistaken for successful binary execution. Added a contract test.
+
+
+### MP4 acceptance evidence and strict profile gate / Проверка MP4 и фиксация доказательств приёмки
+
+**RU:** First Render теперь принимает результат только при совпадении профиля: контейнер MP4, видеокодек H.264, ожидаемое разрешение, FPS (допуск 0,01), длительность, обязательная аудиодорожка и subtitle-дорожка при наличии SRT. ffprobe извлекает фактический FPS и контейнер; некорректные/нечисловые метаданные отклоняются. После успешной проверки worker потоково вычисляет SHA-256, размер файла и сохраняет полный acceptance record в durable JSON записи задачи. `job_status` и `list_jobs` возвращают эту запись; Video Studio показывает профиль, число дорожек, размер и SHA-256 для завершённых задач. Добавлены регрессионные тесты для FPS/container/codec и сохранения hash/evidence. Тесты пока не исполнены на runner.
+
+**EN:** First Render now accepts output only when the actual profile matches: MP4 container, H.264 video codec, expected dimensions, frame rate (0.01 FPS tolerance), duration, required audio stream and a subtitle stream when an SRT exists. ffprobe extracts actual FPS and container metadata; malformed/non-finite metadata fails closed. After acceptance, the worker streams the output through SHA-256, records file size and persists the full acceptance record in the durable job JSON. `job_status` and `list_jobs` expose the record; Video Studio displays the profile, stream counts, file size and SHA-256 for completed jobs. Regression tests cover FPS/container/codec rejection and persisted hash/evidence. Runner execution remains pending.
+
+
+### Final artifact manifest lifecycle / Жизненный цикл манифеста итогового MP4
+
+**RU:** после прохождения ffprobe worker атомарно обновляет `artifact_manifest.json`: `production_status=rendered`, `render_status=completed`, секция `render_acceptance` с измеренным профилем и SHA-256, а `artifacts.final_video` содержит относительный путь, размер и hash MP4. Проверяется, что манифест не является symlink и итоговый файл находится внутри каталога проекта. Video Studio показывает сохранённые доказательства в истории First Render. Добавлен тест обновления манифеста. Отсутствующий манифест остаётся допустимым для совместимости старых проектов; если он существует, но повреждён или небезопасен, задача не помечается успешно.
+
+**EN:** after ffprobe acceptance, the worker atomically updates `artifact_manifest.json`: `production_status=rendered`, `render_status=completed`, a `render_acceptance` section with the measured profile and SHA-256, and `artifacts.final_video` with the relative path, size and MP4 hash. The manifest is rejected if it is a symlink, and the final artifact must remain inside the project directory. Video Studio displays the persisted evidence in First Render history. Added a manifest-update test. A missing manifest remains allowed for legacy project compatibility; an existing corrupt or unsafe manifest prevents success from being recorded.
+
+
+### Verification evidence API and manifest write hardening / API доказательств и защита записи манифеста
+
+**RU:** `job_status` и `list_jobs` возвращают сохранённую запись приёмки; добавлен тест API-поверхности. Атомарная запись манифеста дополнительно отклоняет обычные и битые symlink как для самого манифеста, так и для временного файла, предотвращая перенаправление записи за пределы проекта.
+
+**EN:** `job_status` and `list_jobs` expose the persisted acceptance record; added API-surface regression coverage. Atomic manifest writes now reject regular and broken symlinks for both the manifest and its temporary file, preventing writes from being redirected outside the project.
+
+
+### Progress checkpoint — acceptance gate package / Контрольная точка — пакет приёмки MP4
+
+- **Implementation / Реализация:** 72% overall First Render MVP (**+5 percentage points** from the previous 67% estimate). The added scope closes a coherent acceptance-and-audit slice: MP4/H.264/FPS gates, finite metadata checks, durable verification records, SHA-256/size, atomic artifact-manifest finalization, and Video Studio evidence display.
+- **Verified acceptance / Подтверждённая приёмка:** remains **0%**. The new and existing tests are authored but not confirmed executed; latest GitHub Actions jobs still terminate with `steps=null`, and no real narrated MP4 has been produced/inspected.
+- **Release gate / Критерий релиза:** do not merge PR #67 until runner-backed tests and a real Windows MP4 acceptance pass.
+
+
+### CI coverage correction / Корректировка покрытия CI
+
+**RU:** новые тесты `test_video_rendering.py` и `test_first_render_worker_recovery.py` добавлены не только в path-фильтр Video Agent Render Smoke, но и непосредственно в команду cross-platform pytest. Теперь изменения FPS/container/manifest/recovery будут проверяться Ubuntu contract job, когда GitHub выделит runner. Ранее эти два файла могли не запускаться этим workflow.
+
+**EN:** added `test_video_rendering.py` and `test_first_render_worker_recovery.py` both to the Video Agent Render Smoke path filter and directly to its cross-platform pytest command. FPS/container/manifest/recovery changes will now be exercised by the Ubuntu contract job once GitHub allocates a runner. These two files were previously not included in that workflow's test command.
+
+
+### +7pp package — final artifact and durable queue integrity / пакет +7 п.п. — целостность MP4 и устойчивость очереди
+
+**RU — реализовано в коде:**
+- Исправлен режим перевода строк при атомарной записи `artifact_manifest.json`; теперь используется допустимое значение `\\n`.
+- До ffprobe worker проверяет, что renderer действительно создал непустой обычный файл внутри каталога проекта; прямые symlink-выходы и выходы за пределы workspace отклоняются.
+- SHA-256 считается потоково с ограничением памяти; размер и `mtime_ns` сверяются до/после чтения, чтобы не принимать файл, изменившийся во время вычисления hash.
+- Запись временных файлов манифеста и durable queue использует эксклюзивное создание (`x`), чтобы не перезаписать существующий hardlink; проверки также отклоняют symlink для записей очереди, temp-файлов и манифеста.
+- Добавлены регрессионные тесты для пустого MP4, symlink output, symlink job record/temp, symlink manifest/temp и hardlink temp; тесты пропускают платформы, где ОС запрещает создание соответствующих ссылок.
+- Исправлен поздний `from __future__ import annotations` в `tests/test_video_render_jobs.py`, который делал файл синтаксически некорректным; тесты очереди включены в workflow path filter и команду pytest.
+
+**EN — implemented in code:**
+- Fixed the newline mode used for atomic `artifact_manifest.json` writes.
+- Before ffprobe, the worker now requires a non-empty regular output file inside the project directory; symlink outputs and workspace escapes are rejected.
+- SHA-256 is streamed with bounded memory; file size and `mtime_ns` are compared before and after hashing to reject artifacts that change during digest calculation.
+- Manifest and durable queue temporary files use exclusive creation (`x`) to avoid truncating pre-existing hard links; symlinks are rejected for queue records, temp files and manifests.
+- Added regression tests for empty MP4, symlink output, symlink job/temp/manifest paths and hard-linked temp files. Link-specific tests skip only where the OS disallows creating those links.
+- Fixed a late `from __future__ import annotations` import that made `tests/test_video_render_jobs.py` syntactically invalid; queue tests are selected by the workflow path filter and pytest command.
+
+**Progress / Прогресс:** First Render implementation estimate **79% (+7 percentage points)**, up from 72%. Verified acceptance remains **0%**: GitHub Actions still fails before steps are created (`steps=null`); no runner-backed test result or real narrated MP4 has been confirmed. Do not merge until both are obtained.
+
+
+### 2026-12-29 — Subtitle preflight and timeline integrity / Предварительная проверка субтитров и целостности тайминга
+
+- 🟢 Added strict SRT preflight before any Remotion render command: UTF-8/BOM handling, cue numbering and structure, timestamp syntax, positive durations, non-overlap, non-empty text, video-duration bounds, symlink rejection and a 10 MiB input ceiling.
+- 🟢 Invalid subtitle files now fail before expensive rendering begins, rather than surfacing only during final FFmpeg muxing.
+- 🟢 Added contract tests for valid Russian UTF-8 subtitles, malformed timestamps, inverted intervals, overlapping cues, cues beyond the video, empty text, invalid numbering, symlinks, oversized input and early render abort.
+- 🟡 CI execution and a real Windows MP4 with an embedded mov_text subtitle stream remain unverified until a runner starts and the desktop is reachable.
+
+
+### 2026-12-29 — Bounded artifact hashing / Потоковая проверка артефактов
+
+- 🟢 Source, storyboard and voiceover artifacts are now SHA-256 hashed in 1 MiB chunks instead of being loaded into memory in full.
+- 🟢 Manifest generation rejects symlink artifacts, paths outside the project and files that change during hashing (size/mtime checks before, after and after closing the file).
+- 🟢 Added tests for stable relative paths and SHA-256 parity on a large fixture, symlink rejection and workspace escape rejection.
+- 🟡 The tests are now selected by the existing First Render application test path; execution still depends on GitHub runner allocation.
+
+
+### 2026-12-29 — Executable runtime readiness / Проверка фактического запуска окружения
+
+- 🟢 Runtime readiness no longer trusts file presence alone. It executes bounded, no-shell version probes for Node.js, npm CLI, npx CLI, FFmpeg and FFprobe; each probe has an 8-second timeout and a compact diagnostic.
+- 🟢 Piper readiness checks the importable Piper runtime, a non-empty model file and a valid non-empty JSON model configuration. Broken executables fail closed.
+- 🟢 The status response now exposes per-component diagnostics, explicit verification scope and a separate execution_verified flag. Even a green runtime probe does not claim a real MP4 has been accepted.
+- 🟢 Replaced the old file-presence-only test with successful execution and fail-closed runtime-probe contract tests.
+- 🟡 Actual Piper model loading and a narrated MP4 remain Windows end-to-end acceptance gates.
+
+
+### 2026-12-29 — Durable queue record contract validation / Валидация сохранённых заданий очереди
+
+- 🟢 Queue reads now validate record identity against the filename, allowed state, positive integer render profile, non-negative attempts, finite timestamps, absolute project/output paths, path containment, symlink rejection and optional error/verification field types.
+- 🟢 Corrupt or tampered records fail closed before claim/retry/status operations can act on them.
+- 🟢 Added malformed-record regression cases for ID mismatch, boolean FPS, negative attempts, NaN timestamps, path escape, invalid state and malformed verification metadata.
+- 🟢 Preserved backward compatibility for valid older records that omit the optional verification field.
+- 🟡 These new queue contract tests still require an executing CI runner; the durable Windows render remains outstanding.
+
+
+### 2026-12-29 — Final queue and Piper runtime contract hardening / Финальная защита очереди и контракта Piper
+
+- 🟢 Persisted render-job status is type-checked before allowed-state membership; malformed JSON values (including arrays) fail closed with a controlled validation error.
+- 🟢 User-supplied queue status filters use the same strict string validation.
+- 🟢 Piper readiness now imports the concrete `PiperVoice` class using the supported `piper_tts` / `piper` fallback and verifies the `load` entry point instead of checking package discoverability only.
+- 🟢 Added regression tests for unhashable persisted status values, malformed status filters and the concrete Piper loader probe contract.
+- 🟡 The source changes are committed on the First Render PR branch; latest push run `52528784670` was created, but both `cross-platform-contract-tests` and `real-windows-render` terminated before runner steps (`steps=null`, `logs_url=null`); earlier log retrieval returned `BlobNotFound`. The user's Windows device is offline. These tests have **not** been reported as passing.
+- 🔴 Product acceptance remains blocked on a runner/desktop execution: actual Piper model load + speech synthesis, a real Remotion MP4, ffprobe verification of H.264/1080p/30 FPS/audio/mov_text subtitles, durable manifest/hash confirmation, and recovery/retry smoke.
+
+**Current First Render status / Текущий статус First Render:** implementation estimate remains **94%**; verified end-to-end acceptance remains **0%**. The remaining percentage is not more speculative feature work: it is execution evidence and real-media acceptance. PR #67 remains Draft and must not be merged until those gates pass.
+
+
+### Manual Windows acceptance entry point / Единая ручная приёмка Windows
+- Extended the canonical cumulative `Build-Oleg.ps1` with opt-in `-VideoAgentAcceptance`; no second installer or build entry point was introduced.
+- The mode selects an existing project Python environment (or validates Python 3.12), runs focused First Render application/queue/worker/subtitle/Piper/recovery/ToolRegistry contract tests, then runs the repository's real local Piper + Whisper narrated MP4 smoke.
+- Writes a timestamped JSON acceptance report and narrated-render report, records MP4 path, size and SHA-256, and fails closed when tests, runtime readiness, rendering or artifact checks fail.
+- It does not build, install, deploy or modify the Oleg executable. The real narrated smoke currently exercises the integrated VideoEngine pipeline; First Render Remotion queue behavior is covered by focused contract tests but a live queue render is **not** claimed by this mode.
+- Run from the repository root: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\Build-Oleg.ps1 -VideoAgentAcceptance`. Reports are written under `%LOCALAPPDATA%\\OlegAssistant\\acceptance\\video-agent\\<timestamp>\\`.
+- Static review only at commit time; PowerShell execution and target-PC acceptance remain pending.
+
+
+### PowerShell parser correction / Исправление синтаксиса PowerShell
+- Fixed six interpolated error strings in the canonical `Build-Oleg.ps1`: `$id:` is now written as `${id}:`, preventing PowerShell from parsing the colon as part of a variable scope/drive reference.
+- Static scan confirms no remaining unescaped `$id:` occurrences. Windows PowerShell execution is still required to confirm the full script parses and the acceptance mode runs.
+- RU: исправлены все шесть найденных ссылок; требуется повторный запуск на Windows для подтверждения.
+
+
+### Acceptance from validated source snapshots / Приёмка из проверенного снимка исходников
+- The opt-in `-VideoAgentAcceptance` mode no longer requires Git metadata when invoked from a complete, validated source snapshot (for example, an extracted repository ZIP). It still requires every selected contract-test file and the narrated smoke script before proceeding.
+- Standard build/update/deploy modes still require a Git checkout; this exception is limited to acceptance-only mode. Snapshot reports explicitly record that branch/commit metadata is unavailable.
+- RU: устранена блокировка отдельного ZIP-снимка исходников: режим приёмки допускает отсутствие `.git`, но только после проверки полного набора исходников и тестов. Обычная сборка и обновление по-прежнему требуют Git checkout.
+- Static code review only. Windows PowerShell execution, focused tests and narrated MP4 remain unverified.
+
+
+### 2026-12-29 — Isolated Piper integration and real First Render Remotion acceptance / Изолированный Piper и реальная приёмка First Render Remotion
+
+- 🟢 Local Windows acceptance has now verified the **legacy** narrated VideoEngine path: 120 contract tests passed, 7 skipped; a real 8-second MP4 was produced and ffprobe confirmed H.264, 1920×1080, 30 FPS, audio stream and the local SRT sidecar. Encoder: `h264_mf`. This is valid legacy-pipeline evidence only; it does **not** prove the new FirstRenderApplication queue.
+- 🟢 First Render now injects the existing isolated Video Agent Python executable into `PiperVoiceoverProvider` when the renderer exposes it. This avoids assuming that Piper is installed in the main Oleg Python environment; the same shared Dmitri model under `%LOCALAPPDATA%/OlegAssistant/models/piper` is reused.
+- 🟢 Added a subprocess-backed Piper synthesis path with bounded execution, explicit model/config/executable validation and WAV validation. The in-process cached loader remains available for environments where Piper is installed in the main interpreter.
+- 🟢 Added regression coverage for isolated Piper invocation and the First Render composition-root injection.
+- 🟢 Added `scripts/video_agent_first_render_smoke.py`: deterministic scenario/storyboard fixtures exercise persisted three-concept planning, explicit selection, durable queue enqueue, real local Piper synthesis, Remotion rendering, MP4 muxing and worker ffprobe acceptance. The planner fixture is deterministic; it does not claim to validate Ollama's creative output.
+- 🟢 Extended the single canonical `Build-Oleg.ps1 -VideoAgentAcceptance` entry point to run both the legacy narrated smoke and the separate real First Render Remotion smoke. No second installer or build orchestrator was introduced.
+- 🟡 The new isolated-Piper and Remotion acceptance changes are committed but have **not yet been executed on the target Windows machine**. The next acceptance must confirm the new Remotion MP4 contains H.264 video, expected dimensions/FPS, narration audio and an embedded `mov_text` subtitle stream; the worker must persist the completed status, manifest and SHA-256.
+- 🔴 PR #67 remains Draft and must not be merged until the focused tests and new First Render Remotion acceptance pass on Windows (and CI runner execution is available).
+
+**Evidence boundary / Граница подтверждений:** legacy narrated MP4 acceptance is locally verified; new Remotion queue acceptance remains pending. Contract tests authored for isolated Piper integration are not counted as passed until the next Windows run.
+
+
+### 2026-12-29 — Remotion browser bootstrap and offline render boundary / Подготовка браузера и офлайн-рендер
+- 🟢 Corrected Node.js 26 filesystem permission arguments: each allowed read/write root is now passed as its own repeated flag, not as a comma-separated path list.
+- 🟢 Added a one-time `npx remotion browser ensure` bootstrap before rendering. The fixed browser-provisioning command receives temporary network permission because Remotion downloads its pinned Chrome Headless Shell from its distribution host.
+- 🟢 The generated-project render starts only after browser provisioning and receives the filesystem/process permissions without network permission. Network access is removed from `NODE_OPTIONS` before the actual render command.
+- 🟢 Added a regression test that checks browser bootstrap gets temporary network access and the actual render process remains offline.
+- 🟡 Windows re-acceptance is still required: the next run must prove Chrome Headless Shell downloads/caches successfully and the new Remotion queue creates a verified MP4.
+- 🟡 GitHub Actions run 52564403586 (Video Agent Windows Render Smoke) and 52564403263 (Oleg Windows CI) terminated with failed jobs but no runner steps/logs (`steps=null`, `logs_url=null`); this is not evidence of a source-test failure or pass.
+- 🔴 No real First Render Remotion MP4 has been accepted yet. PR #67 remains Draft.
+
+### 2026-12-29 — First Render acceptance decoupled from legacy VideoEngine / Независимая приёмка First Render
+
+- 🟢 The canonical `Build-Oleg.ps1 -VideoAgentAcceptance` path now targets the new `FirstRenderApplication → durable queue → Piper → Remotion → FFmpeg/ffprobe` pipeline directly.
+- 🟢 Removed the legacy explainer-video submodule initialization and mandatory Whisper narrated smoke from this acceptance path. First Render does not need the legacy Canvas/Whisper stack; the legacy smoke remains a separate verification concern.
+- 🟢 The acceptance entry point now checks only the pinned Node.js 26, FFmpeg/FFprobe, isolated Piper Python and shared Dmitri model/config prerequisites before launching the live First Render smoke. Missing prerequisites fail with a precise list; no legacy runtime is silently installed or invoked.
+- 🟢 The live smoke now independently enforces the MVP output profile (MP4/H.264, 1920×1080, 30 FPS), audio and embedded subtitle streams, measured narration duration, completed durable job/manifest, and an independently recomputed SHA-256 matching both worker verification and the artifact manifest.
+- 🟡 Changes are committed to PR #67. Static review only: PowerShell parsing, focused pytest execution and the real Windows Remotion render have not yet been confirmed. GitHub Actions jobs on the latest commits still terminate before runner steps are created.
+- RU: убрана обязательная зависимость новой приёмки от старого Whisper/Canvas/submodule-конвейера; First Render проверяется напрямую, с отдельным подтверждением технического профиля MP4 и независимой сверкой SHA-256. Выполнение на Windows ещё требуется.
+
+### Acceptance reliability and CI syntax gates / Надёжность отчёта и синтаксические проверки CI
+
+- 🟢 Acceptance test selection now includes queue-adapter and renderer contract suites; source-snapshot validation requires those same suites.
+- 🟢 The snapshot path no longer requires the legacy narrated smoke script.
+- 🟢 CI now compiles the First Render live smoke script on Linux and parses the canonical PowerShell orchestrator on Windows before render provisioning.
+- 🟢 Python 3.12 x64 + pytest validation now runs inside the acceptance report's guarded execution block, so a failed Python prerequisite is recorded in the timestamped JSON report rather than aborting before report creation.
+- 🟡 Latest workflow execution evidence is pending; Windows PowerShell parsing and the actual Remotion render remain unverified on a functioning runner or target PC.
+
+### Piper acceptance compatibility / Совместимость проверки Piper
+
+- 🟢 The canonical PowerShell acceptance probe now uses the same supported Piper import resolution as the application (piper_tts.PiperVoice, falling back to piper.PiperVoice) instead of assuming one package namespace.
+- 🟡 This is a static compatibility correction. The isolated runtime still must be exercised on Windows, including actual model load, WAV synthesis and the complete Remotion render; no runtime pass is claimed.
+
+
+### First Render acceptance contract guard / Регрессионная защита контракта First Render
+
+- 🟢 Added a source-level regression test that checks the canonical `Build-Oleg.ps1 -VideoAgentAcceptance` entry point invokes the new Remotion smoke, passes the shared Oleg data directory, captures the native exit code and requires a `verified` JSON report.
+- 🟢 The contract test checks that Build-Oleg, VideoEngine and the live smoke resolve the isolated Python runtime and Piper model through the same Oleg data-directory layout.
+- 🟢 Added fail-closed contract assertions for MP4/H.264, 1920×1080, 30 FPS, narration audio, embedded subtitles, measured narration duration and independent SHA-256 verification. Added the test to both local acceptance selection and the cross-platform CI command/path filter.
+- 🟡 This is static regression coverage only. It does not prove PowerShell execution, test execution, Piper synthesis or a real Remotion MP4. No end-to-end acceptance status is changed by this commit.
+- RU: добавлена статическая регрессионная защита связки PowerShell → VideoEngine → Piper → First Render smoke → CI. Реальный Windows-рендер остаётся обязательным отдельным критерием приёмки.
+
+
+### Windows deployment path: real First Render acceptance / Windows-развёртывание: реальная приёмка First Render
+
+- 🟢 Added `scripts/provision_piper_dmitri_model.ps1`: downloads the Dmitri medium ONNX model and config from a pinned Piper voice repository revision, validates the model's exact byte size and SHA-256, parses the JSON config, stages both files before publishing, and preserves incomplete/incompatible existing model pairs instead of overwriting them.
+- 🟢 The Windows render workflow now provisions the isolated Python 3.12 Piper runtime and the pinned model/config before executing `scripts/video_agent_first_render_smoke.py` against the real FirstRenderApplication → durable queue → Piper → Remotion → FFmpeg/ffprobe path.
+- 🟢 The Windows workflow uploads the First Render report and render workspace as an artifact even when the smoke step fails; the cross-platform contract test now protects the provisioning and workflow wiring.
+- 🟢 Added the model provisioner and runtime setup scripts to the workflow path filters. Updated the Windows job to install the project package as well as pytest before running the integration path.
+- 🟡 Deployment execution is not yet verified: this commit only makes the real acceptance path executable by CI. A successful runner, Piper synthesis, browser bootstrap, Remotion render and verified MP4 are still required. No CI pass is claimed.
+- RU: устранён разрыв между тестированием старого Video Agent и нового First Render: Windows job теперь готовит Node/FFmpeg, изолированный Piper runtime и проверенную модель Dmitri, затем запускает именно новый Remotion smoke. Отчёт и артефакты сохраняются даже при ошибке smoke.
+
+
+### Windows H.264 encoder compatibility / Совместимость H.264-кодировщика Windows
+
+- 🟢 Found and fixed a deployment-blocking mismatch: the pinned Windows FFmpeg bundle is LGPL and validates the `h264_mf` Media Foundation encoder, while the new First Render final mux previously hard-coded GPL `libx264`.
+- 🟢 `render_remotion_project` now supports an explicit, allow-listed `video_encoder` choice. The First Render Windows composition selects `h264_mf` and uses its compatible quality/pixel-format options; the portable default remains `libx264` for other callers.
+- 🟢 Added tests for the h264_mf FFmpeg command line, unsupported encoder rejection and composition-root encoder selection.
+- 🟡 Actual Media Foundation encode capability still requires the Windows runner smoke; encoder presence is not treated as proof of a successful encode.
+- RU: устранено противоречие между лицензированным FFmpeg runtime и фактической командой финальной сборки MP4. Теперь новый конвейер использует присутствующий в поставляемом Windows runtime кодировщик h264_mf, а не отсутствующий libx264.
+
+
+### Deployment failure prevention: explicit Python and PowerShell validation / Профилактика ошибок развёртывания
+
+- 🟢 `setup_video_runtime.ps1` now accepts an explicit Python executable. The Windows workflow passes the interpreter installed by `actions/setup-python`, avoiding reliance on whether the hosted runner exposes a separate `py.exe` launcher.
+- 🟢 Windows CI parses all four PowerShell entry/provisioning scripts before running them: the cumulative build orchestrator, Node/FFmpeg provisioner, isolated Piper runtime setup and pinned Piper model provisioner.
+- 🟢 Added contract coverage for the explicit interpreter path and the provisioning-script parser gate.
+- 🟡 Windows runner execution remains unverified until a job receives a runner and produces step logs.
+- RU: убрана неоднозначность выбора Python в Windows runner; синтаксис всех скриптов развёртывания теперь проверяется до установки зависимостей и рендера.
+
+
+### Deployment diagnostics and Piper configuration validation / Диагностика развёртывания и проверка Piper
+
+- 🟢 Reworked the First Render live smoke so its JSON report is initialized before runtime discovery and all runtime preflight, application initialization, planning, Piper preparation, render and artifact-verification stages are inside the guarded execution path.
+- 🟢 The smoke now records the failing stage and exception in `first-render-remotion-report.json` even when Node, npm, FFmpeg, FFprobe, isolated Python, Piper model/config or application initialization fails. Report writes use a temporary sibling followed by atomic replacement; report-write failure returns a distinct exit code 2 and prints the diagnostic to stderr.
+- 🟢 Piper model provisioning now validates `audio.sample_rate` in the supported 8–192 kHz range for both pre-existing and newly downloaded configs, in addition to the pinned model size and SHA-256. Invalid/incomplete existing model pairs remain untouched for diagnosis.
+- 🟢 Added contract guards for early-failure report persistence and Piper sample-rate validation.
+- 🟡 These are source-level changes and authored tests. Windows/Ubuntu runner jobs must still execute to confirm PowerShell parsing, Python tests, Piper synthesis and the real Remotion MP4.
+- RU: устранена слепая зона диагностики — ошибки до старта рендера теперь также должны оставлять JSON-отчёт с точным этапом сбоя. Установщик Piper дополнительно проверяет частоту дискретизации конфигурации, чтобы не публиковать некорректную пару модель/JSON.
+
+
+
+### 2026-12-29 — Existing Piper installation validation / Проверка уже установленной модели Piper
+
+- 🟢 Fixed a deployment validation gap: an existing Piper model/config pair is now accepted only when the pinned model hash and exact byte size match and `audio.sample_rate` is within the same supported 8,000–192,000 Hz range enforced for fresh downloads.
+- 🟢 Added a regression assertion for the existing-installation path, preventing a malformed or out-of-range config from being treated as a healthy runtime.
+- 🟡 This is a source-level hardening change. PowerShell execution and the Windows First Render acceptance workflow remain unverified; no new test pass or MP4 acceptance is claimed.
+- RU: исправлена асимметрия между новой и уже установленной моделью: существующая пара теперь также отклоняется при частоте дискретизации вне диапазона 8–192 кГц. Тест защищает этот путь от регрессии.
+
+
+### 2026-12-29 — Render queue interrupted-write recovery / Восстановление очереди после прерывания записи
+
+- 🟢 Hardened the durable JSON queue against a process crash during an atomic job-record write: a leftover single-link staging file is safely removed before the next write.
+- 🟢 Symlinked and hard-linked staging paths remain fail-closed; the queue does not unlink a path that could affect an external hard-link target.
+- 🟢 Added a regression test covering an orphaned partial staging file and successful subsequent enqueue.
+- 🟡 Cross-process coordination remains outside the current single-process queue contract. CI execution and real Windows render acceptance are still pending.
+- RU: очередь теперь восстанавливается после оставшегося временного файла, созданного при аварийном завершении записи задания. Удаляется только обычный файл с одной ссылкой; символические и жёсткие ссылки по-прежнему отклоняются.
+
+
+### 2026-12-29 — Acceptance manifest crash recovery / Восстановление манифеста после сбоя
+
+- 🟢 The render acceptance manifest writer now recovers a stale single-link temporary file left by an interrupted atomic write before persisting new verified metadata.
+- 🟢 Symlink and hard-link staging paths fail closed; hard-linked external targets are not unlinked or overwritten.
+- 🟢 Added regression coverage for both recovery of a partial staging file and refusal to remove a hard-linked staging file.
+- 🟡 CI and Windows execution are not yet confirmed for this commit; no real MP4 acceptance is claimed.
+- RU: добавлено восстановление временного файла манифеста после аварийного завершения записи. Обычный временный файл безопасно удаляется, а символические и жёсткие ссылки отклоняются.
+
+
+### Render completion crash-window reconciliation / Согласование завершения рендера после сбоя
+
+- 🟢 Startup recovery now reconciles the narrow crash window where the worker has already atomically persisted a successful acceptance manifest but the queue record is still marked running.
+- 🟢 Reconciliation requires the manifest and final artifact to remain inside the project, the output path to match the queued job, and the current file size and SHA-256 to match both the manifest artifact record and its acceptance record.
+- 🟢 A verified artifact is promoted to durable completed without launching Remotion again, preventing an unnecessary duplicate render after restart.
+- 🟢 Added regression tests for successful reconciliation and rejection of a modified/tampered artifact. Untrusted or incomplete manifests fall back to the existing interrupted-job retry path.
+- 🟡 Tests are authored but have not yet been executed on a functioning runner or target Windows machine. The queue remains explicitly single-process; this change does not claim cross-process locking or lease coordination.
+- RU: при запуске Олег теперь проверяет, не успел ли предыдущий worker сохранить проверенный MP4 и манифест, но завершился до записи статуса completed в очередь. При совпадении пути, размера и SHA-256 задание завершается без повторного рендера. Повреждённый или изменённый артефакт не принимается и отправляется по стандартному пути восстановления.
+
+
+### Recovery profile validation / Проверка технического профиля при восстановлении
+
+- 🟢 Startup reconciliation now verifies the recovered manifest against the queued job's exact media profile: MP4 container, H.264 codec, expected width/height, finite frame rate and duration within the worker acceptance tolerances, narration audio, and an embedded subtitle stream when a non-empty SRT sidecar exists.
+- 🟢 A matching artifact hash is no longer sufficient by itself: a stale MP4 rendered with a different resolution/profile is rejected and the interrupted job follows the normal retry path.
+- 🟢 Added a regression test for a hash-valid artifact whose dimensions do not match the queued job. Existing positive reconciliation and tamper-rejection tests remain in place.
+- 🟡 Tests remain authored but not runner-executed. Windows end-to-end First Render acceptance remains pending; the queue is still single-process by contract.
+- RU: восстановление теперь сверяет не только SHA-256, но и профиль конкретного задания. Старый MP4 с другим разрешением, частотой кадров, длительностью, кодеком или отсутствующими обязательными аудио/субтитрами не будет ошибочно принят за результат текущего задания.
+
+
+### Bounded retry and persistent diagnostics / Ограниченные повторы и постоянная диагностика
+
+- 🟢 Added a configurable automatic attempt ceiling (default: 3). Repeated interrupted-worker recovery cannot requeue a job indefinitely; once the budget is exhausted, the job becomes terminally failed with an explicit diagnostic.
+- 🟢 A job that exhausts its retry budget no longer blocks later queued jobs. An explicit user retry resets the attempt counter while preserving the prior diagnostic history.
+- 🟢 Render jobs now persist a bounded history (last 100 events) covering enqueue, attempt start, failure, interruption, completion and manual retry. Existing JSON records without a history field remain readable.
+- 🟢 Added regression coverage for retry exhaustion, recovery transitions, manual retry reset, legacy-record compatibility and invalid retry configuration.
+- 🟡 Tests are authored but still require runner-backed execution. The queue remains single-process; this change does not claim cross-process locking or live Windows render acceptance.
+
+- RU: добавлен лимит автоматических попыток (по умолчанию 3), чтобы аварийно прерванные задания не возвращались в очередь бесконечно. Исчерпавшее лимит задание переводится в терминальную ошибку и не блокирует следующие задания. Ручной повтор сбрасывает счётчик попыток, но сохраняет историю. История ограничена последними 100 событиями; старые JSON-записи без нового поля продолжают читаться.
+
+
+### CI dependency metadata and Qt runtime repair / Исправление CI-зависимостей и Qt runtime
+
+- 🟢 Runner-backed logs identified the real blocker: the uia-x direct-reference requirement in pyproject.toml omitted the required whitespace before its PEP 508 environment marker. Editable installation therefore failed before any test suite could start on both Windows and Linux.
+- 🟢 Corrected the dependency declaration and added tests/test_pyproject_dependency_contract.py, which parses every optional dependency using packaging.requirements.Requirement and asserts the Windows-only UIA-X marker.
+- 🟢 Added the new contract test to Video Agent CI and UIA-X workflow path filters / execution.
+- 🟢 Fixed an independent Figma CI environment defect: install Ubuntu's libegl1 and libgl1 runtime libraries before importing PySide6, which previously failed collection with missing libEGL.so.1.
+- 🟡 The fixes are committed, but the latest commit's fresh workflows still need to complete. Do not treat earlier failed runs as a pass; Windows First Render and actual MP4 acceptance remain pending.
+- RU: устранена причина падения установки проекта: неверный синтаксис PEP 508 в зависимости UIA-X. Добавлен тест, который разбирает все optional dependencies и отдельно проверяет маркер Windows. Для Figma CI добавлены системные EGL/GL библиотеки, необходимые PySide6.
+
+
+### Runner-backed contract alignment / Согласование контрактов с runner-backed CI
+
+- 🟢 Corrected stale regression expectations for the current 1-second–60-minute duration policy, supported aspect ratios, three-option scenario plans, current diagnostics and versioned capability manifest.
+- 🟢 Updated test doubles for render cancellation/progress callbacks and Whisper retry prompt capture. Render queue tests now assert explicit retry resets the attempt budget while preserving history, and verify the hardened symlink/hardlink rejection boundary.
+- 🟢 Video Agent Linux CI now provisions Qt EGL/GL libraries, checks out Oleg Core recursively and installs its test package explicitly. Windows and Linux dependency installation now use separate shell commands.
+- 🟢 Figma export CI passed on commit e23a29d1 after installing Qt runtime libraries, creating a persistent offscreen QGuiApplication and generating a valid PNG source fixture. UIA-X adapter contract tests also passed on commit 3fec568f; sidecar build/handshake remain in progress.
+- 🟡 The full Oleg suite exposed a separate test-collection decorator placement defect in tests/test_skill_ui_integration.py; the parameterization was moved to its intended test. A fresh full-suite run is still pending.
+- 🟡 Video Agent Windows Render Smoke for the latest branch revision is queued. No fresh First Render Windows MP4 artifact has been produced; end-to-end acceptance remains unverified.
+- RU: обновлены устаревшие проверки и тестовые заглушки, отражающие текущие правила длительности, форматы кадра, трёхвариантные сценарии, callbacks и лимит повторов. Figma export CI подтверждён успешно на отдельном коммите. Полный прогон Олега и Windows First Render ещё ожидают повторной проверки.
+
+
+### First Render browser transport and Windows diagnostics / Связь с браузером Remotion и диагностика Windows
+
+- 🟢 Runner-backed Windows provisioning now completes Node.js 26, LGPL FFmpeg/Media Foundation H.264, Canvas native runtime, isolated Piper dependencies, pinned Dmitri ONNX model and local WAV synthesis. SRT and voiceover manifests are also produced.
+- 🟢 The first real Remotion attempt exposed a runtime permission gap: Node.js 26's Permission Model denies network sockets unless --allow-net is granted; Remotion needs a loopback WebSocket to control its headless Chrome process. The renderer now receives that permission explicitly, while Chromium is launched with background networking disabled and host resolution blocked for all hosts except localhost.
+- 🟢 Fixed the independent Windows CP1252 console failure by emitting ASCII-escaped JSON to stdout/stderr; the persisted acceptance report remains UTF-8.
+- 🟡 On the first real attempt, the report confirmed Piper synthesis and project preparation but no MP4 was accepted: the Remotion browser-control connection failed before rendering. The network/diagnostic fix is committed and awaits a fresh Windows runner result.
+- 🟢 Latest completed cross-platform contract run before the browser-transport patch: 442 passed in 6.45s. Figma export tests also passed on a preceding commit.
+- RU: устранён установленный по журналам дефект разрешений Node.js 26 для локального WebSocket Remotion↔Chrome; внешние хосты в Chromium блокируются. Вывод smoke-отчёта переведён в ASCII-экранирование, чтобы CP1252 не скрывал исходные ошибки. Повторный настоящий Windows-рендер ещё ожидает подтверждения.

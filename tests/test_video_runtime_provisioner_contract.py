@@ -9,7 +9,8 @@ def test_video_runtime_provisioner_uses_native_exit_code_contracts() -> None:
     script = SCRIPT.read_text(encoding="utf-8")
 
     assert "$PSNativeCommandUseErrorActionPreference = $false" in script
-    assert script.count("$LASTEXITCODE -ne 0") >= 8
+    assert "$exitCode = $LASTEXITCODE" in script
+    assert script.count(".ExitCode -ne 0") >= 8
     assert "Node.js version probe failed" in script
     assert "FFmpeg license probe failed" in script
     assert "FFmpeg build configuration probe failed" in script
@@ -51,7 +52,7 @@ def test_no_provisioner_installation_happens_before_staging_and_smoke_checks() -
     install_start = script.index("$installedDestinations = [System.Collections.Generic.List[object]]::new()")
     node_stage = script.index("Node.js archive is missing node.exe")
     ffmpeg_stage = script.index("FFmpeg build does not expose the required h264_mf encoder.")
-    canvas_stage = script.index("Canvas native module smoke test failed:")
+    canvas_stage = script.index("Canvas native module smoke test failed")
     assert install_start > node_stage
     assert install_start > ffmpeg_stage
     assert install_start > canvas_stage
