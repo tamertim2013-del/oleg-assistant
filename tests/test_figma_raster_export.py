@@ -44,7 +44,7 @@ def test_png_can_preserve_transparent_canvas(card_spec, tmp_path):
     export_selected_product_card(card_spec, output, selection)
     rendered = QImage(str(output))
     assert not rendered.isNull()
-    assert rendered.pixelColor(0, 0).alpha() == 0
+    assert rendered.pixelColor(20, 40).alpha() == 0
 
 
 def test_default_png_keeps_solid_background(card_spec, tmp_path):
