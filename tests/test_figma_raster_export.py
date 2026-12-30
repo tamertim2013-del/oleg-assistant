@@ -16,16 +16,13 @@ def qt_application():
     yield app
 
 
-PNG_1X1 = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000b49444154789c636000020000050001a5f645400000000049454e44ae426082"
-)
-
 
 @pytest.fixture
 def card_spec(tmp_path: Path) -> ProductCardSpec:
     photo = tmp_path / "source.png"
-    photo.write_bytes(PNG_1X1)
+    source = QImage(2, 2, QImage.Format.Format_ARGB32)
+    source.fill(0xFF336699)
+    assert source.save(str(photo), "PNG")
     return ProductCardSpec("Термокружка", photo, benefits=("Стальная колба",))
 
 
