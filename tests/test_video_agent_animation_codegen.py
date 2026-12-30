@@ -176,7 +176,7 @@ def test_generator_creates_mood_based_music_bed_with_narration_ducking(tmp_path)
     assert "duckAt(t)" in sound
     assert "MUSIC.voice_windows" in sound
     assert 's.put(s.room(softened' in sound
-    assert "No samples or downloads" in sound
+    assert "No downloads, imports or" in sound
 
 
 def test_generator_respects_explicit_music_off_choice(tmp_path):
