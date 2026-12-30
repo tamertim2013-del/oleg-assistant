@@ -1142,3 +1142,13 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - 🟡 The full Oleg suite exposed a separate test-collection decorator placement defect in tests/test_skill_ui_integration.py; the parameterization was moved to its intended test. A fresh full-suite run is still pending.
 - 🟡 Video Agent Windows Render Smoke for the latest branch revision is queued. No fresh First Render Windows MP4 artifact has been produced; end-to-end acceptance remains unverified.
 - RU: обновлены устаревшие проверки и тестовые заглушки, отражающие текущие правила длительности, форматы кадра, трёхвариантные сценарии, callbacks и лимит повторов. Figma export CI подтверждён успешно на отдельном коммите. Полный прогон Олега и Windows First Render ещё ожидают повторной проверки.
+
+
+### First Render browser transport and Windows diagnostics / Связь с браузером Remotion и диагностика Windows
+
+- 🟢 Runner-backed Windows provisioning now completes Node.js 26, LGPL FFmpeg/Media Foundation H.264, Canvas native runtime, isolated Piper dependencies, pinned Dmitri ONNX model and local WAV synthesis. SRT and voiceover manifests are also produced.
+- 🟢 The first real Remotion attempt exposed a runtime permission gap: Node.js 26's Permission Model denies network sockets unless --allow-net is granted; Remotion needs a loopback WebSocket to control its headless Chrome process. The renderer now receives that permission explicitly, while Chromium is launched with background networking disabled and host resolution blocked for all hosts except localhost.
+- 🟢 Fixed the independent Windows CP1252 console failure by emitting ASCII-escaped JSON to stdout/stderr; the persisted acceptance report remains UTF-8.
+- 🟡 On the first real attempt, the report confirmed Piper synthesis and project preparation but no MP4 was accepted: the Remotion browser-control connection failed before rendering. The network/diagnostic fix is committed and awaits a fresh Windows runner result.
+- 🟢 Latest completed cross-platform contract run before the browser-transport patch: 442 passed in 6.45s. Figma export tests also passed on a preceding commit.
+- RU: устранён установленный по журналам дефект разрешений Node.js 26 для локального WebSocket Remotion↔Chrome; внешние хосты в Chromium блокируются. Вывод smoke-отчёта переведён в ASCII-экранирование, чтобы CP1252 не скрывал исходные ошибки. Повторный настоящий Windows-рендер ещё ожидает подтверждения.
