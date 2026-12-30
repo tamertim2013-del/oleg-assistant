@@ -9,7 +9,8 @@ def test_video_runtime_provisioner_uses_native_exit_code_contracts() -> None:
     script = SCRIPT.read_text(encoding="utf-8")
 
     assert "$PSNativeCommandUseErrorActionPreference = $false" in script
-    assert script.count("$LASTEXITCODE -ne 0") >= 8
+    assert "$exitCode = $LASTEXITCODE" in script
+    assert script.count(".ExitCode -ne 0") >= 8
     assert "Node.js version probe failed" in script
     assert "FFmpeg license probe failed" in script
     assert "FFmpeg build configuration probe failed" in script
