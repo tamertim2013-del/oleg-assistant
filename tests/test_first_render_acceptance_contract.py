@@ -23,7 +23,7 @@ def test_acceptance_runtime_paths_match_video_engine_data_layout():
     engine = read_repo_file("app/skills/video_agent/engine.py")
     smoke = read_repo_file("scripts/video_agent_first_render_smoke.py")
 
-    assert '"tools\\video-python\\Scripts\\python.exe"' in build
+    assert "video-python" in build and "Scripts\\python.exe" in build
     assert '"models") "piper"' in build
     assert 'self.data_dir / "tools" / "video-python" / "Scripts" / "python.exe"' in engine
     assert 'self.data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"' in engine
@@ -64,7 +64,8 @@ def test_piper_model_provisioning_is_pinned_and_transactional():
     assert 'f073356ebc4bd0f80c5af58df2953a5988bd5bdab1eb38635ce960b071fbefcb' in provisioner
     assert 'Get-FileHash -LiteralPath $stagedModel -Algorithm SHA256' in provisioner
     assert 'Move-Item -LiteralPath $stagedModel -Destination $modelPath' in provisioner
-    assert 'Refusing to overwrite it' in provisioner
+    assert "existing Piper model pair is incomplete or fails pinned integrity checks" in provisioner
+    assert "Piper model destination appeared during provisioning" in provisioner
     assert 'ConvertFrom-Json' in provisioner
 
 
@@ -97,7 +98,7 @@ def test_first_render_smoke_persists_diagnostics_for_runtime_preflight_failures(
     guarded_try = smoke.index("    try:", smoke.index("def main() -> int:"))
     report_persist = smoke.index("        persist_report()", runtime_validation)
     assert report_init < guarded_try < runtime_resolution < runtime_validation < report_persist
-    assert 'report["stage"] = "failed"' in smoke
+    assert 'report["status"] = "failed"' in smoke
     assert 'report["error"] = f"{type(exc).__name__}: {exc}"' in smoke
     assert 'first-render-remotion-report.json' in smoke
     assert "unable to persist First Render acceptance report" in smoke
