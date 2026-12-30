@@ -86,8 +86,20 @@ class VideoAnimationCodeGenerator:
             raise VideoAnimationCodeError("Animation plan must contain between 2 and 12 scenes.")
         if previous_end <= 0 or abs(previous_end - float(plan.get("duration_seconds", -1))) > 0.001:
             raise VideoAnimationCodeError("Animation plan duration does not match its final scene.")
-        if plan.get("aspect_ratio") not in {"9:16", "4:5", "1:1", "16:9"}:
-            raise VideoAnimationCodeError("Animation plan contains an unsupported aspect ratio.")
+        aspect_ratio = plan.get("aspect_ratio")
+        valid_aspect_ratio = (
+            aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}
+            if isinstance(aspect_ratio, str)
+            else isinstance(aspect_ratio, list)
+            and len(aspect_ratio) == 2
+            and all(
+                isinstance(value, int) and not isinstance(value, bool)
+                and value > 0 and value % 2 == 0
+                for value in aspect_ratio
+            )
+        )
+        if not valid_aspect_ratio:
+            raise VideoAnimationCodeError("Animation plan contains an unsupported aspect ratio or pixel size.")
         fps = plan.get("fps")
         if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
             raise VideoAnimationCodeError("Animation plan contains an unsupported FPS value.")
