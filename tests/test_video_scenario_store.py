@@ -111,7 +111,7 @@ def test_scenario_store_rejects_unsupported_schema(tmp_path):
     head["schema_version"] = 999
     head_path.write_text(json.dumps(head), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="head record is corrupt"):
+    with pytest.raises(ValueError, match="readable head revision"):
         store.load("project-001")
 
 
