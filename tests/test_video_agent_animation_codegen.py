@@ -48,6 +48,7 @@ def _package():
     return {"version": "1.0", "options": [
         option("scenario-one", "First concept", "A growing data chart and people."),
         option("scenario-two", "Second concept", "A forest and river landscape."),
+        option("scenario-three", "Third concept", "A product and a data visualization."),
     ]}
 
 
@@ -261,7 +262,7 @@ def test_animation_codegen_is_allowlisted_end_to_end(tmp_path):
     engine = VideoAgentEngine(Path.cwd(), workspace_dir=tmp_path / "workspace", data_dir=tmp_path / "data")
     assert "video.project.read" in engine.manifest.capabilities
     assert "video.animation.generate" in engine.manifest.capabilities
-    assert engine.manifest.version == "0.7.0"
+    assert engine.manifest.version == "0.8.1"
     with pytest.raises(ValueError, match="Invalid video.project.read arguments"):
         engine.invoke(
             "video.project.read",
@@ -300,7 +301,7 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
         link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("Symlink creation is not supported on this platform.")
-    with pytest.raises(VideoEngineError, match="symbolic links"):
+    with pytest.raises(VideoEngineError, match="символическим ссылкам"):
         engine.read_project_file(created["project_id"], "sources.md")
 
 
@@ -323,7 +324,7 @@ def test_silent_storyboard_can_generate_animation_without_voice(tmp_path):
                 "summary": "A visual-only story.", "audience": "General",
                 "narration": "", "visual_direction": "Motion graphics", "scenes": scenes}
 
-    scenarios.save(created["project_id"], {"version": "1.0", "options": [option("silent-a"), option("silent-b")]})
+    scenarios.save(created["project_id"], {"version": "1.0", "options": [option("silent-a"), option("silent-b"), option("silent-c")]})
     scenarios.select(created["project_id"], "silent-a")
     assert scenarios.validate(created["project_id"])["ready"] is True
     result = VideoAnimationCodeGenerator(engine, scenarios).generate(created["project_id"])
