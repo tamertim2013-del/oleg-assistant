@@ -103,6 +103,7 @@ def test_first_render_smoke_persists_diagnostics_for_runtime_preflight_failures(
     assert 'report["error"] = f"{type(exc).__name__}: {exc}"' in smoke
     assert 'first-render-remotion-report.json' in smoke
     assert "unable to persist First Render acceptance report" in smoke
+    assert "json.dumps(report, ensure_ascii=True" in smoke
 
 
 def test_piper_model_config_requires_a_valid_audio_sample_rate():
