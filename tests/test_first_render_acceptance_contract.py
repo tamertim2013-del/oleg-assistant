@@ -26,7 +26,8 @@ def test_acceptance_runtime_paths_match_video_engine_data_layout():
     assert "video-python" in build and "Scripts\\python.exe" in build
     assert '"models") "piper"' in build
     assert 'self.data_dir / "tools" / "video-python" / "Scripts" / "python.exe"' in engine
-    assert 'models = self.data_dir / "models"' in engine\n    assert 'piper = models / "piper" / "ru_RU-dmitri-medium.onnx"' in engine
+    assert 'models = self.data_dir / "models"' in engine
+    assert 'piper = models / "piper" / "ru_RU-dmitri-medium.onnx"' in engine
     assert 'data_dir / "models" / "piper" / "ru_RU-dmitri-medium.onnx"' in smoke
     assert 'voice_python = runtime.video_python' in smoke
 
