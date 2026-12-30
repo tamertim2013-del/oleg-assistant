@@ -107,6 +107,7 @@ def main() -> int:
         "options": [
             _option("sound-smoke-a", "Sound smoke A", "A large metal ring moves into a dark frame."),
             _option("sound-smoke-b", "Sound smoke B", "A warm geometric panel opens into a city silhouette."),
+            _option("sound-smoke-c", "Sound smoke C", "A bright signal travels across a layered abstract landscape."),
         ],
     }
     scenarios.save(project_id, package)
