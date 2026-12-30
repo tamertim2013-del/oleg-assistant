@@ -50,6 +50,7 @@ def test_live_smoke_fails_closed_on_media_and_manifest_acceptance():
 def test_ci_compiles_live_smoke_and_runs_acceptance_contract_test():
     workflow = read_repo_file(".github/workflows/video-agent-render-smoke.yml")
     assert 'python -m py_compile scripts/video_agent_first_render_smoke.py' in workflow
+    assert "scripts/video_agent_sound_smoke.py" in workflow
     command = workflow.split("Run Video Agent contract tests", 1)[1]
     assert 'tests/test_first_render_acceptance_contract.py' in command
     windows_job = workflow.split("real-windows-render:", 1)[1]
