@@ -11,6 +11,7 @@ on:
       - "scripts/setup_uiax.ps1"
       - "scripts/uiax_server_entry.py"
       - "pyproject.toml"
+      - "tests/test_pyproject_dependency_contract.py"
       - "oleg.spec"
       - ".github/workflows/uiax-windows.yml"
   workflow_dispatch:
