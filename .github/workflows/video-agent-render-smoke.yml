@@ -50,6 +50,7 @@ on:
       - "tests/test_video_rendering.py"
       - "tests/test_first_render_worker_recovery.py"
       - "tests/test_first_render_acceptance_contract.py"
+      - "tests/test_pyproject_dependency_contract.py"
       - "tests/test_video_voiceover.py"
       - "tests/test_video_rendering_subtitles.py"
       - "tests/test_video_first_render_application.py"
@@ -82,7 +83,7 @@ jobs:
       - name: Compile the First Render live acceptance script
         run: python -m py_compile scripts/video_agent_first_render_smoke.py
       - name: Run Video Agent contract tests
-        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_agent.py tests/test_tool_registry.py tests/test_video_agent_final_render_contract.py tests/test_video_agent_animation_codegen.py tests/test_video_agent_sound_smoke.py tests/test_video_engine_method_integrity.py tests/test_video_runtime_provisioner_contract.py tests/test_video_planning.py tests/test_video_ollama_planner.py tests/test_video_ollama_storyboard_planner.py tests/test_video_scenario_store.py tests/test_video_render_queue_adapter.py tests/test_video_render_worker.py tests/test_video_render_jobs.py tests/test_video_rendering.py tests/test_first_render_worker_recovery.py tests/test_video_voiceover.py tests/test_video_rendering_subtitles.py tests/test_video_first_render_application.py tests/test_video_render_checkpoint.py tests/test_video_render_segments.py tests/test_video_segment_orchestration.py tests/test_video_visual_style.py tests/test_video_style_registry.py tests/test_video_style_registry_runtime.py tests/test_video_batch_export.py tests/test_video_voice_pipeline.py tests/test_video_agent_ui.py tests/test_video_storyboard_animatic.py tests/test_first_render_acceptance_contract.py
+        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_agent.py tests/test_tool_registry.py tests/test_video_agent_final_render_contract.py tests/test_video_agent_animation_codegen.py tests/test_video_agent_sound_smoke.py tests/test_video_engine_method_integrity.py tests/test_video_runtime_provisioner_contract.py tests/test_video_planning.py tests/test_video_ollama_planner.py tests/test_video_ollama_storyboard_planner.py tests/test_video_scenario_store.py tests/test_video_render_queue_adapter.py tests/test_video_render_worker.py tests/test_video_render_jobs.py tests/test_video_rendering.py tests/test_first_render_worker_recovery.py tests/test_video_voiceover.py tests/test_video_rendering_subtitles.py tests/test_video_first_render_application.py tests/test_video_render_checkpoint.py tests/test_video_render_segments.py tests/test_video_segment_orchestration.py tests/test_video_visual_style.py tests/test_video_style_registry.py tests/test_video_style_registry_runtime.py tests/test_video_batch_export.py tests/test_video_voice_pipeline.py tests/test_video_agent_ui.py tests/test_video_storyboard_animatic.py tests/test_first_render_acceptance_contract.py tests/test_pyproject_dependency_contract.py
 
   real-windows-render:
     runs-on: windows-2022
