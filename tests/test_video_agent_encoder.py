@@ -159,7 +159,7 @@ def test_repo_provisioning_contains_the_verified_encoder_patch():
     assert "$newEncoderArgs = '...codecArgs'" in script
     assert "$newFilterArgs = '...filterArgs'" in script
     assert "Unexpected explainer-video segment renderer source. Refusing to provision a bundle without verified segment support." in script
-    assert "A runtime recovery backup already exists" in script
+    assert "Runtime transaction backup path already exists; refusing to overwrite it" in script
     assert "$installedDestinations = [System.Collections.Generic.List[string]]::new()" in script
     assert "for ($i = $installedDestinations.Count - 1; $i -ge 0; $i--)" in script
     assert "Final Canvas runtime verification failed." in script
