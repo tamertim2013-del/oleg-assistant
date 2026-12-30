@@ -68,14 +68,6 @@ def test_final_mp4_metadata_matches_requested_profile(tmp_path: Path) -> None:
     assert result["file_size_bytes"] == 4096
 
 
-@pytest.mark.parametrize(
-    "probe_kwargs",
-    [
-        {"width": 1920, "height": 1080},
-        {"fps": "30/1"},
-        {"duration": "8.0"},
-    ],
-)
 def test_final_mp4_metadata_uses_resolved_voice_duration_when_score_duration_is_missing(tmp_path: Path) -> None:
     video = tmp_path / "voice-duration.mp4"
     metadata = _probe(video)
@@ -90,6 +82,14 @@ def test_final_mp4_metadata_uses_resolved_voice_duration_when_score_duration_is_
     assert result["duration_seconds"] == 5.0
 
 
+@pytest.mark.parametrize(
+    "probe_kwargs",
+    [
+        {"width": 1920, "height": 1080},
+        {"fps": "30/1"},
+        {"duration": "8.0"},
+    ],
+)
 def test_final_mp4_metadata_rejects_profile_mismatch(tmp_path: Path, probe_kwargs: dict) -> None:
     video = tmp_path / "wrong.mp4"
     metadata = _probe(video, **probe_kwargs)
