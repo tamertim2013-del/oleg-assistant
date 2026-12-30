@@ -99,7 +99,7 @@ def test_render_project_wrapper_records_uncaught_pipeline_failure(tmp_path, monk
     project.mkdir()
     monkeypatch.setattr(engine, "_project_path", lambda project_id: project)
 
-    def fail_attempt(project_id, *, quality, generate_voice, progress_callback=None):
+    def fail_attempt(project_id, *, quality, generate_voice, progress_callback=None, cancel_event=None):
         from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
         store = RenderCheckpointStore(project)
         store.start(quality)
@@ -126,7 +126,7 @@ def test_render_project_preflight_error_does_not_fail_previous_attempt(tmp_path,
     store.start("draft")
     store.mark("output_probe", "completed")
 
-    def fail_before_start(project_id, *, quality, generate_voice, progress_callback=None):
+    def fail_before_start(project_id, *, quality, generate_voice, progress_callback=None, cancel_event=None):
         raise VideoEngineError("invalid render options")
 
     monkeypatch.setattr(engine, "_render_project_attempt", fail_before_start)
