@@ -147,6 +147,7 @@ def render_remotion_project(
     ffmpeg_command: str = "ffmpeg",
     video_encoder: str = "libx264",
     timeout_seconds: int = 60 * 60,
+    chromium_flags: dict[str, str | bool] | None = None,
     runner: CommandRunner = subprocess.run,
 ) -> RenderResult:
     """Render a generated Remotion project in bounded chunks and join them with FFmpeg.
@@ -171,6 +172,12 @@ def render_remotion_project(
         raise ValueError("timeout_seconds must be positive")
     if video_encoder not in {"libx264", "h264_mf"}:
         raise ValueError("video_encoder must be one of the supported H.264 encoders: libx264, h264_mf")
+    if chromium_flags is not None:
+        if not isinstance(chromium_flags, dict) or any(
+            not isinstance(key, str) or not key or not isinstance(value, (str, bool))
+            for key, value in chromium_flags.items()
+        ):
+            raise ValueError("chromium_flags must map non-empty names to string or boolean values")
 
     destination = _inside(root, Path(output_path) if Path(output_path).is_absolute() else root / output_path)
     if destination == root:
@@ -202,6 +209,11 @@ def render_remotion_project(
             "--codec=h264",
             "--audio-codec=aac",
         ]
+        if chromium_flags:
+            command.append(
+                "--chromium-flags="
+                + json.dumps(chromium_flags, ensure_ascii=True, separators=(",", ":"))
+            )
         _run(command, cwd=root, timeout_seconds=timeout_seconds, runner=runner)
         if not segment_path.is_file() or segment_path.stat().st_size <= 0:
             raise RenderCommandError(f"Remotion did not create a non-empty segment: {segment_path.name}")
