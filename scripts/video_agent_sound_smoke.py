@@ -141,13 +141,6 @@ def main() -> int:
     if not narration_windows or "MUSIC.voice_windows" not in sound_source:
         raise SystemExit("The sound smoke must exercise at least one narration ducking window.")
 
-    # Keep the scenario's narration windows in animation_plan.json for music ducking,
-    # but clear the voice lines so this smoke exercises procedural SFX/music without
-    # downloading or synthesizing a speech model.
-    score = json.loads(score_path.read_text(encoding="utf-8"))
-    score["lines"] = []
-    score_path.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
     result = engine.render_project(project_id, quality="draft", generate_voice=False)
     if not result.get("success") or not result.get("audio"):
         raise SystemExit("Procedural sound render did not produce an MP4 audio stream: " + json.dumps(result, ensure_ascii=False))
