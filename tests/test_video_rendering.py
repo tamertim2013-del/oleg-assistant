@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -34,8 +35,18 @@ def test_render_pipeline_renders_chunks_and_muxes_final_file(tmp_path: Path):
 
     result = render_remotion_project(
         root, Path("final.mp4"), duration_frames=601 * 30, fps=30,
-        width=1920, height=1080, segment_seconds=300, runner=runner,
+        width=1920, height=1080, segment_seconds=300,
+        chromium_flags={
+            "disable-background-networking": True,
+            "host-resolver-rules": "MAP * ~NOTFOUND, EXCLUDE localhost",
+        },
+        runner=runner,
     )
+    chromium_arg = next(arg for arg in calls[0] if arg.startswith("--chromium-flags="))
+    assert json.loads(chromium_arg.split("=", 1)[1]) == {
+        "disable-background-networking": True,
+        "host-resolver-rules": "MAP * ~NOTFOUND, EXCLUDE localhost",
+    }
     assert result.output_path == root / "final.mp4"
     assert len(result.segment_paths) == 3
     assert result.output_path.read_bytes() == b"final-mp4"
