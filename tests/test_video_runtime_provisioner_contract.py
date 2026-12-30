@@ -50,9 +50,9 @@ def test_no_provisioner_installation_happens_before_staging_and_smoke_checks() -
     script = SCRIPT.read_text(encoding="utf-8")
 
     install_start = script.index("$installedDestinations = [System.Collections.Generic.List[object]]::new()")
-    node_stage = script.index("Staged Node.js runtime is missing node.exe")
+    node_stage = script.index("Node.js archive is missing node.exe")
     ffmpeg_stage = script.index("FFmpeg build does not expose the required h264_mf encoder.")
-    canvas_stage = script.index("Canvas native module smoke test failed:")
+    canvas_stage = script.index("Canvas native module smoke test failed")
     assert install_start > node_stage
     assert install_start > ffmpeg_stage
     assert install_start > canvas_stage
