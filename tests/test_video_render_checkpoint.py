@@ -99,7 +99,7 @@ def test_render_project_wrapper_records_uncaught_pipeline_failure(tmp_path, monk
     project.mkdir()
     monkeypatch.setattr(engine, "_project_path", lambda project_id: project)
 
-    def fail_attempt(project_id, *, quality, generate_voice):
+    def fail_attempt(project_id, *, quality, generate_voice, progress_callback=None):
         from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
         store = RenderCheckpointStore(project)
         store.start(quality)
