@@ -164,7 +164,8 @@ def test_first_render_application_retries_only_failed_jobs(tmp_path):
     retried = app.retry_job("retry-job")
 
     assert retried["status"] == "queued"
-    assert retried["attempts"] == 1
+    assert retried["attempts"] == 0
+    assert any(event["event"] == "manual_retry" for event in app.render_store.get("retry-job").history)
     assert app.job_status("retry-job")["status"] == "queued"
 
 
