@@ -1297,8 +1297,6 @@ export default k => {
             raise VideoEngineError("Длительность проекта в score.json должна быть конечной и неотрицательной.")
         voice_duration = 0.0
         words_metadata: dict[str, Any] | None = None
-        if has_narration and not generate_voice:
-            raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
         required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch"]
         if has_narration and generate_voice:
@@ -1400,7 +1398,7 @@ export default k => {
             raise VideoEngineError("Итоговый MP4 не может быть символической ссылкой.")
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
-            no_narration = not score.get("lines")
+            no_narration = not (has_narration and generate_voice)
             no_sound_cues = not any(
                 isinstance(cue, dict) and cue.get("sound")
                 for cue in (score.get("cues") or [])
@@ -1450,10 +1448,10 @@ export default k => {
             metadata, score, video_path, expected_duration=expected_duration,
         )
         audio_stream = video_info["audio_stream"]
-        if has_narration or has_sound_cues:
+        if (has_narration and generate_voice) or has_sound_cues:
             _validate_final_audio_stream(
                 audio_stream, expected_duration,
-                minimum_duration=voice_duration if has_narration else 0.0,
+                minimum_duration=voice_duration if has_narration and generate_voice else 0.0,
             )
         if has_narration and generate_voice:
             subtitle_path = project / f"{project.name}.srt"
