@@ -155,3 +155,50 @@ def test_engine_exposes_only_read_only_health_capability(tmp_path: Path) -> None
         engine.invoke("openclaw.exec", {"command": "whoami"}, request_id="req-2", correlation_id="run-1")
     engine.stop()
     assert engine.health().state.value == "degraded"
+
+
+def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_path: Path, monkeypatch) -> None:
+    from app.core.database import Database
+    from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+    from app.core.engine_manager import EngineManager
+    from app.core.event_bus import EventBus
+    from app.core.security import SecurityManager
+    from app.core.task_engine import TaskEngine
+    from app.core.tool_registry import ToolRegistry
+
+    app_data = tmp_path / "app_data"
+    app_data.mkdir()
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    security = SecurityManager(db, bus, workspace_dir=tmp_path / "workspace")
+
+    class FakeOpenClawWorker:
+        manifest = __import__("app.core.engine_contracts", fromlist=["EngineManifest"]).EngineManifest(
+            name="openclaw-gateway", version="test", capabilities=(HEALTH_CAPABILITY,),
+        )
+
+        def start(self) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+        def health(self):
+            return EngineHealth(EngineState.RUNNING, "now", "test connected")
+
+        def invoke(self, capability, arguments, *, request_id, correlation_id):
+            assert capability == HEALTH_CAPABILITY
+            assert arguments == {}
+            return {"success": True, "health": {"ok": True}}
+
+    manager = EngineManager(bus)
+    manager.register(FakeOpenClawWorker())
+    tools = ToolRegistry(
+        db, TaskEngine(db, bus), bus, security, engine_manager=manager,
+    )
+    result = tools.execute(
+        "openclaw_gateway_status", {}, correlation_id="openclaw-test", call_index=1,
+    )
+    assert result["success"] is True
+    assert result["health"]["ok"] is True
