@@ -88,7 +88,7 @@ class DelegationRequest:
             raise DelegationError("Delegation risk class is invalid.")
         try:
             deadline = datetime.fromisoformat(self.deadline.replace("Z", "+00:00"))
-        except (TypeError, ValueError) as exc:
+        except (AttributeError, TypeError, ValueError) as exc:
             raise DelegationError("Deadline must be an RFC3339 timestamp.") from exc
         if deadline.tzinfo is None or deadline.utcoffset() is None:
             raise DelegationError("Deadline must include an explicit timezone offset.")
