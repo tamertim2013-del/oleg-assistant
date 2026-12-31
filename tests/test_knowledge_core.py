@@ -74,6 +74,8 @@ def test_relation_suggestion_requires_review_before_graph_activation(tmp_path):
     b = k.upsert_entity("RAG")
     suggestion = k.suggest_relation(a, b, "related_to", confidence=.82,
                                     evidence_text="Both are Oleg knowledge subsystems.")
+    replay = k.suggest_relation(a, b, "related_to", confidence=.82, evidence_text="Updated evidence")
+    assert replay == suggestion
     snap = k.graph_snapshot()
     assert len(snap["suggestions"]) == 1
     assert snap["relations"] == []
