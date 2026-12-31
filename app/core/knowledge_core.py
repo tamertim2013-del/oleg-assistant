@@ -248,7 +248,7 @@ class OlegKnowledgeCore:
                 raise KnowledgeCoreError("relation entities must exist")
             c.execute("""INSERT INTO oleg_knowledge_relation_suggestions
                 VALUES(?,?,?,?,?,?,?,'pending',?,NULL)
-                ON CONFLICT(source_entity_id,target_entity_id,relation_type,evidence_document_id)
+                ON CONFLICT(id)
                 DO UPDATE SET confidence=excluded.confidence,evidence_text=excluded.evidence_text,status='pending',created_at=excluded.created_at""",
                 (sid, source, target, relation, confidence, evidence_document_id, evidence, now))
             return str(c.execute("""SELECT id FROM oleg_knowledge_relation_suggestions
