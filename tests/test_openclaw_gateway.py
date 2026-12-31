@@ -320,6 +320,6 @@ def test_tool_invoke_timeout_is_marked_outcome_unknown_and_connection_closed():
         requested_scopes=("operator.read", "operator.write"), timeout=0.5,
     )
     client.connect()
-    with pytest.raises(OpenClawGatewayOutcomeUnknown, match="same idempotency key"):
+    with pytest.raises(OpenClawGatewayOutcomeUnknown, match="do not retry with a new key"):
         client.invoke_tool("echo", {"value": "x"}, idempotency_key="stable-key")
     assert socket.closed
