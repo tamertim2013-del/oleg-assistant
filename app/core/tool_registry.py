@@ -207,7 +207,7 @@ class ToolRegistry:
                     "parameters": {"type": "object", "properties": {
                         "path": {"type": "string", "description": "Absolute path inside an allowed user folder, or relative path inside Oleg workspace"},
                         "content": {"type": "string", "description": "Text to write"},
-                        "overwrite": {"type": "boolean", "description": "Whether to replace an existing file; defaults to false"}},
+                        "overwrite": {"type": "boolean", "description": "Whether to replace an existing file; defaults to False"}},
                         "required": ["path", "content"]},
                 },
             },

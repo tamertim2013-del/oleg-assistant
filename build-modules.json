@@ -34,7 +34,8 @@
         "google-workspace",
         "video-agent",
         "knowledge-and-task-engine",
-        "voice-output"
+        "voice-output",
+        "knowledge-integration-engine"
       ]
     },
     {
@@ -205,6 +206,19 @@
       ],
       "source_paths": [
         "app/core/speech_output.py"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "knowledge-integration-engine",
+      "display_name": "Knowledge Integration Engine (Obsidian + Notion)",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/knowledge_integrations.py"
       ],
       "depends_on": []
     },
