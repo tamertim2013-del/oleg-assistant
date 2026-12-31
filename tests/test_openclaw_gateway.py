@@ -13,14 +13,17 @@ from app.core.openclaw_gateway import (
     OpenClawGatewayClient,
     OpenClawGatewayEngine,
     OpenClawGatewayError,
+    OpenClawGatewayOutcomeUnknown,
     validate_loopback_gateway_url,
 )
 
 
 class FakeSocket:
-    def __init__(self, *, protocol: int = 4, scopes: list[str] | None = None) -> None:
+    def __init__(self, *, protocol: int = 4, scopes: list[str] | None = None, methods: list[str] | None = None, drop_tool_response: bool = False) -> None:
         self.protocol = protocol
         self.scopes = scopes if scopes is not None else ["operator.read"]
+        self.methods = methods if methods is not None else ["health"]
+        self.drop_tool_response = drop_tool_response
         self.incoming = [json.dumps({
             "type": "event",
             "event": "connect.challenge",
@@ -41,7 +44,7 @@ class FakeSocket:
                     "type": "hello-ok",
                     "protocol": self.protocol,
                     "server": {"version": "test-gateway", "connId": "conn-test"},
-                    "features": {"methods": ["health"], "events": []},
+                    "features": {"methods": self.methods, "events": []},
                     "auth": {"role": "operator", "scopes": self.scopes, "deviceToken": "paired-device-token"},
                     "policy": {},
                 },
@@ -50,6 +53,16 @@ class FakeSocket:
             self.incoming.append(json.dumps({
                 "type": "res", "id": frame["id"], "ok": True,
                 "payload": {"ok": True, "uptimeMs": 1234},
+            }))
+        elif frame.get("method") == "tools.catalog":
+            self.incoming.append(json.dumps({
+                "type": "res", "id": frame["id"], "ok": True,
+                "payload": {"groups": [{"name": "core", "tools": [{"name": "echo"}]}]},
+            }))
+        elif frame.get("method") == "tools.invoke" and not self.drop_tool_response:
+            self.incoming.append(json.dumps({
+                "type": "res", "id": frame["id"], "ok": True,
+                "payload": {"ok": True, "toolName": frame["params"]["name"], "output": {"done": True}},
             }))
 
     def recv(self, timeout: float | None = None) -> str:
@@ -243,3 +256,71 @@ def test_engine_prefers_scoped_device_token_over_shared_bootstrap_token(tmp_path
     connect = socket.sent[0]["params"]
     assert connect["auth"]["token"] == "stored-scoped-device-token"
     engine.stop()
+
+
+
+def test_write_rpc_requires_explicit_scope_and_advertised_method():
+    read_socket = FakeSocket(methods=["health", "tools.invoke"])
+    read_client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(read_socket),
+    )
+    read_client.connect()
+    with pytest.raises(OpenClawGatewayError, match="operator.write"):
+        read_client.invoke_tool("echo", {"value": "x"}, idempotency_key="stable-key")
+    read_client.close()
+
+    socket = FakeSocket(
+        scopes=["operator.read", "operator.write"],
+        methods=["health", "tools.catalog", "tools.invoke"],
+    )
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(socket),
+        requested_scopes=("operator.read", "operator.write"),
+    )
+    client.connect()
+    assert socket.sent[0]["params"]["scopes"] == ["operator.read", "operator.write"]
+    catalog = client.tools_catalog()
+    assert catalog["groups"][0]["tools"][0]["name"] == "echo"
+    result = client.invoke_tool("echo", {"value": "x"}, idempotency_key="stable-key")
+    assert result == {"ok": True, "toolName": "echo", "output": {"done": True}}
+    invocation = socket.sent[-1]
+    assert invocation["method"] == "tools.invoke"
+    assert invocation["params"]["idempotencyKey"] == "stable-key"
+    assert "confirm" not in invocation["params"]
+    client.close()
+
+
+def test_write_rpc_rejects_scope_escalation_and_unadvertised_method():
+    with pytest.raises(ValueError, match="Only operator.read"):
+        OpenClawGatewayClient(
+            "ws://127.0.0.1:18789", "test-token", _private_key(),
+            requested_scopes=("operator.read", "operator.admin"),
+        )
+    socket = FakeSocket(scopes=["operator.read", "operator.write"], methods=["health"])
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(socket),
+        requested_scopes=("operator.read", "operator.write"),
+    )
+    client.connect()
+    with pytest.raises(OpenClawGatewayError, match="does not advertise"):
+        client.invoke_tool("echo", {}, idempotency_key="key")
+    client.close()
+
+
+def test_tool_invoke_timeout_is_marked_outcome_unknown_and_connection_closed():
+    socket = FakeSocket(
+        scopes=["operator.read", "operator.write"],
+        methods=["health", "tools.invoke"], drop_tool_response=True,
+    )
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(socket),
+        requested_scopes=("operator.read", "operator.write"), timeout=0.5,
+    )
+    client.connect()
+    with pytest.raises(OpenClawGatewayOutcomeUnknown, match="same idempotency key"):
+        client.invoke_tool("echo", {"value": "x"}, idempotency_key="stable-key")
+    assert socket.closed
