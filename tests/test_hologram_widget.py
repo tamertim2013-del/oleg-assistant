@@ -4,6 +4,7 @@ from collections import Counter
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
+import pytest
 
 from app.ui.particle_cloud import ParticleCloudWidget
 
@@ -13,6 +14,7 @@ from app.ui.particle_cloud import ParticleCloudWidget
 _APP = QApplication.instance() or QApplication([])
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Hosted Windows runners are headless; UIA-X covers native UI integration.")
 def test_hologram_contains_bald_head_and_facial_landmarks():
     app = _APP
     widget = ParticleCloudWidget(point_count=900)
