@@ -38,13 +38,16 @@ def validate_loopback_gateway_url(value: str) -> str:
     parsed = urlsplit(value)
     if parsed.scheme != "ws" or parsed.username or parsed.password:
         raise ValueError("OpenClaw must use an unauthenticated ws:// loopback URL; TLS/proxy URLs are not enabled in this local pilot.")
-    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ValueError("OpenClaw Gateway must be bound to loopback only.")
+    host_value = parsed.hostname.lower() if parsed.hostname else ""
+    if host_value == "localhost":
+        host_value = "127.0.0.1"
+    if host_value not in {"127.0.0.1", "::1"}:
+        raise ValueError("OpenClaw Gateway must use a numeric loopback address; DNS hostnames are not allowed.")
     if parsed.port not in {None, 18789}:
         raise ValueError("OpenClaw Gateway port must be 18789.")
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
         raise ValueError("OpenClaw Gateway URL must not contain a path, query or fragment.")
-    host = parsed.hostname.lower()
+    host = host_value
     if ":" in host:
         host = f"[{host}]"
     return f"ws://{host}:18789"
