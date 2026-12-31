@@ -687,3 +687,6 @@ body {
 .knowledge-graph-svg.kg-panning{cursor:grabbing}
 .kg-cluster-label{fill:#69bce2;font-size:12px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;opacity:.88;paint-order:stroke;stroke:#091522;stroke-width:5px;stroke-linejoin:round;pointer-events:none}
 @media(max-width:700px){.knowledge-cluster-toggle{flex:1 1 auto;justify-content:center}.knowledge-reset-view{flex:1 1 auto}}
+
+/* Accessible collapsible knowledge clusters */
+.kg-cluster-control{cursor:pointer;outline:none}.kg-cluster-control rect{fill:#eef3f9;stroke:#d5e0ec;stroke-width:1}.kg-cluster-control:hover rect,.kg-cluster-control:focus rect{fill:#dfeaf6;stroke:#7898bd;stroke-width:2}.kg-cluster-control .kg-cluster-label{font-size:12px;font-weight:650;fill:#49627f;pointer-events:none}.kg-cluster-bubble{cursor:pointer;outline:none}.kg-cluster-bubble circle{fill:#e7eff9;stroke:#7695ba;stroke-width:2;stroke-dasharray:4 3}.kg-cluster-bubble text{font-size:17px;font-weight:700;fill:#365b86;pointer-events:none}.kg-cluster-bubble:focus circle,.kg-cluster-bubble:hover circle{stroke:#315f9d;stroke-width:3}
