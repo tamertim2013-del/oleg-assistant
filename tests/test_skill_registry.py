@@ -343,7 +343,7 @@ def test_plugin_install_rejects_invalid_permission_and_empty_tools(tmp_path):
     registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
     with pytest.raises(SkillRegistryError, match="permissions"):
         registry.install_plugin(plugin(permissions=["shell"]))
-    with pytest.raises(SkillRegistryError, match="хотя бы одному"):
+    with pytest.raises(SkillRegistryError, match="хотя бы к одному"):
         registry.install_plugin(plugin(tools=[]))
 
 
