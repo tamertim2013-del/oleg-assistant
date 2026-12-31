@@ -5,11 +5,13 @@ from PySide6.QtWidgets import QApplication
 from app.ui.particle_cloud import ParticleCloudWidget
 
 
+# Keep the QApplication wrapper alive for the entire pytest module. Creating it
+# inside the test lets PySide release the wrapper during Windows teardown.
+_APP = QApplication.instance() or QApplication([])
+
+
 def test_hologram_contains_bald_head_and_facial_landmarks():
-    app = QApplication.instance() or QApplication([])
     widget = ParticleCloudWidget(point_count=900)
-    # Animation is advanced manually; avoid native paint-event rendering in
-    # headless Windows CI while still checking geometry and state transitions.
     widget._timer.stop()
     features = Counter(point.feature for point in widget._points)
     sizes = {round(point.size, 2) for point in widget._points}
@@ -33,4 +35,5 @@ def test_hologram_contains_bald_head_and_facial_landmarks():
     widget._last_tick -= 0.05
     widget._tick()
     assert widget.audio_level > 0
-    assert app is QApplication.instance()
+    widget.close()
+    assert _APP is QApplication.instance()
