@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import asyncio
+import threading
+from typing import Any
+
+
+class HardwareMonitorHost:
+    """Own an asyncio HardwareMonitorService from the synchronous desktop runtime.
+
+    A dedicated daemon thread isolates telemetry from Qt and agent-dispatcher
+    event loops. Shutdown is cooperative and bounded; the monitor never owns
+    the database, dispatcher, or Ollama process lifecycle.
+    """
+
+    def __init__(self, service: Any, *, startup_timeout: float = 5.0) -> None:
+        self.service = service
+        self.startup_timeout = max(0.1, float(startup_timeout))
+        self._lock = threading.RLock()
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._ready = threading.Event()
+        self._startup_error: BaseException | None = None
+
+    @property
+    def running(self) -> bool:
+        thread = self._thread
+        return bool(thread and thread.is_alive() and self._loop and self._loop.is_running())
+
+    def start(self) -> None:
+        with self._lock:
+            if self.running:
+                return
+            self._ready = threading.Event()
+            self._startup_error = None
+            self._thread = threading.Thread(
+                target=self._thread_main,
+                name="oleg-hardware-monitor-host",
+                daemon=True,
+            )
+            self._thread.start()
+        if not self._ready.wait(self.startup_timeout):
+            self.stop(timeout=self.startup_timeout)
+            raise TimeoutError("Hardware monitor host did not start in time")
+        if self._startup_error is not None:
+            raise RuntimeError("Hardware monitor host failed to start") from self._startup_error
+
+    def _thread_main(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        try:
+            loop.run_until_complete(self.service.start())
+        except BaseException as exc:
+            self._startup_error = exc
+            self._ready.set()
+            loop.close()
+            self._loop = None
+            return
+        self._ready.set()
+        try:
+            loop.run_forever()
+        finally:
+            try:
+                loop.run_until_complete(self.service.stop())
+            except Exception:
+                pass
+            pending = asyncio.all_tasks(loop)
+            for task in pending:
+                task.cancel()
+            if pending:
+                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            loop.close()
+            self._loop = None
+
+    def stop(self, timeout: float = 5.0) -> bool:
+        timeout = max(0.0, float(timeout))
+        with self._lock:
+            thread = self._thread
+            loop = self._loop
+            if thread is None or not thread.is_alive():
+                self._thread = None
+                return True
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout)
+        stopped = not thread.is_alive()
+        if stopped:
+            with self._lock:
+                self._thread = None
+        return stopped
