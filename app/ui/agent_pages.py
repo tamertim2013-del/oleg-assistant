@@ -190,10 +190,11 @@ class AgentTasksPage(QWidget):
         "failed": "Ошибка", "cancelled": "Отменена",
     }
 
-    def __init__(self, db: Database, engine: TaskEngine) -> None:
+    def __init__(self, db: Database, engine: TaskEngine, continuous_engine: Any | None = None) -> None:
         super().__init__()
         self.db = db
         self.engine = engine
+        self.continuous_engine = continuous_engine
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(12)
@@ -229,9 +230,14 @@ class AgentTasksPage(QWidget):
         self.fail_button.clicked.connect(self.fail_selected)
         self.cancel_button = QPushButton("Отменить")
         self.cancel_button.clicked.connect(self.cancel_selected)
+        self.pause_session_button = QPushButton("Пауза")
+        self.pause_session_button.clicked.connect(self.pause_continuous_selected)
+        self.resume_session_button = QPushButton("Продолжить")
+        self.resume_session_button.clicked.connect(self.resume_continuous_selected)
         self.recovery_button = QPushButton("Подтвердить безопасное возобновление")
         self.recovery_button.clicked.connect(self.acknowledge_recovery_selected)
-        for button in (self.start_button, self.complete_button, self.fail_button, self.cancel_button, self.recovery_button):
+        for button in (self.start_button, self.complete_button, self.fail_button, self.cancel_button,
+                       self.pause_session_button, self.resume_session_button, self.recovery_button):
             actions.addWidget(button)
         layout.addLayout(actions)
         self.engine.agent_tasks_changed.connect(self.refresh)
@@ -270,8 +276,17 @@ class AgentTasksPage(QWidget):
     def update_buttons(self, *_args) -> None:
         task = self._selected_task()
         status = task["status"] if task else ""
-        recovery_required = bool(
-            task and self.db.get_agent_task_payload(task["id"]).get("recovery_required")
+        payload = self.db.get_agent_task_payload(task["id"]) if task else {}
+        recovery_required = bool(payload.get("recovery_required"))
+        session = payload.get("continuous_session_v1")
+        is_session = isinstance(session, dict)
+        session_state = str(session.get("state", "")) if is_session else ""
+        self.pause_session_button.setEnabled(
+            bool(self.continuous_engine and is_session and session_state not in
+                 {"paused", "pause_requested", "completed", "failed", "cancelled"})
+        )
+        self.resume_session_button.setEnabled(
+            bool(self.continuous_engine and is_session and session_state in {"paused", "blocked"})
         )
         self.start_button.setEnabled(
             bool(task) and not recovery_required
@@ -337,7 +352,22 @@ class AgentTasksPage(QWidget):
             self._run_action(lambda task_id: self.engine.fail_agent_task(task_id, error.strip()))
 
     def cancel_selected(self) -> None:
-        self._run_action(self.engine.cancel_agent_task)
+        task = self._selected_task()
+        if not task:
+            return
+        payload = self.db.get_agent_task_payload(task["id"])
+        if isinstance(payload.get("continuous_session_v1"), dict) and self.continuous_engine:
+            self._run_action(self.continuous_engine.cancel_session)
+        else:
+            self._run_action(self.engine.cancel_agent_task)
+
+    def pause_continuous_selected(self) -> None:
+        if self.continuous_engine:
+            self._run_action(self.continuous_engine.pause_session)
+
+    def resume_continuous_selected(self) -> None:
+        if self.continuous_engine:
+            self._run_action(self.continuous_engine.resume_session)
 
     def acknowledge_recovery_selected(self) -> None:
         task = self._selected_task()

@@ -183,3 +183,38 @@ def test_gracefully_paused_child_plan_is_requeued_after_restart():
     engine.tick(session_id)  # record child completion
     engine.tick(session_id)  # planner reports goal complete
     assert engine.inspect_session(session_id)["state"] == "completed"
+
+
+def test_pause_session_requests_cooperative_pause_of_active_child():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+
+    class PauseAwareDispatcher(FakeDispatcher):
+        def __init__(self, db):
+            super().__init__(db)
+            self.pause_calls = []
+
+        def pause(self, task_id):
+            self.pause_calls.append(task_id)
+            self.results[task_id] = {"task_id": task_id, "status": "paused"}
+            return self.results[task_id]
+
+    orchestrator.dispatcher = PauseAwareDispatcher(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        autostart=False,
+    )
+    session_id = engine.start_session("Goal", idempotency_key="session-pause-child")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    before = engine.inspect_session(session_id)
+    assert before["active_plan_id"] == "plan-1"
+
+    result = engine.pause_session(session_id)
+
+    assert result["state"] == "pause_requested"
+    assert result["pause_phase"] == "paused"
+    assert orchestrator.dispatcher.pause_calls == ["plan-1"]
+    engine.tick(session_id)
+    assert engine.inspect_session(session_id)["state"] == "paused"

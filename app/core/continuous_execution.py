@@ -129,9 +129,18 @@ class ContinuousExecutionEngine:
         session = self._get_session(session_id)
         if session["state"] in self.TERMINAL_STATES:
             raise ContinuousExecutionError("Завершённую сессию нельзя приостановить.")
-        session["state"] = "pause_requested" if session.get("active_plan_id") else "paused"
+        active_id = session.get("active_plan_id")
+        session["state"] = "pause_requested" if active_id else "paused"
+        session["pause_requested_at"] = self._now()
         session["updated_at"] = self._now()
         self._save_session(session_id, session)
+        if active_id:
+            child_pause = self.dispatcher.pause(active_id)
+            session["pause_phase"] = child_pause.get("status", "pause_requested")
+            self._save_session(session_id, session)
+        else:
+            session["pause_phase"] = "paused"
+            self._save_session(session_id, session)
         self._wake.set()
         return self.inspect_session(session_id)
 
@@ -147,6 +156,8 @@ class ContinuousExecutionEngine:
                     "Дочерний план требует сверки внешних действий и явного подтверждения восстановления."
                 )
         session["state"] = "queued"
+        session["pause_phase"] = None
+        session["pause_requested_at"] = None
         session["last_error"] = None
         session["updated_at"] = self._now()
         self._save_session(session_id, session)

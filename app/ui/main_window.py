@@ -469,7 +469,9 @@ class MainWindow(QMainWindow):
         self.chat_page = ChatPage()
         self.tasks_page = TasksPage(self.db)
         self.notes_page = NotesPage(self.db)
-        self.agent_tasks_page = AgentTasksPage(self.db, self.task_engine)
+        self.agent_tasks_page = AgentTasksPage(
+            self.db, self.task_engine, getattr(self.runtime_services, "continuous_execution_engine", None),
+        )
         self.memory_page = MemoryPage(self.db)
         self.activity_page = ActivityLogPage(self.db)
         self.security_page = SecurityPage(self.security_manager)

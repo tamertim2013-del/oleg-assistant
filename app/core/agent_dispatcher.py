@@ -239,6 +239,45 @@ class AgentTaskDispatcher:
         except TimeoutError:
             return {"status": "running", "task_id": task_id, "message": "Задача продолжает выполняться в фоне."}
 
+    def pause(self, task_id: str) -> dict[str, Any]:
+        """Pause a plan at the next safe step boundary without cancelling it."""
+        with self._lock:
+            future = self._futures.get(task_id)
+            pause_event = self._pause_events.get(task_id)
+            if future and future.cancel():
+                # The worker had not started: leave the task checkpoint intact.
+                self._set_dispatch_state(task_id, "paused")
+                payload = self.db.get_agent_task_payload(task_id)
+                payload["dispatcher_result"] = {
+                    "task_id": task_id, "status": "paused", "next_step": 1,
+                    "message": "План приостановлен до запуска.",
+                }
+                self._save_payload(task_id, payload)
+                return {"task_id": task_id, "status": "paused"}
+            if future and not future.done() and pause_event:
+                pause_event.set()
+                return {
+                    "task_id": task_id, "status": "pause_requested",
+                    "message": "Запрошена пауза; текущая безопасная операция завершится перед остановкой.",
+                }
+        task = self.db.get_agent_task(task_id)
+        payload = self.db.get_agent_task_payload(task_id)
+        state = payload.get("dispatcher_state")
+        if state == "paused":
+            return {"task_id": task_id, "status": "paused"}
+        if state == "queued":
+            self._set_dispatch_state(task_id, "paused")
+            payload = self.db.get_agent_task_payload(task_id)
+            payload["dispatcher_result"] = {
+                "task_id": task_id, "status": "paused", "next_step": 1,
+                "message": "План приостановлен до запуска.",
+            }
+            self._save_payload(task_id, payload)
+            return {"task_id": task_id, "status": "paused"}
+        if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            return {"task_id": task_id, "status": "paused"}
+        return {"task_id": task_id, "status": "not_running"}
+
     def cancel(self, task_id: str) -> dict[str, Any]:
         with self._lock:
             future = self._futures.get(task_id)
