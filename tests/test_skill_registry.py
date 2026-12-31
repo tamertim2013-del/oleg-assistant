@@ -679,7 +679,7 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     if extension_kind == "skill":
         registry.set_available_tools({"sample_run"})
         name = "sample"
-        root = skills
+        root = registry.user_skills_dir
         install = lambda: registry.install_skill(manifest(name))
     else:
         registry.set_available_tools({"sample_plugin_run"})
