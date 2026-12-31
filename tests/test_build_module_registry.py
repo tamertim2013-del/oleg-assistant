@@ -154,8 +154,9 @@ def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
 
 def test_oleg_core_build_install_is_non_editable() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert 'pip install --disable-pip-version-check $coreSpec' in script
-    assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
+    assert 'Where-Object { $_.kind -eq "python_package" }' in script
+    assert '& $python -m pip install --disable-pip-version-check $packageSpec' in script
+    assert 'pip install --disable-pip-version-check -e $packageSpec' not in script
 
 
 def test_registry_covers_runtime_packages_and_in_process_agents() -> None:
