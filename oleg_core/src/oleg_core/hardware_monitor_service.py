@@ -33,6 +33,7 @@ class HardwareMonitorService:
         warning_cpu_percent: float = 85.0,
         critical_cpu_percent: float = 95.0,
         on_health_change: HealthCallback | None = None,
+        on_sample: HealthCallback | None = None,
     ) -> None:
         if interval_seconds <= 0 or max_backoff_seconds < interval_seconds:
             raise ValueError("Intervals must be positive and max_backoff >= interval")
@@ -48,11 +49,13 @@ class HardwareMonitorService:
         self.warning_cpu_percent = warning_cpu_percent
         self.critical_cpu_percent = critical_cpu_percent
         self.on_health_change = on_health_change
+        self.on_sample = on_sample
         self.health = HardwareHealth("unknown", "Hardware telemetry has not run yet")
         self.last_snapshot: HardwareSnapshot | None = None
         self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         self.last_notification_error: str | None = None
+        self.last_sample_notification_error: str | None = None
 
     @property
     def running(self) -> bool:
@@ -86,6 +89,18 @@ class HardwareMonitorService:
             self.last_notification_error = None
         except Exception as exc:  # noqa: BLE001 - notification failures must not stop monitoring
             self.last_notification_error = str(exc)
+
+    async def _notify_sample(self, health: HardwareHealth) -> None:
+        """Notify resource consumers after every sample, not only health transitions."""
+        if self.on_sample is None:
+            return
+        try:
+            result = self.on_sample(health)
+            if inspect.isawaitable(result):
+                await result
+            self.last_sample_notification_error = None
+        except Exception as exc:  # noqa: BLE001 - consumers must not stop telemetry
+            self.last_sample_notification_error = str(exc)
 
     def _assess(self, snapshot: HardwareSnapshot) -> HardwareHealth:
         warnings: list[str] = []
@@ -130,6 +145,7 @@ class HardwareMonitorService:
         self.health = health
         if health.status != previous.status or health.message != previous.message:
             await self._notify(health)
+        await self._notify_sample(health)
         return health
 
     async def _run(self) -> None:
