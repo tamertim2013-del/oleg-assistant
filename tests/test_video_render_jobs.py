@@ -68,7 +68,6 @@ def test_queue_rejects_invalid_ids_and_frame_counts(tmp_path):
                       duration_frames=0, fps=30, width=640, height=360)
 
 # Additional worker lifecycle coverage from the Video Agent process-worker stream.
-from __future__ import annotations
 
 import json
 import threading

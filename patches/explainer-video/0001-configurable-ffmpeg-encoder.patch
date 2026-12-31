@@ -1,11 +1,11 @@
 diff --git a/skills/make/scripts/film/film.mjs b/skills/make/scripts/film/film.mjs
-index 7c79b0e..6cc4d53 100644
 --- a/skills/make/scripts/film/film.mjs
 +++ b/skills/make/scripts/film/film.mjs
-@@ -50,8 +50,18 @@ try {
-     const [a, b, s] = [when(args[0]), when(args[1]), +(args[2] || 0.1)]; await sheet(Array.from({ length: Math.floor((b - a) / s + 1.001) }, (_, i) => a + i * s), `strip-${a.toFixed(2)}`);
+@@ -51,6 +51,16 @@
    } else if (mode === "video") {
      const n = Math.round(film.duration * film.fps), t0 = Date.now(), to = look("picture.mp4");
+-    const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${film.W}x${film.H}`, "-framerate", String(film.fps), "-i", "-",
+-      "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", ...(flags.includes("--draft") ? ["-metadata", "comment=draft"] : []), to], { stdio: ["pipe", "inherit", "inherit"] });
 +    const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
 +    const encoderArgs = encoder === "h264_mf"
 +      ? ["-c:v", "h264_mf", "-b:v", process.env.FFMPEG_VIDEO_BITRATE || (film.W >= 3000 ? "20M" : "8M")]
@@ -16,18 +16,14 @@ index 7c79b0e..6cc4d53 100644
 +          : encoder === "mpeg4"
 +            ? ["-c:v", "mpeg4", "-q:v", "3"]
 +            : ["-c:v", encoder];
-     const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${film.W}x${film.H}`, "-framerate", String(film.fps), "-i", "-",
--      "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", ...(flags.includes("--draft") ? ["-metadata", "comment=draft"] : []), to], { stdio: ["pipe", "inherit", "inherit"] });
++    const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${film.W}x${film.H}`, "-framerate", String(film.fps), "-i", "-",
 +      "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", ...encoderArgs, "-maxrate", "30M", "-bufsize", "60M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", ...(flags.includes("--draft") ? ["-metadata", "comment=draft"] : []), to], { stdio: ["pipe", "inherit", "inherit"] });
      const closed = new Promise((ok, no) => ff.on("close", c => c ? no(new Error("ffmpeg stopped with " + c)) : ok()));
      // ffmpeg waits for pictures that never come, and does not hear a softer signal: a film that fails would never end
-     try {
 diff --git a/skills/make/scripts/render.mjs b/skills/make/scripts/render.mjs
-index 0a5f00b..c873ed2 100644
 --- a/skills/make/scripts/render.mjs
 +++ b/skills/make/scripts/render.mjs
-@@ -40,8 +40,17 @@ if (mode === "stills") {
-     writeFileSync(join(outDir, `frame_${t.toFixed(1)}.png`), await draw(t, "png"));
+@@ -41,6 +41,15 @@
  } else {
    const n = Math.round(page.duration * FPS);
 -  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${1920 * SCALE}x${1080 * SCALE}`, "-framerate", String(FPS), "-i", "-",
@@ -45,4 +41,3 @@ index 0a5f00b..c873ed2 100644
 +  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${1920 * SCALE}x${1080 * SCALE}`, "-framerate", String(FPS), "-i", "-", ...encoderArgs, "-pix_fmt", "yuv420p", "-r", String(FPS), join(outDir, "video.mp4")], { stdio: ["pipe", "inherit", "inherit"] });
    const closed = new Promise((res, rej) => ff.on("close", c => c === 0 ? res() : rej(new Error("ffmpeg exited " + c))));
    // Frames are drawn a few at a time; a still picture repeats the last frame.
-   let last = null, drawn = 0, shots = 0;

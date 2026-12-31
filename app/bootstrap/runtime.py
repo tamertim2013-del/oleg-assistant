@@ -12,6 +12,7 @@ from app.core.event_bus import EventBus
 from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.memory import MemoryManager
 from app.core.mobile_gateway import MobileGateway
+from app.core.openclaw_gateway import OpenClawGatewayEngine
 from app.core.paths import get_data_dir, get_install_dir
 from app.core.security import SecurityManager
 from app.core.shutdown_coordinator import ShutdownCoordinator
@@ -33,6 +34,7 @@ class RuntimeFoundation:
     engine_manager: EngineManager
     deskdive_engine: DeskDiveEngine
     video_agent_engine: VideoAgentEngine
+    openclaw_engine: OpenClawGatewayEngine
     conversation_id: str
     model_name: str
     memory_manager: MemoryManager
@@ -78,8 +80,10 @@ def create_runtime_foundation(
         request_timeout=45.0,
     )
     video_agent_engine = VideoAgentEngine(resolved_install_dir)
+    openclaw_engine = OpenClawGatewayEngine(resolved_data_dir)
     engine_manager.register(deskdive_engine)
     engine_manager.register(video_agent_engine)
+    engine_manager.register(openclaw_engine)
 
     conversation_id = db.ensure_conversation()
     model_name = (db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
@@ -107,6 +111,7 @@ def create_runtime_foundation(
         engine_manager=engine_manager,
         deskdive_engine=deskdive_engine,
         video_agent_engine=video_agent_engine,
+        openclaw_engine=openclaw_engine,
         conversation_id=conversation_id,
         model_name=model_name,
         memory_manager=memory_manager,
@@ -155,6 +160,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         engine_manager=foundation.engine_manager,
         deskdive_engine=foundation.deskdive_engine,
         video_agent_engine=foundation.video_agent_engine,
+        openclaw_engine=foundation.openclaw_engine,
         conversation_id=foundation.conversation_id,
         model_name=foundation.model_name,
         memory_manager=foundation.memory_manager,

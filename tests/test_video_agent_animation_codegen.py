@@ -65,7 +65,7 @@ def _ready_generator(tmp_path: Path):
 def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
     validation = scenarios.validate(created["project_id"])
-    assert validation["ready"] is True
+    assert validation["ready"] is True, validation
 
     result = generator.generate(created["project_id"])
     project = Path(created["project_path"])
@@ -82,6 +82,9 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "От идеи к действию" in film
     assert "k.caption(tGlobal)" in film
     assert "createRadialGradient" in film
+    assert 'k.font("libre-franklin", "libre-franklin/libre-franklin-latin-800-normal.woff2")' in film
+    assert "px libre-franklin" in film
+    assert "px Arial" not in film
     assert "fetch(" not in film
     assert "process." not in film
     assert "sound_design" in result
@@ -114,7 +117,7 @@ def test_generator_does_not_replace_symlinked_animation_files(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
     project = Path(created["project_path"])
     film = project / "film.mjs"
-    film.unlink()
+    film.unlink(missing_ok=True)
     target = tmp_path / "outside.mjs"
     target.write_text("do not overwrite", encoding="utf-8")
     try:
@@ -178,7 +181,7 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
         link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("Symlink creation is not supported on this platform.")
-    with pytest.raises(VideoEngineError, match="symbolic links"):
+    with pytest.raises(VideoEngineError, match="symbolic links|символическим ссылкам"):
         engine.read_project_file(created["project_id"], "sources.md")
 
 

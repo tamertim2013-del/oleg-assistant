@@ -343,7 +343,7 @@ def test_plugin_install_rejects_invalid_permission_and_empty_tools(tmp_path):
     registry = SkillRegistry(skills, Settings(), plugins_dir=tmp_path / "plugins")
     with pytest.raises(SkillRegistryError, match="permissions"):
         registry.install_plugin(plugin(permissions=["shell"]))
-    with pytest.raises(SkillRegistryError, match="хотя бы одному"):
+    with pytest.raises(SkillRegistryError, match="хотя бы к одному"):
         registry.install_plugin(plugin(tools=[]))
 
 
@@ -520,7 +520,7 @@ def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeyp
         registry.set_available_tools({"sample_run"})
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
-        target_manifest = skills / "sample" / "manifest.json"
+        target_manifest = registry.user_skills_dir / "sample" / "manifest.json"
         update = lambda: registry.update_skill("sample", manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -558,7 +558,7 @@ def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_pat
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        root = skills
+        root = registry.user_skills_dir
         tool = "sample_run"
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -597,7 +597,7 @@ def test_install_closes_stale_enablement_gate_before_manifest_discovery(tmp_path
     if extension_kind == "skill":
         settings.set_setting(f"skill_enabled:{name}", "1")
     registry = SkillRegistry(skills, settings, plugins_dir=plugins)
-    root = skills if extension_kind == "skill" else plugins
+    root = registry.user_skills_dir if extension_kind == "skill" else plugins
     target_manifest = root / name / "manifest.json"
     path_type = type(target_manifest)
     original_replace = path_type.replace
@@ -631,7 +631,7 @@ def test_failed_update_rollback_reports_error_and_keeps_extension_disabled(tmp_p
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        target = skills / name
+        target = registry.user_skills_dir / name
         update = lambda: registry.update_skill(name, manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -679,7 +679,7 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     if extension_kind == "skill":
         registry.set_available_tools({"sample_run"})
         name = "sample"
-        root = skills
+        root = registry.user_skills_dir
         install = lambda: registry.install_skill(manifest(name))
     else:
         registry.set_available_tools({"sample_plugin_run"})

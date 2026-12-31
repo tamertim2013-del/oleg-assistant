@@ -74,6 +74,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "EngineManager", FakeEngineManager)
     monkeypatch.setattr(runtime, "DeskDiveEngine", FakeEngine)
     monkeypatch.setattr(runtime, "VideoAgentEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "OpenClawGatewayEngine", FakeEngine)
     monkeypatch.setattr(runtime, "MemoryManager", lambda db: ("memory", db))
     monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: ("tasks", db, bus))
     monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: ("security", db, bus))
@@ -93,7 +94,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     assert services.db.settings["ollama_model"] == "qwen2.5:7b"
 
     assert services.bus.subscriptions == [("*", services.db.save_event)]
-    assert services.engine_manager.engines == [services.deskdive_engine, services.video_agent_engine]
+    assert services.engine_manager.engines == [services.deskdive_engine, services.video_agent_engine, services.openclaw_engine]
     assert services.tool_registry.args == (
         services.db,
         services.task_engine,
@@ -103,6 +104,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     assert services.tool_registry.kwargs["engine_manager"] is services.engine_manager
     assert services.tool_registry.kwargs["deskdive_engine"] is services.deskdive_engine
     assert services.tool_registry.kwargs["video_engine"] is services.video_agent_engine
+    assert services.openclaw_engine is services.engine_manager.engines[2]
     assert services.agent_orchestrator.dispatcher.started is True
     assert services.shutdown_coordinator.args == (
         services.agent_orchestrator.dispatcher,
@@ -161,6 +163,7 @@ def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp
     monkeypatch.setattr(runtime, "EngineManager", FakeEngineManager)
     monkeypatch.setattr(runtime, "DeskDiveEngine", FakeEngine)
     monkeypatch.setattr(runtime, "VideoAgentEngine", FakeEngine)
+    monkeypatch.setattr(runtime, "OpenClawGatewayEngine", FakeEngine)
     monkeypatch.setattr(runtime, "MemoryManager", lambda db: object())
     monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: object())
     monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: object())
