@@ -677,3 +677,18 @@ body {
 .mobile-device-row small{font-size:9px;color:#8995a5;overflow-wrap:anywhere}
 
 .figma-workflow-card{display:grid;grid-template-columns:74px minmax(0,1fr);gap:20px;align-items:start;padding:25px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:var(--shadow);max-width:760px}.figma-workflow-icon{height:58px;width:58px;border-radius:16px;display:grid;place-items:center;background:#edf3ff;color:#5579b5;font-size:26px}.figma-workflow-card h2{margin:2px 0 8px;font-size:18px;color:#344052}.figma-workflow-card p,.figma-workflow-note{font-size:12px;line-height:1.7;color:#7f8998}.figma-workflow-card ul{padding-left:18px;color:#687588;font-size:11px;line-height:1.9;margin:13px 0 18px}.figma-workflow-note{max-width:760px;margin-top:16px}
+
+
+/* Interactive clustered knowledge map */
+.knowledge-cluster-toggle{display:inline-flex;align-items:center;gap:7px;color:#a9c3dc;font-size:10px;white-space:nowrap;padding:0 7px}
+.knowledge-cluster-toggle input{accent-color:#5bc8ed;width:14px;height:14px;min-width:14px;margin:0}
+.knowledge-reset-view{height:36px;padding:0 12px;font-size:10px}
+.knowledge-graph-svg{touch-action:none;cursor:grab;user-select:none}
+.knowledge-graph-svg.kg-panning{cursor:grabbing}
+.kg-cluster-label{fill:#69bce2;font-size:12px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;opacity:.88;paint-order:stroke;stroke:#091522;stroke-width:5px;stroke-linejoin:round;pointer-events:none}
+@media(max-width:700px){.knowledge-cluster-toggle{flex:1 1 auto;justify-content:center}.knowledge-reset-view{flex:1 1 auto}}
+
+/* Accessible collapsible knowledge clusters */
+.kg-cluster-control{cursor:pointer;outline:none}.kg-cluster-control rect{fill:#eef3f9;stroke:#d5e0ec;stroke-width:1}.kg-cluster-control:hover rect,.kg-cluster-control:focus rect{fill:#dfeaf6;stroke:#7898bd;stroke-width:2}.kg-cluster-control .kg-cluster-label{font-size:12px;font-weight:650;fill:#49627f;pointer-events:none}.kg-cluster-bubble{cursor:pointer;outline:none}.kg-cluster-bubble circle{fill:#e7eff9;stroke:#7695ba;stroke-width:2;stroke-dasharray:4 3}.kg-cluster-bubble text{font-size:17px;font-weight:700;fill:#365b86;pointer-events:none}.kg-cluster-bubble:focus circle,.kg-cluster-bubble:hover circle{stroke:#315f9d;stroke-width:3}
+
+.knowledge-node-source-details{display:grid;gap:5px;margin:10px 0 13px;padding:10px;background:#f7f9fc;border:1px solid #e7edf4;border-radius:10px}.knowledge-source-detail{display:grid;grid-template-columns:82px minmax(0,1fr);gap:8px;align-items:start;font-size:9px}.knowledge-source-detail span{color:#8995a5}.knowledge-source-detail strong{font-weight:600;color:#52647b;overflow-wrap:anywhere;white-space:normal}

@@ -20,6 +20,8 @@
     knowledgeEdges: [],
     knowledgeSuggestions: [],
     selectedKnowledgeNodeId: '',
+    collapsedKnowledgeGroups: [],
+    knowledgeView: { scale: 1, x: 0, y: 0, dragging: false, pointerX: 0, pointerY: 0 },
     events: [],
     security: [],
     customTools: [],
@@ -411,22 +413,49 @@
     const allEdges = Array.isArray(state.knowledgeEdges) ? state.knowledgeEdges : [];
     const query = ($('knowledgeSearch')?.value || '').trim().toLocaleLowerCase('ru-RU');
     const type = $('knowledgeTypeFilter')?.value || 'all';
+    let groupFilter = $('knowledgeGroupFilter')?.value || 'all';
+    const clustered = $('knowledgeClusterToggle')?.checked !== false;
+    const groupOf = node => String(node.metadata?.group_key || node.node_type || 'other').trim() || 'other';
+    const groups = [...new Set(allNodes.map(groupOf))].sort((a, b) => a.localeCompare(b, 'ru'));
+    const groupSelect = $('knowledgeGroupFilter');
+    if (groupSelect) {
+      const previous = groupSelect.value;
+      groupSelect.replaceChildren(new Option('Все группы', 'all'));
+      groups.forEach(group => groupSelect.add(new Option(group.replaceAll('_', ' '), group)));
+      groupSelect.value = groups.includes(previous) ? previous : 'all';
+      groupFilter = groupSelect.value;
+    }
     const nodes = allNodes.filter(node => {
       const isStale = node.metadata?.projection_status === 'stale';
       const matchesType = type === 'all' || (type === 'stale' ? isStale : node.node_type === type);
-      return matchesType && (!query || [node.title, node.description, node.node_type, isStale ? 'устарел stale' : '']
+      const matchesGroup = groupFilter === 'all' || groupOf(node) === groupFilter;
+      return matchesType && matchesGroup && (!query || [node.title, node.description, node.node_type, groupOf(node), isStale ? 'устарел stale' : '']
         .join(' ').toLocaleLowerCase('ru-RU').includes(query));
     });
     const visibleIds = new Set(nodes.map(node => node.id));
     const edges = allEdges.filter(edge => visibleIds.has(edge.source_id) && visibleIds.has(edge.target_id));
     const positions = new Map();
-    const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
-    const rows = Math.max(1, Math.ceil(nodes.length / columns));
-    nodes.forEach((node, index) => {
-      const col = index % columns, row = Math.floor(index / columns);
-      const x = columns === 1 ? 550 : 110 + col * (880 / (columns - 1));
-      const y = rows === 1 ? 325 : 95 + row * (460 / (rows - 1));
-      positions.set(node.id, { x, y });
+    const clusters = new Map();
+    nodes.forEach(node => {
+      const key = clustered ? groupOf(node) : 'all';
+      if (!clusters.has(key)) clusters.set(key, []);
+      clusters.get(key).push(node);
+    });
+    const clusterEntries = [...clusters.entries()];
+    const clusterColumns = Math.max(1, Math.ceil(Math.sqrt(clusterEntries.length * 1.45)));
+    const clusterRows = Math.max(1, Math.ceil(clusterEntries.length / clusterColumns));
+    clusterEntries.forEach(([key, members], clusterIndex) => {
+      const clusterCol = clusterIndex % clusterColumns, clusterRow = Math.floor(clusterIndex / clusterColumns);
+      const centerX = clusterColumns === 1 ? 550 : 170 + clusterCol * (760 / (clusterColumns - 1));
+      const centerY = clusterRows === 1 ? 325 : 150 + clusterRow * (360 / (clusterRows - 1));
+      const innerColumns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
+      const innerRows = Math.max(1, Math.ceil(members.length / innerColumns));
+      members.forEach((node, index) => {
+        const col = index % innerColumns, row = Math.floor(index / innerColumns);
+        const x = centerX + (col - (innerColumns - 1) / 2) * 185;
+        const y = centerY + (row - (innerRows - 1) / 2) * 86;
+        positions.set(node.id, { x: Math.max(95, Math.min(1005, x)), y: Math.max(55, Math.min(595, y)) });
+      });
     });
 
     const ns = 'http://www.w3.org/2000/svg';
@@ -437,20 +466,82 @@
     };
     svg.replaceChildren();
     const defs = makeSvg('defs');
+    const viewport = makeSvg('g', { id: 'knowledgeGraphViewport' });
+    viewport.setAttribute('transform', 'translate(' + state.knowledgeView.x + ' ' + state.knowledgeView.y + ') scale(' + state.knowledgeView.scale + ')');
     const marker = makeSvg('marker', { id: 'kgArrow', markerWidth: 8, markerHeight: 8, refX: 6, refY: 3, orient: 'auto', markerUnits: 'strokeWidth' });
     marker.appendChild(makeSvg('path', { d: 'M0,0 L0,6 L6,3 z', fill: '#6886a8' }));
-    defs.appendChild(marker); svg.appendChild(defs);
+    defs.appendChild(marker); svg.appendChild(defs); svg.appendChild(viewport);
 
+    const collapsed = new Set(state.collapsedKnowledgeGroups || []);
+    const collapsedCenters = new Map();
+    if (clustered) {
+      clusterEntries.forEach(([key, members]) => {
+        const points = members.map(node => positions.get(node.id)).filter(Boolean);
+        if (!points.length) return;
+        const center = {
+          x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+          y: points.reduce((sum, point) => sum + point.y, 0) / points.length
+        };
+        if (collapsed.has(key)) collapsedCenters.set(key, center);
+        const control = makeSvg('g', {
+          class: 'kg-cluster-control' + (collapsed.has(key) ? ' collapsed' : ''),
+          role: 'button', tabindex: 0,
+          'aria-label': (collapsed.has(key) ? 'Развернуть кластер ' : 'Свернуть кластер ') + key + ', узлов: ' + members.length
+        });
+        control.appendChild(makeSvg('rect', {
+          x: center.x - 105, y: Math.max(24, center.y - 68), width: 210, height: 28, rx: 9
+        }));
+        const label = makeSvg('text', {
+          x: center.x, y: Math.max(43, center.y - 49), class: 'kg-cluster-label', 'text-anchor': 'middle'
+        });
+        label.textContent = (collapsed.has(key) ? '＋ ' : '− ') + key.replaceAll('_', ' ').slice(0, 28) + ' · ' + members.length;
+        control.appendChild(label);
+        const toggleCluster = () => {
+          const next = new Set(state.collapsedKnowledgeGroups || []);
+          if (next.has(key)) next.delete(key); else next.add(key);
+          state.collapsedKnowledgeGroups = [...next];
+          renderKnowledgeGraph();
+        };
+        control.addEventListener('click', toggleCluster);
+        control.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCluster(); }
+        });
+        viewport.appendChild(control);
+        if (collapsed.has(key)) {
+          const bubble = makeSvg('g', { class: 'kg-cluster-bubble', role: 'button', tabindex: 0,
+            'aria-label': 'Развернуть кластер ' + key + ', ' + members.length + ' узлов' });
+          bubble.appendChild(makeSvg('circle', { cx: center.x, cy: center.y, r: Math.min(52, 30 + Math.log2(members.length + 1) * 5) }));
+          const count = makeSvg('text', { x: center.x, y: center.y + 5, 'text-anchor': 'middle' });
+          count.textContent = String(members.length);
+          bubble.appendChild(count);
+          bubble.addEventListener('click', toggleCluster);
+          bubble.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCluster(); }
+          });
+          viewport.appendChild(bubble);
+        }
+      });
+    }
+    const displayPoint = node => collapsedCenters.get(clustered ? groupOf(node) : '') || positions.get(node.id);
+    const renderedEdges = new Set();
     edges.forEach(edge => {
-      const a = positions.get(edge.source_id), b = positions.get(edge.target_id);
-      if (!a || !b) return;
-      svg.appendChild(makeSvg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'kg-edge', 'marker-end': 'url(#kgArrow)' }));
+      const source = allNodes.find(node => node.id === edge.source_id);
+      const target = allNodes.find(node => node.id === edge.target_id);
+      if (!source || !target) return;
+      const a = displayPoint(source), b = displayPoint(target);
+      if (!a || !b || (a.x === b.x && a.y === b.y)) return;
+      const key = [a.x, a.y, b.x, b.y].join(':');
+      const reverse = [b.x, b.y, a.x, a.y].join(':');
+      if (renderedEdges.has(key) || renderedEdges.has(reverse)) return;
+      renderedEdges.add(key);
+      viewport.appendChild(makeSvg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'kg-edge', 'marker-end': 'url(#kgArrow)' }));
       const label = makeSvg('text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 7, class: 'kg-edge-label', 'text-anchor': 'middle' });
       label.textContent = edge.relation_type.replaceAll('_', ' ');
-      svg.appendChild(label);
+      viewport.appendChild(label);
     });
 
     nodes.forEach(node => {
+      if (collapsed.has(groupOf(node)) && clustered) return;
       const point = positions.get(node.id);
       const isStale = node.metadata?.projection_status === 'stale';
       const group = makeSvg('g', {
@@ -478,8 +569,18 @@
         ? `${node.title} — источник удалён или больше не найден. Узел сохранён для истории.${staleSince ? ' Обнаружено: ' + staleSince : ''}`
         : node.title;
       group.appendChild(tip);
-      group.addEventListener('click', () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); });
-      svg.appendChild(group);
+      group.setAttribute('role', 'button');
+      group.setAttribute('tabindex', '0');
+      group.setAttribute('aria-label', 'Узел знаний: ' + String(node.title || 'Без названия') + ', тип: ' + node.node_type);
+      const selectNode = () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); };
+      group.addEventListener('click', selectNode);
+      group.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          selectNode();
+        }
+      });
+      viewport.appendChild(group);
     });
 
     const staleCount = nodes.filter(node => node.metadata?.projection_status === 'stale').length;
@@ -509,6 +610,29 @@
       ? `Тип: ${selected.node_type} · Источник: ${selected.source_type}`
         + (selectedStale ? ` · СТАТУС: УСТАРЕЛ${staleDate ? ' · обнаружено: ' + staleDate : ''}` : '')
       : '';
+    const sourceDetails = $('knowledgeNodeSourceDetails');
+    if (sourceDetails) {
+      sourceDetails.replaceChildren();
+      if (selected) {
+        const metadata = selected.metadata || {};
+        const details = [
+          ['ID источника', selected.source_id || '—'],
+          ['Группа', metadata.group_key || metadata.category || '—'],
+          ['Путь', metadata.path || metadata.source_uri || '—'],
+          ['Обновлено', metadata.updated_at || metadata.indexed_at || '—'],
+          ['SHA-256', metadata.sha256 || metadata.content_hash || '—'],
+          ['Владение', metadata.first_party ? 'База знаний Олега' : 'Внешний / системный источник']
+        ].filter(([, value]) => value && value !== '—');
+        details.forEach(([label, value]) => {
+          const row = el('div', 'knowledge-source-detail');
+          row.appendChild(el('span', '', label));
+          const content = el('strong', '', String(value));
+          content.title = String(value);
+          row.appendChild(content);
+          sourceDetails.appendChild(row);
+        });
+      }
+    }
     $('deleteKnowledgeNodeBtn').hidden = !selected || selected.source_type !== 'manual';
     const relationList = $('knowledgeNodeRelations');
     relationList.replaceChildren();
@@ -517,7 +641,9 @@
         const otherId = edge.source_id === selected.id ? edge.target_id : edge.source_id;
         const other = allNodes.find(node => node.id === otherId);
         const row = el('div', 'knowledge-relation-row');
-        row.appendChild(el('span', '', `${edge.relation_type}: ${other?.title || 'узел'}`));
+        const relationLabel = el('span', '', `${edge.relation_type}: ${other?.title || 'узел'}`);
+        if (edge.description) relationLabel.title = edge.description;
+        row.appendChild(relationLabel);
         const remove = el('button', 'mini-action danger', '×');
         remove.title = 'Удалить связь';
         remove.addEventListener('click', () => state.bridge?.deleteKnowledgeEdge(edge.id));
@@ -1443,6 +1569,49 @@
     $('connectKnowledgeBtn')?.addEventListener('click', connectKnowledgeNodes);
     $('knowledgeSearch')?.addEventListener('input', renderKnowledgeGraph);
     $('knowledgeTypeFilter')?.addEventListener('change', renderKnowledgeGraph);
+    $('knowledgeGroupFilter')?.addEventListener('change', renderKnowledgeGraph);
+    $('knowledgeClusterToggle')?.addEventListener('change', renderKnowledgeGraph);
+    $('knowledgeResetViewBtn')?.addEventListener('click', () => {
+      state.knowledgeView.scale = 1; state.knowledgeView.x = 0; state.knowledgeView.y = 0;
+      renderKnowledgeGraph();
+    });
+    $('knowledgeExpandAllBtn')?.addEventListener('click', () => { state.collapsedKnowledgeGroups = []; renderKnowledgeGraph(); });
+    $('knowledgeCollapseAllBtn')?.addEventListener('click', () => {
+      const groups = [...new Set((state.knowledgeNodes || []).map(node => String(node.metadata?.group_key || node.node_type || 'other').trim() || 'other'))];
+      state.collapsedKnowledgeGroups = groups; renderKnowledgeGraph();
+    });
+    const knowledgeSvg = $('knowledgeGraphSvg');
+    knowledgeSvg?.addEventListener('wheel', event => {
+      event.preventDefault();
+      const view = state.knowledgeView;
+      const bounds = knowledgeSvg.getBoundingClientRect();
+      const px = (event.clientX - bounds.left) / Math.max(1, bounds.width) * 1100;
+      const py = (event.clientY - bounds.top) / Math.max(1, bounds.height) * 650;
+      const next = Math.max(0.55, Math.min(2.8, view.scale * (event.deltaY < 0 ? 1.12 : 0.89)));
+      const ratio = next / view.scale;
+      view.x = px - (px - view.x) * ratio; view.y = py - (py - view.y) * ratio;
+      view.scale = next; renderKnowledgeGraph();
+    }, { passive: false });
+    knowledgeSvg?.addEventListener('pointerdown', event => {
+      if (event.target.closest?.('.kg-node')) return;
+      const view = state.knowledgeView;
+      view.dragging = true; view.pointerX = event.clientX; view.pointerY = event.clientY;
+      knowledgeSvg.setPointerCapture?.(event.pointerId);
+      knowledgeSvg.classList.add('kg-panning');
+    });
+    knowledgeSvg?.addEventListener('pointermove', event => {
+      const view = state.knowledgeView;
+      if (!view.dragging) return;
+      const bounds = knowledgeSvg.getBoundingClientRect();
+      view.x += (event.clientX - view.pointerX) / Math.max(1, bounds.width) * 1100;
+      view.y += (event.clientY - view.pointerY) / Math.max(1, bounds.height) * 650;
+      view.pointerX = event.clientX; view.pointerY = event.clientY;
+      const viewport = $('knowledgeGraphViewport');
+      viewport?.setAttribute('transform', 'translate(' + view.x + ' ' + view.y + ') scale(' + view.scale + ')');
+    });
+    const stopKnowledgePan = () => { state.knowledgeView.dragging = false; knowledgeSvg?.classList.remove('kg-panning'); };
+    knowledgeSvg?.addEventListener('pointerup', stopKnowledgePan);
+    knowledgeSvg?.addEventListener('pointercancel', stopKnowledgePan);
     $('deleteKnowledgeNodeBtn')?.addEventListener('click', () => {
       const node = state.knowledgeNodes.find(item => item.id === state.selectedKnowledgeNodeId);
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);

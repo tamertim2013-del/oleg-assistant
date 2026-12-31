@@ -217,3 +217,48 @@ Added active-document embedding index lifecycle:
 - MemoryManager exposes `rebuild_local_embedding_index` and `local_embedding_index_status`.
 
 This is a synchronous local indexer, not a background job queue. Concurrency, UI progress, cancellation, unused-vector retention policy and indexing beyond the current Knowledge Core limit remain future work.
+
+
+## K7 — Interactive clustered knowledge map / Интерактивная кластерная карта знаний
+
+### RU
+Карта знаний получила дополнительные средства навигации:
+- группировка узлов по `metadata.group_key`, с резервной группировкой по типу узла;
+- динамический фильтр групп, формируемый по фактическим данным графа;
+- переключатель кластерного размещения;
+- панорамирование перетаскиванием свободного пространства карты;
+- масштабирование колесом мыши с фокусом на позиции курсора;
+- сброс масштаба и смещения;
+- сохранение выбора узла и действующих фильтров при перерисовке.
+
+Группы и фильтры не изменяют данные Knowledge Core. Это только представление графа. Автоматическая force-directed раскладка, ручное перемещение и закрепление узлов, сворачивание/разворачивание отдельного кластера, переход к исходному документу и полноценная визуализация конфликтов остаются следующими задачами.
+
+### EN
+The knowledge map now supports:
+- grouping by `metadata.group_key`, falling back to node type;
+- a dynamic group filter populated from graph data;
+- a clustered-layout toggle;
+- drag-to-pan navigation;
+- cursor-focused mouse-wheel zoom;
+- reset of zoom and pan offset;
+- preserving node selection and active filters across redraws.
+
+Groups and filters are presentation-only and do not mutate Knowledge Core data. Force-directed layout, manual node positioning/pinning, per-cluster collapse/expand, source-document navigation and full conflict visualization remain future work.
+
+
+## K5C — collapsible interactive clusters / Сворачиваемые интерактивные кластеры (2026-12-31)
+
+### RU
+Кластеры карты знаний можно сворачивать и раскрывать по отдельности. Свёрнутый кластер показывает агрегированный узел с количеством скрытых элементов; связи с другими кластерами сохраняются на агрегированном представлении, внутренние связи не дублируются. Доступны команды раскрытия и сворачивания всех кластеров. Управление работает мышью и клавиатурой (Enter/Space), состояние кластеров сохраняется при фильтрации и выборе узлов в рамках текущей сессии интерфейса.
+
+### EN
+Knowledge map clusters can be collapsed and expanded independently. A collapsed cluster is represented by an aggregate node with its hidden-item count; cross-cluster edges remain visible at the aggregate level while internal edges are suppressed. Toolbar actions expand or collapse all clusters. Controls support pointer and keyboard activation (Enter/Space); collapsed state survives filtering and node selection within the current UI session.
+
+
+## K5D — provenance inspector / Инспектор происхождения узла (2026-12-31)
+
+### RU
+Панель выбранного узла показывает происхождение данных: ID исходной записи, группу/категорию, путь к документу или URI (если доступны), время обновления/индексации, SHA-256 и признак first-party владения. Полные значения доступны в подсказке и не обрезаются при переносе строк. Для отношений описание происхождения доступно через подсказку связи. Это прозрачность и диагностика происхождения; прямое открытие локального источника требует отдельного безопасного маршрута через runtime и проверку доступа.
+
+### EN
+The selected-node inspector exposes provenance: source record ID, group/category, document path or URI when available, update/index timestamp, SHA-256 and first-party ownership. Values remain readable through wrapping and tooltips. Relation provenance descriptions are available as relation tooltips. This provides provenance visibility and diagnostics; opening local sources directly requires a separate runtime route and access validation.
