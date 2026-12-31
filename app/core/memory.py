@@ -103,7 +103,7 @@ class MemoryManager:
 
         # Keep the projection current even when the user has not opened the graph page.
         from app.core.knowledge_graph import KnowledgeGraphManager
-        KnowledgeGraphManager(self.db).sync_sources()
+        KnowledgeGraphManager(self.db, knowledge_core=self.knowledge_core).sync_sources()
 
         nodes = [
             node for node in self.db.list_knowledge_nodes()
