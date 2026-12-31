@@ -5,10 +5,20 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
 
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 from app.agents.figma.product_card import ProductCardSpec, render_product_card_svg
+
+
+_QT_APPLICATION: QGuiApplication | None = None
+
+
+def _ensure_qt_application() -> None:
+    """Initialize Qt's GUI services for headless SVG/font rendering when needed."""
+    global _QT_APPLICATION
+    if QGuiApplication.instance() is None:
+        _QT_APPLICATION = QGuiApplication([])
 
 
 def render_product_card_raster(
@@ -38,6 +48,7 @@ def render_product_card_raster(
         copy2(spec.image_path, photo_copy)
         svg_path = temp_root / "render-source.svg"
         render_product_card_svg(replace(spec, image_path=photo_copy), svg_path)
+        _ensure_qt_application()
         renderer = QSvgRenderer(str(svg_path))
         if not renderer.isValid():
             raise ValueError("Generated product-card SVG is invalid")
