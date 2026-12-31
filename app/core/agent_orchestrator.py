@@ -180,6 +180,7 @@ class AgentOrchestrator:
 
     def create_plan(
         self, title: str, goal: str, steps: list[PlanStep | dict[str, Any]], priority: str = "normal",
+        plan_id: str | None = None,
     ) -> str:
         title = str(title).strip()
         goal = str(goal).strip()
