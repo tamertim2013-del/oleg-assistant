@@ -173,7 +173,7 @@ def test_policy_allowed_path_is_distinct_from_user_approval(tmp_path):
     request = make_request(risk=DelegationRisk.READ_ONLY)
     ledger.reserve(request)
 
-    with pytest.raises(DelegationError, match="local policy proof"):
+    with pytest.raises(DelegationError, match="read-only policy proof"):
         ledger.transition(request.idempotency_key, "policy_allowed")
     proof = DelegationPolicyProof(
         request_fingerprint=request.fingerprint,
