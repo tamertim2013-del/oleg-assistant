@@ -298,3 +298,14 @@ class KnowledgeGraphManager:
             "knowledge_edges": self.db.list_knowledge_edges(),
             "knowledge_suggestions": suggestions,
         }
+
+
+    def propose_first_party_semantic_relations(self, model: str, *, client: Any | None = None,
+                                               max_chunks: int = 24) -> dict[str, int]:
+        """Run bounded local semantic extraction into the canonical review ledger."""
+        if self.knowledge_core is None:
+            raise ValueError("First-party Knowledge Core is not configured")
+        from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
+        return SemanticKnowledgeExtractor(
+            self.db, client=client, knowledge_core=self.knowledge_core
+        ).propose_first_party_relations(model, max_chunks=max_chunks)
