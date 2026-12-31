@@ -49,6 +49,20 @@ class HybridKnowledgeRetriever:
         self.embedding_similarity = embedding_similarity
         self.embedding_weight = max(0.0, min(float(embedding_weight), 0.5))
 
+    @classmethod
+    def with_local_ollama(
+        cls, knowledge_core: Any, database: Any, model: str, *,
+        client: Any = None, embedding_weight: float = 0.35,
+    ) -> "HybridKnowledgeRetriever":
+        """Construct a retriever backed by cached loopback Ollama embeddings."""
+        from app.core.local_ollama_embeddings import LocalOllamaEmbeddingProvider
+
+        provider = LocalOllamaEmbeddingProvider(database, model, client)
+        return cls(
+            knowledge_core, embedding_similarity=provider.similarity,
+            embedding_weight=embedding_weight,
+        )
+
     def search(self, query: str, *, limit: int = 10) -> list[dict[str, Any]]:
         query = str(query or "").strip()
         query_tokens = _tokens(query)
