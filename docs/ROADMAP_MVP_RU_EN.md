@@ -81,6 +81,7 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | Task DAG and dependency guardrails | 🟡 Ожидает проверки | Защитные проверки состояний зависимостей и отмены prerequisite добавлены; выполнение регрессионных тестов не подтверждено. |
 | Knowledge Graph | 🟡 Ожидает проверки | Базовая схема, визуализация, source projection и evidence-backed suggestions реализованы; отдельные этапы проходили CI. Новые privacy/stale-source изменения и полная UI-приёмка ещё требуют проверки. |
 | Oleg Memory and RAG | 🟡 Ожидает проверки | Поиск заметок и RAG foundation есть. Усилены границы доверия и приватности; новые регрессионные проверки и интеграция ожидают запуска. |
+| Knowledge Integration Engine — Obsidian + Notion | 🟠 Частично выполнено | K1 adapter slice добавлен в Draft PR: bounded Obsidian Markdown adapter, read-only Notion API adapter, common document envelope, explicit registry, adapter tests authored and module registered in build-modules.json. Runtime wiring, protected credential provider, UI, RAG ingestion, approval-gated writes, sync/conflict resolution and live Windows/Notion acceptance remain open. |
 | Local finance ledger and voice entry | 🟢 Выполнено | Локальный финансовый учёт и голосовой ввод реализованы ранее; дальнейшая приёмка относится к полному пользовательскому сценарию и внешней синхронизации. |
 | Google Sheets OAuth and sync | 🟡 Ожидает проверки | Адаптер и OAuth worker подготовлены. Нужны локальная авторизация пользователя, live API validation, проверка разрешений и ошибок. OAuth JSON остаётся локально. |
 | Voice input/output and packaging | 🟡 Ожидает проверки | GigaAM v4 primary / Whisper fallback и Piper pipeline подготовлены. RHVoice installation/runtime и реальная запись/воспроизведение на Windows требуют проверки; озвучка должна оставаться отключаемой. |
@@ -668,3 +669,15 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - `Build-Oleg.ps1` now installs `oleg_core[dev]` and runs the package's nested test suite after the main repository tests.
 - This is module consolidation, not verified runtime integration: wiring the shared SQLite stores into the desktop composition root, centralizing the telemetry publisher, executing pytest, and Windows multi-process acceptance remain pending.
 - Tests are not reported as passing until actually executed; previous GitHub Actions attempts failed before job steps were created. No Windows acceptance is claimed.
+
+
+## 2026-12-31 — Knowledge Integration Engine: Obsidian + Notion / Интеграция базы знаний
+
+- Added `app/core/knowledge_integrations.py`: a common source-attributed `KnowledgeDocument`, explicit provider registry, local Obsidian vault adapter and read-only Notion API adapter.
+- Obsidian supports bounded Markdown discovery and reads, vault-root containment, traversal/symlink escape rejection, UTF-8 reads and size limits. A low-level write method requires an explicit approval flag and uses an atomic replacement; it is not exposed to AgentRuntime or ToolRegistry.
+- Notion supports bounded page search and page/block reads with injected credentials, bounded pagination and sanitized provider errors. No write endpoint or token persistence is included.
+- Added `tests/test_knowledge_integrations.py` for path containment, symlink escape, approval-gated local write, Notion search/read, credential redaction and provider registration. Tests are authored, not executed.
+- Registered the integration engine in `build-modules.json` as an in-process Windows module and added it to the Core dependency list.
+- Added `docs/KNOWLEDGE_INTEGRATIONS_RU_EN.md` defining data boundaries, provider roles, security rules and K1–K6 delivery gates.
+- **Not claimed:** AgentRuntime/ToolRegistry wiring, OS-protected Notion credential storage, UI connection settings, RAG/Knowledge Graph ingestion, approval-bound model-facing writes, background sync, conflict resolution, live Notion workspace acceptance or Windows packaging.
+- Next: K2 protected credential and vault configuration; K3 read-only RAG ingestion with provenance and prompt-injection isolation; then UI and approval-gated writes. Do not enable automatic two-way sync before revision/conflict/deletion semantics are implemented.
