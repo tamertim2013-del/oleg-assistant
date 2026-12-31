@@ -65,8 +65,9 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
             self.args = (db, agent_runtime, model_name)
 
     class FakeShutdownCoordinator:
-        def __init__(self, dispatcher, engine_manager, tool_registry):
+        def __init__(self, dispatcher, engine_manager, tool_registry, *, supervisors=()):
             self.args = (dispatcher, engine_manager, tool_registry)
+            self.supervisors = tuple(supervisors)
 
     monkeypatch.setattr(runtime, "Database", FakeDatabase)
     monkeypatch.setattr(runtime, "KnowledgeGraphManager", lambda db: ("knowledge", db))
@@ -113,6 +114,8 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
         services.engine_manager,
         services.tool_registry,
     )
+    assert services.hardware_monitor_host is not None
+    assert services.hardware_monitor_host in services.shutdown_coordinator.supervisors
     assert services.mobile_gateway.args == (
         services.db,
         services.agent_runtime,
