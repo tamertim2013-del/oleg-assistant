@@ -77,3 +77,20 @@ Added `KnowledgeRelationExtractor`, a bounded deterministic extractor for explic
 
 ### Extraction safety refinement / Уточнение безопасности извлечения
 Extractor не создаёт кандидаты связей через границы предложений или разделители `.?!;`. Это предотвращает случайную связь двух сущностей, которые просто упомянуты в соседних предложениях. A relation candidate is rejected when the evidence gap crosses a sentence boundary.
+
+
+## K5A — first-party graph projection / Проекция в интерактивный граф (2026-12-31)
+
+### RU
+- RuntimeFoundation теперь создаёт OlegKnowledgeCore при старте приложения и передаёт его в KnowledgeGraphManager.
+- При обновлении графа документы и сущности из first-party хранилища проецируются в существующую таблицу узлов интерактивной карты.
+- Подтверждённые связи проецируются в таблицу рёбер с provenance (relation ID, confidence, evidence document ID).
+- Pending suggestions не становятся рёбрами. Их review остаётся отдельной операцией в Knowledge Core, чтобы UI не мог принять связь только в legacy-проекции.
+- Проекция идемпотентна и использует отдельные source_type; ручные узлы и связи сохраняются.
+
+### EN
+- RuntimeFoundation now creates OlegKnowledgeCore at application startup and injects it into KnowledgeGraphManager.
+- Refreshing the existing graph projects first-party documents and entities into the interactive graph's node store.
+- Confirmed relations are projected as edges with provenance (relation ID, confidence and evidence document ID).
+- Pending suggestions are not projected as edges; review remains a Knowledge Core operation so legacy UI cannot silently accept only a projection.
+- Projection is idempotent, uses dedicated source types, and preserves user-authored nodes and edges.
