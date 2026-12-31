@@ -174,3 +174,12 @@ This backs up the entire Oleg SQLite database, not only Knowledge Core. Archive 
 The backup service now verifies archive payloads as a stream, avoiding loading the entire database into memory. It enforces manifest/database size limits, an exact archive member allowlist, URI-safe read-only SQLite connections, and atomic destination replacement. `KnowledgeBackupManager` provides a backup catalog, optional full verification, retention, and pruning of verified old copies only. Manager-level restore requires `approved=True`, creates an automatic pre-restore backup, and attempts rollback from that copy if restoration fails.
 
 This is a core API. Scheduling, backup encryption, UI, cross-process quiescence/locking, and Windows acceptance testing remain outstanding. The low-level restore function is intended for internal/test use; user-facing restore must go through the manager and approval policy.
+
+
+## K9C — Shared resource lease heartbeat stability / Стабильность heartbeat общих ресурсов
+
+### RU
+В основной ветке Knowledge Core перенесена защита общих межпроцессных lease от коротких TTL и задержек event loop: минимальный TTL — 1 секунда, heartbeat обновляет lease через четверть TTL. Добавлена регрессионная проверка минимального TTL. Это устраняет зависимость PR #81 от более позднего PR #83 в этой части CI.
+
+### EN
+The Knowledge Core base branch now includes shared cross-process lease scheduling protection: a one-second minimum TTL and heartbeat renewal at one quarter of the effective TTL. A regression assertion covers the minimum TTL, removing the dependency on the later PR #83 for this CI fix.
