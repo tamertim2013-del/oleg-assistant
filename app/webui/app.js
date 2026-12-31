@@ -271,8 +271,8 @@
         card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
         if (task.is_continuous_session) {
           const sessionLabels = {
-            queued: 'В очереди', running: 'Работает', pause_requested: 'Пауза запрошена',
-            paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
+            queued: 'В очереди', running: 'Работает', waiting_resource: 'Ожидает модель или ресурсы',
+            pause_requested: 'Пауза запрошена', paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
             failed: 'Ошибка', cancel_requested: 'Отменяется', cancelled: 'Отменена'
           };
           card.appendChild(el('div', 'kanban-card-meta',
@@ -282,7 +282,7 @@
             ' · заблокировано: ' + (task.continuous_blocked_packages || 0)));
           if (task.continuous_last_error) card.appendChild(el('small', 'kanban-card-meta', 'Причина блокировки: ' + task.continuous_last_error));
           const sessionActions = el('div', 'card-actions');
-          if (['queued','running','pause_requested','blocked'].includes(task.continuous_state)) {
+          if (['queued','running','waiting_resource','pause_requested','blocked'].includes(task.continuous_state)) {
             const pause = el('button', 'mini-action', 'Пауза');
             pause.disabled = ['paused','pause_requested'].includes(task.continuous_state);
             pause.addEventListener('click', () => state.bridge.pauseContinuousSession(task.id));
