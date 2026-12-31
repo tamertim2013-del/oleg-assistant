@@ -74,11 +74,11 @@ async def test_shared_waiters_preserve_priority_and_fifo(tmp_path):
 @pytest.mark.asyncio
 async def test_shared_reservation_heartbeat_survives_long_operation(tmp_path):
     database = tmp_path / "shared-heartbeat.sqlite3"
-    first = make_manager(database, ttl=0.15)
-    observer = make_manager(database, ttl=0.15)
+    first = make_manager(database, ttl=1.0)
+    observer = make_manager(database, ttl=1.0)
     held = await first.acquire(ResourceRequest(ram_mb=75))
     assert first.lease_ttl_seconds == 1.0
-    await asyncio.sleep(0.45)
+    await asyncio.sleep(2.25)
 
     assert observer.snapshot()["ram_mb"] == 25
     await held.release()
@@ -145,14 +145,14 @@ async def test_shared_lease_heartbeat_runs_while_local_capacity_is_pending(tmp_p
     manager = CoordinatedResourceManager(
         local,
         SharedResourceStore(database),
-        lease_ttl_seconds=0.15,
+        lease_ttl_seconds=1.0,
     )
-    observer = make_manager(database, ttl=0.15)
+    observer = make_manager(database, ttl=1.0)
     local_hold = await local.acquire(ResourceRequest(ram_mb=100))
     waiting = asyncio.create_task(
         manager.acquire(ResourceRequest(ram_mb=50), timeout_seconds=1)
     )
-    await asyncio.sleep(0.45)
+    await asyncio.sleep(2.25)
 
     assert observer.snapshot()["ram_mb"] == 50
     await local_hold.release()
