@@ -326,7 +326,7 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
     assert recovered["planner_retry_at"] is None
     assert recovered["pending_plan"]["title"] == "Recovered package"
 
-    
+
 def test_planner_reports_capability_blocker_without_retrying_forever():
     from app.core.continuous_execution import ContinuousExecutionBlocked
 
