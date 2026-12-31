@@ -25,7 +25,7 @@ class ShutdownCoordinator:
                 return {"ready": False, "stage": "supervisor", "error": f"{type(exc).__name__}: {exc}"[:500]}
             if not supervisor_stopped:
                 return {"ready": False, "stage": "supervisor",
-                        "message": "Continuous execution supervisor is still active; dependent resources were not closed."}
+                        "message": "A background supervisor is still active; dependent resources were not closed."}
 
         try:
             dispatcher_stopped = bool(self.dispatcher.stop(timeout=timeout))
