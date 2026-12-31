@@ -53,3 +53,12 @@ def test_requires_existing_document_and_bounded_confidence(tmp_path):
     doc = core.upsert_document("Notes", "Nothing to extract.")
     with pytest.raises(KnowledgeExtractionError):
         extractor.extract_document(doc["id"], confidence=1.1)
+
+
+def test_does_not_link_entities_across_sentence_boundary(tmp_path):
+    core = make(tmp_path)
+    core.upsert_entity("Memory Engine")
+    core.upsert_entity("Knowledge Core")
+    doc = core.upsert_document("Notes", "Memory Engine is important. Knowledge Core depends on other systems.")
+    result = KnowledgeRelationExtractor(core).extract_document(doc["id"])
+    assert result["suggestions_created"] == 0
