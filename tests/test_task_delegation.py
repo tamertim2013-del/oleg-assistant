@@ -208,7 +208,7 @@ def test_delegation_approval_is_exact_scope_expiring_and_one_time(tmp_path):
     proof = gate.consume(request, approval_id)
     assert proof.idempotency_key == request.idempotency_key
     assert proof.request_fingerprint == request.fingerprint
-    with pytest.raises(DelegationError, match="already consumed"):
+    with pytest.raises(DelegationError, match="No approved request matches this exact delegation"):
         gate.consume(request, approval_id)
 
 
