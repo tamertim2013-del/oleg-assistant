@@ -294,3 +294,15 @@ def test_dispatcher_pauses_queued_plan_without_running_it(tmp_path):
     assert result["status"] == "paused"
     assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "paused"
     assert tools.calls == []
+
+
+def test_dispatcher_admission_limit_can_follow_resource_budget(tmp_path):
+    _db, _tasks, _tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+
+    assert dispatcher.max_concurrent == 1
+    assert dispatcher.max_worker_capacity == 4
+    assert dispatcher.set_max_concurrent(3) == 3
+    assert dispatcher.set_max_concurrent(99) == 4
+    assert dispatcher.set_max_concurrent(0) == 1
+    assert dispatcher.max_concurrent == 1
