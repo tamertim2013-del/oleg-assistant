@@ -218,7 +218,9 @@ class McpStdioClient:
             self.close()
             raise
 
-    def request(self, method: str, params: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    def request(
+        self, method: str, params: Mapping[str, Any] | None = None, *, timeout: float | None = None,
+    ) -> dict[str, Any]:
         with self._state_lock:
             process = self._process
             if process is None or process.poll() is not None:
@@ -232,7 +234,8 @@ class McpStdioClient:
                    "params": dict(params or {})}
         try:
             self._write(message)
-            return future.result(timeout=self.request_timeout)
+            request_timeout = self.request_timeout if timeout is None else max(0.1, min(float(timeout), 60.0))
+            return future.result(timeout=request_timeout)
         except FutureTimeout as exc:
             with self._state_lock:
                 self._pending.pop(request_id, None)
@@ -252,10 +255,12 @@ class McpStdioClient:
             raise McpTransportError("MCP tools/list response is malformed")
         return [item for item in tools if isinstance(item, dict)]
 
-    def call_tool(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    def call_tool(
+        self, name: str, arguments: Mapping[str, Any], *, timeout: float | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(name, str) or not name.strip() or len(name) > 128:
             raise ValueError("Invalid MCP tool name")
-        result = self.request("tools/call", {"name": name, "arguments": dict(arguments)})
+        result = self.request("tools/call", {"name": name, "arguments": dict(arguments)}, timeout=timeout)
         if not isinstance(result, dict):
             raise McpTransportError("MCP tools/call response is malformed")
         return result
