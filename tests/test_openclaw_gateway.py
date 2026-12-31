@@ -42,7 +42,7 @@ class FakeSocket:
                     "protocol": self.protocol,
                     "server": {"version": "test-gateway", "connId": "conn-test"},
                     "features": {"methods": ["health"], "events": []},
-                    "auth": {"role": "operator", "scopes": self.scopes},
+                    "auth": {"role": "operator", "scopes": self.scopes, "deviceToken": "paired-device-token"},
                     "policy": {},
                 },
             }))
@@ -96,6 +96,7 @@ def test_client_uses_signed_read_only_handshake_and_health_rpc() -> None:
     hello = client.connect()
     assert hello.protocol == 4
     assert hello.scopes == ("operator.read",)
+    assert hello.device_token == "paired-device-token"
     connect_frame = socket.sent[0]
     assert connect_frame["method"] == "connect"
     params = connect_frame["params"]
@@ -140,14 +141,17 @@ def test_engine_is_optional_and_requires_explicit_token(tmp_path: Path) -> None:
 
 def test_engine_exposes_only_read_only_health_capability(tmp_path: Path) -> None:
     socket = FakeSocket()
+    saved_tokens: list[str] = []
     engine = OpenClawGatewayEngine(
         tmp_path,
         token_provider=lambda: "test-token",
         identity_provider=_private_key,
+        device_token_saver=saved_tokens.append,
         websocket_factory=_factory(socket),
     )
     engine.start()
     assert engine.health().state.value == "running"
+    assert saved_tokens == ["paired-device-token"]
     result = engine.invoke(
         HEALTH_CAPABILITY, {}, request_id="req-1", correlation_id="run-1",
     )
@@ -218,3 +222,22 @@ def test_dpapi_identity_store_persists_user_protected_key(tmp_path: Path) -> Non
     assert len(first) == 32
     assert second == first
     assert store.path.read_bytes() != first
+    store.save_device_token("device-token-secret")
+    assert store.load_device_token() == "device-token-secret"
+    assert store.token_path.read_bytes() != b"device-token-secret"
+
+
+def test_engine_prefers_scoped_device_token_over_shared_bootstrap_token(tmp_path: Path) -> None:
+    socket = FakeSocket()
+    engine = OpenClawGatewayEngine(
+        tmp_path,
+        token_provider=lambda: "shared-bootstrap-token",
+        identity_provider=_private_key,
+        device_token_provider=lambda: "stored-scoped-device-token",
+        device_token_saver=lambda _token: None,
+        websocket_factory=_factory(socket),
+    )
+    engine.start()
+    connect = socket.sent[0]["params"]
+    assert connect["auth"]["token"] == "stored-scoped-device-token"
+    engine.stop()
