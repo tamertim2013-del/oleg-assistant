@@ -345,7 +345,7 @@
     const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
     state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
   }
-  
+
   function openContinuousSessionDialog() {
     const dialog = $('continuousSessionDialog');
     if (!dialog || typeof dialog.showModal !== 'function') {
