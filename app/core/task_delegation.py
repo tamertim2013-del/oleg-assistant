@@ -115,6 +115,16 @@ class DelegationRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class DelegationPolicyProof:
+    """Exact-scope result emitted after Oleg's local capability policy evaluation."""
+
+    request_fingerprint: str
+    capability: str
+    decision: str
+    policy_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class DelegationApprovalProof:
     """Evidence that an exact delegation approval was atomically consumed."""
 
@@ -301,6 +311,7 @@ class DelegationLedger:
         error_code: str = "",
         expected_state: str | None = None,
         approval_proof: DelegationApprovalProof | None = None,
+        policy_proof: DelegationPolicyProof | None = None,
     ) -> dict[str, Any]:
         if len(result_ref) > 256 or len(error_code) > 96:
             raise DelegationError("Delegation result metadata exceeds its limit.")
@@ -323,6 +334,15 @@ class DelegationLedger:
                 or not approval_proof.approval_id
             ):
                 raise DelegationError("Use approve() with a consumed exact-scope approval proof.")
+            if target_state == "policy_allowed" and (
+                policy_proof is None
+                or policy_proof.request_fingerprint != current["request_fingerprint"]
+                or not policy_proof.capability == current["capability"]
+                or policy_proof.decision != "allowed"
+                or not policy_proof.policy_id
+                or current["risk"] != DelegationRisk.READ_ONLY.value
+            ):
+                raise DelegationError("Use allow_by_policy() with a matching read-only policy proof.")
             if target_state not in ALLOWED_TRANSITIONS.get(source_state, frozenset()):
                 raise DelegationError(f"Invalid delegation transition: {source_state} -> {target_state}.")
             cursor = conn.execute(
@@ -340,6 +360,17 @@ class DelegationLedger:
                 (idempotency_key,),
             ).fetchone()
             return dict(updated)
+
+    def allow_by_policy(
+        self, idempotency_key: str, proof: DelegationPolicyProof,
+    ) -> dict[str, Any]:
+        """Allow a read-only delegation only after an exact local policy decision."""
+        if not isinstance(proof, DelegationPolicyProof):
+            raise DelegationError("A local policy proof is required.")
+        return self.transition(
+            idempotency_key, "policy_allowed", expected_state="validated",
+            policy_proof=proof,
+        )
 
     def approve(
         self, idempotency_key: str, proof: DelegationApprovalProof,
