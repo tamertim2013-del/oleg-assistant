@@ -1,6 +1,6 @@
 # OpenClaw Task Delegation Contract / Контракт делегации задач OpenClaw
 
-> Status: design contract, not an enabled runtime capability.  
+> Status: design contract, not an enabled runtime capability.
 > Статус: архитектурный контракт; capability не включён в runtime.
 
 ## 1. Scope / Границы
@@ -120,12 +120,12 @@ Audit fields: request_id, correlation_id, idempotency_key hash, capability, targ
 
 ## 9. Acceptance gates / Ворота приёмки
 
-A. Threat model and live protocol verification.  
-B. Pure policy/envelope/fingerprint tests.  
-C. Persistent idempotency ledger and concurrency tests.  
-D. Approval binding, expiry, replay and atomic-consumption tests.  
-E. Mock Gateway integration tests, including disconnect-after-send and outcome reconciliation.  
-F. Windows DPAPI and packaged runtime checks.  
+A. Threat model and live protocol verification.
+B. Pure policy/envelope/fingerprint tests.
+C. Persistent idempotency ledger and concurrency tests.
+D. Approval binding, expiry, replay and atomic-consumption tests.
+E. Mock Gateway integration tests, including disconnect-after-send and outcome reconciliation.
+F. Windows DPAPI and packaged runtime checks.
 G. Live local Gateway acceptance with one narrow, reversible capability before any externally visible or destructive operation is considered.
 
 Required negative tests: deny-by-default, unknown capability, scope escalation, malformed/oversized payload, duplicate JSON keys, payload tampering, wrong target, expired approval, approval replay, idempotency collision, concurrent duplicate, disconnect before send, disconnect after send, invalid response correlation and secret leakage.
@@ -143,4 +143,3 @@ Required negative tests: deny-by-default, unknown capability, scope escalation, 
 ## 11. Definition of Done
 
 The capability remains disabled by default until all acceptance gates pass. All security tests pass on supported CI, packaged Windows runtime is verified, live local Gateway pairing is proven, duplicate requests cannot duplicate side effects, approval is bound to the exact request and audit allows reliable reconciliation without exposing secrets.
-
