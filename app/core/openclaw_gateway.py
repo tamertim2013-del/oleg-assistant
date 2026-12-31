@@ -105,10 +105,26 @@ class DpapiIdentityStore:
         from ctypes import wintypes
 
         DATA_BLOB, source, source_buffer = cls._blob(value)
-        _, entropy, entropy_buffer = cls._blob(cls.ENTROPY)
+        entropy_buffer = ctypes.create_string_buffer(cls.ENTROPY)
+        entropy = DATA_BLOB(
+            len(cls.ENTROPY),
+            ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_byte)),
+        )
         output = DATA_BLOB()
         crypt32 = ctypes.windll.crypt32
         kernel32 = ctypes.windll.kernel32
+        crypt32.CryptProtectData.argtypes = [
+            ctypes.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes.POINTER(DATA_BLOB),
+            ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),
+        ]
+        crypt32.CryptProtectData.restype = wintypes.BOOL
+        crypt32.CryptUnprotectData.argtypes = [
+            ctypes.POINTER(DATA_BLOB), ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(DATA_BLOB),
+            ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),
+        ]
+        crypt32.CryptUnprotectData.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
         if protect:
             ok = crypt32.CryptProtectData(
                 ctypes.byref(source), "Oleg OpenClaw device identity",
