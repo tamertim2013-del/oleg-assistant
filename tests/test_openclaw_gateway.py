@@ -204,3 +204,15 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
     )
     assert result["success"] is True
     assert result["health"]["ok"] is True
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows DPAPI is only available on Windows")
+def test_dpapi_identity_store_persists_user_protected_key(tmp_path: Path) -> None:
+    from app.core.openclaw_gateway import DpapiIdentityStore
+
+    store = DpapiIdentityStore(tmp_path / "secure" / "device.dpapi")
+    first = store.load_or_create()
+    second = store.load_or_create()
+    assert len(first) == 32
+    assert second == first
+    assert store.path.read_bytes() != first
