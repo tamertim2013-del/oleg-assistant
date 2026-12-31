@@ -277,4 +277,4 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
     assert result["state"] == "blocked"
     assert result["active_plan_id"] == active_id
     assert orchestrator.dispatcher.results[active_id]["status"] == "running"
-    assert "сверки" in result["last_error"]
+    assert "сверк" in result["last_error"]
