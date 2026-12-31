@@ -279,3 +279,54 @@ def test_document_mentions_exclude_financial_archived_and_stale_nodes(tmp_path):
     assert suggestions[0]["target_id"] != stale_node["id"]
     assert suggestions[0]["target_id"] != archived_node["id"]
     assert suggestions[0]["target_title"] == "Public Atlas project"
+
+
+def test_first_party_knowledge_projects_into_existing_graph_idempotently(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    document = core.upsert_document(
+        "Oleg architecture", "Memory Engine depends on Knowledge Core.",
+        source_type="oleg", source_ref="architecture-note",
+    )
+    memory = core.upsert_entity("Memory Engine", entity_type="concept", group_key="Oleg")
+    knowledge = core.upsert_entity("Knowledge Core", entity_type="project", group_key="Oleg")
+    suggestion = core.suggest_relation(
+        memory, knowledge, "depends_on", confidence=.9,
+        evidence_text="Memory Engine depends on Knowledge Core.",
+        evidence_document_id=document["id"],
+    )
+    assert core.review_relation_suggestion(suggestion, accept=True) == "accepted"
+
+    graph = KnowledgeGraphManager(db, knowledge_core=core)
+    graph.sync_sources()
+    first_nodes = db.list_knowledge_nodes()
+    first_edges = db.list_knowledge_edges()
+    graph.sync_sources()
+    second_nodes = db.list_knowledge_nodes()
+    second_edges = db.list_knowledge_edges()
+
+    assert len(first_nodes) == 3
+    assert len(second_nodes) == 3
+    assert len(first_edges) == 1
+    assert len(second_edges) == 1
+    assert {node["source_type"] for node in second_nodes} == {
+        "oleg_knowledge_document", "oleg_knowledge_entity"
+    }
+    assert any(edge["relation_type"] == "depends_on" for edge in second_edges)
+
+
+def test_first_party_projection_keeps_user_graph_nodes_and_edges(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    manual_a = db.upsert_knowledge_node("project", "Manual project")
+    manual_b = db.upsert_knowledge_node("decision", "Manual decision")
+    manual_edge = db.create_knowledge_edge(manual_a, manual_b, "contains")
+    core = OlegKnowledgeCore(db)
+    core.upsert_entity("First-party entity")
+    KnowledgeGraphManager(db, knowledge_core=core).sync_sources()
+
+    assert {node["id"] for node in db.list_knowledge_nodes()} >= {manual_a, manual_b}
+    assert any(edge["id"] == manual_edge for edge in db.list_knowledge_edges())
