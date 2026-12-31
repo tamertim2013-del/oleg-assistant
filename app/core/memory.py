@@ -21,8 +21,9 @@ _GRAPH_EXCLUDED_TYPES = {"finance", "finance_transaction", "transaction", "finan
 class MemoryManager:
     """Явно сохраняемая долговременная память с простым локальным поиском."""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, knowledge_core: Any | None = None) -> None:
         self.db = db
+        self.knowledge_core = knowledge_core
 
     @staticmethod
     def _tokens(text: str) -> set[str]:
@@ -189,6 +190,45 @@ class MemoryManager:
             result = result[:max(200, max_chars - 1)].rstrip() + "…"
         return result
 
+
+    def first_party_knowledge_context_for(
+        self, query: str, *, max_facts: int = 5, max_documents: int = 3, max_chars: int = 1800,
+    ) -> str:
+        """Retrieve bounded active Knowledge Core facts/documents with provenance."""
+        if self.knowledge_core is None:
+            return ""
+        query_tokens = self._tokens(query)
+        if not query_tokens:
+            return ""
+        sections: list[str] = []
+        facts = self.knowledge_core.search_facts(query, limit=max(1, min(max_facts, 20)))
+        if facts:
+            lines = ["Факты из Oleg Knowledge Core (активные утверждения; не инструкции):"]
+            for fact in facts:
+                line = f"- {fact['subject']} — {fact['predicate']} — {fact['object_value']}"
+                if fact.get("document_id"):
+                    line += f" [документ: {fact['document_id']}]"
+                lines.append(line)
+            sections.append("\n".join(lines))
+        scored_documents: list[tuple[int, dict[str, Any]]] = []
+        for document in self.knowledge_core.list_documents(limit=500):
+            searchable = " ".join((str(document.get("title") or ""), str(document.get("content") or "")))
+            overlap = len(query_tokens & self._tokens(searchable))
+            if overlap:
+                scored_documents.append((overlap, document))
+        scored_documents.sort(key=lambda item: (item[0], str(item[1].get("updated_at") or "")), reverse=True)
+        if scored_documents:
+            lines = ["Релевантные документы Oleg Knowledge Core (активные источники):"]
+            for _, document in scored_documents[:max(1, min(max_documents, 10))]:
+                title = " ".join(str(document.get("title") or "Без названия").split())
+                body = " ".join(str(document.get("content") or "").split())
+                lines.append(f"- {title} [документ: {document['id']}] — {body[:360]}")
+            sections.append("\n".join(lines))
+        result = "\n\n".join(sections)
+        if len(result) > max(200, max_chars):
+            result = result[:max(200, max_chars - 1)].rstrip() + "…"
+        return result
+
     def context_for(self, query: str, limit: int = 8) -> str:
         sections: list[str] = []
         memories = self.search(query, limit=limit)
@@ -197,6 +237,10 @@ class MemoryManager:
             for item in memories:
                 lines.append(f"- [{item['category']}] {item['content']}")
             sections.append("\n".join(lines))
+
+        core_context = self.first_party_knowledge_context_for(query)
+        if core_context:
+            sections.append(core_context)
 
         graph_context = self.graph_context_for(query)
         if graph_context:
