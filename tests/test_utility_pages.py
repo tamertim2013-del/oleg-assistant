@@ -34,6 +34,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
+    app = QApplication.instance() or _APP
     db = FakeDatabase()
     page = TasksPage(db)
 
@@ -56,3 +57,4 @@ def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
     assert db.rows == []
     assert page.list.count() == 0
     page.close()
+    app.processEvents()
