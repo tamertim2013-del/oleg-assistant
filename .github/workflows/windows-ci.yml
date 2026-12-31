@@ -58,7 +58,7 @@ jobs:
         run: python -m pytest -q --ignore=tests/test_figma_raster_export.py
 
       - name: Run Oleg Core regression suite
-        run: python -m pytest -q
+        run: python -m pytest -v
         working-directory: oleg_core
 
   test-windows:
