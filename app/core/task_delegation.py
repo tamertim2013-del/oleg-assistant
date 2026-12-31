@@ -193,8 +193,11 @@ class DelegationApprovalGate:
             approval is None
             or approval.get("tool_name") != self.TOOL_NAME
             or approval.get("arguments_hash") != request.fingerprint
-            or approval.get("status") != "approved"
         ):
+            raise DelegationError("No approved request matches this exact delegation.")
+        if approval.get("status") == "consumed":
+            raise DelegationError("Delegation approval was already consumed.")
+        if approval.get("status") != "approved":
             raise DelegationError("No approved request matches this exact delegation.")
         try:
             expires_at = datetime.fromisoformat(approval["expires_at"].replace("Z", "+00:00"))
