@@ -76,7 +76,7 @@ def _factory(socket: FakeSocket):
 
 def test_gateway_url_is_loopback_only() -> None:
     assert validate_loopback_gateway_url("ws://127.0.0.1:18789") == "ws://127.0.0.1:18789"
-    assert validate_loopback_gateway_url("ws://localhost") == "ws://localhost"
+    assert validate_loopback_gateway_url("ws://localhost") == "ws://localhost:18789"
     with pytest.raises(ValueError, match="loopback"):
         validate_loopback_gateway_url("ws://192.168.1.20:18789")
     with pytest.raises(ValueError):
