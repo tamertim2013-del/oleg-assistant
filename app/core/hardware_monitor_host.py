@@ -21,6 +21,8 @@ class HardwareMonitorHost:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
+        self._stop_requested = threading.Event()
+        self._loop_active = False
 
     @property
     def running(self) -> bool:
@@ -33,6 +35,8 @@ class HardwareMonitorHost:
                 return
             self._ready = threading.Event()
             self._startup_error = None
+            self._stop_requested.clear()
+            self._loop_active = False
             self._thread = threading.Thread(
                 target=self._thread_main,
                 name="oleg-hardware-monitor-host",
@@ -58,11 +62,17 @@ class HardwareMonitorHost:
             self._startup_error = exc
             self._ready.set()
             loop.close()
-            self._loop = None
+            with self._lock:
+                self._loop_active = False
+                self._loop = None
             return
+        with self._lock:
+            run_loop = not self._stop_requested.is_set()
+            self._loop_active = run_loop
         self._ready.set()
         try:
-            loop.run_forever()
+            if run_loop:
+                loop.run_forever()
         finally:
             try:
                 loop.run_until_complete(self.service.stop())
@@ -81,10 +91,11 @@ class HardwareMonitorHost:
         with self._lock:
             thread = self._thread
             loop = self._loop
+            self._stop_requested.set()
             if thread is None or not thread.is_alive():
                 self._thread = None
                 return True
-            if loop is not None and loop.is_running():
+            if loop is not None and self._loop_active and loop.is_running():
                 loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout)
         stopped = not thread.is_alive()
