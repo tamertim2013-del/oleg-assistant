@@ -159,12 +159,15 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
     )
     agent_orchestrator = tool_registry.orchestrator
     continuous_execution_engine = getattr(tool_registry, "continuous_engine", None)
-    shutdown_coordinator = ShutdownCoordinator(
-        agent_orchestrator.dispatcher,
-        foundation.engine_manager,
-        tool_registry,
-        supervisors=(continuous_execution_engine,) if continuous_execution_engine is not None else (),
-    )
+    if continuous_execution_engine is None:
+        shutdown_coordinator = ShutdownCoordinator(
+            agent_orchestrator.dispatcher, foundation.engine_manager, tool_registry,
+        )
+    else:
+        shutdown_coordinator = ShutdownCoordinator(
+            agent_orchestrator.dispatcher, foundation.engine_manager, tool_registry,
+            supervisors=(continuous_execution_engine,),
+        )
     try:
         agent_orchestrator.dispatcher.start()
         if continuous_execution_engine is not None:

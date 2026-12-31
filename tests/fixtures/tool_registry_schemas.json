@@ -2050,5 +2050,111 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "start_continuous_session",
+      "description": "Start an ongoing autonomous work session for a substantial user-requested goal. There is no duration limit; Oleg continues through successive verified plans until completion, cancellation, or a blocker. Dangerous child actions still require their normal approvals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inspect_continuous_session",
+      "description": "Inspect the durable status, completed packages, blockers and current child plan of an ongoing autonomous session.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pause_continuous_session",
+      "description": "Pause an autonomous session at the next safe plan boundary; an already-running bounded child plan is allowed to reach its safe checkpoint.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "resume_continuous_session",
+      "description": "Resume a paused or unblocked autonomous session. Ambiguous interrupted actions still require explicit reconciliation.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cancel_continuous_session",
+      "description": "Cancel an ongoing autonomous session and request safe cancellation of its active child plan.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
   }
 ]

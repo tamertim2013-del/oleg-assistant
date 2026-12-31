@@ -38,7 +38,9 @@ class ContinuousExecutionEngine:
         if not callable(plan_next):
             raise TypeError("plan_next must be callable")
         self.task_engine = task_engine
-        self.db = task_engine.db
+        self.db = getattr(task_engine, "db", getattr(orchestrator, "db", None))
+        if self.db is None:
+            raise ValueError("ContinuousExecutionEngine requires a database-backed task engine.")
         self.orchestrator = orchestrator
         self.dispatcher = orchestrator.dispatcher
         self.plan_next = plan_next
