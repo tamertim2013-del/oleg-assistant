@@ -42,7 +42,7 @@ class AgentOrchestrator:
     PLAN_CHECKPOINT = "agent_plan_v1"
     STEP_CHECKPOINT_PREFIX = "agent_plan_step_"
     MAX_STEPS = 20
-    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step", "cancel_agent_plan"})
+    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step", "cancel_agent_plan", "start_continuous_session", "inspect_continuous_session", "pause_continuous_session", "resume_continuous_session", "cancel_continuous_session"})
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
@@ -118,8 +118,8 @@ class AgentOrchestrator:
     def draft_plan(self, goal: str, model: str, client: Any | None = None) -> dict[str, Any]:
         """Ask a local model for a JSON-only draft; validate it without executing tools."""
         goal = str(goal).strip()
-        if not goal or len(goal) > 4000:
-            raise PlanValidationError("Цель должна содержать от 1 до 4000 символов.")
+        if not goal or len(goal) > 12000:
+            raise PlanValidationError("Цель должна содержать от 1 до 12000 символов.")
         if client is None:
             from app.core.ollama_client import OllamaClient
             client = OllamaClient()
@@ -150,7 +150,8 @@ class AgentOrchestrator:
                 "затем вызови write_file с относительным путём и полным содержимым. "
                 "После изменений используй check_python_syntax, workspace_git_status и workspace_git_diff. "
                 "run_workspace_tests запускает код проекта и требует отдельного подтверждения пользователя. "
-                "Если цель нельзя выполнить имеющимися инструментами, верни steps=[] и объясни ограничение в goal. "
+                "Для обычного плана session_complete=false. В непрерывной сессии ставь session_complete=true только если вся долгосрочная цель действительно достигнута. " 
+                "Если продолжение невозможно из-за отсутствия инструмента или внешнего блокера, верни steps=[] и session_complete=false; это не означает успех. "
                 "Не включай публикацию, оплату, отправку сообщений или удаление данных без отдельного шага подтверждения."
             )},
             {"role": "user", "content": json.dumps({"goal": goal, "available_tools": tool_catalog}, ensure_ascii=False)},
@@ -176,6 +177,7 @@ class AgentOrchestrator:
             "steps": [step.to_dict() for step in steps],
             "validated": True,
             "executable": bool(steps),
+            "session_complete": draft.get("session_complete") is True,
         }
 
     def create_plan(

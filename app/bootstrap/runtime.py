@@ -6,6 +6,7 @@ from pathlib import Path
 from app.core.agent_runtime import AgentRuntime
 from app.bootstrap.coordination import CoreCoordinationServices, create_core_coordination_services
 from app.core.agent_orchestrator import AgentOrchestrator
+from app.core.continuous_execution import ContinuousExecutionEngine
 from app.core.database import Database
 from app.core.engine_manager import EngineManager
 from app.core.event_bus import EventBus
@@ -57,6 +58,7 @@ class RuntimeServices(RuntimeFoundation):
     shutdown_coordinator: ShutdownCoordinator
     agent_runtime: AgentRuntime
     mobile_gateway: MobileGateway
+    continuous_execution_engine: ContinuousExecutionEngine | None = None
 
 
 def create_runtime_foundation(
@@ -156,13 +158,17 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         video_engine=foundation.video_agent_engine,
     )
     agent_orchestrator = tool_registry.orchestrator
+    continuous_execution_engine = getattr(tool_registry, "continuous_engine", None)
     shutdown_coordinator = ShutdownCoordinator(
         agent_orchestrator.dispatcher,
         foundation.engine_manager,
         tool_registry,
+        supervisors=(continuous_execution_engine,) if continuous_execution_engine is not None else (),
     )
     try:
         agent_orchestrator.dispatcher.start()
+        if continuous_execution_engine is not None:
+            continuous_execution_engine.start()
         agent_runtime = AgentRuntime(foundation.memory_manager, tool_registry, foundation.bus)
         mobile_gateway = MobileGateway(foundation.db, agent_runtime, foundation.model_name)
     except Exception:
@@ -197,6 +203,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         shutdown_coordinator=shutdown_coordinator,
         agent_runtime=agent_runtime,
         mobile_gateway=mobile_gateway,
+        continuous_execution_engine=continuous_execution_engine,
         core_coordination=foundation.core_coordination,
     )
 
