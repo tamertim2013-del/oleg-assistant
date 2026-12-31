@@ -166,8 +166,8 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
     hardware_monitor_host = (
         HardwareMonitorHost(monitor_service) if monitor_service is not None else None
     )
-    if monitor_service is not None:
-        dispatcher = agent_orchestrator.dispatcher
+    dispatcher = agent_orchestrator.dispatcher
+    if monitor_service is not None and callable(getattr(dispatcher, "set_max_concurrent", None)):
 
         def update_dispatch_capacity(health) -> None:
             snapshot = getattr(health, "snapshot", None)
