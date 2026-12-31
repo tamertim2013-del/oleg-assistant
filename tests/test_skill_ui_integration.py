@@ -172,15 +172,6 @@ def test_invalid_extension_update_does_not_cancel_active_plan(method_name, manif
 
 
 @pytest.mark.parametrize(
-    ("method_name", "manifest_json", "lifecycle_method"),
-    [
-        ("install_skill_from_ui", '{"name":"safe","name":"shadow"}', "install_skill"),
-        ("install_plugin_from_ui", '{"name":"safe","name":"shadow"}', "install_plugin"),
-        ("update_skill_from_ui", '{"name":"safe","name":"shadow"}', "update_skill"),
-        ("update_plugin_from_ui", '{"name":"safe","name":"shadow"}', "update_plugin"),
-    ],
-)
-@pytest.mark.parametrize(
     ("method_name", "manifest_json"),
     [
         ("update_skill_from_ui", json.dumps({"name": "safe", "description": "я" * 11_000}, ensure_ascii=False)),
@@ -209,6 +200,15 @@ def test_oversized_utf8_manifest_update_does_not_cancel_active_plan(method_name,
     assert calls["update"] == []
 
 
+@pytest.mark.parametrize(
+    ("method_name", "manifest_json", "lifecycle_method"),
+    [
+        ("install_skill_from_ui", '{"name":"safe","name":"shadow"}', "install_skill"),
+        ("install_plugin_from_ui", '{"name":"safe","name":"shadow"}', "install_plugin"),
+        ("update_skill_from_ui", '{"name":"safe","name":"shadow"}', "update_skill"),
+        ("update_plugin_from_ui", '{"name":"safe","name":"shadow"}', "update_plugin"),
+    ],
+)
 def test_ui_rejects_duplicate_manifest_keys_before_extension_lifecycle(
     method_name, manifest_json, lifecycle_method,
 ):
