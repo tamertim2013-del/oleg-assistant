@@ -1641,6 +1641,7 @@ class MainWindow(QMainWindow):
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
             "knowledge_suggestions": graph_state["knowledge_suggestions"],
+            "knowledge_conflicts": self.knowledge_core.list_fact_conflicts() if self.knowledge_core is not None else [],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -2200,6 +2201,18 @@ class MainWindow(QMainWindow):
             changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
         if changed:
             self._refresh_workspace_data()
+
+    def resolve_knowledge_conflict_from_ui(self, conflict_id: str, resolution: str) -> None:
+        if self.knowledge_core is None:
+            self.web_bridge.toastRequested.emit("Knowledge Core недоступен", "Разрешение конфликтов сейчас недоступно.")
+            return
+        try:
+            self.knowledge_core.resolve_fact_conflict(str(conflict_id or ""), resolution=str(resolution or ""))
+            label = "Сохранено исходное утверждение" if resolution == "keep_existing" else "Принято новое утверждение"
+            self.web_bridge.toastRequested.emit(label, "Конфликт разрешён. Отклонённый факт сохранён в истории со статусом superseded.")
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось разрешить конфликт", str(exc)[:400])
 
     def _show_web_toast(self, title: str, message: str) -> None:
         if getattr(self, "tray", None) and self.tray.isVisible():

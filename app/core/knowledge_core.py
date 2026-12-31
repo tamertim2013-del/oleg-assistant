@@ -192,12 +192,27 @@ class OlegKnowledgeCore:
     def list_fact_conflicts(self, status: str = "open", limit: int = 100) -> list[dict[str, Any]]:
         if status not in {"open", "resolved", "all"}:
             raise KnowledgeCoreError("invalid conflict status")
-        sql = "SELECT * FROM oleg_knowledge_fact_conflicts"
+        sql = """
+            SELECT conflict.*,
+                   existing.subject AS existing_subject,
+                   existing.predicate AS existing_predicate,
+                   existing.object_value AS existing_object_value,
+                   existing.confidence AS existing_confidence,
+                   existing.document_id AS existing_document_id,
+                   proposed.subject AS proposed_subject,
+                   proposed.predicate AS proposed_predicate,
+                   proposed.object_value AS proposed_object_value,
+                   proposed.confidence AS proposed_confidence,
+                   proposed.document_id AS proposed_document_id
+            FROM oleg_knowledge_fact_conflicts AS conflict
+            LEFT JOIN oleg_knowledge_facts AS existing ON existing.id=conflict.existing_fact_id
+            LEFT JOIN oleg_knowledge_facts AS proposed ON proposed.id=conflict.proposed_fact_id
+        """
         params: tuple[Any, ...] = ()
         if status != "all":
-            sql += " WHERE status=?"
+            sql += " WHERE conflict.status=?"
             params = (status,)
-        sql += " ORDER BY created_at DESC LIMIT ?"
+        sql += " ORDER BY conflict.created_at DESC LIMIT ?"
         params += (max(1, min(int(limit), 500)),)
         with self.db.connection() as c:
             return [dict(x) for x in c.execute(sql, params).fetchall()]

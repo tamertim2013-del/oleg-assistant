@@ -19,6 +19,7 @@
     knowledgeNodes: [],
     knowledgeEdges: [],
     knowledgeSuggestions: [],
+    knowledgeConflicts: [],
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
@@ -525,6 +526,7 @@
       });
     }
     renderKnowledgeSuggestions();
+    renderKnowledgeConflicts();
   }
 
   function renderKnowledgeSuggestions() {
@@ -552,6 +554,38 @@
     });
   }
 
+  function renderKnowledgeConflicts() {
+    const list = $('knowledgeConflictsList');
+    if (!list) return;
+    const conflicts = state.knowledgeConflicts || [];
+    const count = $('knowledgeConflictCount');
+    if (count) count.textContent = `${conflicts.length} открытых`;
+    list.replaceChildren();
+    if (!conflicts.length) {
+      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Неразрешённых противоречий в базе фактов нет.'));
+      return;
+    }
+    conflicts.forEach(item => {
+      const card = el('article', 'knowledge-conflict-card');
+      const heading = el('div', 'knowledge-suggestion-title', `${item.subject} · ${item.predicate}`);
+      const explanation = el('p', 'knowledge-conflict-explanation', 'Олег обнаружил разные значения одного утверждения. Выбери, какое значение оставить активным. Второе не удаляется — оно сохранится в истории как superseded.');
+      const compare = el('div', 'knowledge-conflict-compare');
+      const existing = el('div', 'knowledge-conflict-value');
+      existing.append(el('small', '', 'ТЕКУЩЕЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.existing_object_value || 'Недоступно'));
+      const proposed = el('div', 'knowledge-conflict-value proposed');
+      proposed.append(el('small', '', 'НОВОЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.proposed_object_value || 'Недоступно'));
+      compare.append(existing, proposed);
+      const actions = el('div', 'knowledge-suggestion-actions');
+      const keepExisting = el('button', 'mini-action', 'Оставить текущее');
+      keepExisting.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_existing'));
+      const keepProposed = el('button', 'mini-action', 'Принять новое');
+      keepProposed.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_proposed'));
+      actions.append(keepExisting, keepProposed);
+      const meta = el('small', 'knowledge-conflict-meta', `Создано: ${safeDate(item.created_at)} · ID: ${item.id}`);
+      card.append(heading, explanation, compare, actions, meta);
+      list.appendChild(card);
+    });
+  }
   function renderActivity() {
     const list = $('activityList');
     list.replaceChildren();
@@ -860,6 +894,7 @@
     state.knowledgeNodes = next.knowledge_nodes || [];
     state.knowledgeEdges = next.knowledge_edges || [];
     state.knowledgeSuggestions = next.knowledge_suggestions || [];
+    state.knowledgeConflicts = next.knowledge_conflicts || [];
     state.events = next.events || [];
     state.security = next.security || [];
     state.customTools = next.custom_tools || [];

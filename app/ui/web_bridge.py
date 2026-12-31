@@ -225,6 +225,10 @@ class OlegWebBridge(QObject):
     def reviewKnowledgeSuggestion(self, suggestion_id: str, accept: bool) -> None:
         self.main_window.review_knowledge_suggestion_from_ui(suggestion_id, accept)
 
+    @Slot(str, str)
+    def resolveKnowledgeConflict(self, conflict_id: str, resolution: str) -> None:
+        self.main_window.resolve_knowledge_conflict_from_ui(str(conflict_id or ""), str(resolution or ""))
+
     @Slot(str, str, str, str)
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)

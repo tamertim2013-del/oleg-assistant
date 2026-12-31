@@ -54,6 +54,9 @@ def test_fact_dedup_and_conflict_detection(tmp_path):
     assert contradictory["conflicts"] == [first["id"]]
     conflicts = k.list_fact_conflicts()
     assert len(conflicts) == 1
+    assert conflicts[0]["existing_object_value"] == "Knowledge Core"
+    assert conflicts[0]["proposed_object_value"] == "External Vault"
+    assert conflicts[0]["existing_predicate"] == "owns"
     k.resolve_fact_conflict(conflicts[0]["id"], resolution="keep_existing")
     assert k.list_fact_conflicts() == []
 

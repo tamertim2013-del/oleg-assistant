@@ -221,3 +221,20 @@ The scheduler runs only while Oleg is running; pre-login Windows service schedul
 
 ### EN
 Fixed the Linux CI race in cross-process Ollama model activity leases. Very short TTL values (for example, 300 ms) are normalized to a one-second minimum, and heartbeat renewal runs at one quarter of the effective TTL. This adds scheduling margin for event-loop jitter and SQLite worker-thread latency. The regression test now asserts the minimum effective TTL.
+
+
+## K10 — Fact conflict review in the Knowledge Map / Разбор противоречий фактов на карте знаний
+
+### RU
+- list_fact_conflicts теперь возвращает оба утверждения с их значениями, уверенностью и ссылками на исходные документы, если они есть.
+- В интерфейсе карты знаний появился отдельный список открытых противоречий.
+- Для каждого конфликта доступны действия «Оставить текущее» и «Принять новое».
+- Разрешение выполняется только по явному выбору пользователя. Второй факт не удаляется: он получает статус superseded и остаётся доступен для аудита/поиска с включённым архивным режимом.
+- После решения интерфейс обновляет данные и показывает уведомление.
+
+### EN
+- list_fact_conflicts now returns both conflicting fact values, confidence scores and source-document IDs when available.
+- The Knowledge Map exposes a dedicated list of open fact conflicts.
+- Each conflict offers explicit “Keep current” and “Accept new” actions.
+- No fact is silently overwritten or deleted: the non-selected fact is retained with superseded status for audit and optional historical search.
+- The UI refreshes after the user's decision and reports the outcome.
