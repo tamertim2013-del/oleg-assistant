@@ -242,8 +242,18 @@ class OpenClawGatewayClient:
             self.close()
             raise
 
-    def health(self) -> dict[str, Any]:
+    @property
+    def is_open(self) -> bool:
         if self._socket is None or self.hello is None:
+            return False
+        if getattr(self._socket, "closed", False):
+            return False
+        state = getattr(self._socket, "state", None)
+        state_name = getattr(state, "name", None)
+        return state_name in {None, "OPEN"}
+
+    def health(self) -> dict[str, Any]:
+        if not self.is_open:
             raise OpenClawGatewayError("OpenClaw Gateway is not connected.")
         request_id = str(uuid4())
         self._send_json({"type": "req", "id": request_id, "method": "health", "params": {}})
@@ -251,11 +261,16 @@ class OpenClawGatewayClient:
         payload = response.get("payload")
         if not isinstance(payload, dict):
             raise OpenClawGatewayError("OpenClaw health response is malformed.")
-        # Keep only a bounded JSON-safe response; never return auth/device metadata.
-        clean = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))
-        encoded = json.dumps(clean, ensure_ascii=False).encode("utf-8")
-        if len(encoded) > 32 * 1024:
-            raise OpenClawGatewayError("OpenClaw health response exceeds 32 KiB.")
+        # Return only a tiny allow-listed summary, never sessions, providers, auth or config.
+        clean: dict[str, Any] = {}
+        if isinstance(payload.get("ok"), bool):
+            clean["ok"] = payload["ok"]
+        if isinstance(payload.get("uptimeMs"), int) and payload["uptimeMs"] >= 0:
+            clean["uptimeMs"] = payload["uptimeMs"]
+        if isinstance(payload.get("version"), str):
+            clean["version"] = payload["version"][:80]
+        if isinstance(payload.get("status"), str):
+            clean["status"] = payload["status"][:80]
         return clean
 
     def close(self) -> None:
@@ -388,7 +403,7 @@ class OpenClawGatewayEngine:
 
     def health(self) -> EngineHealth:
         now = datetime.now(timezone.utc).isoformat()
-        if self._client is None or self._client.hello is None:
+        if self._client is None or not self._client.is_open:
             return EngineHealth(
                 state=EngineState.DEGRADED,
                 checked_at=now,
@@ -419,9 +434,16 @@ class OpenClawGatewayEngine:
     ) -> dict[str, Any]:
         if capability != HEALTH_CAPABILITY or arguments:
             raise OpenClawGatewayError("Only the declared read-only OpenClaw health capability is available.")
+        if self._client is None or not self._client.is_open:
+            self.start()
         if self._client is None:
             raise OpenClawGatewayError("OpenClaw Gateway is not connected.")
-        result = self._client.health()
+        try:
+            result = self._client.health()
+        except Exception:
+            self._client.close()
+            self._client = None
+            raise
         self._last_health = result
         return {
             "success": True,
