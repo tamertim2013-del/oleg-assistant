@@ -597,7 +597,7 @@ def test_install_closes_stale_enablement_gate_before_manifest_discovery(tmp_path
     if extension_kind == "skill":
         settings.set_setting(f"skill_enabled:{name}", "1")
     registry = SkillRegistry(skills, settings, plugins_dir=plugins)
-    root = skills if extension_kind == "skill" else plugins
+    root = registry.user_skills_dir if extension_kind == "skill" else plugins
     target_manifest = root / name / "manifest.json"
     path_type = type(target_manifest)
     original_replace = path_type.replace
