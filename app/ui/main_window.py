@@ -295,19 +295,23 @@ class KnowledgeGraphAIWorker(QThread):
     completed = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, db, model: str) -> None:
+    def __init__(self, db, model: str, knowledge_core=None) -> None:
         super().__init__()
         self.db = db
         self.model = model
+        self.knowledge_core = knowledge_core
 
     def run(self) -> None:
         try:
             from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
             from app.core.knowledge_graph import KnowledgeGraphManager
 
-            graph = KnowledgeGraphManager(self.db)
+            graph = KnowledgeGraphManager(self.db, knowledge_core=self.knowledge_core)
             graph.sync_sources()
-            result = SemanticKnowledgeExtractor(self.db).propose(self.model)
+            if self.knowledge_core is not None:
+                result = graph.propose_first_party_semantic_relations(self.model)
+            else:
+                result = SemanticKnowledgeExtractor(self.db).propose(self.model)
             self.completed.emit(json.dumps(result, ensure_ascii=False))
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -2072,7 +2076,9 @@ class MainWindow(QMainWindow):
         if not model:
             self.web_bridge.toastRequested.emit("Knowledge Graph", "Сначала выбери локальную модель Ollama.")
             return
-        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(self.db, model)
+        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(
+            self.db, model, knowledge_core=self.knowledge_core
+        )
         self.knowledge_graph_ai_worker.completed.connect(self._semantic_knowledge_links_completed)
         self.knowledge_graph_ai_worker.failed.connect(self._semantic_knowledge_links_failed)
         self.knowledge_graph_ai_worker.finished.connect(self._clear_semantic_knowledge_worker)
