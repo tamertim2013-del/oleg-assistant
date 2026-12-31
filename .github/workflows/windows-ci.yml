@@ -156,19 +156,11 @@ jobs:
           Copy-Item -LiteralPath $executables[0].FullName -Destination (Join-Path $destination "deskdive.exe")
           Write-Host "Verified and staged DeskDive $version ($expectedSha256)."
 
-      - name: Provision pinned Video Agent runtimes and apply upstream encoder patch
+      - name: Provision pinned Video Agent runtimes and verify encoder patch
         shell: pwsh
         run: |
           .\scripts\provision_video_bundle.ps1 -Target Repo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Push-Location third_party/explainer-video
-          try {
-            git apply ..\..\patches\explainer-video\0001-configurable-ffmpeg-encoder.patch
-            if ($LASTEXITCODE -ne 0) { throw "Could not apply the pinned FFmpeg encoder compatibility patch." }
-          }
-          finally {
-            Pop-Location
-          }
           $node = & tools/node26/node.exe --version
           if ($node -ne "v26.15.1") { throw "Unexpected bundled Node version: $node" }
           $ffmpeg = & tools/ffmpeg/bin/ffmpeg.exe -version | Select-Object -First 1
