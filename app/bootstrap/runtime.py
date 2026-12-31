@@ -166,6 +166,23 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
     hardware_monitor_host = (
         HardwareMonitorHost(monitor_service) if monitor_service is not None else None
     )
+    if monitor_service is not None:
+        dispatcher = agent_orchestrator.dispatcher
+
+        def update_dispatch_capacity(health) -> None:
+            snapshot = getattr(health, "snapshot", None)
+            if snapshot is None:
+                return  # Keep the last safe admission limit when telemetry is unavailable.
+            budget = monitor_service.monitor.budget_for(snapshot)
+            # A concurrent plan reserves a conservative 4 GiB envelope in both
+            # RAM and VRAM. This intentionally keeps 6 GiB GPUs at one worker.
+            ram_slots = max(1, budget.ram_mb // 4096)
+            vram_slots = max(1, budget.vram_mb // 4096)
+            dispatcher.set_max_concurrent(
+                min(budget.cpu_slots, ram_slots, vram_slots, dispatcher.max_worker_capacity)
+            )
+
+        monitor_service.on_sample = update_dispatch_capacity
     supervisors = tuple(
         supervisor for supervisor in (continuous_execution_engine, hardware_monitor_host)
         if supervisor is not None
