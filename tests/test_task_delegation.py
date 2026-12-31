@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -133,3 +134,39 @@ def test_ledger_does_not_persist_raw_arguments(tmp_path):
     assert "sensitive-value" not in repr(row)
     assert "private_note" not in repr(row)
     assert row["request_fingerprint"] == request.fingerprint
+
+
+
+def test_concurrent_reservations_are_idempotent_across_connections(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    ledger = DelegationLedger(db)
+    request = make_request()
+
+    def reserve_once(index):
+        # Distinct request IDs are allowed on a replay; the canonical payload,
+        # capability, target and risk remain identical.
+        return ledger.reserve(make_request(request_id=f"request-{index}"))
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(reserve_once, range(24)))
+
+    rows = [row for row, _created in results]
+    created_count = sum(1 for _row, created in results if created)
+    assert created_count == 1
+    assert {row["request_fingerprint"] for row in rows} == {request.fingerprint}
+    assert {row["state"] for row in rows} == {"validated"}
+    assert ledger.get(request.idempotency_key) is not None
+
+
+def test_policy_allowed_path_is_distinct_from_user_approval(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    ledger = DelegationLedger(db)
+    request = make_request(risk=DelegationRisk.READ_ONLY)
+    ledger.reserve(request)
+
+    allowed = ledger.transition(request.idempotency_key, "policy_allowed")
+    assert allowed["state"] == "policy_allowed"
+    dispatched = ledger.transition(
+        request.idempotency_key, "dispatching", expected_state="policy_allowed",
+    )
+    assert dispatched["state"] == "dispatching"
