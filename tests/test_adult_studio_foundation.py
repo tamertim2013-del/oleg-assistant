@@ -42,7 +42,11 @@ def test_blender_script_has_expected_scene_and_dimensions(tmp_path):
     assert "scene.render.resolution_x = 1080" in script
     assert "scene.render.resolution_y = 1920" in script
     assert "Studio Camera" in script
-    assert "Abstract Hero Form" in script
+    # The current generator emits a fully clothed procedural blockout, not the
+    # retired abstract placeholder. Assert representative geometry objects.
+    assert 'Persona Head' in script
+    assert 'Persona Jacket' in script
+    assert 'Persona Trousers' in script
     assert "write_still=True" in script
 
 def test_missing_blender_is_reported(tmp_path):
