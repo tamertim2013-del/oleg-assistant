@@ -11,7 +11,7 @@ from app.ui.particle_cloud import ParticleCloudWidget
 
 # Keep one QApplication alive for the entire test module; repeated native Qt
 # application construction/teardown is unstable on Windows CI runners.
-_APP = QApplication.instance() or QApplication([])
+_APP = (QApplication.instance() or QApplication([])) if os.name != "nt" else None
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Hosted Windows runners are headless; UIA-X covers native UI integration.")
