@@ -131,3 +131,10 @@ The existing Knowledge Graph UI's semantic-analysis worker now passes the runtim
 Re-running semantic extraction no longer reopens an accepted or rejected relation suggestion. Replays may refresh evidence only while the suggestion is still pending; once reviewed, its decision and accepted relation remain unchanged. This prevents periodic analysis from silently undoing a user's review.
 
 Повторный семантический анализ больше не открывает заново принятое или отклонённое предложение связи. Повторный запуск может обновлять доказательство только пока предложение ожидает проверки; после проверки решение и принятое отношение сохраняются. Это не позволяет периодическому анализу незаметно отменять решение пользователя.
+
+
+## K6A — Memory Engine retrieval bridge / Интеграция поиска в Memory Engine
+
+Runtime now injects Oleg Knowledge Core into MemoryManager. Chat context can retrieve a bounded set of active first-party facts and relevant active documents, including canonical document IDs for provenance. Superseded facts are excluded by the Knowledge Core search contract; archived/stale documents are excluded by active-document listing. The existing explicit-save memory flow and accepted graph-neighbor context remain separate sections. This is a lexical retrieval bridge, not yet hybrid/vector RAG or a learned relevance ranker.
+
+Runtime теперь передаёт Oleg Knowledge Core в MemoryManager. Контекст диалога может получать ограниченный набор активных first-party фактов и релевантных активных документов с каноническими ID документов для проверки происхождения. Вытесненные факты исключаются контрактом поиска Knowledge Core; архивные и устаревшие документы исключаются списком активных документов. Существующая память, сохраняемая по явной команде, и контекст подтверждённых соседей графа остаются отдельными секциями. Это лексическая интеграция поиска, а не завершённый гибридный/векторный RAG и не обученный ранжировщик релевантности.
