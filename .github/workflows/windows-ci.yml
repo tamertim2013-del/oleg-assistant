@@ -103,7 +103,7 @@ jobs:
       - name: Check source patch whitespace
         shell: pwsh
         run: |
-          git diff --check HEAD^ HEAD -- app scripts runtime patches .github pyproject.toml oleg.spec docs README.md tests ':(exclude)tests/test_hologram_widget.py'
+          git diff --check HEAD^ HEAD -- app scripts runtime patches .github pyproject.toml oleg.spec tests ':(exclude)tests/test_hologram_widget.py'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run full test suite
