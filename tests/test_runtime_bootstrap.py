@@ -174,7 +174,7 @@ def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp
     monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: object())
     monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: object())
     monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
-    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args: object())
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args, **kwargs: object())
     monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
     monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
 
