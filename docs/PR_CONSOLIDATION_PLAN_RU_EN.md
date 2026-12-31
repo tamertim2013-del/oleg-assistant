@@ -143,3 +143,17 @@ The second page of PR #60's changed-file list confirms that #60 itself includes 
 PR #60 also contains the active WorkerGateway/EngineManager/ToolRegistry/SecurityManager integration surface and Video Agent process-worker files that overlap older #47/#48/#54/#55/#56 streams. Treat those older PRs as source history, not additional merge candidates, unless a diff identifies a unique missing fix.
 
 PR #61 and PR #67 deliberately share files such as `security.py`, `tool_registry.py`, `video_agent/runtime.py`, `Build-Oleg.ps1`, `pyproject.toml`, and UI files because #67 is downstream of #66 → #63 → #61. This overlap is expected for a stacked PR chain, not evidence that both implementations should be merged independently.
+
+
+### Additional verified source-stream coverage in PR #60
+
+PR #60's changed-file lists also confirm that the migration candidate already carries:
+- **Figma #33–#40:** Figma document/export/plugin modules and their tests.
+- **UIA-X #41:** `app/skills/desktop_agent/uiax_engine.py`, UIA-X workflow and test coverage.
+- **Android #22:** Android companion activity plus the Oleg mobile gateway and Android documentation.
+- **Adult Studio #31:** the optional `app/agents/adult_studio/` package and tests.
+- **Core/Skills #23–#29 and Memory/Tasks #16–#19:** skill registry, typed tool domains, WorkerGateway, Knowledge Graph, Memory, task engine and their tests.
+
+These should be treated as already carried by #60, not re-merged from their source PRs. Keep Android and Adult Studio as separate release/feature acceptance gates even though their source files are present in the migration candidate.
+
+The current PR #60 changed-file list does **not** show the Google Workspace or Photoshop engine modules from #21, nor the email validation fix from #44. Keep #21/#44 as a distinct optional integration package and merge them only after the mainline is stable. The desktop voice/TTS stream (#13/#15) also remains a separate acceptance track; do not mistake Video Agent voiceover code for desktop STT/TTS completion.
