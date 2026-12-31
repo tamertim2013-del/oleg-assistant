@@ -7,8 +7,10 @@ import pytest
 
 from app.core.database import Database
 from app.core.task_delegation import (
+    DelegationApprovalGate,
     DelegationError,
     DelegationLedger,
+    DelegationPolicyProof,
     DelegationRequest,
     DelegationRisk,
     IdempotencyConflict,
@@ -108,7 +110,12 @@ def test_ledger_state_machine_blocks_dispatch_without_approval_and_blind_retry(t
         ledger.transition(request.idempotency_key, "dispatching")
 
     ledger.transition(request.idempotency_key, "approval_pending")
-    ledger.transition(request.idempotency_key, "approved")
+    gate = DelegationApprovalGate(db)
+    approval_id, created = gate.request(request)
+    assert created is True
+    assert db.resolve_approval_request(approval_id, "approved") is True
+    proof = gate.consume(request, approval_id)
+    ledger.approve(request.idempotency_key, proof)
     ledger.transition(request.idempotency_key, "dispatching")
     unknown = ledger.transition(request.idempotency_key, "outcome_unknown")
 
@@ -164,9 +171,86 @@ def test_policy_allowed_path_is_distinct_from_user_approval(tmp_path):
     request = make_request(risk=DelegationRisk.READ_ONLY)
     ledger.reserve(request)
 
-    allowed = ledger.transition(request.idempotency_key, "policy_allowed")
+    with pytest.raises(DelegationError, match="read-only policy proof"):
+        ledger.transition(request.idempotency_key, "policy_allowed")
+    proof = DelegationPolicyProof(
+        request_fingerprint=request.fingerprint,
+        capability=request.capability,
+        decision="allowed",
+        policy_id="local-policy-v1",
+    )
+    allowed = ledger.allow_by_policy(request.idempotency_key, proof)
     assert allowed["state"] == "policy_allowed"
     dispatched = ledger.transition(
         request.idempotency_key, "dispatching", expected_state="policy_allowed",
     )
     assert dispatched["state"] == "dispatching"
+
+
+def test_delegation_approval_is_exact_scope_expiring_and_one_time(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request()
+    approval_id, created = gate.request(request)
+    assert created is True
+
+    replay_id, replay_created = gate.request(make_request(request_id="retry"))
+    assert replay_id == approval_id
+    assert replay_created is False
+
+    changed = make_request(arguments={"title": "different payload"})
+    assert db.resolve_approval_request(approval_id, "approved") is True
+    with pytest.raises(DelegationError, match="exact delegation"):
+        gate.consume(changed, approval_id)
+
+    proof = gate.consume(request, approval_id)
+    assert proof.idempotency_key == request.idempotency_key
+    assert proof.request_fingerprint == request.fingerprint
+    with pytest.raises(DelegationError, match="already consumed"):
+        gate.consume(request, approval_id)
+
+
+def test_ledger_cannot_mark_approval_without_consumed_proof(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    ledger = DelegationLedger(db)
+    request = make_request()
+    ledger.reserve(request)
+    ledger.transition(request.idempotency_key, "approval_pending")
+
+    with pytest.raises(DelegationError, match="consumed exact-scope"):
+        ledger.transition(request.idempotency_key, "approved")
+
+
+def test_expired_delegation_approval_cannot_be_consumed(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request()
+    approval_id, _created = gate.request(request)
+    assert db.resolve_approval_request(approval_id, "approved") is True
+    with pytest.raises(DelegationError, match="expired"):
+        gate.consume(
+            request, approval_id,
+            now=datetime.now(timezone.utc) + timedelta(hours=2),
+        )
+
+
+
+def test_concurrent_approval_consumption_succeeds_exactly_once(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request()
+    approval_id, _created = gate.request(request)
+    assert db.resolve_approval_request(approval_id, "approved") is True
+
+    def consume_once(_index):
+        try:
+            return gate.consume(request, approval_id)
+        except DelegationError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(consume_once, range(16)))
+
+    proofs = [proof for proof in results if proof is not None]
+    assert len(proofs) == 1
+    assert proofs[0].approval_id == approval_id

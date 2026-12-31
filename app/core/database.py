@@ -1298,6 +1298,22 @@ class Database:
             )
             return cursor.rowcount == 1
 
+    def consume_approval_request(
+        self, request_id: str, *, tool_name: str, arguments_hash: str,
+        now: str | None = None,
+    ) -> bool:
+        """Atomically consume one approved, unexpired approval bound to an exact request."""
+        current = now or self.now()
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """UPDATE approval_requests
+                      SET status='consumed', resolved_at=?
+                    WHERE id=? AND tool_name=? AND arguments_hash=?
+                      AND status='approved' AND expires_at>?""",
+                (current, request_id, tool_name, arguments_hash, current),
+            )
+            return cursor.rowcount == 1
+
     # ------------------------------------------------------------------
     # Векторная память и база знаний (аддитивное расширение)
     # ------------------------------------------------------------------
