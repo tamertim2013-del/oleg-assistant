@@ -188,3 +188,32 @@ Added `LocalOllamaEmbeddingProvider`:
 - `HybridKnowledgeRetriever.with_local_ollama(...)` wires the provider into the ranker.
 
 The provider is opt-in: it does not auto-select or download a model. `MemoryManager.configure_local_embeddings(model, client=None)` enables it explicitly; without that call, Memory Engine stays on lexical + graph retrieval. Oleg settings must point to an already available local embedding model. Full index lifecycle (re-indexing, stale-vector cleanup and batch embedding) remains future work.
+
+
+## K6D — Embedding index lifecycle / Жизненный цикл embedding-индекса
+
+### RU
+Добавлено управление индексом активных документов:
+- `index_documents(knowledge_core, batch_size)` пакетно строит embeddings только для активных документов, с ограничением размера пакета;
+- отдельная таблица `oleg_knowledge_embedding_index` связывает хэш текста и модель с Oleg document ID;
+- повторный запуск идемпотентен: уже закэшированные векторы повторно не вычисляются;
+- изменённый документ получает новый hash/index entry; устаревшая запись индекса удаляется;
+- архивированные и иные неактивные документы исключаются из активного индекса;
+- общий vector cache не очищается при pruning индекса, поэтому кэш query-векторов не удаляется случайно;
+- `index_status` сообщает documents/indexed/missing/stale без вызова модели;
+- MemoryManager предоставляет `rebuild_local_embedding_index` и `local_embedding_index_status`.
+
+Это синхронный локальный индексатор, а не фоновая очередь. Параллелизм, прогресс UI, отмена, политика хранения неиспользуемых векторов и индексация сверх текущего лимита Knowledge Core ещё требуют разработки.
+
+### EN
+Added active-document embedding index lifecycle:
+- `index_documents(knowledge_core, batch_size)` embeds active documents in bounded batches;
+- a dedicated `oleg_knowledge_embedding_index` table maps model/content hash to Oleg document IDs;
+- repeated runs are idempotent and reuse cached vectors;
+- changed documents get a new hash/index entry and stale index rows are pruned;
+- archived and other inactive documents are excluded from the active index;
+- pruning does not delete the shared vector cache, avoiding accidental removal of cached query vectors;
+- `index_status` reports documents/indexed/missing/stale without invoking the model;
+- MemoryManager exposes `rebuild_local_embedding_index` and `local_embedding_index_status`.
+
+This is a synchronous local indexer, not a background job queue. Concurrency, UI progress, cancellation, unused-vector retention policy and indexing beyond the current Knowledge Core limit remain future work.
