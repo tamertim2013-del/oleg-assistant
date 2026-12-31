@@ -217,3 +217,30 @@ Added active-document embedding index lifecycle:
 - MemoryManager exposes `rebuild_local_embedding_index` and `local_embedding_index_status`.
 
 This is a synchronous local indexer, not a background job queue. Concurrency, UI progress, cancellation, unused-vector retention policy and indexing beyond the current Knowledge Core limit remain future work.
+
+
+## K7 — Interactive clustered knowledge map / Интерактивная кластерная карта знаний
+
+### RU
+Карта знаний получила дополнительные средства навигации:
+- группировка узлов по `metadata.group_key`, с резервной группировкой по типу узла;
+- динамический фильтр групп, формируемый по фактическим данным графа;
+- переключатель кластерного размещения;
+- панорамирование перетаскиванием свободного пространства карты;
+- масштабирование колесом мыши с фокусом на позиции курсора;
+- сброс масштаба и смещения;
+- сохранение выбора узла и действующих фильтров при перерисовке.
+
+Группы и фильтры не изменяют данные Knowledge Core. Это только представление графа. Автоматическая force-directed раскладка, ручное перемещение и закрепление узлов, сворачивание/разворачивание отдельного кластера, переход к исходному документу и полноценная визуализация конфликтов остаются следующими задачами.
+
+### EN
+The knowledge map now supports:
+- grouping by `metadata.group_key`, falling back to node type;
+- a dynamic group filter populated from graph data;
+- a clustered-layout toggle;
+- drag-to-pan navigation;
+- cursor-focused mouse-wheel zoom;
+- reset of zoom and pan offset;
+- preserving node selection and active filters across redraws.
+
+Groups and filters are presentation-only and do not mutate Knowledge Core data. Force-directed layout, manual node positioning/pinning, per-cluster collapse/expand, source-document navigation and full conflict visualization remain future work.
