@@ -14,7 +14,7 @@
 - Неоднозначный прерванный дочерний план блокирует сессию до явной сверки; повтор внешнего действия вслепую запрещён.
 - Ошибки и запросы подтверждения дочерних планов записываются в список блокировок; планировщик может продолжить независимые пакеты.
 - Временная недоступность Ollama не завершает сессию: состояние ожидания и время следующей попытки сохраняются в SQLite, задержка увеличивается от 5 секунд до 5 минут; UI показывает причину и срок повтора. Отсутствие нужного инструмента или необходимость решения пользователя переводит сессию в устойчивый `blocked`, без бесконечных повторов.
-- Доступны пауза, продолжение, отмена и инспекция состояния.
+- Доступны запуск из отдельной формы в разделе «Задачи», пауза, продолжение, отмена и инспекция состояния.
 
 ### Границы безопасности
 
@@ -38,7 +38,7 @@ Oleg accepts a long-running goal and advances it as a continuous sequence of sma
 - An ambiguous interrupted child plan blocks the session until explicitly reconciled; blind replay of external actions is prohibited.
 - Child-plan failures and approval requests are recorded as blockers; the planner can continue with independent packages.
 - Temporary Ollama outages do not terminate a session: the waiting state and next retry deadline are persisted in SQLite, with exponential backoff from 5 seconds to 5 minutes; the UI displays the reason and retry time. A missing required tool or genuine need for user input moves the session into a durable `blocked` state instead of retrying forever.
-- Pause, resume, cancel, and inspection controls are available.
+- A dedicated launch form is available in the Tasks section, alongside pause, resume, cancel, and inspection controls.
 
 ### Safety boundaries
 

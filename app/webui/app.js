@@ -345,6 +345,19 @@
     const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
     state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
   }
+  
+  function openContinuousSessionDialog() {
+    const dialog = $('continuousSessionDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      showToast('Автономная сессия', 'Форма запуска недоступна в этой версии интерфейса.');
+      return;
+    }
+    $('continuousSessionTitle').value = '';
+    $('continuousSessionGoal').value = '';
+    $('continuousSessionPriority').value = 'normal';
+    dialog.showModal();
+    $('continuousSessionTitle').focus();
+  }
   function editAgentTask(task) {
     const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
     const description = (prompt('Описание:', task.description || '') ?? (task.description || ''));
@@ -1531,6 +1544,22 @@
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createContinuousSessionBtn')?.addEventListener('click', openContinuousSessionDialog);
+    $('continuousSessionCloseBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionCancelBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const title = $('continuousSessionTitle').value.trim();
+      const goal = $('continuousSessionGoal').value.trim();
+      const priority = $('continuousSessionPriority').value;
+      if (!title || !goal) return;
+      if (!state.bridge || typeof state.bridge.startContinuousSession !== 'function') {
+        showToast('Автономная сессия', 'Движок автономного исполнения не подключён.');
+        return;
+      }
+      state.bridge.startContinuousSession(title, goal, ['high','normal','low'].includes(priority) ? priority : 'normal');
+      $('continuousSessionDialog').close();
+    });
     $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
     $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
     $('backupScheduleForm')?.addEventListener('submit', event => {
