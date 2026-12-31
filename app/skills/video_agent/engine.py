@@ -107,8 +107,7 @@ class VideoEngine:
             raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
         return candidate
 
-    @staticmethod
-    def _require_selected_scenario(project: Path) -> str | None:
+    def _require_selected_scenario(self, project: Path) -> str | None:
         package_path = project / "scenarios.json"
         if package_path.is_symlink():
             raise VideoEngineError("scenarios.json не может быть символической ссылкой.")
