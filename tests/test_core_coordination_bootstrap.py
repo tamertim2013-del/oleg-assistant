@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +23,7 @@ def test_composition_uses_one_appdata_sqlite_store_for_resource_and_model_leases
         tmp_path, SettingsDatabase(), "qwen3.5:4b"
     )
 
-    assert services.database_path.endswith("runtime/coordination.sqlite3")
+    assert Path(services.database_path).parts[-2:] == ("runtime", "coordination.sqlite3")
     assert services.resource_store.database == services.database_path
     assert services.model_store.database == services.database_path
     assert services.resource_manager.store is services.resource_store
