@@ -86,7 +86,6 @@ class LocalOllamaEmbeddingProvider:
         """
         batch_size = max(1, min(int(batch_size), 128))
         documents = knowledge_core.list_documents(limit=500)
-        indexed_hashes: set[str] = set()
         embedded = 0
         cached = 0
         for offset in range(0, len(documents), batch_size):
@@ -98,7 +97,6 @@ class LocalOllamaEmbeddingProvider:
                 if not text:
                     continue
                 digest = self._hash(text)
-                indexed_hashes.add(digest)
                 with self.db.connection() as connection:
                     exists = connection.execute(
                         "SELECT 1 FROM oleg_knowledge_embeddings WHERE model=? AND content_hash=?",
@@ -146,14 +144,6 @@ class LocalOllamaEmbeddingProvider:
     def index_status(self, knowledge_core: Any) -> dict[str, int]:
         """Report active-document coverage for this model without generating vectors."""
         documents = knowledge_core.list_documents(limit=500)
-        expected = {
-            self._hash(" ".join((
-                str(item.get("title") or "").strip(),
-                str(item.get("content") or "").strip(),
-            )).strip())
-            for item in documents
-            if str(item.get("title") or "").strip() or str(item.get("content") or "").strip()
-        }
         with self.db.connection() as connection:
             rows = connection.execute(
                 "SELECT content_hash,document_id FROM oleg_knowledge_embedding_index WHERE model=?",
