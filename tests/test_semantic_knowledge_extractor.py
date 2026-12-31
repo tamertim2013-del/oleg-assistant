@@ -186,7 +186,7 @@ def test_first_party_semantic_extractor_writes_only_core_review_suggestions(tmp_
         "relation_type": "supports",
         "evidence_quote": quote,
     }]}))
-    result = SemanticKnowledgeExtractor(db, client, knowledge_core=core).propose_first_party_relations("qwen3.5:4b")
+    result = graph.propose_first_party_semantic_relations("qwen3.5:4b", client=client)
 
     pending = core.graph_snapshot()["suggestions"]
     assert result == {
