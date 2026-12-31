@@ -5,7 +5,7 @@ import threading
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass, field
 from typing import Any, TYPE_CHECKING
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from app.core.event_bus import AppEvent, EventBus
 if TYPE_CHECKING:

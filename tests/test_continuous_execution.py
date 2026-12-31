@@ -102,7 +102,7 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
         {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}]},
         None,
     ])
-    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1)
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1, autostart=False)
     session_id = engine.start_session("Build a large project", idempotency_key="session-unbounded")
 
     for _ in range(12):
@@ -122,6 +122,7 @@ def test_session_persists_pending_plan_before_dispatch_for_restart_recovery():
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
         lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}]},
+        autostart=False,
     )
     session_id = engine.start_session("Long-running goal", idempotency_key="session-restart")
 
@@ -143,6 +144,7 @@ def test_pause_and_resume_are_durable_session_controls():
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
         lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause")
     engine.pause_session(session_id)

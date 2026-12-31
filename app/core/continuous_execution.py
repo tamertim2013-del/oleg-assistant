@@ -4,7 +4,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 
 PlanNext = Callable[[dict[str, Any]], dict[str, Any] | None]
@@ -33,6 +33,7 @@ class ContinuousExecutionEngine:
         plan_next: PlanNext,
         *,
         poll_interval: float = 1.0,
+        autostart: bool = True,
     ) -> None:
         if not callable(plan_next):
             raise TypeError("plan_next must be callable")
@@ -42,6 +43,7 @@ class ContinuousExecutionEngine:
         self.dispatcher = orchestrator.dispatcher
         self.plan_next = plan_next
         self.poll_interval = max(0.1, float(poll_interval))
+        self.autostart = bool(autostart)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -90,7 +92,7 @@ class ContinuousExecutionEngine:
             raise ValueError("Название должно содержать от 1 до 200 символов.")
         if priority not in {"low", "normal", "high"}:
             raise ValueError("Недопустимый приоритет.")
-        session_key = idempotency_key or f"continuous-session:{uuid5(NAMESPACE_URL, goal)}"
+        session_key = idempotency_key or f"continuous-session:{uuid4()}"
         task_id = self.task_engine.create_agent_task(
             title=title, description=goal, priority=priority,
             idempotency_key=session_key, max_retries=0,
@@ -116,7 +118,8 @@ class ContinuousExecutionEngine:
             self.db.merge_agent_task_payload(task_id, payload)
         elif existing.get("goal") != goal:
             raise ContinuousExecutionError("Idempotency key is already bound to another session goal.")
-        self.start()
+        if self.autostart:
+            self.start()
         self._wake.set()
         return task_id
 
