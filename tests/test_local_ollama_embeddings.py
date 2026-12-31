@@ -44,3 +44,26 @@ def test_local_embedding_provider_rejects_non_loopback_ollama(tmp_path):
         assert "loopback" in str(exc)
     else:
         raise AssertionError("remote embedding endpoint must be rejected")
+
+
+def test_memory_manager_can_opt_in_to_cached_local_embeddings(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+    from app.core.memory import MemoryManager
+
+    database = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(database)
+    core.upsert_document(
+        "Settlement plan", "A village grows through families and workshops.",
+        source_type="manual", source_ref="settlement-plan",
+    )
+
+    class SemanticFakeClient:
+        def embed(self, model, input_text):
+            return [1.0, 0.0]
+
+    manager = MemoryManager(database, knowledge_core=core)
+    manager.configure_local_embeddings("nomic-embed-text", SemanticFakeClient())
+    context = manager.first_party_knowledge_context_for("community development")
+
+    assert "Settlement plan" in context
+    assert "settlement-plan" in context
