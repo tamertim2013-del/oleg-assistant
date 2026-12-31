@@ -8,6 +8,9 @@ class FakeService:
         self.started = False
         self.stopped = False
 
+    async def run_once(self):
+        return None
+
     async def start(self):
         self.started = True
 
