@@ -78,7 +78,7 @@ def test_video_worker_is_built_before_core_and_staged_into_core_bundle() -> None
 def test_core_spec_collects_the_worker_bundle_from_registry_target() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "video-agent-worker"' in core_spec
-    assert '("tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
+    assert '(ROOT / "tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
 
 
 def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
@@ -104,7 +104,7 @@ def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
 def test_core_spec_collects_uiax_sidecar_runtime() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "uiax"' in core_spec
-    assert '("tools" / "uiax", "tools/uiax")' in core_spec
+    assert '(ROOT / "tools" / "uiax", "tools/uiax")' in core_spec
 
 
 def test_build_registry_includes_windows_uia_dependency_profile() -> None:
