@@ -331,7 +331,8 @@
             const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить задачу «${task.title}»?`)) state.bridge.deleteAgentTask(task.id); }); actions.appendChild(del);
           }
           card.appendChild(actions);
-        } stack.appendChild(card);
+        }
+        stack.appendChild(card);
       });
       if (!stack.childElementCount) stack.appendChild(el('div','kanban-empty','Нет задач'));
       column.appendChild(stack); board.appendChild(column);
