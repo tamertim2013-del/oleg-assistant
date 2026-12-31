@@ -1,4 +1,3 @@
-from pathlib import Path
 import zipfile
 
 import pytest
@@ -6,6 +5,7 @@ import pytest
 from app.core.database import Database
 from app.core.knowledge_backup import (
     KnowledgeBackupError,
+    KnowledgeBackupManager,
     create_database_backup,
     inspect_database_backup,
     restore_database_backup,
@@ -68,3 +68,35 @@ def test_backup_restore_preserves_database_integrity_and_other_tables(tmp_path):
     with db.connection() as conn:
         assert conn.execute("SELECT content FROM notes WHERE id='n1'").fetchone()[0] == "Body"
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_manager_requires_approval_and_creates_pre_restore_copy(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    manager = KnowledgeBackupManager(db, tmp_path / "backups", retention_count=3)
+    core.upsert_document("Before", "original")
+    backup = manager.create_backup("manual")
+    core.upsert_document("After", "later")
+    with pytest.raises(KnowledgeBackupError, match="approval"):
+        manager.restore(backup["path"])
+    result = manager.restore(backup["path"], approved=True)
+    assert result["restored"] is True
+    assert result["pre_restore_backup"]
+    assert len(core.list_documents()) == 1
+    assert manager.list_backups(verify=True)
+    
+
+def test_manager_retention_prunes_only_verified_old_backups(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    manager = KnowledgeBackupManager(db, tmp_path / "backups", retention_count=2)
+    for _ in range(4):
+        manager.create_backup("manual")
+    result = manager.prune()
+    assert result["retained"] == 2
+    assert len(manager.list_backups()) == 2
+
+
+def test_backup_rejects_non_zip_destination(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    with pytest.raises(KnowledgeBackupError, match="zip"):
+        create_database_backup(db, tmp_path / "backup.sqlite3")

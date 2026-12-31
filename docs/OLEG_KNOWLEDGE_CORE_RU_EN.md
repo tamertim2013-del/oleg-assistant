@@ -156,3 +156,21 @@ Runtime теперь передаёт Oleg Knowledge Core в MemoryManager. Ко
 Added a dedicated SQLite backup service. It creates a consistent snapshot through SQLite's Online Backup API, packages it with a manifest containing format/version, timestamp, size, SHA-256, SQLite schema version and table count, then verifies archive layout, size limits, digest, metadata and SQLite integrity before restore. Restore uses SQLite's backup API and never extracts untrusted archive paths. The backup file is written to a temporary path before atomic replacement.
 
 This backs up the entire Oleg SQLite database, not only Knowledge Core. Archive encryption, scheduling, retention, UI, and Windows restore acceptance remain separate. Restore replaces the target database contents with the snapshot; user-facing restore must require explicit confirmation and an automatic pre-restore backup.
+
+
+## K9B — Backup lifecycle, retention and guarded restore / Жизненный цикл резервных копий
+
+### RU
+Сервис резервирования усилен:
+- потоковая проверка ZIP payload с SHA-256 без загрузки всего файла БД в RAM;
+- ограничение размера manifest и БД, точный список допустимых файлов в архиве;
+- URI-safe открытие SQLite read-only и временные файлы в каталоге назначения с атомарной заменой;
+- `KnowledgeBackupManager`: каталог резервных копий, список с необязательной полной проверкой, retention и очистка только проверенных старых копий;
+- восстановление менеджером требует `approved=True`, автоматически создаёт pre-restore backup и пытается откатить восстановление из него при ошибке.
+
+Это API уровня ядра; автоматический планировщик, шифрование backup-файлов, UI, межпроцессная блокировка и приёмочные испытания Windows ещё не реализованы. Прямой вызов низкоуровневого `restore_database_backup` предназначен для внутренних/тестовых сценариев; пользовательский сценарий должен проходить через менеджер и политику подтверждения.
+
+### EN
+The backup service now verifies archive payloads as a stream, avoiding loading the entire database into memory. It enforces manifest/database size limits, an exact archive member allowlist, URI-safe read-only SQLite connections, and atomic destination replacement. `KnowledgeBackupManager` provides a backup catalog, optional full verification, retention, and pruning of verified old copies only. Manager-level restore requires `approved=True`, creates an automatic pre-restore backup, and attempts rollback from that copy if restoration fails.
+
+This is a core API. Scheduling, backup encryption, UI, cross-process quiescence/locking, and Windows acceptance testing remain outstanding. The low-level restore function is intended for internal/test use; user-facing restore must go through the manager and approval policy.
