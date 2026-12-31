@@ -51,7 +51,8 @@ def test_canvas_layout_adapts_safe_areas_and_orientation() -> None:
     assert landscape["orientation"] == "landscape"
     assert portrait["orientation"] == "portrait"
     assert portrait["verticalLayout"] is True
-    assert portrait["safeMargin"] == landscape["safeMargin"]
+    assert portrait["safeMargin"] == round(1080 * 0.075)
+    assert landscape["safeMargin"] == round(1080 * 0.085)
     assert square["orientation"] == "square"
     assert square["verticalLayout"] is False
 
