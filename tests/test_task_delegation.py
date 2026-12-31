@@ -319,7 +319,7 @@ def test_coordinator_replay_does_not_reopen_or_reapprove_reservation(tmp_path):
     assert first.approval_id
     assert second.created is False
     assert second.state == "approval_pending"
-    assert second.approval_id == ""
+    assert second.approval_id == first.approval_id
     assert db.get_approval_request(first.approval_id)["status"] == "pending"
 
 
@@ -331,3 +331,21 @@ def test_coordinator_rejects_expired_deadline_before_reserving(tmp_path):
     with pytest.raises(DelegationError, match="deadline has expired"):
         coordinator.prepare(request)
     assert coordinator.ledger.get(request.idempotency_key) is None
+
+
+
+def test_approval_gate_uses_deterministic_id_for_concurrent_retries(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request(risk=DelegationRisk.EXTERNALLY_VISIBLE)
+
+    def create_once(_index):
+        return gate.request(request)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(create_once, range(16)))
+
+    assert len({approval_id for approval_id, _created in results}) == 1
+    assert sum(1 for _approval_id, created in results if created) == 1
+    approval_id = results[0][0]
+    assert db.get_approval_request(approval_id)["status"] == "pending"
