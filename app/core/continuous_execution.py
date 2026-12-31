@@ -161,7 +161,8 @@ class ContinuousExecutionEngine:
         session["last_error"] = None
         session["updated_at"] = self._now()
         self._save_session(session_id, session)
-        self.start()
+        if self.autostart:
+            self.start()
         self._wake.set()
         return self.inspect_session(session_id)
 
