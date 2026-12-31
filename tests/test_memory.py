@@ -185,7 +185,7 @@ def test_first_party_knowledge_context_retrieves_active_facts_and_documents(tmp_
         source_type="manual", source_ref="knowledge-architecture",
     )
     active = core.add_fact("Oleg", "owns", "Knowledge Core", document_id=document["id"])
-    stale = core.add_fact("Oleg", "uses", "External vault")
+    stale = core.add_fact("Oleg", "owns", "External vault")
     conflict = core.list_fact_conflicts()[0]
     core.resolve_fact_conflict(conflict["id"], resolution="keep_existing")
     memory = MemoryManager(db, knowledge_core=core)
@@ -197,4 +197,4 @@ def test_first_party_knowledge_context_retrieves_active_facts_and_documents(tmp_
     assert "Knowledge Core architecture" in context
     assert "External vault" not in context
     assert active["id"] in [fact["id"] for fact in core.search_facts("Knowledge Core")]
-    assert stale["id"] not in [fact["id"] for fact in core.search_facts("Oleg uses")]
+    assert stale["id"] not in [fact["id"] for fact in core.search_facts("Oleg owns")]
