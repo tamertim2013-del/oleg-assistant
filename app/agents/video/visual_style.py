@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+import re
 from typing import Protocol, Sequence
 
 from app.agents.video.models import StoryboardVariant
@@ -202,23 +203,27 @@ def generate_style_preview_assets(
     )
     assets: list[StylePreviewAsset] = []
     for board in boards:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", board.style.style_id):
+            raise ValueError("style_id must contain only letters, digits, underscore or hyphen")
         style_dir = (root / board.style.style_id).resolve()
         if style_dir != root and root not in style_dir.parents:
             raise ValueError("style output directory escapes the configured output directory")
         style_dir.mkdir(parents=True, exist_ok=True)
         for frame in board.frames:
             target = style_dir / f"scene-{frame.scene_index:02d}.png"
+            if target.is_symlink():
+                raise ValueError("preview target must not be a symlink")
             generated = provider.generate_image(frame.generation_prompt, target)
             if not isinstance(generated, (str, Path)):
                 raise ValueError("image provider must return an output path")
             returned = Path(generated).expanduser()
+            if returned.is_symlink():
+                raise ValueError("image provider output must not be a symlink")
             resolved = returned.resolve()
             if resolved != root and root not in resolved.parents:
                 raise ValueError("image provider returned a path outside output directory")
             if not resolved.is_file():
                 raise ValueError("image provider did not create the requested preview asset")
-            if resolved.is_symlink():
-                raise ValueError("image provider output must not be a symlink")
             assets.append(StylePreviewAsset(
                 style_id=board.style.style_id,
                 scene_index=frame.scene_index,
