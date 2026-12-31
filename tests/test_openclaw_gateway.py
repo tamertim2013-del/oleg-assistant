@@ -213,7 +213,8 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
     manager = EngineManager(bus)
     manager.register(FakeOpenClawWorker())
     class FakeTaskEngine:
-        pass
+        def __init__(self):
+            self.db = db
 
     tools = ToolRegistry(
         db, FakeTaskEngine(), bus, security, engine_manager=manager,
