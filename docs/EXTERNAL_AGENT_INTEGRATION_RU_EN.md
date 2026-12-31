@@ -1,9 +1,9 @@
 # External Agent Integration / Интеграция внешних AI-агентов
 
-**Date / Дата:** 2026-12-31  
-**Target / Цель:** Oleg 4.3.x, local Windows 11, zero recurring API cost  
-**Working branch / Рабочая ветка:** `feat/external-agent-integration-20261231`  
-**Base / Основа:** `integration/oleg-single-mainline-20261229` (Draft PR #60)  
+**Date / Дата:** 2026-12-31
+**Target / Цель:** Oleg 4.3.x, local Windows 11, zero recurring API cost
+**Working branch / Рабочая ветка:** `feat/external-agent-integration-20261231`
+**Base / Основа:** `integration/oleg-single-mainline-20261229` (Draft PR #60)
 **Decision / Решение:** preserve one trusted Oleg Core; integrate selected external capabilities through existing EngineManager + WorkerGateway contracts. Do not embed four independent agent runtimes into the desktop process.
 
 ---
