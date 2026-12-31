@@ -398,6 +398,12 @@ class OpenClawGatewayClient:
             raise ValueError("Tool arguments must be a JSON object.")
         if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 128:
             raise ValueError("A stable idempotency key is required.")
+        if not isinstance(confirm, bool):
+            raise ValueError("confirm must be a boolean.")
+        try:
+            json.dumps(args, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Tool arguments must contain finite JSON values only.") from exc
         if session_key is not None and (not session_key or len(session_key) > 256):
             raise ValueError("session_key must contain 1..256 characters.")
         if agent_id is not None and (not agent_id or len(agent_id) > 128):
