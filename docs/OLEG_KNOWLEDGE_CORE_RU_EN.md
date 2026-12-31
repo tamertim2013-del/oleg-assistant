@@ -163,3 +163,28 @@ Added `HybridKnowledgeRetriever`, producing one ranked result set across first-p
 - MemoryManager now uses the shared ranked retrieval path to assemble bounded fact, document and entity context.
 
 This is an initial hybrid ranker, not a complete vector database. Embedding indexing, selection of a local embedding model, vector caching and benchmark evaluation remain follow-up work.
+
+
+## K6C — Local embedding provider / Локальный embedding-провайдер
+
+### RU
+Добавлен `LocalOllamaEmbeddingProvider`:
+- использует Ollama `/api/embed` через существующий OllamaClient;
+- разрешает только loopback endpoints (`localhost`, `127.0.0.1`, `::1`), чтобы не отправлять тексты базы знаний на удалённые серверы;
+- сохраняет векторы в отдельной SQLite-таблице `oleg_knowledge_embeddings`, ключ — модель и SHA-256 текста;
+- повторные запросы используют кэш; повреждённые записи пересчитываются;
+- cosine similarity ограничивается диапазоном [0, 1], несовпадающие размерности дают 0;
+- `HybridKnowledgeRetriever.with_local_ollama(...)` подключает провайдер к ранжировщику.
+
+Провайдер пока opt-in: автоматический выбор и скачивание модели не выполняются. Пользователь/настройки Олега должны указать уже доступную локальную embedding-модель. Полный lifecycle индекса (переиндексация, удаление устаревших векторов, пакетное embedding) ещё предстоит реализовать.
+
+### EN
+Added `LocalOllamaEmbeddingProvider`:
+- uses Ollama `/api/embed` through the existing OllamaClient;
+- accepts loopback endpoints only (`localhost`, `127.0.0.1`, `::1`) to prevent knowledge text from being sent to remote servers;
+- persists vectors in a dedicated SQLite table keyed by model and SHA-256 text hash;
+- reuses cached vectors and recomputes malformed cache entries;
+- computes cosine similarity, clamped to [0, 1], returning zero for dimension mismatch;
+- `HybridKnowledgeRetriever.with_local_ollama(...)` wires the provider into the ranker.
+
+The provider is opt-in: it does not auto-select or download a model. Oleg settings must point to an already available local embedding model. Full index lifecycle (re-indexing, stale-vector cleanup and batch embedding) remains future work.
