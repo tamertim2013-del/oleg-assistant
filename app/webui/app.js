@@ -20,6 +20,7 @@
     knowledgeEdges: [],
     knowledgeSuggestions: [],
     selectedKnowledgeNodeId: '',
+    collapsedKnowledgeGroups: [],
     knowledgeView: { scale: 1, x: 0, y: 0, dragging: false, pointerX: 0, pointerY: 0 },
     events: [],
     security: [],
@@ -471,18 +472,68 @@
     marker.appendChild(makeSvg('path', { d: 'M0,0 L0,6 L6,3 z', fill: '#6886a8' }));
     defs.appendChild(marker); svg.appendChild(defs); svg.appendChild(viewport);
 
+    const collapsed = new Set(state.collapsedKnowledgeGroups || []);
+    const collapsedCenters = new Map();
     if (clustered) {
       clusterEntries.forEach(([key, members]) => {
-        const first = positions.get(members[0]?.id);
-        if (!first) return;
-        const label = makeSvg('text', { x: first.x, y: Math.max(25, first.y - 65), class: 'kg-cluster-label', 'text-anchor': 'middle' });
-        label.textContent = key.replaceAll('_', ' ').slice(0, 36);
-        viewport.appendChild(label);
+        const points = members.map(node => positions.get(node.id)).filter(Boolean);
+        if (!points.length) return;
+        const center = {
+          x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+          y: points.reduce((sum, point) => sum + point.y, 0) / points.length
+        };
+        if (collapsed.has(key)) collapsedCenters.set(key, center);
+        const control = makeSvg('g', {
+          class: 'kg-cluster-control' + (collapsed.has(key) ? ' collapsed' : ''),
+          role: 'button', tabindex: 0,
+          'aria-label': (collapsed.has(key) ? 'Развернуть кластер ' : 'Свернуть кластер ') + key + ', узлов: ' + members.length
+        });
+        control.appendChild(makeSvg('rect', {
+          x: center.x - 105, y: Math.max(24, center.y - 68), width: 210, height: 28, rx: 9
+        }));
+        const label = makeSvg('text', {
+          x: center.x, y: Math.max(43, center.y - 49), class: 'kg-cluster-label', 'text-anchor': 'middle'
+        });
+        label.textContent = (collapsed.has(key) ? '＋ ' : '− ') + key.replaceAll('_', ' ').slice(0, 28) + ' · ' + members.length;
+        control.appendChild(label);
+        const toggleCluster = () => {
+          const next = new Set(state.collapsedKnowledgeGroups || []);
+          if (next.has(key)) next.delete(key); else next.add(key);
+          state.collapsedKnowledgeGroups = [...next];
+          renderKnowledgeGraph();
+        };
+        control.addEventListener('click', toggleCluster);
+        control.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCluster(); }
+        });
+        viewport.appendChild(control);
+        if (collapsed.has(key)) {
+          const bubble = makeSvg('g', { class: 'kg-cluster-bubble', role: 'button', tabindex: 0,
+            'aria-label': 'Развернуть кластер ' + key + ', ' + members.length + ' узлов' });
+          bubble.appendChild(makeSvg('circle', { cx: center.x, cy: center.y, r: Math.min(52, 30 + Math.log2(members.length + 1) * 5) }));
+          const count = makeSvg('text', { x: center.x, y: center.y + 5, 'text-anchor': 'middle' });
+          count.textContent = String(members.length);
+          bubble.appendChild(count);
+          bubble.addEventListener('click', toggleCluster);
+          bubble.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCluster(); }
+          });
+          viewport.appendChild(bubble);
+        }
       });
     }
+    const displayPoint = node => collapsedCenters.get(clustered ? groupOf(node) : '') || positions.get(node.id);
+    const renderedEdges = new Set();
     edges.forEach(edge => {
-      const a = positions.get(edge.source_id), b = positions.get(edge.target_id);
-      if (!a || !b) return;
+      const source = allNodes.find(node => node.id === edge.source_id);
+      const target = allNodes.find(node => node.id === edge.target_id);
+      if (!source || !target) return;
+      const a = displayPoint(source), b = displayPoint(target);
+      if (!a || !b || (a.x === b.x && a.y === b.y)) return;
+      const key = [a.x, a.y, b.x, b.y].join(':');
+      const reverse = [b.x, b.y, a.x, a.y].join(':');
+      if (renderedEdges.has(key) || renderedEdges.has(reverse)) return;
+      renderedEdges.add(key);
       viewport.appendChild(makeSvg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'kg-edge', 'marker-end': 'url(#kgArrow)' }));
       const label = makeSvg('text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 7, class: 'kg-edge-label', 'text-anchor': 'middle' });
       label.textContent = edge.relation_type.replaceAll('_', ' ');
@@ -490,6 +541,7 @@
     });
 
     nodes.forEach(node => {
+      if (collapsed.has(groupOf(node)) && clustered) return;
       const point = positions.get(node.id);
       const isStale = node.metadata?.projection_status === 'stale';
       const group = makeSvg('g', {
@@ -1497,6 +1549,11 @@
     $('knowledgeResetViewBtn')?.addEventListener('click', () => {
       state.knowledgeView.scale = 1; state.knowledgeView.x = 0; state.knowledgeView.y = 0;
       renderKnowledgeGraph();
+    });
+    $('knowledgeExpandAllBtn')?.addEventListener('click', () => { state.collapsedKnowledgeGroups = []; renderKnowledgeGraph(); });
+    $('knowledgeCollapseAllBtn')?.addEventListener('click', () => {
+      const groups = [...new Set((state.knowledgeNodes || []).map(node => String(node.metadata?.group_key || node.node_type || 'other').trim() || 'other'))];
+      state.collapsedKnowledgeGroups = groups; renderKnowledgeGraph();
     });
     const knowledgeSvg = $('knowledgeGraphSvg');
     knowledgeSvg?.addEventListener('wheel', event => {
