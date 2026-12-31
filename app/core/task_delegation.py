@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
-from uuid import uuid4
+from uuid import uuid4, uuid5, NAMESPACE_URL
 
 
 class DelegationError(RuntimeError):
@@ -147,17 +147,22 @@ class DelegationApprovalGate:
 
     def request(self, request: DelegationRequest) -> tuple[str, bool]:
         now = datetime.now(timezone.utc)
-        existing = self._db.find_approval_by_hash(
-            request.fingerprint, ("pending",), self.TOOL_NAME,
-        )
+        approval_id = str(uuid5(
+            NAMESPACE_URL,
+            f"oleg-openclaw-delegation:{request.idempotency_key}:{request.fingerprint}",
+        ))
+        existing = self._db.get_approval_request(approval_id)
         if existing is not None:
-            return str(existing["id"]), False
-        approval_id = str(uuid4())
-        self._db.create_approval_request(
+            if (
+                existing.get("tool_name") != self.TOOL_NAME
+                or existing.get("arguments_hash") != request.fingerprint
+            ):
+                raise IdempotencyConflict("Deterministic approval ID is bound to another request.")
+            return approval_id, False
+        created = self._db.create_delegation_approval_request(
             request_id=approval_id,
             created_at=now.isoformat(),
             expires_at=(now + self._ttl).isoformat(),
-            tool_name=self.TOOL_NAME,
             arguments_hash=request.fingerprint,
             arguments_preview={
                 "capability": request.capability,
@@ -171,7 +176,10 @@ class DelegationApprovalGate:
             reason="Делегированное действие требует подтверждения точного отпечатка запроса.",
             correlation_id=request.correlation_id,
         )
-        return approval_id, True
+        return approval_id, created
+
+    def get_request(self, approval_id: str) -> dict[str, Any] | None:
+        return self._db.get_approval_request(approval_id)
 
     def consume(
         self, request: DelegationRequest, approval_id: str,
@@ -232,6 +240,130 @@ def approval_matches(
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("Approval comparison time must be timezone-aware.")
     return expiry > current
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationPreparation:
+    idempotency_key: str
+    state: str
+    created: bool
+    approval_id: str = ""
+
+
+class DelegationCoordinator:
+    """Coordinates policy, approval and durable state; deliberately does not dispatch."""
+
+    def __init__(
+        self, database: Any, *,
+        ledger: DelegationLedger | None = None,
+        approval_gate: DelegationApprovalGate | None = None,
+    ) -> None:
+        self.ledger = ledger or DelegationLedger(database)
+        self.approval_gate = approval_gate or DelegationApprovalGate(database)
+
+    @staticmethod
+    def _deadline(request: DelegationRequest, now: datetime) -> datetime:
+        deadline = datetime.fromisoformat(request.deadline.replace("Z", "+00:00"))
+        if deadline.tzinfo is None or deadline.utcoffset() is None:
+            raise DelegationError("Delegation deadline must include a timezone.")
+        if deadline <= now:
+            raise DelegationError("Delegation request deadline has expired.")
+        return deadline
+
+    def prepare(
+        self, request: DelegationRequest, *,
+        policy_proof: DelegationPolicyProof | None = None,
+        now: datetime | None = None,
+    ) -> DelegationPreparation:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("Coordinator time must be timezone-aware.")
+        self._deadline(request, current)
+        row, created = self.ledger.reserve(request)
+        if not created and row["state"] != "validated":
+            # Never reopen, re-approve or re-dispatch an existing idempotency key.
+            approval_id = ""
+            if row["state"] == "approval_pending":
+                existing_id, _ = self.approval_gate.request(request)
+                existing = self.approval_gate.get_request(existing_id)
+                if existing is not None and existing.get("status") in {"pending", "approved"}:
+                    approval_id = existing_id
+            return DelegationPreparation(
+                request.idempotency_key, row["state"], False, approval_id,
+            )
+
+        if request.risk == DelegationRisk.READ_ONLY:
+            if (
+                policy_proof is None
+                or policy_proof.request_fingerprint != request.fingerprint
+                or policy_proof.capability != request.capability
+                or policy_proof.decision != "allowed"
+                or not policy_proof.policy_id
+            ):
+                denied = self.ledger.transition(
+                    request.idempotency_key, "policy_denied",
+                    expected_state="validated",
+                    error_code="local_policy_not_allowed",
+                )
+                return DelegationPreparation(
+                    request.idempotency_key, denied["state"], True,
+                )
+            try:
+                allowed = self.ledger.allow_by_policy(request.idempotency_key, policy_proof)
+                state = allowed["state"]
+            except DelegationError:
+                latest = self.ledger.get(request.idempotency_key)
+                if latest is None or latest["state"] not in {"policy_allowed", "dispatching"}:
+                    raise
+                state = latest["state"]
+            return DelegationPreparation(
+                request.idempotency_key, state, created,
+            )
+
+        approval_id, _approval_created = self.approval_gate.request(request)
+        try:
+            pending = self.ledger.transition(
+                request.idempotency_key, "approval_pending",
+                expected_state="validated",
+            )
+            state = pending["state"]
+        except DelegationError:
+            latest = self.ledger.get(request.idempotency_key)
+            if latest is None or latest["state"] not in {"approval_pending", "approved"}:
+                raise
+            state = latest["state"]
+        return DelegationPreparation(
+            request.idempotency_key, state, created, approval_id,
+        )
+
+    def approve(self, request: DelegationRequest, approval_id: str) -> dict[str, Any]:
+        proof = self.approval_gate.consume(request, approval_id)
+        return self.ledger.approve(request.idempotency_key, proof)
+
+    def begin_dispatch(
+        self, request: DelegationRequest, *, now: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = now or datetime.now(timezone.utc)
+        self._deadline(request, current)
+        row = self.ledger.get(request.idempotency_key)
+        if row is None or row["request_fingerprint"] != request.fingerprint:
+            raise DelegationError("Dispatch request does not match its durable reservation.")
+        if row["state"] not in {"approved", "policy_allowed"}:
+            raise DelegationError("Delegation is not authorized for dispatch.")
+        return self.ledger.transition(
+            request.idempotency_key, "dispatching",
+            expected_state=row["state"],
+        )
+
+    def mark_outcome_unknown(self, idempotency_key: str) -> dict[str, Any]:
+        """Record ambiguous transport outcome; caller must reconcile, never retry blindly."""
+        row = self.ledger.get(idempotency_key)
+        if row is None or row["state"] not in {"dispatching", "acknowledged"}:
+            raise DelegationError("Only an in-flight delegation can have an unknown outcome.")
+        return self.ledger.transition(
+            idempotency_key, "outcome_unknown", expected_state=row["state"],
+            error_code="transport_outcome_unknown",
+        )
 
 
 class DelegationLedger:

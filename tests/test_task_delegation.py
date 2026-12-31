@@ -8,9 +8,11 @@ import pytest
 from app.core.database import Database
 from app.core.task_delegation import (
     DelegationApprovalGate,
+    DelegationCoordinator,
     DelegationError,
     DelegationLedger,
     DelegationPolicyProof,
+    DelegationPreparation,
     DelegationRequest,
     DelegationRisk,
     IdempotencyConflict,
@@ -254,3 +256,96 @@ def test_concurrent_approval_consumption_succeeds_exactly_once(tmp_path):
     proofs = [proof for proof in results if proof is not None]
     assert len(proofs) == 1
     assert proofs[0].approval_id == approval_id
+
+
+
+def test_coordinator_requires_policy_proof_before_read_only_dispatch(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    coordinator = DelegationCoordinator(db)
+    request = make_request(risk=DelegationRisk.READ_ONLY)
+
+    denied = coordinator.prepare(request)
+    assert denied.state == "policy_denied"
+    with pytest.raises(DelegationError, match="not authorized"):
+        coordinator.begin_dispatch(request)
+
+    allowed_request = make_request(
+        request_id="read-allowed",
+        idempotency_key="read-allowed-key",
+        risk=DelegationRisk.READ_ONLY,
+    )
+    proof = DelegationPolicyProof(
+        request_fingerprint=allowed_request.fingerprint,
+        capability=allowed_request.capability,
+        decision="allowed",
+        policy_id="core-policy-v1",
+    )
+    prepared = coordinator.prepare(allowed_request, policy_proof=proof)
+    assert prepared.state == "policy_allowed"
+    dispatching = coordinator.begin_dispatch(allowed_request)
+    assert dispatching["state"] == "dispatching"
+
+
+def test_coordinator_approval_flow_and_ambiguous_outcome_never_retries(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    coordinator = DelegationCoordinator(db)
+    request = make_request(risk=DelegationRisk.EXTERNALLY_VISIBLE)
+
+    prepared = coordinator.prepare(request)
+    assert prepared.state == "approval_pending"
+    assert prepared.approval_id
+    with pytest.raises(DelegationError, match="not authorized"):
+        coordinator.begin_dispatch(request)
+
+    assert db.resolve_approval_request(prepared.approval_id, "approved") is True
+    approved = coordinator.approve(request, prepared.approval_id)
+    assert approved["state"] == "approved"
+
+    dispatching = coordinator.begin_dispatch(request)
+    assert dispatching["state"] == "dispatching"
+    unknown = coordinator.mark_outcome_unknown(request.idempotency_key)
+    assert unknown["state"] == "outcome_unknown"
+    with pytest.raises(DelegationError, match="not authorized"):
+        coordinator.begin_dispatch(request)
+
+
+def test_coordinator_replay_does_not_reopen_or_reapprove_reservation(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    coordinator = DelegationCoordinator(db)
+    request = make_request(risk=DelegationRisk.EXTERNALLY_VISIBLE)
+
+    first = coordinator.prepare(request)
+    second = coordinator.prepare(make_request())
+    assert first.approval_id
+    assert second.created is False
+    assert second.state == "approval_pending"
+    assert second.approval_id == first.approval_id
+    assert db.get_approval_request(first.approval_id)["status"] == "pending"
+
+
+def test_coordinator_rejects_expired_deadline_before_reserving(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    coordinator = DelegationCoordinator(db)
+    request = make_request(deadline=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat())
+
+    with pytest.raises(DelegationError, match="deadline has expired"):
+        coordinator.prepare(request)
+    assert coordinator.ledger.get(request.idempotency_key) is None
+
+
+
+def test_approval_gate_uses_deterministic_id_for_concurrent_retries(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request(risk=DelegationRisk.EXTERNALLY_VISIBLE)
+
+    def create_once(_index):
+        return gate.request(request)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(create_once, range(16)))
+
+    assert len({approval_id for approval_id, _created in results}) == 1
+    assert sum(1 for _approval_id, created in results if created) == 1
+    approval_id = results[0][0]
+    assert db.get_approval_request(approval_id)["status"] == "pending"
