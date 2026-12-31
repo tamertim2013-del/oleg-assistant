@@ -337,7 +337,10 @@ class CoordinatedResourceManager:
             raise ValueError("lease_ttl_seconds must be finite and positive")
         self.local_manager = local_manager
         self.store = store
-        self.lease_ttl_seconds = lease_ttl_seconds
+        # Very short leases are vulnerable to ordinary event-loop/thread-pool scheduling
+        # jitter: a healthy heartbeat can be delayed past expiry on loaded Windows runners.
+        # Keep a one-second safety floor and renew at one quarter of the effective TTL.
+        self.lease_ttl_seconds = max(float(lease_ttl_seconds), 1.0)
         self.owner_id = str(uuid4())
         self.store.initialize_budget_if_missing(local_manager.budget)
 
@@ -357,7 +360,7 @@ class CoordinatedResourceManager:
     ) -> None:
         failures = 0
         while True:
-            await asyncio.sleep(max(0.001, self.lease_ttl_seconds / 3))
+            await asyncio.sleep(max(0.005, self.lease_ttl_seconds / 4))
             try:
                 renewed = await asyncio.to_thread(
                     self.store.renew,

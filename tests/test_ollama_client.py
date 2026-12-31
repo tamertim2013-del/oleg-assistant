@@ -76,3 +76,34 @@ def test_tool_chat_can_explicitly_enable_model_thinking(monkeypatch):
     )
 
     assert captured["payload"]["think"] is True
+
+
+def test_embed_uses_local_ollama_embedding_endpoint(monkeypatch):
+    client = OllamaClient()
+    captured = {}
+
+    def fake_request(endpoint, payload):
+        captured["endpoint"] = endpoint
+        captured["payload"] = payload
+        return {"embeddings": [[0.25, -0.5, 0.75]]}
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    vector = client.embed("nomic-embed-text", "Oleg knowledge")
+
+    assert vector == [0.25, -0.5, 0.75]
+    assert captured["endpoint"] == "/api/embed"
+    assert captured["payload"] == {
+        "model": "nomic-embed-text", "input": "Oleg knowledge"
+    }
+
+
+def test_embed_rejects_invalid_vector_payload(monkeypatch):
+    client = OllamaClient()
+    monkeypatch.setattr(client, "_request", lambda endpoint, payload: {"embeddings": [[]]})
+
+    try:
+        client.embed("nomic-embed-text", "Oleg knowledge")
+    except Exception as exc:
+        assert "empty" in str(exc).lower()
+    else:
+        raise AssertionError("empty embedding must be rejected")

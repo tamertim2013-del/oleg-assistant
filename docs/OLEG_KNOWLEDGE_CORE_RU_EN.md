@@ -138,3 +138,82 @@ Re-running semantic extraction no longer reopens an accepted or rejected relatio
 Runtime now injects Oleg Knowledge Core into MemoryManager. Chat context can retrieve a bounded set of active first-party facts and relevant active documents, including canonical document IDs for provenance. Superseded facts are excluded by the Knowledge Core search contract; archived/stale documents are excluded by active-document listing. The existing explicit-save memory flow and accepted graph-neighbor context remain separate sections. This is a lexical retrieval bridge, not yet hybrid/vector RAG or a learned relevance ranker.
 
 Runtime теперь передаёт Oleg Knowledge Core в MemoryManager. Контекст диалога может получать ограниченный набор активных first-party фактов и релевантных активных документов с каноническими ID документов для проверки происхождения. Вытесненные факты исключаются контрактом поиска Knowledge Core; архивные и устаревшие документы исключаются списком активных документов. Существующая память, сохраняемая по явной команде, и контекст подтверждённых соседей графа остаются отдельными секциями. Это лексическая интеграция поиска, а не завершённый гибридный/векторный RAG и не обученный ранжировщик релевантности.
+
+
+## K6B — Hybrid first-party retrieval / Гибридный поиск собственной базы знаний
+
+### RU
+Добавлен `HybridKnowledgeRetriever`, который формирует единый ранжированный список документов, активных фактов и сущностей Knowledge Core:
+- лексическая релевантность рассчитывается BM25-подобной формулой с нормализацией длины и частоты терминов;
+- подтверждённые рёбра графа дают небольшой дополнительный вес соседним сущностям;
+- ожидающие проверки предложения связей не используются как подтверждённые рёбра;
+- каждый результат сохраняет тип, Oleg ID, оценку и provenance (источник, revision, документ, confidence);
+- предусмотрен необязательный callback сходства embeddings. Его можно связать с локальной моделью; сетевых/облачных вызовов нет. Ошибка embedding-провайдера безопасно деградирует до lexical + graph;
+- MemoryManager использует единый ранжированный retrieval для сборки ограниченного контекста фактов, документов и сущностей.
+
+Это первый гибридный ранжировщик, а не полноценный vector database. Индекс embeddings, выбор локальной embedding-модели, кэширование векторов и измерение качества на тестовом корпусе остаются следующими задачами.
+
+### EN
+Added `HybridKnowledgeRetriever`, producing one ranked result set across first-party documents, active facts and Knowledge Core entities:
+- lexical relevance uses a BM25-style score with term-frequency and document-length normalization;
+- confirmed graph edges provide a small relevance boost to neighboring entities;
+- pending relation suggestions are never treated as confirmed graph edges;
+- every result preserves its kind, Oleg ID, score and provenance (source, revision, document and confidence);
+- an optional embedding-similarity callback can be connected to a local model. No network or cloud calls are made. Provider errors safely fall back to lexical + graph retrieval;
+- MemoryManager now uses the shared ranked retrieval path to assemble bounded fact, document and entity context.
+
+This is an initial hybrid ranker, not a complete vector database. Embedding indexing, selection of a local embedding model, vector caching and benchmark evaluation remain follow-up work.
+
+
+## K6C — Local embedding provider / Локальный embedding-провайдер
+
+### RU
+Добавлен `LocalOllamaEmbeddingProvider`:
+- использует Ollama `/api/embed` через существующий OllamaClient;
+- разрешает только loopback endpoints (`localhost`, `127.0.0.1`, `::1`), чтобы не отправлять тексты базы знаний на удалённые серверы;
+- сохраняет векторы в отдельной SQLite-таблице `oleg_knowledge_embeddings`, ключ — модель и SHA-256 текста;
+- повторные запросы используют кэш; повреждённые записи пересчитываются;
+- cosine similarity ограничивается диапазоном [0, 1], несовпадающие размерности дают 0;
+- `HybridKnowledgeRetriever.with_local_ollama(...)` подключает провайдер к ранжировщику.
+
+Провайдер пока opt-in: автоматический выбор и скачивание модели не выполняются. `MemoryManager.configure_local_embeddings(model, client=None)` включает его явно; без вызова этого метода Memory Engine остаётся на lexical + graph retrieval. Пользователь/настройки Олега должны указать уже доступную локальную embedding-модель. Полный lifecycle индекса (переиндексация, удаление устаревших векторов, пакетное embedding) ещё предстоит реализовать.
+
+### EN
+Added `LocalOllamaEmbeddingProvider`:
+- uses Ollama `/api/embed` through the existing OllamaClient;
+- accepts loopback endpoints only (`localhost`, `127.0.0.1`, `::1`) to prevent knowledge text from being sent to remote servers;
+- persists vectors in a dedicated SQLite table keyed by model and SHA-256 text hash;
+- reuses cached vectors and recomputes malformed cache entries;
+- computes cosine similarity, clamped to [0, 1], returning zero for dimension mismatch;
+- `HybridKnowledgeRetriever.with_local_ollama(...)` wires the provider into the ranker.
+
+The provider is opt-in: it does not auto-select or download a model. `MemoryManager.configure_local_embeddings(model, client=None)` enables it explicitly; without that call, Memory Engine stays on lexical + graph retrieval. Oleg settings must point to an already available local embedding model. Full index lifecycle (re-indexing, stale-vector cleanup and batch embedding) remains future work.
+
+
+## K6D — Embedding index lifecycle / Жизненный цикл embedding-индекса
+
+### RU
+Добавлено управление индексом активных документов:
+- `index_documents(knowledge_core, batch_size)` пакетно строит embeddings только для активных документов, с ограничением размера пакета;
+- отдельная таблица `oleg_knowledge_embedding_index` связывает хэш текста и модель с Oleg document ID;
+- повторный запуск идемпотентен: уже закэшированные векторы повторно не вычисляются;
+- изменённый документ получает новый hash/index entry; устаревшая запись индекса удаляется;
+- архивированные и иные неактивные документы исключаются из активного индекса;
+- общий vector cache не очищается при pruning индекса, поэтому кэш query-векторов не удаляется случайно;
+- `index_status` сообщает documents/indexed/missing/stale без вызова модели;
+- MemoryManager предоставляет `rebuild_local_embedding_index` и `local_embedding_index_status`.
+
+Это синхронный локальный индексатор, а не фоновая очередь. Параллелизм, прогресс UI, отмена, политика хранения неиспользуемых векторов и индексация сверх текущего лимита Knowledge Core ещё требуют разработки.
+
+### EN
+Added active-document embedding index lifecycle:
+- `index_documents(knowledge_core, batch_size)` embeds active documents in bounded batches;
+- a dedicated `oleg_knowledge_embedding_index` table maps model/content hash to Oleg document IDs;
+- repeated runs are idempotent and reuse cached vectors;
+- changed documents get a new hash/index entry and stale index rows are pruned;
+- archived and other inactive documents are excluded from the active index;
+- pruning does not delete the shared vector cache, avoiding accidental removal of cached query vectors;
+- `index_status` reports documents/indexed/missing/stale without invoking the model;
+- MemoryManager exposes `rebuild_local_embedding_index` and `local_embedding_index_status`.
+
+This is a synchronous local indexer, not a background job queue. Concurrency, UI progress, cancellation, unused-vector retention policy and indexing beyond the current Knowledge Core limit remain future work.

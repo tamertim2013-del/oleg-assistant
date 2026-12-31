@@ -248,7 +248,9 @@
         "app/core/knowledge_core.py",
         "app/core/knowledge_extraction.py",
         "app/core/knowledge_graph.py",
-        "app/bootstrap/runtime.py"
+        "app/bootstrap/runtime.py",
+        "app/core/hybrid_knowledge_retrieval.py",
+        "app/core/local_ollama_embeddings.py"
       ],
       "depends_on": []
     }

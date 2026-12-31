@@ -77,6 +77,7 @@ async def test_shared_reservation_heartbeat_survives_long_operation(tmp_path):
     first = make_manager(database, ttl=0.15)
     observer = make_manager(database, ttl=0.15)
     held = await first.acquire(ResourceRequest(ram_mb=75))
+    assert first.lease_ttl_seconds == 1.0
     await asyncio.sleep(0.45)
 
     assert observer.snapshot()["ram_mb"] == 25

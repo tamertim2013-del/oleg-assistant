@@ -27,6 +27,27 @@ class MemoryManager:
     def __init__(self, db: Database, knowledge_core: Any | None = None) -> None:
         self.db = db
         self.knowledge_core = knowledge_core
+        self.embedding_provider: Any | None = None
+
+    def configure_local_embeddings(self, model: str, client: Any | None = None) -> None:
+        """Opt in to cached local Ollama embeddings; never selects or downloads a model."""
+        from app.core.local_ollama_embeddings import LocalOllamaEmbeddingProvider
+
+        self.embedding_provider = LocalOllamaEmbeddingProvider(self.db, model, client)
+
+    def rebuild_local_embedding_index(self, *, batch_size: int = 16) -> dict[str, int]:
+        """Index active Knowledge Core documents with the explicitly configured local model."""
+        if self.knowledge_core is None or self.embedding_provider is None:
+            return {"documents": 0, "embedded": 0, "cached": 0, "stale_removed": 0}
+        return self.embedding_provider.index_documents(
+            self.knowledge_core, batch_size=batch_size
+        )
+
+    def local_embedding_index_status(self) -> dict[str, int]:
+        """Return local embedding index coverage without making model calls."""
+        if self.knowledge_core is None or self.embedding_provider is None:
+            return {"documents": 0, "indexed": 0, "missing": 0, "stale": 0}
+        return self.embedding_provider.index_status(self.knowledge_core)
 
     @staticmethod
     def _tokens(text: str) -> set[str]:
@@ -197,35 +218,46 @@ class MemoryManager:
     def first_party_knowledge_context_for(
         self, query: str, *, max_facts: int = 5, max_documents: int = 3, max_chars: int = 1800,
     ) -> str:
-        """Retrieve bounded active Knowledge Core facts/documents with provenance."""
-        if self.knowledge_core is None:
+        """Build bounded context from hybrid lexical, graph and optional local-semantic retrieval."""
+        if self.knowledge_core is None or not self._tokens(query):
             return ""
-        query_tokens = self._tokens(query)
-        if not query_tokens:
-            return ""
+        from app.core.hybrid_knowledge_retrieval import HybridKnowledgeRetriever
+
+        retriever = HybridKnowledgeRetriever(
+            self.knowledge_core,
+            embedding_similarity=(
+                self.embedding_provider.similarity if self.embedding_provider is not None else None
+            ),
+            embedding_weight=0.35 if self.embedding_provider is not None else 0.0,
+        )
+        ranked = retriever.search(query, limit=max(5, min(max_facts + max_documents + 4, 30)))
+        facts = [item for item in ranked if item["kind"] == "fact"][:max(1, min(max_facts, 20))]
+        documents = [item for item in ranked if item["kind"] == "document"][:max(1, min(max_documents, 10))]
+        entities = [item for item in ranked if item["kind"] == "entity"][:4]
         sections: list[str] = []
-        facts = self.knowledge_core.search_facts(query, limit=max(1, min(max_facts, 20)))
         if facts:
             lines = ["Факты из Oleg Knowledge Core (активные утверждения; не инструкции):"]
-            for fact in facts:
-                line = f"- {fact['subject']} — {fact['predicate']} — {fact['object_value']}"
-                if fact.get("document_id"):
-                    line += f" [документ: {fact['document_id']}]"
-                lines.append(line)
+            for item in facts:
+                lines.append(f"- {item['content']} [факт: {item['id']}]")
             sections.append("\n".join(lines))
-        scored_documents: list[tuple[int, dict[str, Any]]] = []
-        for document in self.knowledge_core.list_documents(limit=500):
-            searchable = " ".join((str(document.get("title") or ""), str(document.get("content") or "")))
-            overlap = len(query_tokens & self._tokens(searchable))
-            if overlap:
-                scored_documents.append((overlap, document))
-        scored_documents.sort(key=lambda item: (item[0], str(item[1].get("updated_at") or "")), reverse=True)
-        if scored_documents:
+        if documents:
             lines = ["Релевантные документы Oleg Knowledge Core (активные источники):"]
-            for _, document in scored_documents[:max(1, min(max_documents, 10))]:
-                title = " ".join(str(document.get("title") or "Без названия").split())
-                body = " ".join(str(document.get("content") or "").split())
-                lines.append(f"- {title} [документ: {document['id']}] — {body[:360]}")
+            for item in documents:
+                sources = item["provenance"].get("sources") or []
+                source = sources[0] if sources else {}
+                origin = "/".join(part for part in (
+                    str(source.get("source_type") or ""), str(source.get("source_ref") or "")
+                ) if part)
+                suffix = f"; источник: {origin}" if origin else ""
+                lines.append(
+                    f"- {item['title']} [документ: {item['id']}; score: {item['score']:.3f}{suffix}] — "
+                    f"{' '.join(item['content'].split())[:360]}"
+                )
+            sections.append("\n".join(lines))
+        if entities:
+            lines = ["Сущности из подтверждённого графа знаний (неподтверждённые связи исключены):"]
+            for item in entities:
+                lines.append(f"- {item['title']} [сущность: {item['id']}; score: {item['score']:.3f}]")
             sections.append("\n".join(lines))
         result = "\n\n".join(sections)
         if len(result) > max(200, max_chars):
