@@ -588,7 +588,8 @@ def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_pat
     assert settings.get_setting(f"extension_enabled:{name}") == "0"
     assert registry.skill_for_tool(tool) is None
     assert registry.list_extensions()["count"] == 0
-    quarantined = list(tmp_path.glob(f".oleg-uninstall-{root.name}-{name}-*"))
+    quarantine_prefix = f".oleg-uninstall-{root.name}-{name}-"
+    quarantined = [path for path in tmp_path.iterdir() if path.name.startswith(quarantine_prefix)]
     assert len(quarantined) == 1
     assert (quarantined[0] / "manifest.json").is_file()
 
