@@ -78,7 +78,7 @@ def test_video_worker_is_built_before_core_and_staged_into_core_bundle() -> None
 def test_core_spec_collects_the_worker_bundle_from_registry_target() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "video-agent-worker"' in core_spec
-    assert '("tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
+    assert '(ROOT / "tools" / "video-agent-worker", "tools/video-agent-worker")' in core_spec
 
 
 def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
@@ -96,7 +96,8 @@ def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
 def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
     assert "function Invoke-UIAXProvisioning" in script
-    assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
+    assert "Invoke-UIAXProvisioning -Root $Root" in script
+    assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
     assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
     assert "Packaged UIA-X MCP smoke test" in script
 
@@ -104,7 +105,7 @@ def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
 def test_core_spec_collects_uiax_sidecar_runtime() -> None:
     core_spec = (ROOT / "oleg.spec").read_text(encoding="utf-8")
     assert 'ROOT / "tools" / "uiax"' in core_spec
-    assert '("tools" / "uiax", "tools/uiax")' in core_spec
+    assert '(ROOT / "tools" / "uiax", "tools/uiax")' in core_spec
 
 
 def test_build_registry_includes_windows_uia_dependency_profile() -> None:
@@ -135,25 +136,27 @@ def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
     assert "New-OlegBuildWorkspace -SourceRoot $repoRoot" in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "source_branch = $script:SourceBranch" in script
-    assert "git worktree add --detach" in helper
+    assert "worktree add --detach" in helper
     assert r"OlegAssistant\source-workspaces" in helper
-    assert "known pinned Video Agent patch" in helper
+    assert "Known Video Agent patch detected" in helper
     assert "worktree status" in helper.lower() or "status --porcelain" in helper
 
 
 def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert "Invoke-VideoRuntimeProvisioning -Root $buildRoot" in script
-    assert "Invoke-DeskDiveProvisioning -Root $buildRoot" in script
-    assert "Invoke-UIAXProvisioning -Root $buildRoot" in script
+    assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
+    assert '"video" { Invoke-VideoRuntimeProvisioning -Root $Root }' in script
+    assert '"deskdive" { Invoke-DeskDiveProvisioning -Root $Root }' in script
+    assert '"uiax" { Invoke-UIAXProvisioning -Root $Root }' in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "Invoke-FullBuild -Root $repoRoot" not in script
 
 
 def test_oleg_core_build_install_is_non_editable() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert 'pip install --disable-pip-version-check $coreSpec' in script
-    assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
+    assert 'Where-Object { $_.kind -eq "python_package" }' in script
+    assert '& $python -m pip install --disable-pip-version-check $packageSpec' in script
+    assert 'pip install --disable-pip-version-check -e $packageSpec' not in script
 
 
 def test_registry_covers_runtime_packages_and_in_process_agents() -> None:
