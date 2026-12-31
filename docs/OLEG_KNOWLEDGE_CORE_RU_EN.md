@@ -244,3 +244,12 @@ The knowledge map now supports:
 - preserving node selection and active filters across redraws.
 
 Groups and filters are presentation-only and do not mutate Knowledge Core data. Force-directed layout, manual node positioning/pinning, per-cluster collapse/expand, source-document navigation and full conflict visualization remain future work.
+
+
+## K5C — collapsible interactive clusters / Сворачиваемые интерактивные кластеры (2026-12-31)
+
+### RU
+Кластеры карты знаний можно сворачивать и раскрывать по отдельности. Свёрнутый кластер показывает агрегированный узел с количеством скрытых элементов; связи с другими кластерами сохраняются на агрегированном представлении, внутренние связи не дублируются. Доступны команды раскрытия и сворачивания всех кластеров. Управление работает мышью и клавиатурой (Enter/Space), состояние кластеров сохраняется при фильтрации и выборе узлов в рамках текущей сессии интерфейса.
+
+### EN
+Knowledge map clusters can be collapsed and expanded independently. A collapsed cluster is represented by an aggregate node with its hidden-item count; cross-cluster edges remain visible at the aggregate level while internal edges are suppressed. Toolbar actions expand or collapse all clusters. Controls support pointer and keyboard activation (Enter/Space); collapsed state survives filtering and node selection within the current UI session.
