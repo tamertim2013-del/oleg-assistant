@@ -681,3 +681,10 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - Added `docs/KNOWLEDGE_INTEGRATIONS_RU_EN.md` defining data boundaries, provider roles, security rules and K1–K6 delivery gates.
 - **Not claimed:** AgentRuntime/ToolRegistry wiring, OS-protected Notion credential storage, UI connection settings, RAG/Knowledge Graph ingestion, approval-bound model-facing writes, background sync, conflict resolution, live Notion workspace acceptance or Windows packaging.
 - Next: K2 protected credential and vault configuration; K3 read-only RAG ingestion with provenance and prompt-injection isolation; then UI and approval-gated writes. Do not enable automatic two-way sync before revision/conflict/deletion semantics are implemented.
+
+
+### 2026-12-31 — Knowledge Integration K2 implementation slice
+
+- 🟡 Added DPAPI-backed Windows credential store and explicit Obsidian/Notion connection settings in a follow-up branch/PR.
+- 🟡 Added focused tests; execution and Windows acceptance remain pending.
+- 🟡 No live provider connection, UI wiring, or RAG ingestion is claimed.

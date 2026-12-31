@@ -218,7 +218,9 @@
         "windows"
       ],
       "source_paths": [
-        "app/core/knowledge_integrations.py"
+        "app/core/knowledge_integrations.py",
+        "app/core/protected_secrets.py",
+        "app/core/knowledge_connection_settings.py"
       ],
       "depends_on": []
     },
