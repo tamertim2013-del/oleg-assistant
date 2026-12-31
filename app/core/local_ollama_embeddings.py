@@ -33,6 +33,15 @@ class LocalOllamaEmbeddingProvider:
                     PRIMARY KEY(model, content_hash)
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS oleg_knowledge_embedding_index(
+                    model TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(model, content_hash, document_id)
+                )
+            """)
 
     @staticmethod
     def _hash(text: str) -> str:
@@ -100,19 +109,34 @@ class LocalOllamaEmbeddingProvider:
                 else:
                     self._vector(text)
                     embedded += 1
+                now = self.db.now() if callable(getattr(self.db, "now", None)) else ""
+                with self.db.connection() as connection:
+                    connection.execute("""
+                        INSERT INTO oleg_knowledge_embedding_index(model,content_hash,document_id,updated_at)
+                        VALUES(?,?,?,?)
+                        ON CONFLICT(model,content_hash,document_id)
+                        DO UPDATE SET updated_at=excluded.updated_at
+                    """, (self.model, digest, str(document["id"]), now))
         with self.db.connection() as connection:
             rows = connection.execute(
-                "SELECT content_hash FROM oleg_knowledge_embeddings WHERE model=?",
+                "SELECT content_hash,document_id FROM oleg_knowledge_embedding_index WHERE model=?",
                 (self.model,),
             ).fetchall()
+            active_pairs = {
+                (self._hash(" ".join((
+                    str(item.get("title") or "").strip(),
+                    str(item.get("content") or "").strip(),
+                )).strip()), str(item["id"]))
+                for item in documents
+            }
             stale = [
-                str(row["content_hash"]) for row in rows
-                if str(row["content_hash"]) not in indexed_hashes
+                (str(row["content_hash"]), str(row["document_id"])) for row in rows
+                if (str(row["content_hash"]), str(row["document_id"])) not in active_pairs
             ]
             if stale:
                 connection.executemany(
-                    "DELETE FROM oleg_knowledge_embeddings WHERE model=? AND content_hash=?",
-                    [(self.model, digest) for digest in stale],
+                    "DELETE FROM oleg_knowledge_embedding_index WHERE model=? AND content_hash=? AND document_id=?",
+                    [(self.model, digest, doc_id) for digest, doc_id in stale],
                 )
         return {
             "documents": len(documents), "embedded": embedded,
@@ -132,15 +156,22 @@ class LocalOllamaEmbeddingProvider:
         }
         with self.db.connection() as connection:
             rows = connection.execute(
-                "SELECT content_hash FROM oleg_knowledge_embeddings WHERE model=?",
+                "SELECT content_hash,document_id FROM oleg_knowledge_embedding_index WHERE model=?",
                 (self.model,),
             ).fetchall()
-        present = {str(row["content_hash"]) for row in rows}
+        present = {(str(row["content_hash"]), str(row["document_id"])) for row in rows}
+        expected_pairs = {
+            (self._hash(" ".join((
+                str(item.get("title") or "").strip(),
+                str(item.get("content") or "").strip(),
+            )).strip()), str(item["id"]))
+            for item in documents
+        }
         return {
-            "documents": len(expected),
-            "indexed": len(expected & present),
-            "missing": len(expected - present),
-            "stale": len(present - expected),
+            "documents": len(expected_pairs),
+            "indexed": len(expected_pairs & present),
+            "missing": len(expected_pairs - present),
+            "stale": len(present - expected_pairs),
         }
 
     def similarity(self, query: str, candidate: str) -> float:
