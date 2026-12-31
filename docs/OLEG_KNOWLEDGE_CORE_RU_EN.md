@@ -38,3 +38,23 @@ Oleg owns and manages its first-party knowledge base. Obsidian, Notion, GitHub, 
 | K6 | Memory lifecycle and stale-data detection | Recovery, audit and retention tests |
 | K7 | Optional external adapters | Disconnect/export/restore acceptance |
 | K8 | Cross-device sync and backup | Conflict-safe multi-device acceptance |
+
+## K3B + K4 implementation slice (2026-12-31)
+
+### RU
+- Повторный импорт одного provider/source_ref теперь разрешается через отдельную таблицу source mapping и переиспользует Oleg document ID.
+- При изменении title/content прежнее состояние сохраняется в append-only revision history с номером ревизии, hash и временем фиксации.
+- Противоречащие факты по одной паре subject/predicate регистрируются в conflict ledger; решение keep_existing/keep_proposed явно переводит отклонённое утверждение в superseded.
+- Предлагаемые связи графа хранятся отдельно от активных отношений. Связь становится частью графа только после явного review/accept; reject оставляет её неактивной.
+- Graph snapshot возвращает pending suggestions отдельно от подтверждённых relations.
+
+Это не автоматический NLP extraction: система предоставляет безопасные API и lifecycle primitives, а качество извлечения/ранжирования должно быть реализовано и проверено отдельно.
+
+### EN
+- Re-importing the same provider/source_ref resolves through a dedicated source map and reuses the Oleg document ID.
+- Previous title/content states are retained in append-only revision history when a document changes.
+- Contradictory facts sharing a subject/predicate are recorded in a conflict ledger; explicit keep_existing/keep_proposed resolution supersedes the rejected assertion.
+- Proposed graph edges remain separate from active relations and enter the graph only after explicit review/acceptance.
+- Graph snapshots expose pending suggestions separately from confirmed relations.
+
+This is not automatic NLP extraction. It establishes safe lifecycle and review primitives; extraction and ranking quality remain separate work.
