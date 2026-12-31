@@ -14,7 +14,7 @@ GOOGLE_WORKSPACE_SCOPES = (
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.compose",
 )
-_EMAIL = re.compile(r"^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$")
+_EMAIL = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 
 
 class GoogleWorkspaceError(RuntimeError):
