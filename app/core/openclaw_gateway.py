@@ -443,8 +443,12 @@ class OpenClawGatewayEngine:
             self.data_dir / "secure" / "openclaw-device.dpapi"
         )
         self._identity_provider = identity_provider or self._identity_store.load_or_create
-        self._device_token_provider = device_token_provider or self._identity_store.load_device_token
-        self._device_token_saver = device_token_saver or self._identity_store.save_device_token
+        self._device_token_provider = device_token_provider or (
+            self._identity_store.load_device_token if os.name == "nt" else (lambda: None)
+        )
+        self._device_token_saver = device_token_saver or (
+            self._identity_store.save_device_token if os.name == "nt" else (lambda _token: None)
+        )
         self._websocket_factory = websocket_factory
         self._gateway_url = gateway_url or os.environ.get(
             "OPENCLAW_GATEWAY_URL", "ws://127.0.0.1:18789"
@@ -471,8 +475,12 @@ class OpenClawGatewayEngine:
             url, token, private_key, websocket_factory=self._websocket_factory
         )
         hello = client.connect()
-        if hello.device_token:
-            self._device_token_saver(hello.device_token)
+        try:
+            if hello.device_token:
+                self._device_token_saver(hello.device_token)
+        except Exception:
+            client.close()
+            raise
         self._client = client
 
     def stop(self) -> None:
@@ -487,7 +495,10 @@ class OpenClawGatewayEngine:
                 state=EngineState.DEGRADED,
                 checked_at=now,
                 message="OpenClaw Gateway is not connected.",
-                details={"mode": "read-only", "configured": bool(self._token_provider())},
+                details={
+                    "mode": "read-only",
+                    "configured": bool(self._token_provider() or self._device_token_provider()),
+                },
             )
         hello = self._client.hello
         return EngineHealth(
