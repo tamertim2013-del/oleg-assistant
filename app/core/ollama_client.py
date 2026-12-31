@@ -30,6 +30,24 @@ class OllamaClient:
         except json.JSONDecodeError as exc:
             raise OllamaError("Ollama вернула ответ в неизвестном формате.") from exc
 
+    def embed(self, model: str, input_text: str) -> list[float]:
+        """Create one embedding through the configured Ollama server."""
+        model = str(model or "").strip()
+        input_text = str(input_text or "")
+        if not model or not input_text.strip():
+            raise ValueError("model and input_text are required")
+        result = self._request("/api/embed", {"model": model, "input": input_text})
+        vectors = result.get("embeddings")
+        if not isinstance(vectors, list) or not vectors or not isinstance(vectors[0], list):
+            raise OllamaError("Ollama returned an invalid embedding payload.")
+        try:
+            vector = [float(value) for value in vectors[0]]
+        except (TypeError, ValueError) as exc:
+            raise OllamaError("Ollama returned non-numeric embedding values.") from exc
+        if not vector or any(not __import__("math").isfinite(value) for value in vector):
+            raise OllamaError("Ollama returned an empty or non-finite embedding.")
+        return vector
+
     def list_models(self) -> list[str]:
         result = self._request("/api/tags")
         return [item.get("name", "") for item in result.get("models", []) if item.get("name")]
