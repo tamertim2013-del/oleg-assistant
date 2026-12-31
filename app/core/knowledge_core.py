@@ -249,7 +249,8 @@ class OlegKnowledgeCore:
             c.execute("""INSERT INTO oleg_knowledge_relation_suggestions
                 VALUES(?,?,?,?,?,?,?,'pending',?,NULL)
                 ON CONFLICT(id)
-                DO UPDATE SET confidence=excluded.confidence,evidence_text=excluded.evidence_text,status='pending',created_at=excluded.created_at""",
+                DO UPDATE SET confidence=excluded.confidence,evidence_text=excluded.evidence_text
+                WHERE oleg_knowledge_relation_suggestions.status='pending'""",
                 (sid, source, target, relation, confidence, evidence_document_id, evidence, now))
             return str(c.execute("""SELECT id FROM oleg_knowledge_relation_suggestions
                 WHERE source_entity_id=? AND target_entity_id=? AND relation_type=? AND evidence_document_id IS ?""",
