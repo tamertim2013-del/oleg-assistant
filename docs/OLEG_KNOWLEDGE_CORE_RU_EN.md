@@ -183,3 +183,12 @@ This is a core API. Scheduling, backup encryption, UI, cross-process quiescence/
 
 ### EN
 The Knowledge Core base branch now includes shared cross-process lease scheduling protection: a one-second minimum TTL and heartbeat renewal at one quarter of the effective TTL. A regression assertion covers the minimum TTL, removing the dependency on the later PR #83 for this CI fix.
+
+
+## K9D — Backup manager in the runtime service graph / Подключение Backup Manager к runtime
+
+### RU
+`KnowledgeBackupManager` создаётся в `create_runtime_foundation` и доступен через общий объект RuntimeFoundation/RuntimeServices. Каталог резервных копий закреплён за `<data_dir>/backups`; создание копий не запускается автоматически при импорте или инициализации сервиса. Это позволяет UI и будущему scheduler вызывать один общий менеджер, не создавая параллельные каталоги и экземпляры.
+
+### EN
+`KnowledgeBackupManager` is now constructed by `create_runtime_foundation` and exposed through the shared RuntimeFoundation/RuntimeServices graph. Its catalog is rooted at `<data_dir>/backups`. Backup creation is not triggered implicitly during service initialization; the UI and a future scheduler can call the same manager without creating competing catalogs.

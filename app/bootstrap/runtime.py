@@ -11,6 +11,7 @@ from app.core.engine_manager import EngineManager
 from app.core.event_bus import EventBus
 from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.knowledge_core import OlegKnowledgeCore
+from app.core.knowledge_backup import KnowledgeBackupManager
 from app.core.memory import MemoryManager
 from app.core.mobile_gateway import MobileGateway
 from app.core.openclaw_gateway import OpenClawGatewayEngine
@@ -31,6 +32,7 @@ class RuntimeFoundation:
     install_dir: Path
     db: Database
     knowledge_core: OlegKnowledgeCore | None
+    knowledge_backup_manager: KnowledgeBackupManager
     knowledge_graph: KnowledgeGraphManager
     bus: EventBus
     engine_manager: EngineManager
@@ -75,6 +77,7 @@ def create_runtime_foundation(
     # SQLite connection contract. Keep bootstrap usable for those adapters;
     # production Database always exposes connection() and gets the first-party core.
     knowledge_core = OlegKnowledgeCore(db) if callable(getattr(db, "connection", None)) else None
+    knowledge_backup_manager = KnowledgeBackupManager(db, resolved_data_dir / "backups")
     knowledge_graph = (
         KnowledgeGraphManager(db, knowledge_core=knowledge_core)
         if knowledge_core is not None
@@ -122,6 +125,7 @@ def create_runtime_foundation(
         install_dir=resolved_install_dir,
         db=db,
         knowledge_core=knowledge_core,
+        knowledge_backup_manager=knowledge_backup_manager,
         knowledge_graph=knowledge_graph,
         bus=bus,
         engine_manager=engine_manager,

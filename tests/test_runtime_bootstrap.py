@@ -88,6 +88,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     assert services.data_dir == data_dir
     assert services.install_dir == install_dir
     assert services.db.path == data_dir / "oleg.sqlite3"
+    assert services.knowledge_backup_manager.backup_dir == data_dir / "backups"
     assert services.conversation_id == "conversation-123"
     assert services.model_name == "qwen2.5:7b"
     assert services.db.settings["chat_quality_profile_migration"] == "v1"
