@@ -178,6 +178,9 @@ class DelegationApprovalGate:
         )
         return approval_id, created
 
+    def get_request(self, approval_id: str) -> dict[str, Any] | None:
+        return self._db.get_approval_request(approval_id)
+
     def consume(
         self, request: DelegationRequest, approval_id: str,
         now: datetime | None = None,
@@ -278,12 +281,10 @@ class DelegationCoordinator:
             # Never reopen, re-approve or re-dispatch an existing idempotency key.
             approval_id = ""
             if row["state"] == "approval_pending":
-                existing = self.approval_gate._db.get_approval_request(str(uuid5(
-                    NAMESPACE_URL,
-                    f"oleg-openclaw-delegation:{request.idempotency_key}:{request.fingerprint}",
-                )))
-                if existing is not None and existing.get("status") == "pending":
-                    approval_id = str(existing["id"])
+                existing_id, _ = self.approval_gate.request(request)
+                existing = self.approval_gate.get_request(existing_id)
+                if existing is not None and existing.get("status") in {"pending", "approved"}:
+                    approval_id = existing_id
             return DelegationPreparation(
                 request.idempotency_key, row["state"], False, approval_id,
             )
