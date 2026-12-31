@@ -243,3 +243,24 @@ def test_engine_prefers_scoped_device_token_over_shared_bootstrap_token(tmp_path
     connect = socket.sent[0]["params"]
     assert connect["auth"]["token"] == "stored-scoped-device-token"
     engine.stop()
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows DPAPI is only available on Windows")
+def test_dpapi_identity_store_rejects_symlinked_identity_path(tmp_path: Path) -> None:
+    from app.core.openclaw_gateway import DpapiIdentityStore
+
+    target = tmp_path / "identity-target.bin"
+    target.write_bytes(b"do-not-replace")
+    secure = tmp_path / "secure"
+    secure.mkdir()
+    link = secure / "device.dpapi"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available on this Windows runner.")
+
+    store = DpapiIdentityStore(link)
+    assert store.path.is_symlink()
+    with pytest.raises(OpenClawGatewayError, match="must not be a symlink"):
+        store.load_or_create()
+    assert target.read_bytes() == b"do-not-replace"
