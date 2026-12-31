@@ -5,10 +5,20 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
 
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 from app.agents.figma.product_card import ProductCardSpec, render_product_card_svg
+
+
+_QT_APPLICATION: QGuiApplication | None = None
+
+
+def _ensure_qt_application() -> None:
+    """Ensure Qt's GUI platform is initialized before QSvgRenderer/QImage work."""
+    global _QT_APPLICATION
+    if QGuiApplication.instance() is None:
+        _QT_APPLICATION = QGuiApplication([])
 
 
 def render_product_card_raster(
@@ -32,6 +42,7 @@ def render_product_card_raster(
     if not spec.image_path.is_file():
         raise FileNotFoundError(f"Product photo does not exist: {spec.image_path}")
 
+    _ensure_qt_application()
     with TemporaryDirectory(prefix="oleg-figma-raster-") as temp_dir:
         temp_root = Path(temp_dir)
         photo_copy = temp_root / spec.image_path.name
