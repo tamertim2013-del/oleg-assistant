@@ -151,3 +151,35 @@ def test_pause_and_resume_are_durable_session_controls():
     assert engine.inspect_session(session_id)["state"] == "paused"
     engine.resume_session(session_id)
     assert engine.inspect_session(session_id)["state"] == "queued"
+
+
+def test_gracefully_paused_child_plan_is_requeued_after_restart():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+
+    class PausingDispatcher(FakeDispatcher):
+        def __init__(self, db):
+            super().__init__(db)
+            self.enqueue_count = 0
+
+        def enqueue(self, task_id):
+            self.enqueue_count += 1
+            status = "paused" if self.enqueue_count == 1 else "completed"
+            self.results[task_id] = {"task_id": task_id, "status": status}
+
+    orchestrator.dispatcher = PausingDispatcher(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {"title": "Recover", "goal": "Resume safely", "steps": [{"tool": "write_file"}]}
+        if not orchestrator.created else None,
+        autostart=False,
+    )
+    session_id = engine.start_session("Recover a paused session", idempotency_key="session-safe-resume")
+    engine.tick(session_id)  # persist pending plan
+    engine.tick(session_id)  # enqueue child; fake worker pauses
+    assert engine.inspect_session(session_id)["active_plan_id"] == "plan-1"
+    engine.tick(session_id)  # safe requeue after restart
+    assert orchestrator.dispatcher.enqueue_count == 2
+    engine.tick(session_id)  # record child completion
+    engine.tick(session_id)  # planner reports goal complete
+    assert engine.inspect_session(session_id)["state"] == "completed"

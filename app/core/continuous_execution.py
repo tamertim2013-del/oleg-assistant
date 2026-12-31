@@ -207,6 +207,17 @@ class ContinuousExecutionEngine:
             child_state = str(result.get("status", "unknown"))
             if child_state in {"running", "queued", "not_queued"}:
                 return self.inspect_session(session_id)
+            if child_state == "paused":
+                if state == "pause_requested":
+                    session["state"] = "paused"
+                    session["updated_at"] = self._now()
+                    self._save_session(session_id, session)
+                    return self.inspect_session(session_id)
+                # A graceful application shutdown pauses the child at a safe
+                # checkpoint. Re-queue it after restart/resume; never replay an
+                # ambiguous running/interrupted step (checked above).
+                self.dispatcher.enqueue(active_id)
+                return self.inspect_session(session_id)
             record = {
                 "task_id": active_id,
                 "status": child_state,
