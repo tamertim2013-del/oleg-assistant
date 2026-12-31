@@ -223,6 +223,7 @@ class ContinuousExecutionEngine:
             if child_state == "paused":
                 if state == "pause_requested":
                     session["state"] = "paused"
+                    session["pause_phase"] = "paused"
                     session["updated_at"] = self._now()
                     self._save_session(session_id, session)
                     return self.inspect_session(session_id)
@@ -255,6 +256,7 @@ class ContinuousExecutionEngine:
 
         if state == "pause_requested":
             session["state"] = "paused"
+            session["pause_phase"] = "paused"
             session["updated_at"] = self._now()
             self._save_session(session_id, session)
             return self.inspect_session(session_id)

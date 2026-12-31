@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QLineEdit, QTextEdit, QComboBox, QDialog, QFormLayout,
@@ -241,6 +241,10 @@ class AgentTasksPage(QWidget):
             actions.addWidget(button)
         layout.addLayout(actions)
         self.engine.agent_tasks_changed.connect(self.refresh)
+        self._session_refresh_timer = QTimer(self)
+        self._session_refresh_timer.setInterval(1000)
+        self._session_refresh_timer.timeout.connect(self.refresh)
+        self._session_refresh_timer.start()
         self.refresh()
 
     def _selected_task(self) -> dict[str, Any] | None:
