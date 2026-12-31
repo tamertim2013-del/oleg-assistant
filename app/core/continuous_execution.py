@@ -220,8 +220,11 @@ class ContinuousExecutionEngine:
                 # ambiguous running/interrupted step (checked above).
                 self.dispatcher.enqueue(active_id)
                 return self.inspect_session(session_id)
+            child_task = self.db.get_agent_task(active_id) or {}
             record = {
                 "task_id": active_id,
+                "title": child_task.get("title", ""),
+                "goal": str(child_task.get("description", ""))[:600],
                 "status": child_state,
                 "result": result,
                 "finished_at": self._now(),

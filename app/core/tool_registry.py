@@ -849,11 +849,14 @@ class ToolRegistry:
     def _plan_next_continuous_package(self, snapshot: dict[str, Any]) -> dict[str, Any] | None:
         """Use the configured local Ollama model to draft the next bounded package."""
         completed = [
-            {"task_id": item.get("task_id"), "status": item.get("status")}
+            {"task_id": item.get("task_id"), "title": item.get("title", ""),
+             "goal": item.get("goal", ""), "status": item.get("status")}
             for item in snapshot.get("completed_plans", [])[-8:]
         ]
         blocked = [
-            {"task_id": item.get("task_id"), "status": item.get("status")}
+            {"task_id": item.get("task_id"), "title": item.get("title", ""),
+             "goal": item.get("goal", ""), "status": item.get("status"),
+             "reason": str((item.get("result") or {}).get("error") or (item.get("result") or {}).get("message") or "")[:400]}
             for item in snapshot.get("blocked_plans", [])[-8:]
         ]
         planner_context = {
