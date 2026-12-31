@@ -172,3 +172,57 @@ def build_all_style_preview_boards(
     if len({style.style_id for style in styles}) != len(styles):
         raise ValueError("visual style IDs must be unique")
     return tuple(build_style_preview_board(storyboard, style, max_frames=max_frames) for style in styles)
+
+
+@dataclass(frozen=True, slots=True)
+class StylePreviewAsset:
+    style_id: str
+    scene_index: int
+    scene_title: str
+    image_path: Path
+
+
+class StyleImageProvider(Protocol):
+    def generate_image(self, prompt: str, output_path: Path) -> str | Path: ...
+
+
+def generate_style_preview_assets(
+    storyboard: StoryboardVariant,
+    styles: Sequence[VisualStylePreset],
+    provider: StyleImageProvider,
+    output_dir: str | Path,
+    *,
+    frames_per_style: int = 3,
+) -> tuple[StylePreviewAsset, ...]:
+    """Generate bounded preview images and reject provider paths escaping output_dir."""
+    root = Path(output_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    boards = build_all_style_preview_boards(
+        storyboard, styles, max_frames=frames_per_style,
+    )
+    assets: list[StylePreviewAsset] = []
+    for board in boards:
+        style_dir = (root / board.style.style_id).resolve()
+        if style_dir != root and root not in style_dir.parents:
+            raise ValueError("style output directory escapes the configured output directory")
+        style_dir.mkdir(parents=True, exist_ok=True)
+        for frame in board.frames:
+            target = style_dir / f"scene-{frame.scene_index:02d}.png"
+            generated = provider.generate_image(frame.generation_prompt, target)
+            if not isinstance(generated, (str, Path)):
+                raise ValueError("image provider must return an output path")
+            returned = Path(generated).expanduser()
+            resolved = returned.resolve()
+            if resolved != root and root not in resolved.parents:
+                raise ValueError("image provider returned a path outside output directory")
+            if not resolved.is_file():
+                raise ValueError("image provider did not create the requested preview asset")
+            if resolved.is_symlink():
+                raise ValueError("image provider output must not be a symlink")
+            assets.append(StylePreviewAsset(
+                style_id=board.style.style_id,
+                scene_index=frame.scene_index,
+                scene_title=frame.scene_title,
+                image_path=resolved,
+            ))
+    return tuple(assets)
