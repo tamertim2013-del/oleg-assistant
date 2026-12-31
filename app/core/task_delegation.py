@@ -231,6 +231,110 @@ def approval_matches(
     return expiry > current
 
 
+@dataclass(frozen=True, slots=True)
+class DelegationPreparation:
+    idempotency_key: str
+    state: str
+    created: bool
+    approval_id: str = ""
+
+
+class DelegationCoordinator:
+    """Coordinates policy, approval and durable state; deliberately does not dispatch."""
+
+    def __init__(
+        self, database: Any, *,
+        ledger: DelegationLedger | None = None,
+        approval_gate: DelegationApprovalGate | None = None,
+    ) -> None:
+        self.ledger = ledger or DelegationLedger(database)
+        self.approval_gate = approval_gate or DelegationApprovalGate(database)
+
+    @staticmethod
+    def _deadline(request: DelegationRequest, now: datetime) -> datetime:
+        deadline = datetime.fromisoformat(request.deadline.replace("Z", "+00:00"))
+        if deadline.tzinfo is None or deadline.utcoffset() is None:
+            raise DelegationError("Delegation deadline must include a timezone.")
+        if deadline <= now:
+            raise DelegationError("Delegation request deadline has expired.")
+        return deadline
+
+    def prepare(
+        self, request: DelegationRequest, *,
+        policy_proof: DelegationPolicyProof | None = None,
+        now: datetime | None = None,
+    ) -> DelegationPreparation:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("Coordinator time must be timezone-aware.")
+        self._deadline(request, current)
+        row, created = self.ledger.reserve(request)
+        if not created:
+            # Never reopen, re-approve or re-dispatch an existing idempotency key.
+            return DelegationPreparation(
+                request.idempotency_key, row["state"], False,
+            )
+
+        if request.risk == DelegationRisk.READ_ONLY:
+            if (
+                policy_proof is None
+                or policy_proof.request_fingerprint != request.fingerprint
+                or policy_proof.capability != request.capability
+                or policy_proof.decision != "allowed"
+                or not policy_proof.policy_id
+            ):
+                denied = self.ledger.transition(
+                    request.idempotency_key, "policy_denied",
+                    expected_state="validated",
+                    error_code="local_policy_not_allowed",
+                )
+                return DelegationPreparation(
+                    request.idempotency_key, denied["state"], True,
+                )
+            allowed = self.ledger.allow_by_policy(request.idempotency_key, policy_proof)
+            return DelegationPreparation(
+                request.idempotency_key, allowed["state"], True,
+            )
+
+        approval_id, _approval_created = self.approval_gate.request(request)
+        pending = self.ledger.transition(
+            request.idempotency_key, "approval_pending",
+            expected_state="validated",
+        )
+        return DelegationPreparation(
+            request.idempotency_key, pending["state"], True, approval_id,
+        )
+
+    def approve(self, request: DelegationRequest, approval_id: str) -> dict[str, Any]:
+        proof = self.approval_gate.consume(request, approval_id)
+        return self.ledger.approve(request.idempotency_key, proof)
+
+    def begin_dispatch(
+        self, request: DelegationRequest, *, now: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = now or datetime.now(timezone.utc)
+        self._deadline(request, current)
+        row = self.ledger.get(request.idempotency_key)
+        if row is None or row["request_fingerprint"] != request.fingerprint:
+            raise DelegationError("Dispatch request does not match its durable reservation.")
+        if row["state"] not in {"approved", "policy_allowed"}:
+            raise DelegationError("Delegation is not authorized for dispatch.")
+        return self.ledger.transition(
+            request.idempotency_key, "dispatching",
+            expected_state=row["state"],
+        )
+
+    def mark_outcome_unknown(self, idempotency_key: str) -> dict[str, Any]:
+        """Record ambiguous transport outcome; caller must reconcile, never retry blindly."""
+        row = self.ledger.get(idempotency_key)
+        if row is None or row["state"] not in {"dispatching", "acknowledged"}:
+            raise DelegationError("Only an in-flight delegation can have an unknown outcome.")
+        return self.ledger.transition(
+            idempotency_key, "outcome_unknown", expected_state=row["state"],
+            error_code="transport_outcome_unknown",
+        )
+
+
 class DelegationLedger:
     """SQLite-backed idempotency and dispatch-state ledger.
 
