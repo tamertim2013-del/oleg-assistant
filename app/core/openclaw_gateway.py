@@ -1,0 +1,432 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import platform
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
+
+
+PROTOCOL_VERSION = 4
+CLIENT_ID = "gateway-client"
+CLIENT_MODE = "backend"
+ROLE = "operator"
+REQUESTED_SCOPES = ("operator.read",)
+HEALTH_CAPABILITY = "openclaw.health.read"
+MAX_FRAME_BYTES = 64 * 1024
+
+
+class OpenClawGatewayError(RuntimeError):
+    """OpenClaw Gateway connection or protocol failure."""
+
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+
+def validate_loopback_gateway_url(value: str) -> str:
+    """Accept only plain WebSocket URLs bound to a loopback host."""
+    parsed = urlsplit(value)
+    if parsed.scheme != "ws" or parsed.username or parsed.password:
+        raise ValueError("OpenClaw must use an unauthenticated ws:// loopback URL; TLS/proxy URLs are not enabled in this local pilot.")
+    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("OpenClaw Gateway must be bound to loopback only.")
+    if parsed.port not in {None, 18789}:
+        raise ValueError("OpenClaw Gateway port must be 18789.")
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        raise ValueError("OpenClaw Gateway URL must not contain a path, query or fragment.")
+    return value
+
+
+class DpapiIdentityStore:
+    """Persist the Ed25519 private key protected for the current Windows user."""
+
+    ENTROPY = b"Oleg.OpenClaw.DeviceIdentity.v1"
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path).expanduser().resolve()
+
+    def load_or_create(self) -> bytes:
+        if os.name != "nt":
+            raise OpenClawGatewayError("Persistent OpenClaw device identity requires Windows DPAPI.")
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
+
+        if self.path.is_symlink():
+            raise OpenClawGatewayError("OpenClaw identity path must not be a symlink.")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            protected = self.path.read_bytes()
+            raw = self._unprotect(protected)
+            if len(raw) != 32:
+                raise OpenClawGatewayError("Stored OpenClaw identity has an invalid key length.")
+            return raw
+
+        raw = Ed25519PrivateKey.generate().private_bytes(
+            Encoding.Raw, PrivateFormat.Raw, NoEncryption()
+        )
+        protected = self._protect(raw)
+        fd, temporary = tempfile.mkstemp(prefix="openclaw-", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(protected)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return raw
+
+    @classmethod
+    def _blob(cls, value: bytes):
+        import ctypes
+        from ctypes import wintypes
+
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+        buffer = ctypes.create_string_buffer(value)
+        blob = DATA_BLOB(len(value), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_byte)))
+        return DATA_BLOB, blob, buffer
+
+    @classmethod
+    def _crypt(cls, value: bytes, *, protect: bool) -> bytes:
+        import ctypes
+        from ctypes import wintypes
+
+        DATA_BLOB, source, source_buffer = cls._blob(value)
+        _, entropy, entropy_buffer = cls._blob(cls.ENTROPY)
+        output = DATA_BLOB()
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        if protect:
+            ok = crypt32.CryptProtectData(
+                ctypes.byref(source), "Oleg OpenClaw device identity",
+                ctypes.byref(entropy), None, None, 0x1, ctypes.byref(output),
+            )
+        else:
+            ok = crypt32.CryptUnprotectData(
+                ctypes.byref(source), None, ctypes.byref(entropy),
+                None, None, 0x1, ctypes.byref(output),
+            )
+        if not ok:
+            raise OpenClawGatewayError("Windows DPAPI could not protect/unprotect the OpenClaw device identity.")
+        try:
+            return ctypes.string_at(output.pbData, output.cbData)
+        finally:
+            kernel32.LocalFree(output.pbData)
+
+    @classmethod
+    def _protect(cls, value: bytes) -> bytes:
+        return cls._crypt(value, protect=True)
+
+    @classmethod
+    def _unprotect(cls, value: bytes) -> bytes:
+        return cls._crypt(value, protect=False)
+
+
+@dataclass(slots=True)
+class GatewayHello:
+    protocol: int
+    server_version: str
+    connection_id: str
+    scopes: tuple[str, ...]
+    methods: tuple[str, ...]
+
+
+class OpenClawGatewayClient:
+    """Least-privilege OpenClaw WebSocket client. Only the read-only health RPC is exposed."""
+
+    def __init__(
+        self,
+        url: str,
+        token: str,
+        private_key_raw: bytes,
+        *,
+        timeout: float = 5.0,
+        websocket_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        self.url = validate_loopback_gateway_url(url)
+        if not token or len(token) > 4096:
+            raise ValueError("OpenClaw Gateway token is required.")
+        if len(private_key_raw) != 32:
+            raise ValueError("OpenClaw Ed25519 private key must be 32 raw bytes.")
+        self._token = token
+        self._private_key_raw = bytes(private_key_raw)
+        self._timeout = max(0.5, min(float(timeout), 15.0))
+        self._websocket_factory = websocket_factory
+        self._socket: Any | None = None
+        self.hello: GatewayHello | None = None
+
+    def connect(self) -> GatewayHello:
+        if self._socket is not None:
+            return self.hello  # type: ignore[return-value]
+        factory = self._websocket_factory or self._default_websocket_factory
+        try:
+            socket = factory(
+                self.url, open_timeout=self._timeout, close_timeout=2,
+                max_size=MAX_FRAME_BYTES, compression=None,
+            )
+        except Exception as exc:
+            raise OpenClawGatewayError(f"Could not connect to local OpenClaw Gateway: {type(exc).__name__}") from exc
+        self._socket = socket
+        try:
+            challenge = self._recv_json()
+            if challenge.get("type") != "event" or challenge.get("event") != "connect.challenge":
+                raise OpenClawGatewayError("Gateway did not send connect.challenge as its first frame.")
+            challenge_payload = challenge.get("payload")
+            if not isinstance(challenge_payload, dict):
+                raise OpenClawGatewayError("Gateway challenge payload is malformed.")
+            nonce = challenge_payload.get("nonce")
+            signed_at = challenge_payload.get("ts")
+            if not isinstance(nonce, str) or not nonce or not isinstance(signed_at, int) or signed_at < 0:
+                raise OpenClawGatewayError("Gateway challenge nonce/timestamp is invalid.")
+
+            device = self._device_signature(nonce, signed_at)
+            request_id = str(uuid4())
+            params = {
+                "minProtocol": PROTOCOL_VERSION,
+                "maxProtocol": PROTOCOL_VERSION,
+                "client": {
+                    "id": CLIENT_ID,
+                    "version": "4.3.0",
+                    "platform": platform.system().lower(),
+                    "mode": CLIENT_MODE,
+                },
+                "role": ROLE,
+                "scopes": list(REQUESTED_SCOPES),
+                "caps": [],
+                "commands": [],
+                "permissions": {},
+                "auth": {"token": self._token},
+                "locale": "en-US",
+                "userAgent": "oleg-desktop/4.3.0",
+                "device": device,
+            }
+            self._send_json({"type": "req", "id": request_id, "method": "connect", "params": params})
+            response = self._recv_response(request_id)
+            payload = response.get("payload")
+            if not isinstance(payload, dict) or payload.get("type") != "hello-ok":
+                raise OpenClawGatewayError("Gateway connect response is not hello-ok.")
+            protocol = payload.get("protocol")
+            auth = payload.get("auth")
+            if protocol != PROTOCOL_VERSION or not isinstance(auth, dict):
+                raise OpenClawGatewayError("Unsupported or malformed OpenClaw Gateway protocol response.")
+            granted = auth.get("scopes")
+            if not isinstance(granted, list) or "operator.read" not in granted:
+                raise OpenClawGatewayError("Gateway did not grant the required operator.read scope.")
+            if any(scope not in REQUESTED_SCOPES for scope in granted):
+                raise OpenClawGatewayError("Gateway granted scopes beyond Oleg's read-only allow-list.")
+            server = payload.get("server") if isinstance(payload.get("server"), dict) else {}
+            features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
+            methods = features.get("methods", [])
+            self.hello = GatewayHello(
+                protocol=protocol,
+                server_version=str(server.get("version", ""))[:80],
+                connection_id=str(server.get("connId", ""))[:120],
+                scopes=tuple(granted),
+                methods=tuple(x for x in methods if isinstance(x, str)) if isinstance(methods, list) else (),
+            )
+            return self.hello
+        except Exception:
+            self.close()
+            raise
+
+    def health(self) -> dict[str, Any]:
+        if self._socket is None or self.hello is None:
+            raise OpenClawGatewayError("OpenClaw Gateway is not connected.")
+        request_id = str(uuid4())
+        self._send_json({"type": "req", "id": request_id, "method": "health", "params": {}})
+        response = self._recv_response(request_id)
+        payload = response.get("payload")
+        if not isinstance(payload, dict):
+            raise OpenClawGatewayError("OpenClaw health response is malformed.")
+        # Keep only a bounded JSON-safe response; never return auth/device metadata.
+        clean = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))
+        encoded = json.dumps(clean, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > 32 * 1024:
+            raise OpenClawGatewayError("OpenClaw health response exceeds 32 KiB.")
+        return clean
+
+    def close(self) -> None:
+        socket, self._socket = self._socket, None
+        self.hello = None
+        if socket is not None:
+            try:
+                socket.close()
+            except Exception:
+                pass
+
+    def _device_signature(self, nonce: str, signed_at: int) -> dict[str, Any]:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+        private = Ed25519PrivateKey.from_private_bytes(self._private_key_raw)
+        public_raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        device_id = hashlib.sha256(public_raw).hexdigest()
+        platform_name = platform.system().lower()
+        device_family = "desktop"
+        scopes = ",".join(REQUESTED_SCOPES)
+        payload = "|".join((
+            "v3", device_id, CLIENT_ID, CLIENT_MODE, ROLE, scopes,
+            str(signed_at), self._token, nonce, platform_name, device_family,
+        ))
+        signature = private.sign(payload.encode("utf-8"))
+        return {
+            "id": device_id,
+            "publicKey": _b64url(public_raw),
+            "signature": _b64url(signature),
+            "signedAt": signed_at,
+            "nonce": nonce,
+        }
+
+    def _recv_json(self) -> dict[str, Any]:
+        try:
+            raw = self._socket.recv(timeout=self._timeout)
+            if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_FRAME_BYTES:
+                raise OpenClawGatewayError("Gateway frame is not text or exceeds 64 KiB.")
+            value = json.loads(raw)
+        except OpenClawGatewayError:
+            raise
+        except Exception as exc:
+            raise OpenClawGatewayError(f"Gateway receive failed: {type(exc).__name__}") from exc
+        if not isinstance(value, dict):
+            raise OpenClawGatewayError("Gateway frame must be a JSON object.")
+        return value
+
+    def _recv_response(self, request_id: str) -> dict[str, Any]:
+        while True:
+            frame = self._recv_json()
+            if frame.get("type") == "event":
+                continue
+            if frame.get("type") != "res" or frame.get("id") != request_id:
+                continue
+            if frame.get("ok") is not True:
+                error = frame.get("error")
+                code = error.get("code", "unknown") if isinstance(error, dict) else "unknown"
+                raise OpenClawGatewayError(f"Gateway rejected request ({str(code)[:80]}).")
+            return frame
+
+    def _send_json(self, value: dict[str, Any]) -> None:
+        payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        if len(payload.encode("utf-8")) > MAX_FRAME_BYTES:
+            raise OpenClawGatewayError("Gateway request exceeds 64 KiB.")
+        try:
+            self._socket.send(payload)
+        except Exception as exc:
+            raise OpenClawGatewayError(f"Gateway send failed: {type(exc).__name__}") from exc
+
+    @staticmethod
+    def _default_websocket_factory(url: str, **kwargs: Any) -> Any:
+        try:
+            from websockets.sync.client import connect
+        except ImportError as exc:
+            raise OpenClawGatewayError(
+                "Install Oleg's optional OpenClaw adapter dependencies: pip install 'oleg-desktop[openclaw]'."
+            ) from exc
+        return connect(url, **kwargs)
+
+
+class OpenClawGatewayEngine:
+    """Optional read-only Gateway adapter registered under Oleg EngineManager."""
+
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        token_provider: Callable[[], str | None] | None = None,
+        identity_provider: Callable[[], bytes] | None = None,
+        websocket_factory: Callable[..., Any] | None = None,
+        gateway_url: str | None = None,
+    ) -> None:
+        self.data_dir = Path(data_dir)
+        self._token_provider = token_provider or (lambda: os.environ.get("OPENCLAW_GATEWAY_TOKEN"))
+        self._identity_provider = identity_provider or DpapiIdentityStore(
+            self.data_dir / "secure" / "openclaw-device.dpapi"
+        ).load_or_create
+        self._websocket_factory = websocket_factory
+        self._gateway_url = gateway_url or os.environ.get(
+            "OPENCLAW_GATEWAY_URL", "ws://127.0.0.1:18789"
+        )
+        self.manifest = EngineManifest(
+            name="openclaw-gateway",
+            version="0.1.0",
+            runtime="python",
+            capabilities=(HEALTH_CAPABILITY,),
+            optional=True,
+            metadata={"transport": "websocket", "mode": "read-only", "protocol": PROTOCOL_VERSION},
+        )
+        self._client: OpenClawGatewayClient | None = None
+        self._last_health: dict[str, Any] = {}
+
+    def start(self) -> None:
+        url = validate_loopback_gateway_url(self._gateway_url)
+        token = self._token_provider()
+        if not token:
+            raise OpenClawGatewayError("OPENCLAW_GATEWAY_TOKEN is not configured; adapter remains disabled.")
+        private_key = self._identity_provider()
+        client = OpenClawGatewayClient(
+            url, token, private_key, websocket_factory=self._websocket_factory
+        )
+        client.connect()
+        self._client = client
+
+    def stop(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+    def health(self) -> EngineHealth:
+        now = datetime.now(timezone.utc).isoformat()
+        if self._client is None or self._client.hello is None:
+            return EngineHealth(
+                state=EngineState.DEGRADED,
+                checked_at=now,
+                message="OpenClaw Gateway is not connected.",
+                details={"mode": "read-only", "configured": bool(self._token_provider())},
+            )
+        hello = self._client.hello
+        return EngineHealth(
+            state=EngineState.RUNNING,
+            checked_at=now,
+            message="Connected to local OpenClaw Gateway with read-only scope.",
+            details={
+                "protocol": hello.protocol,
+                "server_version": hello.server_version,
+                "connection_id": hello.connection_id,
+                "scopes": list(hello.scopes),
+                "mode": "read-only",
+            },
+        )
+
+    def invoke(
+        self,
+        capability: str,
+        arguments: dict[str, Any],
+        *,
+        request_id: str,
+        correlation_id: str,
+    ) -> dict[str, Any]:
+        if capability != HEALTH_CAPABILITY or arguments:
+            raise OpenClawGatewayError("Only the declared read-only OpenClaw health capability is available.")
+        if self._client is None:
+            raise OpenClawGatewayError("OpenClaw Gateway is not connected.")
+        result = self._client.health()
+        self._last_health = result
+        return {
+            "success": True,
+            "request_id": request_id,
+            "correlation_id": correlation_id,
+            "gateway": self.health().to_dict(),
+            "health": result,
+        }
