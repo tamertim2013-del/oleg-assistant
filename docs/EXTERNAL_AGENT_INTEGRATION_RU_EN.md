@@ -105,6 +105,17 @@ Oleg остаётся владельцем пользовательской ид
 - Сетевые обращения внешних runtime ограничиваются необходимыми сайтами и явными настройками пользователя; локальная обработка не означает запрет веб-доступа, но не должна создавать API billing.
 - Hermes tool-agent profile не включать по умолчанию: его официальный quickstart указывает 64K context для агентных сценариев с инструментами, что требует отдельного измерения RAM/VRAM и latency.
 
+
+### OpenClaw Gateway security note (verified against current protocol docs)
+
+- The Gateway is a WebSocket protocol with a challenge/response handshake, device identity and role/scopes. A client must validate the negotiated protocol version and the scopes returned by `hello-ok`; never infer permission from advertised methods/capabilities alone.
+- Do **not** use the HTTP `POST /tools/invoke` endpoint as Oleg's general bridge with a Gateway token: the official API documents that token/password authentication grants full operator access and ignores `x-openclaw-scopes`. That endpoint is not an acceptable least-privilege boundary for this integration.
+- Do not request `operator.admin`, `operator.write`, `operator.approvals` or secret-related scopes for the initial health/status pilot. The initial adapter should be read-only; task submission remains disabled until a dedicated Oleg-mediated capability bridge exists.
+- The first bridge should be Oleg-hosted MCP or another narrow adapter where each individual tool call is re-authorized by Oleg SecurityManager. OpenClaw's own terminal/browser/filesystem tools remain disabled in the dedicated integration profile until that bridge is tested.
+- Store device tokens only in Oleg's protected secret store. Never write them into source, manifests, ordinary logs or prompts.
+
+Protocol references: https://docs.openclaw.ai/gateway/protocol/handshake and https://docs.openclaw.ai/gateway/tools-invoke-http-api
+
 ### 6. Обязательные security gates
 
 - Default deny для неизвестных engines, capabilities, tool names и protocol versions.
