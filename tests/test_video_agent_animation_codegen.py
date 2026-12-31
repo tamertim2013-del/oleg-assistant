@@ -65,7 +65,7 @@ def _ready_generator(tmp_path: Path):
 def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
     validation = scenarios.validate(created["project_id"])
-    assert validation["ready"] is True, validation, validation["errors"]
+    assert validation["ready"] is True, validation
 
     result = generator.generate(created["project_id"])
     project = Path(created["project_path"])
