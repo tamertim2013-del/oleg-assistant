@@ -200,7 +200,7 @@ class SecurityManager:
     ) -> AuthorizationDecision:
         policy = self.TOOL_POLICIES.get(tool_name)
         if policy is None:
-            reason = "Для инструмента нет явной записи в политике безопасности; по умолчанию доступ запрещён."
+            reason = "Для инструмента нет явной политики безопасности; по умолчанию доступ запрещён."
             self.record_audit("tool_authorization", tool_name, "dangerous", "denied", reason,
                               correlation_id, {"argument_keys": sorted(arguments)})
             return AuthorizationDecision("denied", "dangerous", reason)
