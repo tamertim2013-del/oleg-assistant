@@ -266,11 +266,15 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
     engine.tick(session_id)
     engine.tick(session_id)
     active_id = engine.inspect_session(session_id)["active_plan_id"]
+    # Simulate a child that was still executing when the process stopped.
+    orchestrator.dispatcher.results[active_id] = {
+        "task_id": active_id, "status": "running",
+    }
     task_engine.db.payloads[active_id]["recovery_required"] = True
 
     result = engine.tick(session_id)
 
     assert result["state"] == "blocked"
     assert result["active_plan_id"] == active_id
-    assert orchestrator.dispatcher.results.get(active_id) is None
+    assert orchestrator.dispatcher.results[active_id]["status"] == "running"
     assert "сверки" in result["last_error"]
