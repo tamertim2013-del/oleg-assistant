@@ -21,12 +21,22 @@ CLIENT_ID = "gateway-client"
 CLIENT_MODE = "backend"
 ROLE = "operator"
 REQUESTED_SCOPES = ("operator.read",)
+ALLOWED_REQUESTED_SCOPES = frozenset({"operator.read", "operator.write"})
 HEALTH_CAPABILITY = "openclaw.health.read"
+TOOL_INVOKE_CAPABILITY = "openclaw.tool.invoke"
 MAX_FRAME_BYTES = 64 * 1024
 
 
 class OpenClawGatewayError(RuntimeError):
     """OpenClaw Gateway connection or protocol failure."""
+
+
+class OpenClawGatewayRejected(OpenClawGatewayError):
+    """Gateway returned a definitive RPC rejection."""
+
+
+class OpenClawGatewayOutcomeUnknown(OpenClawGatewayError):
+    """A request may have reached the Gateway, but its outcome was not received."""
 
 
 def _b64url(value: bytes) -> str:
@@ -209,7 +219,7 @@ class GatewayHello:
 
 
 class OpenClawGatewayClient:
-    """Least-privilege OpenClaw WebSocket client. Only the read-only health RPC is exposed."""
+    """Least-privilege OpenClaw WebSocket client with explicitly requested scopes."""
 
     def __init__(
         self,
@@ -219,12 +229,20 @@ class OpenClawGatewayClient:
         *,
         timeout: float = 5.0,
         websocket_factory: Callable[..., Any] | None = None,
+        requested_scopes: tuple[str, ...] = REQUESTED_SCOPES,
     ) -> None:
         self.url = validate_loopback_gateway_url(url)
         if not token or len(token) > 4096:
             raise ValueError("OpenClaw Gateway token is required.")
         if len(private_key_raw) != 32:
             raise ValueError("OpenClaw Ed25519 private key must be 32 raw bytes.")
+        scopes = tuple(dict.fromkeys(requested_scopes))
+        if (
+            not scopes or "operator.read" not in scopes
+            or any(scope not in ALLOWED_REQUESTED_SCOPES for scope in scopes)
+        ):
+            raise ValueError("Only operator.read and explicitly requested operator.write scopes are supported.")
+        self._requested_scopes = scopes
         self._token = token
         self._private_key_raw = bytes(private_key_raw)
         self._timeout = max(0.5, min(float(timeout), 15.0))
@@ -268,7 +286,7 @@ class OpenClawGatewayClient:
                     "mode": CLIENT_MODE,
                 },
                 "role": ROLE,
-                "scopes": list(REQUESTED_SCOPES),
+                "scopes": list(self._requested_scopes),
                 "caps": [],
                 "commands": [],
                 "permissions": {},
@@ -287,10 +305,10 @@ class OpenClawGatewayClient:
             if protocol != PROTOCOL_VERSION or not isinstance(auth, dict):
                 raise OpenClawGatewayError("Unsupported or malformed OpenClaw Gateway protocol response.")
             granted = auth.get("scopes")
-            if not isinstance(granted, list) or "operator.read" not in granted:
-                raise OpenClawGatewayError("Gateway did not grant the required operator.read scope.")
-            if any(scope not in REQUESTED_SCOPES for scope in granted):
-                raise OpenClawGatewayError("Gateway granted scopes beyond Oleg's read-only allow-list.")
+            if not isinstance(granted, list) or not set(self._requested_scopes).issubset(set(granted)):
+                raise OpenClawGatewayError("Gateway did not grant every explicitly requested scope.")
+            if any(scope not in self._requested_scopes for scope in granted):
+                raise OpenClawGatewayError("Gateway granted scopes beyond Oleg's requested allow-list.")
             server = payload.get("server") if isinstance(payload.get("server"), dict) else {}
             features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
             methods = features.get("methods", [])
@@ -343,6 +361,89 @@ class OpenClawGatewayClient:
             clean["status"] = payload["status"][:80]
         return clean
 
+    def tools_catalog(self, *, agent_id: str | None = None, session_key: str | None = None) -> dict[str, Any]:
+        if not self.is_open or "operator.read" not in self._requested_scopes:
+            raise OpenClawGatewayError("OpenClaw Gateway read scope is not connected.")
+        if "tools.catalog" not in self.hello.methods:
+            raise OpenClawGatewayError("Gateway does not advertise tools.catalog.")
+        params: dict[str, Any] = {}
+        if agent_id is not None:
+            if not agent_id or len(agent_id) > 128:
+                raise ValueError("agent_id must contain 1..128 characters.")
+            params["agentId"] = agent_id
+        if session_key is not None:
+            if not session_key or len(session_key) > 256:
+                raise ValueError("session_key must contain 1..256 characters.")
+            params["sessionKey"] = session_key
+        request_id = str(uuid4())
+        self._send_json({"type": "req", "id": request_id, "method": "tools.catalog", "params": params})
+        response = self._recv_response(request_id)
+        payload = response.get("payload")
+        if not isinstance(payload, dict):
+            raise OpenClawGatewayError("Gateway tools.catalog response is malformed.")
+        return payload
+
+    def invoke_tool(
+        self, name: str, args: dict[str, Any], *,
+        idempotency_key: str, session_key: str | None = None,
+        agent_id: str | None = None, confirm: bool = False,
+    ) -> dict[str, Any]:
+        if not self.is_open or "operator.write" not in self._requested_scopes:
+            raise OpenClawGatewayError("OpenClaw Gateway operator.write scope is not connected.")
+        if "tools.invoke" not in self.hello.methods:
+            raise OpenClawGatewayError("Gateway does not advertise tools.invoke.")
+        if not isinstance(name, str) or not name or len(name) > 128:
+            raise ValueError("Tool name must contain 1..128 characters.")
+        if not isinstance(args, dict):
+            raise ValueError("Tool arguments must be a JSON object.")
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 128:
+            raise ValueError("A stable idempotency key is required.")
+        if session_key is not None and (not session_key or len(session_key) > 256):
+            raise ValueError("session_key must contain 1..256 characters.")
+        if agent_id is not None and (not agent_id or len(agent_id) > 128):
+            raise ValueError("agent_id must contain 1..128 characters.")
+        params: dict[str, Any] = {
+            "name": name, "args": args, "idempotencyKey": idempotency_key,
+        }
+        if session_key is not None:
+            params["sessionKey"] = session_key
+        if agent_id is not None:
+            params["agentId"] = agent_id
+        if confirm:
+            params["confirm"] = True
+        encoded = json.dumps(
+            {"type": "req", "id": "0" * 36, "method": "tools.invoke", "params": params},
+            ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+        if len(encoded) > MAX_FRAME_BYTES:
+            raise OpenClawGatewayError("Gateway tool invocation exceeds the 64 KiB frame limit.")
+        request_id = str(uuid4())
+        frame = {"type": "req", "id": request_id, "method": "tools.invoke", "params": params}
+        raw = json.dumps(frame, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        try:
+            self._socket.send(raw)
+        except Exception as exc:
+            self.close()
+            raise OpenClawGatewayOutcomeUnknown(
+                "Gateway tool invocation may have been transmitted; reconcile using the same idempotency key."
+            ) from exc
+        try:
+            response = self._recv_response(request_id)
+        except OpenClawGatewayRejected:
+            raise
+        except Exception as exc:
+            self.close()
+            raise OpenClawGatewayOutcomeUnknown(
+                "Gateway tool invocation was sent but no definitive result arrived; do not retry with a new key."
+            ) from exc
+        payload = response.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("ok"), bool):
+            self.close()
+            raise OpenClawGatewayOutcomeUnknown(
+                "Gateway tool invocation returned an unrecognizable result; reconcile with the same key."
+            )
+        return payload
+
     def close(self) -> None:
         socket, self._socket = self._socket, None
         self.hello = None
@@ -361,7 +462,7 @@ class OpenClawGatewayClient:
         device_id = hashlib.sha256(public_raw).hexdigest()
         platform_name = platform.system().lower()
         device_family = "desktop"
-        scopes = ",".join(REQUESTED_SCOPES)
+        scopes = ",".join(self._requested_scopes)
         payload = "|".join((
             "v3", device_id, CLIENT_ID, CLIENT_MODE, ROLE, scopes,
             str(signed_at), self._token, nonce, platform_name, device_family,
@@ -399,7 +500,7 @@ class OpenClawGatewayClient:
             if frame.get("ok") is not True:
                 error = frame.get("error")
                 code = error.get("code", "unknown") if isinstance(error, dict) else "unknown"
-                raise OpenClawGatewayError(f"Gateway rejected request ({str(code)[:80]}).")
+                raise OpenClawGatewayRejected(f"Gateway rejected request ({str(code)[:80]}).")
             return frame
         raise OpenClawGatewayError("Gateway sent too many unrelated events/responses before the matching reply.")
 
