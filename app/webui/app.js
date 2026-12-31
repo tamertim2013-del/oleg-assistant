@@ -517,7 +517,17 @@
         ? `${node.title} — источник удалён или больше не найден. Узел сохранён для истории.${staleSince ? ' Обнаружено: ' + staleSince : ''}`
         : node.title;
       group.appendChild(tip);
-      group.addEventListener('click', () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); });
+      group.setAttribute('role', 'button');
+      group.setAttribute('tabindex', '0');
+      group.setAttribute('aria-label', 'Узел знаний: ' + String(node.title || 'Без названия') + ', тип: ' + node.node_type);
+      const selectNode = () => { state.selectedKnowledgeNodeId = node.id; renderKnowledgeGraph(); };
+      group.addEventListener('click', selectNode);
+      group.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          selectNode();
+        }
+      });
       viewport.appendChild(group);
     });
 
