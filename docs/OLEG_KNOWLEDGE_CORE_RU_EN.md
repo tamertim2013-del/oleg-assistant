@@ -124,3 +124,10 @@ Validation covers evidence-backed proposal creation, stable Knowledge Core docum
 The existing Knowledge Graph UI's semantic-analysis worker now passes the runtime's first-party Knowledge Core into KnowledgeGraphManager. When the core is available, the UI action uses the first-party entity-to-entity proposal path; the legacy graph path remains a compatibility fallback for test adapters or older runtimes without the core. UI review continues to route accepted/rejected suggestions to the canonical Knowledge Core ledger.
 
 Существующий фоновый обработчик семантического анализа интерфейса Knowledge Graph теперь получает first-party Knowledge Core из runtime через KnowledgeGraphManager. Если ядро доступно, действие интерфейса использует first-party путь предложений связей между сущностями; прежний путь графа остаётся резервным для тестовых адаптеров и старых runtime без ядра. Проверка и принятие/отклонение предложений по-прежнему маршрутизируются в канонический реестр Knowledge Core.
+
+
+### K4B review replay safety / Защита решения от повторного анализа
+
+Re-running semantic extraction no longer reopens an accepted or rejected relation suggestion. Replays may refresh evidence only while the suggestion is still pending; once reviewed, its decision and accepted relation remain unchanged. This prevents periodic analysis from silently undoing a user's review.
+
+Повторный семантический анализ больше не открывает заново принятое или отклонённое предложение связи. Повторный запуск может обновлять доказательство только пока предложение ожидает проверки; после проверки решение и принятое отношение сохраняются. Это не позволяет периодическому анализу незаметно отменять решение пользователя.
