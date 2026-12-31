@@ -19,6 +19,7 @@ from app.core.openclaw_gateway import OpenClawGatewayEngine
 from app.core.paths import get_data_dir, get_install_dir
 from app.core.security import SecurityManager
 from app.core.shutdown_coordinator import ShutdownCoordinator
+from app.core.hardware_monitor_host import HardwareMonitorHost
 from app.core.task_engine import TaskEngine
 from app.core.tool_registry import ToolRegistry
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
@@ -59,6 +60,7 @@ class RuntimeServices(RuntimeFoundation):
     agent_runtime: AgentRuntime
     mobile_gateway: MobileGateway
     continuous_execution_engine: ContinuousExecutionEngine | None = None
+    hardware_monitor_host: HardwareMonitorHost | None = None
 
 
 def create_runtime_foundation(
@@ -159,16 +161,24 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
     )
     agent_orchestrator = tool_registry.orchestrator
     continuous_execution_engine = getattr(tool_registry, "continuous_engine", None)
-    if continuous_execution_engine is None:
-        shutdown_coordinator = ShutdownCoordinator(
-            agent_orchestrator.dispatcher, foundation.engine_manager, tool_registry,
-        )
-    else:
-        shutdown_coordinator = ShutdownCoordinator(
-            agent_orchestrator.dispatcher, foundation.engine_manager, tool_registry,
-            supervisors=(continuous_execution_engine,),
-        )
+    coordination = getattr(foundation, "core_coordination", None)
+    monitor_service = getattr(coordination, "hardware_monitor_service", None)
+    hardware_monitor_host = (
+        HardwareMonitorHost(monitor_service) if monitor_service is not None else None
+    )
+    supervisors = tuple(
+        supervisor for supervisor in (continuous_execution_engine, hardware_monitor_host)
+        if supervisor is not None
+    )
+    shutdown_coordinator = ShutdownCoordinator(
+        agent_orchestrator.dispatcher,
+        foundation.engine_manager,
+        tool_registry,
+        supervisors=supervisors,
+    )
     try:
+        if hardware_monitor_host is not None:
+            hardware_monitor_host.start()
         agent_orchestrator.dispatcher.start()
         if continuous_execution_engine is not None:
             continuous_execution_engine.start()
@@ -207,6 +217,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         agent_runtime=agent_runtime,
         mobile_gateway=mobile_gateway,
         continuous_execution_engine=continuous_execution_engine,
+        hardware_monitor_host=hardware_monitor_host,
         core_coordination=foundation.core_coordination,
     )
 
