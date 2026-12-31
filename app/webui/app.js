@@ -412,7 +412,7 @@
     const allEdges = Array.isArray(state.knowledgeEdges) ? state.knowledgeEdges : [];
     const query = ($('knowledgeSearch')?.value || '').trim().toLocaleLowerCase('ru-RU');
     const type = $('knowledgeTypeFilter')?.value || 'all';
-    const groupFilter = $('knowledgeGroupFilter')?.value || 'all';
+    let groupFilter = $('knowledgeGroupFilter')?.value || 'all';
     const clustered = $('knowledgeClusterToggle')?.checked !== false;
     const groupOf = node => String(node.metadata?.group_key || node.node_type || 'other').trim() || 'other';
     const groups = [...new Set(allNodes.map(groupOf))].sort((a, b) => a.localeCompare(b, 'ru'));
@@ -422,6 +422,7 @@
       groupSelect.replaceChildren(new Option('Все группы', 'all'));
       groups.forEach(group => groupSelect.add(new Option(group.replaceAll('_', ' '), group)));
       groupSelect.value = groups.includes(previous) ? previous : 'all';
+      groupFilter = groupSelect.value;
     }
     const nodes = allNodes.filter(node => {
       const isStale = node.metadata?.projection_status === 'stale';
