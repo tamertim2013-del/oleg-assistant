@@ -111,7 +111,7 @@ jobs:
       - name: Run full test suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
+        run: python -m pytest -v
 
       - name: Run Oleg Core regression suite
         run: python -m pytest -q
