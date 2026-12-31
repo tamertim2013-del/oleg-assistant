@@ -44,6 +44,8 @@ def test_hologram_contains_bald_head_and_facial_landmarks():
     assert not image.isNull()
     assert any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 8)
                for y in range(0, image.height(), 8))
+    widget._timer.stop()
     widget.close()
+    widget.deleteLater()
     app.processEvents()
 
