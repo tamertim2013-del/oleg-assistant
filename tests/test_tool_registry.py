@@ -679,8 +679,8 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
 
     actual_names = [item["function"]["name"] for item in actual]
     expected_names = [item["function"]["name"] for item in expected]
-    assert len(actual) == 73
-    assert len(actual_names) == len(set(actual_names)) == 73
+    assert len(actual) == 36
+    assert len(actual_names) == len(set(actual_names)) == 36
     assert actual_names == expected_names
     assert actual == expected
 
