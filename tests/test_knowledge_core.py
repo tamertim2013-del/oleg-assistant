@@ -113,3 +113,36 @@ def test_document_group_filter_and_input_validation(tmp_path):
     assert [x["title"] for x in k.list_documents(group="alpha")] == ["A"]
     with pytest.raises(KnowledgeCoreError):
         k.upsert_document("", "body")
+
+
+def test_document_lifecycle_archive_restore_and_stale_are_non_destructive(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document("Lifecycle", "important source", source_type="manual", source_ref="lifecycle-1")
+    assert k.set_document_status(item["id"], status="stale") is True
+    assert k.list_documents() == []
+    assert k.list_documents_by_status("stale")[0]["id"] == item["id"]
+    assert k.set_document_status(item["id"], status="archived") is True
+    assert k.set_document_status(item["id"], status="active") is True
+    restored = k.get_document(item["id"])
+    assert restored["content"] == "important source"
+    assert restored["sources"][0]["source_ref"] == "lifecycle-1"
+    assert k.set_document_status("missing", status="archived") is False
+
+
+def test_document_lifecycle_rejects_unknown_state(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document("Lifecycle", "body")
+    with pytest.raises(KnowledgeCoreError):
+        k.set_document_status(item["id"], status="deleted")
+
+
+def test_fact_search_is_bounded_and_excludes_superseded_by_default(tmp_path):
+    k = make(tmp_path)
+    first = k.add_fact("Oleg", "owns", "Knowledge Core")
+    second = k.add_fact("Oleg", "owns", "External Vault")
+    conflict = k.list_fact_conflicts()[0]
+    k.resolve_fact_conflict(conflict["id"], resolution="keep_existing")
+    assert [x["id"] for x in k.search_facts("Knowledge Core")] == [first["id"]]
+    assert second["id"] not in [x["id"] for x in k.search_facts("Oleg owns")]
+    assert second["id"] in [x["id"] for x in k.search_facts("Oleg owns", include_superseded=True)]
+    assert k.search_facts("   ") == []
