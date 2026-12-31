@@ -51,6 +51,7 @@ class SecurityManager:
         "desktop_observe": {"risk": "sensitive", "decision": "Локальное наблюдение рабочего стола с записью в аудит"},
         "desktop_act": {"risk": "dangerous", "decision": "Управление рабочим столом через DeskDive; требуется одноразовое подтверждение Олега и локальные барьеры DeskDive"},
         "video_engine_status": {"risk": "safe", "decision": "Проверка готовности локального Video Agent runtime"},
+        "openclaw_gateway_status": {"risk": "safe", "decision": "Read-only health check локального OpenClaw Gateway; запрашивается только operator.read"},
         "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
         "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "list_agent_tasks": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
