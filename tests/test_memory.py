@@ -172,3 +172,29 @@ def test_archived_memory_is_not_injected_from_graph_context(tmp_path):
 
     assert "Old project decision" not in context
     assert "Archived decision should not influence" not in context
+
+
+def test_first_party_knowledge_context_retrieves_active_facts_and_documents(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    document = core.upsert_document(
+        "Knowledge Core architecture",
+        "Oleg owns its first-party knowledge storage and provenance history.",
+        source_type="manual", source_ref="knowledge-architecture",
+    )
+    active = core.add_fact("Oleg", "owns", "Knowledge Core", document_id=document["id"])
+    stale = core.add_fact("Oleg", "uses", "External vault")
+    conflict = core.list_fact_conflicts()[0]
+    core.resolve_fact_conflict(conflict["id"], resolution="keep_existing")
+    memory = MemoryManager(db, knowledge_core=core)
+
+    context = memory.context_for("How does Oleg own Knowledge Core?")
+
+    assert "Oleg — owns — Knowledge Core" in context
+    assert document["id"] in context
+    assert "Knowledge Core architecture" in context
+    assert "External vault" not in context
+    assert active["id"] in [fact["id"] for fact in core.search_facts("Knowledge Core")]
+    assert stale["id"] not in [fact["id"] for fact in core.search_facts("Oleg uses")]
