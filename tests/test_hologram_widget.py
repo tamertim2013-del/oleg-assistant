@@ -10,6 +10,8 @@ from app.ui.particle_cloud import ParticleCloudWidget
 def test_hologram_contains_bald_head_and_facial_landmarks():
     app = QApplication.instance() or QApplication([])
     widget = ParticleCloudWidget(point_count=900)
+    # Animation is advanced manually; keep the Qt test deterministic on headless Windows.
+    widget._timer.stop()
     features = Counter(point.feature for point in widget._points)
     sizes = {round(point.size, 2) for point in widget._points}
     assert features["beard"] > 100
@@ -40,5 +42,7 @@ def test_hologram_contains_bald_head_and_facial_landmarks():
     assert any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 8)
                for y in range(0, image.height(), 8))
     widget.close()
+    widget.deleteLater()
+    app.sendPostedEvents()
     app.processEvents()
 
