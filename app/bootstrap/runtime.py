@@ -30,7 +30,7 @@ class RuntimeFoundation:
     data_dir: Path
     install_dir: Path
     db: Database
-    knowledge_core: OlegKnowledgeCore
+    knowledge_core: OlegKnowledgeCore | None
     knowledge_graph: KnowledgeGraphManager
     bus: EventBus
     engine_manager: EngineManager
@@ -71,8 +71,15 @@ def create_runtime_foundation(
     resolved_install_dir = Path(install_dir) if install_dir is not None else get_install_dir()
 
     db = Database(resolved_data_dir / "oleg.sqlite3")
-    knowledge_core = OlegKnowledgeCore(db)
-    knowledge_graph = KnowledgeGraphManager(db, knowledge_core=knowledge_core)
+    # Lightweight test doubles and migration adapters may not expose the
+    # SQLite connection contract. Keep bootstrap usable for those adapters;
+    # production Database always exposes connection() and gets the first-party core.
+    knowledge_core = OlegKnowledgeCore(db) if callable(getattr(db, "connection", None)) else None
+    knowledge_graph = (
+        KnowledgeGraphManager(db, knowledge_core=knowledge_core)
+        if knowledge_core is not None
+        else KnowledgeGraphManager(db)
+    )
     bus = EventBus()
     bus.subscribe("*", db.save_event)
 
@@ -159,6 +166,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         data_dir=foundation.data_dir,
         install_dir=foundation.install_dir,
         db=foundation.db,
+        knowledge_core=foundation.knowledge_core,
         knowledge_graph=foundation.knowledge_graph,
         bus=foundation.bus,
         engine_manager=foundation.engine_manager,
