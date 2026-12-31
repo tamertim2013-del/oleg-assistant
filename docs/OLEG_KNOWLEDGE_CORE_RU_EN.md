@@ -253,3 +253,12 @@ Groups and filters are presentation-only and do not mutate Knowledge Core data. 
 
 ### EN
 Knowledge map clusters can be collapsed and expanded independently. A collapsed cluster is represented by an aggregate node with its hidden-item count; cross-cluster edges remain visible at the aggregate level while internal edges are suppressed. Toolbar actions expand or collapse all clusters. Controls support pointer and keyboard activation (Enter/Space); collapsed state survives filtering and node selection within the current UI session.
+
+
+## K5D — provenance inspector / Инспектор происхождения узла (2026-12-31)
+
+### RU
+Панель выбранного узла показывает происхождение данных: ID исходной записи, группу/категорию, путь к документу или URI (если доступны), время обновления/индексации, SHA-256 и признак first-party владения. Полные значения доступны в подсказке и не обрезаются при переносе строк. Для отношений описание происхождения доступно через подсказку связи. Это прозрачность и диагностика происхождения; прямое открытие локального источника требует отдельного безопасного маршрута через runtime и проверку доступа.
+
+### EN
+The selected-node inspector exposes provenance: source record ID, group/category, document path or URI when available, update/index timestamp, SHA-256 and first-party ownership. Values remain readable through wrapping and tooltips. Relation provenance descriptions are available as relation tooltips. This provides provenance visibility and diagnostics; opening local sources directly requires a separate runtime route and access validation.
