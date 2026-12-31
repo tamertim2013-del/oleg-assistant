@@ -1733,6 +1733,22 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
         self._refresh_workspace_data()
 
+    def start_continuous_session_from_ui(self, title: str, goal: str, priority: str) -> None:
+        engine = getattr(self.runtime_services, "continuous_execution_engine", None)
+        if engine is None:
+            self.web_bridge.toastRequested.emit("Автономный режим недоступен", "Движок автономного исполнения не подключён.")
+            return
+        try:
+            session_id = engine.start_session(
+                str(goal or "").strip(),
+                title=str(title or "Автономная сессия").strip(),
+                priority=priority if priority in {"low", "normal", "high"} else "normal",
+            )
+            self.web_bridge.toastRequested.emit("Автономная сессия запущена", f"ID: {session_id}")
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить автономную сессию", str(exc))
+        self._refresh_workspace_data()
+
     def pause_continuous_session_from_ui(self, session_id: str) -> None:
         try:
             result = self.runtime_services.continuous_execution_engine.pause_session(session_id)

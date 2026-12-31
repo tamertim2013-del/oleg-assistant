@@ -196,3 +196,24 @@ def test_recovered_agent_tasks_notify_user_and_refresh_review_ui():
     assert "Требуется проверка восстановления" in source
     assert "подтверди безопасное возобновление" in source
     assert "self.web_bridge.stateUpdated.emit(self.export_ui_state())" in source
+
+
+def test_continuous_session_has_a_dedicated_modal_and_explicit_bridge_action():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    bridge = (ROOT / "app" / "ui" / "web_bridge.py").read_text(encoding="utf-8")
+    window = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    css = (WEBUI / "styles.css").read_text(encoding="utf-8")
+    assert 'id="createContinuousSessionBtn"' in html
+    assert 'id="continuousSessionDialog"' in html
+    assert 'id="continuousSessionGoal"' in html
+    assert 'maxlength="12000"' in html
+    assert "openContinuousSessionDialog" in js
+    assert "state.bridge.startContinuousSession(title, goal" in js
+    assert "def startContinuousSession" in bridge
+    assert "start_continuous_session_from_ui" in window
+    assert "engine.start_session(" in window
+    assert "waiting_resource: 'Ожидает модель или ресурсы'" in js
+    assert "'waiting_resource','pause_requested'" in js
+    assert ".section-intro-buttons" in css
+    assert ".reminder-form textarea,.reminder-form select" in css

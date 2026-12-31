@@ -118,7 +118,7 @@
           </div>
         </section>
 
-        <section class="page-view" id="page-tasks"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h1>Задачи</h1><p>Канбан-доска: перемещай задачи по этапам, редактируй и удаляй.</p></div><button class="primary-action" id="createAgentTaskBtn">＋ Создать задачу</button></div><div class="kanban-board" id="tasksList"></div></div></section>
+        <section class="page-view" id="page-tasks"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h1>Задачи</h1><p>Канбан-доска: перемещай задачи по этапам, редактируй и удаляй.</p></div><div class="section-intro-buttons"><button class="secondary-action" id="createAgentTaskBtn">＋ Обычная задача</button><button class="primary-action" id="createContinuousSessionBtn">＋ Длительная автономная сессия</button></div></div><div class="kanban-board" id="tasksList"></div></div></section>
         <section class="page-view" id="page-reminders"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСПИСАНИЕ</span><h1>Напоминания</h1><p>Локальные напоминания и запланированные действия.</p></div><button class="primary-action" id="createReminderBtn">＋ Создать напоминание</button></div><div class="data-list" id="remindersList"></div></div></section>
         <section class="page-view" id="page-finance">
           <div class="section-page finance-page">
@@ -304,6 +304,19 @@
     <input id="reminderDueAt" type="datetime-local">
     <p class="reminder-form-hint">Оставь дату пустой, если напоминание не привязано ко времени.</p>
     <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="reminderCancelBtnSecondary">Отмена</button><button class="primary-action" type="submit">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog class="reminder-dialog" id="continuousSessionDialog" aria-labelledby="continuousSessionDialogTitle">
+  <form class="reminder-form" id="continuousSessionForm">
+    <div class="reminder-dialog-heading"><h2 id="continuousSessionDialogTitle">Новая автономная сессия</h2><button class="secondary-action" type="button" id="continuousSessionCloseBtn" aria-label="Закрыть форму">×</button></div>
+    <label for="continuousSessionTitle">Название</label>
+    <input id="continuousSessionTitle" type="text" maxlength="200" required autocomplete="off" placeholder="Например, разработать модуль аналитики">
+    <label for="continuousSessionGoal">Большая цель и ожидаемый результат</label>
+    <textarea id="continuousSessionGoal" rows="7" maxlength="12000" required placeholder="Опиши задачу, ограничения, критерии готовности и желаемые артефакты. Олег будет разбивать её на проверяемые пакеты."></textarea>
+    <label for="continuousSessionPriority">Приоритет</label>
+    <select id="continuousSessionPriority"><option value="normal" selected>Обычный</option><option value="high">Высокий</option><option value="low">Низкий</option></select>
+    <p class="reminder-form-hint">Сессия не ограничена таймером. Олег продолжает работу, пока ПК доступен, цель не достигнута или не требуется ваше решение.</p>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="continuousSessionCancelBtn">Отмена</button><button class="primary-action" type="submit">Запустить сессию</button></div>
   </form>
 </dialog>
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>

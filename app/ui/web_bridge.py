@@ -130,6 +130,10 @@ class OlegWebBridge(QObject):
     def cancelAgentPlan(self, task_id: str) -> None:
         self.main_window.cancel_agent_plan_from_ui(str(task_id or ""))
 
+    @Slot(str, str, str)
+    def startContinuousSession(self, title: str, goal: str, priority: str) -> None:
+        self.main_window.start_continuous_session_from_ui(title, goal, priority)
+
     @Slot(str)
     def pauseContinuousSession(self, session_id: str) -> None:
         self.main_window.pause_continuous_session_from_ui(str(session_id or ""))
