@@ -7,7 +7,7 @@ on:
   pull_request:
     paths:
       - "app/skills/video_agent/**"
-      - "scripts/video_agent_render_smoke.py"
+      - "scripts/smoke_video_runtime.py"
       - "scripts/provision_video_bundle.ps1"
       - "runtime/video-canvas/**"
       - "tests/test_video_agent.py"
@@ -35,7 +35,7 @@ jobs:
       - name: Verify the integrated Video Agent creates a real MP4
         shell: pwsh
         run: |
-          python scripts/video_agent_render_smoke.py --output-dir artifacts/video-agent-render
+          python scripts/smoke_video_runtime.py --output-dir artifacts/video-agent-render
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
