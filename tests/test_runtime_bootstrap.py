@@ -116,6 +116,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     )
     assert services.hardware_monitor_host is not None
     assert services.hardware_monitor_host in services.shutdown_coordinator.supervisors
+    assert services.hardware_monitor_host.stop(timeout=2.0) is True
     assert services.mobile_gateway.args == (
         services.db,
         services.agent_runtime,
