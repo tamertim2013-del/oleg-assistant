@@ -253,7 +253,7 @@
   function renderTaskList() {
     const board = $('tasksList'); board.replaceChildren();
     const groups = [
-      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed','queued','blocked','pause_requested']],
+      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed','queued','blocked','pause_requested','paused']],
       ['running', 'В работе', ['running']],
       ['done', 'Завершено', ['completed','cancelled']],
     ];
@@ -307,29 +307,31 @@
           card.appendChild(el('div', 'kanban-card-meta', 'Шаги: ' + (task.completed_steps || 0) + '/' + (task.step_count || 0) + ' · ' + (labels[task.dispatcher_state] || task.dispatcher_state)));
           if (task.current_step) card.appendChild(el('small', 'kanban-card-meta', 'Текущий шаг: ' + task.current_step));
         }
-        const actions = el('div', 'card-actions');
-        if (task.is_agent_plan && ['not_queued','paused','waiting_resource','waiting_approval'].includes(task.dispatcher_state)) {
-          const queue = el('button','mini-action','В очередь');
-          queue.addEventListener('click', () => state.bridge.queueAgentPlan(task.id));
-          actions.appendChild(queue);
-        }
-        if (task.is_agent_plan && ['queued','running'].includes(task.dispatcher_state)) {
-          const stop = el('button','mini-action danger','Отменить выполнение');
-          stop.addEventListener('click', () => {
-            if (confirm('Отменить выполнение плана? Активный шаг завершится до безопасной точки.')) state.bridge.cancelAgentPlan(task.id);
-          });
-          actions.appendChild(stop);
-        }
-        if (['created','scheduled','failed','waiting_resource','waiting_approval','waiting_dependency'].includes(task.status)) {
-          const run = el('button','mini-action','Начать'); run.addEventListener('click', () => state.bridge.startAgentTask(task.id)); actions.appendChild(run);
-        } else if (task.status === 'running') {
-          const done = el('button','mini-action','Завершить'); done.addEventListener('click', () => state.bridge.completeAgentTask(task.id)); actions.appendChild(done);
-        }
-        if (!['running','completed'].includes(task.status)) {
-          const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => editAgentTask(task)); actions.appendChild(edit);
-          const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить задачу «${task.title}»?`)) state.bridge.deleteAgentTask(task.id); }); actions.appendChild(del);
-        }
-        card.appendChild(actions); stack.appendChild(card);
+        if (!task.is_continuous_session) {
+          const actions = el('div', 'card-actions');
+          if (task.is_agent_plan && ['not_queued','paused','waiting_resource','waiting_approval'].includes(task.dispatcher_state)) {
+            const queue = el('button','mini-action','В очередь');
+            queue.addEventListener('click', () => state.bridge.queueAgentPlan(task.id));
+            actions.appendChild(queue);
+          }
+          if (task.is_agent_plan && ['queued','running'].includes(task.dispatcher_state)) {
+            const stop = el('button','mini-action danger','Отменить выполнение');
+            stop.addEventListener('click', () => {
+              if (confirm('Отменить выполнение плана? Активный шаг завершится до безопасной точки.')) state.bridge.cancelAgentPlan(task.id);
+            });
+            actions.appendChild(stop);
+          }
+          if (['created','scheduled','failed','waiting_resource','waiting_approval','waiting_dependency'].includes(task.status)) {
+            const run = el('button','mini-action','Начать'); run.addEventListener('click', () => state.bridge.startAgentTask(task.id)); actions.appendChild(run);
+          } else if (task.status === 'running') {
+            const done = el('button','mini-action','Завершить'); done.addEventListener('click', () => state.bridge.completeAgentTask(task.id)); actions.appendChild(done);
+          }
+          if (!['running','completed'].includes(task.status)) {
+            const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => editAgentTask(task)); actions.appendChild(edit);
+            const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить задачу «${task.title}»?`)) state.bridge.deleteAgentTask(task.id); }); actions.appendChild(del);
+          }
+          card.appendChild(actions);
+        } stack.appendChild(card);
       });
       if (!stack.childElementCount) stack.appendChild(el('div','kanban-empty','Нет задач'));
       column.appendChild(stack); board.appendChild(column);
