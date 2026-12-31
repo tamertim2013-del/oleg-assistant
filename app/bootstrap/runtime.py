@@ -105,7 +105,7 @@ def create_runtime_foundation(
         db.set_setting("ollama_model", model_name)
         db.set_setting("chat_quality_profile_migration", "v1")
 
-    memory_manager = MemoryManager(db)
+    memory_manager = MemoryManager(db, knowledge_core=knowledge_core)
     task_engine = TaskEngine(db, bus)
     security_manager = SecurityManager(db, bus)
     core_coordination = create_core_coordination_services(
