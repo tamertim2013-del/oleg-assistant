@@ -10,6 +10,7 @@ from app.core.task_delegation import (
     DelegationApprovalGate,
     DelegationError,
     DelegationLedger,
+    DelegationPolicyProof,
     DelegationRequest,
     DelegationRisk,
     IdempotencyConflict,
@@ -170,7 +171,15 @@ def test_policy_allowed_path_is_distinct_from_user_approval(tmp_path):
     request = make_request(risk=DelegationRisk.READ_ONLY)
     ledger.reserve(request)
 
-    allowed = ledger.transition(request.idempotency_key, "policy_allowed")
+    with pytest.raises(DelegationError, match="local policy proof"):
+        ledger.transition(request.idempotency_key, "policy_allowed")
+    proof = DelegationPolicyProof(
+        request_fingerprint=request.fingerprint,
+        capability=request.capability,
+        decision="allowed",
+        policy_id="local-policy-v1",
+    )
+    allowed = ledger.allow_by_policy(request.idempotency_key, proof)
     assert allowed["state"] == "policy_allowed"
     dispatched = ledger.transition(
         request.idempotency_key, "dispatching", expected_state="policy_allowed",
