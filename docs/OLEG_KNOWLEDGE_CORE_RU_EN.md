@@ -103,3 +103,10 @@ The existing Knowledge Graph review surface now displays pending relation sugges
 Существующий интерфейс проверки Knowledge Graph теперь показывает ожидающие предложения связей из Oleg Knowledge Core вместе с прежними предложениями графа. Действие проверки маршрутизируется по ID предложения в канонический реестр Knowledge Core: принятие активирует каноническую связь и обновляет проекцию графа, отклонение сохраняет результат проверки без создания активного ребра. Непроверенные предложения никогда не отображаются как активные связи. Идентификаторы концов связей преобразуются в ID узлов графа перед показом.
 
 Validation added: pending visibility, graph-node endpoint mapping, acceptance, reprojection and duplicate-review rejection. Full CI status remains authoritative.
+
+
+## K3C — Document lifecycle and fact lookup / Жизненный цикл документов и поиск фактов
+
+Knowledge Core now supports explicit document states: active, stale and archived. State changes preserve document content, source provenance and revision history; there is no destructive delete in this lifecycle API. Active-document listing remains the default, while a separate status-aware listing exposes stale and archived material for review and restoration. A bounded lexical fact lookup returns active facts by default and can include superseded claims only when explicitly requested.
+
+Knowledge Core поддерживает явные состояния документа: active, stale и archived. Изменение состояния сохраняет содержимое, происхождение источника и историю ревизий; API жизненного цикла не выполняет разрушительное удаление. Стандартный список по-прежнему содержит только активные документы, отдельный поиск по состоянию позволяет просматривать устаревшие и архивные материалы и восстанавливать их. Ограниченный лексический поиск фактов по умолчанию возвращает активные факты; вытесненные утверждения доступны только при явном запросе.
