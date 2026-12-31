@@ -4,9 +4,10 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
+from uuid import uuid4
 
 
 class DelegationError(RuntimeError):
@@ -113,6 +114,90 @@ class DelegationRequest:
         return hashlib.sha256(_canonical_json(self.target)).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class DelegationApprovalProof:
+    """Evidence that an exact delegation approval was atomically consumed."""
+
+    approval_id: str
+    idempotency_key: str
+    request_fingerprint: str
+    consumed_at: str
+
+
+class DelegationApprovalGate:
+    """Bridge exact delegation fingerprints to Oleg's existing SQLite approval queue."""
+
+    TOOL_NAME = "openclaw_delegate"
+
+    def __init__(self, database: Any, ttl: timedelta = timedelta(minutes=5)) -> None:
+        if ttl.total_seconds() <= 0 or ttl > timedelta(hours=1):
+            raise ValueError("Delegation approval TTL must be between zero and one hour.")
+        self._db = database
+        self._ttl = ttl
+
+    def request(self, request: DelegationRequest) -> tuple[str, bool]:
+        now = datetime.now(timezone.utc)
+        existing = self._db.find_approval_by_hash(
+            request.fingerprint, ("pending",), self.TOOL_NAME,
+        )
+        if existing is not None:
+            return str(existing["id"]), False
+        approval_id = str(uuid4())
+        self._db.create_approval_request(
+            request_id=approval_id,
+            created_at=now.isoformat(),
+            expires_at=(now + self._ttl).isoformat(),
+            tool_name=self.TOOL_NAME,
+            arguments_hash=request.fingerprint,
+            arguments_preview={
+                "capability": request.capability,
+                "target_fingerprint": request.target_fingerprint,
+                "request_fingerprint": request.fingerprint,
+                "risk": request.risk.value,
+            },
+            risk_level="dangerous" if request.risk in {
+                DelegationRisk.EXTERNALLY_VISIBLE, DelegationRisk.DESTRUCTIVE,
+            } else "sensitive",
+            reason="Делегированное действие требует подтверждения точного отпечатка запроса.",
+            correlation_id=request.correlation_id,
+        )
+        return approval_id, True
+
+    def consume(
+        self, request: DelegationRequest, approval_id: str,
+        now: datetime | None = None,
+    ) -> DelegationApprovalProof:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("Approval consumption time must be timezone-aware.")
+        approval = self._db.get_approval_request(approval_id)
+        if (
+            approval is None
+            or approval.get("tool_name") != self.TOOL_NAME
+            or approval.get("arguments_hash") != request.fingerprint
+            or approval.get("status") != "approved"
+        ):
+            raise DelegationError("No approved request matches this exact delegation.")
+        try:
+            expires_at = datetime.fromisoformat(approval["expires_at"].replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise DelegationError("Delegation approval expiry is invalid.") from exc
+        if expires_at.tzinfo is None or expires_at.utcoffset() is None or expires_at <= current:
+            raise DelegationError("Delegation approval has expired.")
+        consumed = self._db.consume_approval_request(
+            approval_id, tool_name=self.TOOL_NAME,
+            arguments_hash=request.fingerprint, now=current.isoformat(),
+        )
+        if not consumed:
+            raise DelegationError("Delegation approval was already consumed or changed concurrently.")
+        return DelegationApprovalProof(
+            approval_id=approval_id,
+            idempotency_key=request.idempotency_key,
+            request_fingerprint=request.fingerprint,
+            consumed_at=current.isoformat(),
+        )
+
+
 def approval_matches(
     *,
     status: str,
@@ -215,6 +300,7 @@ class DelegationLedger:
         result_ref: str = "",
         error_code: str = "",
         expected_state: str | None = None,
+        approval_proof: DelegationApprovalProof | None = None,
     ) -> dict[str, Any]:
         if len(result_ref) > 256 or len(error_code) > 96:
             raise DelegationError("Delegation result metadata exceeds its limit.")
@@ -230,6 +316,13 @@ class DelegationLedger:
             source_state = current["state"]
             if expected_state is not None and source_state != expected_state:
                 raise DelegationError("Delegation state changed concurrently.")
+            if target_state == "approved" and (
+                approval_proof is None
+                or approval_proof.idempotency_key != idempotency_key
+                or approval_proof.request_fingerprint != current["request_fingerprint"]
+                or not approval_proof.approval_id
+            ):
+                raise DelegationError("Use approve() with a consumed exact-scope approval proof.")
             if target_state not in ALLOWED_TRANSITIONS.get(source_state, frozenset()):
                 raise DelegationError(f"Invalid delegation transition: {source_state} -> {target_state}.")
             cursor = conn.execute(
@@ -247,6 +340,26 @@ class DelegationLedger:
                 (idempotency_key,),
             ).fetchone()
             return dict(updated)
+
+    def approve(
+        self, idempotency_key: str, proof: DelegationApprovalProof,
+    ) -> dict[str, Any]:
+        """Advance to approved only with a consumed proof bound to this reservation."""
+        if not isinstance(proof, DelegationApprovalProof):
+            raise DelegationError("A consumed delegation approval proof is required.")
+        current = self.get(idempotency_key)
+        if current is None:
+            raise DelegationError("Delegation reservation was not found.")
+        if (
+            proof.idempotency_key != idempotency_key
+            or proof.request_fingerprint != current["request_fingerprint"]
+            or not proof.approval_id
+        ):
+            raise DelegationError("Approval proof does not match this delegation request.")
+        return self.transition(
+            idempotency_key, "approved", expected_state="approval_pending",
+            approval_proof=proof,
+        )
 
     def get(self, idempotency_key: str) -> dict[str, Any] | None:
         with self._db.connection() as conn:
