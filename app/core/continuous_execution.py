@@ -253,6 +253,8 @@ class ContinuousExecutionEngine:
             session["state"] = "running"
             session["updated_at"] = self._now()
             self._save_session(session_id, session)
+            # Yield after persisting planner output; the next supervisor tick materializes it.
+            return self.inspect_session(session_id)
 
         sequence = session["plan_sequence"]
         plan_id = str(uuid5(NAMESPACE_URL, f"oleg-continuous-plan:{session_id}:{sequence}"))
