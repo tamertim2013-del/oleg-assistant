@@ -88,3 +88,29 @@ async def test_budget_shrink_blocks_new_requests_until_old_lease_released():
     assert manager.snapshot() == {"ram_mb": 1024, "vram_mb": 512, "cpu_slots": 1}
     next_lease = await manager.acquire(ResourceRequest(ram_mb=512, vram_mb=256))
     await next_lease.release()
+
+
+def test_high_cpu_pressure_reduces_available_scheduler_slots():
+    monitor = HardwareMonitor(
+        ResourceManager(ResourceBudget(1000, 500, 1)),
+        memory_probe=FakeProbe(MemoryReading(16000, 12000)),
+        gpu_probe=FakeProbe(MemoryReading(6000, 5000)),
+        cpu_probe=type("Cpu", (), {"read": lambda self: 92.0})(),
+        ram_reserve_mb=1024,
+        vram_reserve_mb=512,
+        cpu_reserve=1,
+    )
+    assert monitor.budget_for(monitor.sample()).cpu_slots == 5
+
+
+def test_critical_cpu_pressure_keeps_only_one_scheduler_slot():
+    monitor = HardwareMonitor(
+        ResourceManager(ResourceBudget(1000, 500, 1)),
+        memory_probe=FakeProbe(MemoryReading(16000, 12000)),
+        gpu_probe=FakeProbe(MemoryReading(6000, 5000)),
+        cpu_probe=type("Cpu", (), {"read": lambda self: 98.0})(),
+        ram_reserve_mb=1024,
+        vram_reserve_mb=512,
+        cpu_reserve=1,
+    )
+    assert monitor.budget_for(monitor.sample()).cpu_slots == 1
