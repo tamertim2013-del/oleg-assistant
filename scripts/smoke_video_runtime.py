@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -13,8 +16,16 @@ from app.skills.video_agent.process_worker import VideoAgentProcessWorker  # noq
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run an end-to-end local Video Agent MP4 smoke test.")
+    parser.add_argument("--output-dir", type=Path, default=None)
+    args = parser.parse_args()
+
     runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT", str(ROOT))).expanduser().resolve()
     install_root = runtime_root.parent if runtime_root.name.lower() == "_internal" else runtime_root
+    output_dir = args.output_dir.expanduser().resolve() if args.output_dir else None
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+
     with tempfile.TemporaryDirectory(prefix="oleg-video-runtime-smoke-") as temp:
         work = Path(temp)
         worker = VideoAgentProcessWorker(
@@ -125,11 +136,17 @@ def main() -> int:
             if result.get("quality_check_passed") is not True:
                 raise RuntimeError("Generated animation did not pass the renderer frame-quality check.")
 
+            artifact_video = None
+            if output_dir is not None:
+                artifact_video = output_dir / "video-agent-smoke.mp4"
+                shutil.copy2(video, artifact_video)
+
             report = {
                 "success": True,
                 "worker_state": health.state.value,
                 "project_id": project_id,
                 "video_bytes": video.stat().st_size,
+                "video_artifact": str(artifact_video) if artifact_video else str(video),
                 "resolution": result.get("resolution"),
                 "duration_seconds": result.get("duration_seconds"),
                 "quality_check_passed": result.get("quality_check_passed"),
@@ -141,6 +158,11 @@ def main() -> int:
                 "animation_codegen": generated,
                 "source_readback_bytes": source.get("bytes_read"),
             }
+            if output_dir is not None:
+                (output_dir / "report.json").write_text(
+                    json.dumps(report, ensure_ascii=True, indent=2) + "\n",
+                    encoding="utf-8",
+                )
             print(json.dumps(report, ensure_ascii=True, indent=2))
             return 0
         finally:
