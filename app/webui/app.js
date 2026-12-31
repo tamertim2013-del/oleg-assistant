@@ -253,21 +253,55 @@
   function renderTaskList() {
     const board = $('tasksList'); board.replaceChildren();
     const groups = [
-      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed']],
+      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed','queued','blocked','pause_requested']],
       ['running', 'В работе', ['running']],
       ['done', 'Завершено', ['completed','cancelled']],
     ];
+    const boardStatus = task => task.is_continuous_session ? (task.continuous_state || 'queued') : task.status;
     groups.forEach(([key, title, statuses]) => {
       const column = el('section', 'kanban-column');
       const head = el('div', 'kanban-column-head'); head.appendChild(el('strong', '', title));
-      const count = (state.agentTasks || []).filter(t => statuses.includes(t.status)).length;
+      const count = (state.agentTasks || []).filter(t => statuses.includes(boardStatus(t))).length;
       head.appendChild(el('span', 'kanban-count', count)); column.appendChild(head);
       const stack = el('div', 'kanban-cards');
-      (state.agentTasks || []).filter(t => statuses.includes(t.status)).forEach(task => {
+      (state.agentTasks || []).filter(t => statuses.includes(boardStatus(t))).forEach(task => {
         const card = el('article', 'kanban-card');
         card.appendChild(el('strong', 'kanban-card-title', task.title));
         if (task.description) card.appendChild(el('p', 'kanban-card-description', task.description));
         card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
+        if (task.is_continuous_session) {
+          const sessionLabels = {
+            queued: 'В очереди', running: 'Работает', pause_requested: 'Пауза запрошена',
+            paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
+            failed: 'Ошибка', cancel_requested: 'Отменяется', cancelled: 'Отменена'
+          };
+          card.appendChild(el('div', 'kanban-card-meta',
+            'Автономная сессия · ' + (sessionLabels[task.continuous_state] || task.continuous_state)));
+          card.appendChild(el('div', 'kanban-card-meta',
+            'Пакеты выполнены: ' + (task.continuous_completed_packages || 0) +
+            ' · заблокировано: ' + (task.continuous_blocked_packages || 0)));
+          if (task.continuous_last_error) card.appendChild(el('small', 'kanban-card-meta', 'Причина блокировки: ' + task.continuous_last_error));
+          const sessionActions = el('div', 'card-actions');
+          if (['queued','running','pause_requested','blocked'].includes(task.continuous_state)) {
+            const pause = el('button', 'mini-action', 'Пауза');
+            pause.disabled = ['paused','pause_requested'].includes(task.continuous_state);
+            pause.addEventListener('click', () => state.bridge.pauseContinuousSession(task.id));
+            sessionActions.appendChild(pause);
+          }
+          if (['paused','blocked'].includes(task.continuous_state)) {
+            const resume = el('button', 'mini-action', 'Продолжить');
+            resume.addEventListener('click', () => state.bridge.resumeContinuousSession(task.id));
+            sessionActions.appendChild(resume);
+          }
+          if (!['completed','failed','cancelled','cancel_requested'].includes(task.continuous_state)) {
+            const cancel = el('button', 'mini-action danger', 'Отменить сессию');
+            cancel.addEventListener('click', () => {
+              if (confirm('Отменить автономную сессию? Уже завершённые действия сохранятся.')) state.bridge.cancelContinuousSession(task.id);
+            });
+            sessionActions.appendChild(cancel);
+          }
+          card.appendChild(sessionActions);
+        }
         if (task.is_agent_plan) {
           const labels = {not_queued:'Не запущен',queued:'В очереди',running:'Исполняется',paused:'Приостановлен',waiting_approval:'Ждёт подтверждения',waiting_resource:'Ждёт ресурс',completed:'Готово',failed:'Ошибка',cancelled:'Отменён',interrupted:'Нужна проверка'};
           card.appendChild(el('div', 'kanban-card-meta', 'Шаги: ' + (task.completed_steps || 0) + '/' + (task.step_count || 0) + ' · ' + (labels[task.dispatcher_state] || task.dispatcher_state)));
