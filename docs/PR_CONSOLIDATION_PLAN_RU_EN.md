@@ -124,3 +124,13 @@ Do not combine the competing old render line (#32/#42/#43) with the newer #63/#6
 - #1/#2: preserve useful legacy UI/research artifacts, but do not merge them directly into main.
 
 No PRs were merged or closed as part of this analysis. Every supersession decision requires an ancestry and diff check before destructive cleanup.
+
+
+## Update 2026-12-31 — OpenClaw bridge PR / Обновление: PR моста OpenClaw
+
+A new draft PR **#69** (`feat/external-agent-integration-20261231`) now contains the first local OpenClaw Gateway bridge and targets `integration/oleg-single-mainline-20261229`.
+
+- #69 overlaps with #60 and #61 in `app/bootstrap/runtime.py`, `app/core/security.py`, `app/core/tool_registry.py` and `pyproject.toml`.
+- Do not merge #69 blindly alongside #60/#61. Recommended sequence: accept #60 baseline first; then integrate #69 into the mainline and reconcile the #61 build branch against the updated runtime composition; or absorb #69's commits into the #60/#61 integration stack and close the duplicate PR after verifying the final diff.
+- #69 is read-only and optional; no live Gateway acceptance is claimed.
+- CI surfaced baseline issues (PEP 508 marker formatting, PowerShell native-command error propagation, missing Qt Linux system libraries, and incomplete Video Agent style-preview exports / misplaced future import). Fixes have been committed to the #69 branch so the branch can be validated end-to-end. Treat the next Actions run as the acceptance gate.
