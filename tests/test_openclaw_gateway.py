@@ -215,8 +215,10 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
     class FakeTaskEngine:
         pass
 
+    task_engine = FakeTaskEngine()
+    task_engine.db = db
     tools = ToolRegistry(
-        db, FakeTaskEngine(), bus, security, engine_manager=manager,
+        db, task_engine, bus, security, engine_manager=manager,
     )
     result = tools.execute(
         "openclaw_gateway_status", {}, correlation_id="openclaw-test", call_index=1,
