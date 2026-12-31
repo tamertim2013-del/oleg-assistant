@@ -134,3 +134,12 @@ A new draft PR **#69** (`feat/external-agent-integration-20261231`) now contains
 - Do not merge #69 blindly alongside #60/#61. Recommended sequence: accept #60 baseline first; then integrate #69 into the mainline and reconcile the #61 build branch against the updated runtime composition; or absorb #69's commits into the #60/#61 integration stack and close the duplicate PR after verifying the final diff.
 - #69 is read-only and optional; no live Gateway acceptance is claimed.
 - CI surfaced baseline issues (PEP 508 marker formatting, PowerShell native-command error propagation, missing Qt Linux system libraries, and incomplete Video Agent style-preview exports / misplaced future import). Fixes have been committed to the #69 branch so the branch can be validated end-to-end. Treat the next Actions run as the acceptance gate.
+
+
+### Verified file-overlap notes / Уточнение по фактическим файлам
+
+The second page of PR #60's changed-file list confirms that #60 itself includes the complete `oleg_core/` package (model/resource coordination, policy, tool broker, workflow store and tests), plus the canonical tool schema fixture and the core integration tests. Therefore #45/#46 are not missing source streams that need a second merge: their code is already represented inside #60. The decision is now a Core-ownership decision: keep `oleg_core` isolated as an experimental package or selectively port its resource-coordination algorithms into the active Core; do not instantiate it as another application Core.
+
+PR #60 also contains the active WorkerGateway/EngineManager/ToolRegistry/SecurityManager integration surface and Video Agent process-worker files that overlap older #47/#48/#54/#55/#56 streams. Treat those older PRs as source history, not additional merge candidates, unless a diff identifies a unique missing fix.
+
+PR #61 and PR #67 deliberately share files such as `security.py`, `tool_registry.py`, `video_agent/runtime.py`, `Build-Oleg.ps1`, `pyproject.toml`, and UI files because #67 is downstream of #66 → #63 → #61. This overlap is expected for a stacked PR chain, not evidence that both implementations should be merged independently.
