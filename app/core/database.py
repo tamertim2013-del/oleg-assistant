@@ -1227,6 +1227,25 @@ class Database:
                  reason, correlation_id),
             )
 
+    def create_delegation_approval_request(
+        self, *, request_id: str, created_at: str, expires_at: str,
+        arguments_hash: str, arguments_preview: dict[str, Any],
+        risk_level: str, reason: str, correlation_id: str,
+    ) -> bool:
+        """Idempotently create one approval row for a deterministic delegation ID."""
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """INSERT INTO approval_requests
+                   (id,created_at,expires_at,tool_name,arguments_hash,arguments_preview_json,
+                    risk_level,status,requested_by,reason,correlation_id)
+                   VALUES(?,?,?,'openclaw_delegate',?,?,?,'pending','agent',?,?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (request_id, created_at, expires_at, arguments_hash,
+                 json.dumps(arguments_preview, ensure_ascii=False), risk_level,
+                 reason, correlation_id),
+            )
+            return cursor.rowcount == 1
+
     def get_approval_request(self, request_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
             row = conn.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
