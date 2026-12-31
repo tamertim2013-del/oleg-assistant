@@ -14,6 +14,9 @@ _STOP_WORDS = {
     "это", "что", "как", "для", "или", "при", "про", "мне", "меня", "мой", "моя",
     "мои", "мое", "твой", "твоя", "твои", "этот", "эта", "эти", "есть", "был",
     "будет", "чтобы", "пожалуйста", "запомни", "сохрани", "память", "надо", "нужно",
+    "how", "does", "what", "which", "who", "where", "when", "why", "the", "a", "an",
+    "is", "are", "was", "were", "do", "did", "and", "or", "of", "to", "in", "on",
+    "for", "with", "about", "my", "your",
 }
 _GRAPH_EXCLUDED_TYPES = {"finance", "finance_transaction", "transaction", "financial_record"}
 
