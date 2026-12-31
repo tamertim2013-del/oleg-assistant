@@ -83,7 +83,13 @@ class ObsidianVaultAdapter:
             raise KnowledgeProviderError("Obsidian vault не найден или недоступен.")
         cap = max(1, min(int(limit), 1000))
         results: list[str] = []
-        for path in sorted(self.vault_path.rglob("*.md")):
+        for path in sorted(
+            self.vault_path.rglob("*.md"),
+            key=lambda item: (
+                len(item.relative_to(self.vault_path).parts),
+                item.relative_to(self.vault_path).as_posix().casefold(),
+            ),
+        ):
             try:
                 resolved = path.resolve(strict=True)
                 resolved.relative_to(self.vault_path)

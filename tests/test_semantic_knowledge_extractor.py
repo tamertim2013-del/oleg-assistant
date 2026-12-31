@@ -156,3 +156,81 @@ def test_semantic_extractor_skips_stale_rag_document_sources(tmp_path):
     }
     assert client.calls == []
     assert db.list_knowledge_edge_suggestions() == []
+
+
+def test_first_party_semantic_extractor_writes_only_core_review_suggestions(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    source_entity = core.upsert_entity("Knowledge Core", entity_type="project", group_key="Oleg")
+    target_entity = core.upsert_entity("RAG Engine", entity_type="concept", group_key="Oleg")
+    db.save_rag_document(
+        doc_id="first-party-semantic-doc", path="/library/knowledge.md", title="Knowledge architecture",
+        sha256="def", indexed_at="2026-12-31T08:00:00+05:00",
+        chunks=[{"chunk_id": "first-party-semantic-chunk", "ordinal": 0,
+                 "text": "Knowledge Core supports the RAG Engine through evidence-backed retrieval.",
+                 "vector": b"", "model": "test", "dim": 0}],
+    )
+    graph = KnowledgeGraphManager(db, knowledge_core=core)
+    graph.sync_sources()
+    projected = {
+        str(node["source_id"]): str(node["id"])
+        for node in db.list_knowledge_nodes()
+        if node.get("source_type") == "oleg_knowledge_entity"
+    }
+    quote = "Knowledge Core supports the RAG Engine"
+    client = FakeOllama(json.dumps({"links": [{
+        "source_node_id": projected[source_entity],
+        "target_node_id": projected[target_entity],
+        "relation_type": "supports",
+        "evidence_quote": quote,
+    }]}))
+    result = graph.propose_first_party_semantic_relations("qwen3.5:4b", client=client)
+
+    pending = core.graph_snapshot()["suggestions"]
+    assert result == {
+        "chunks_considered": 1, "model_candidates": 1,
+        "suggestions_created": 1, "model_errors": 0,
+    }
+    assert len(pending) == 1
+    assert pending[0]["source_entity_id"] == source_entity
+    assert pending[0]["target_entity_id"] == target_entity
+    assert pending[0]["evidence_document_id"].startswith("okd_")
+    assert quote in pending[0]["evidence_text"]
+    assert core.graph_snapshot()["relations"] == []
+    assert db.list_knowledge_edge_suggestions() == []
+
+
+def test_first_party_semantic_extractor_rejects_unknown_or_self_entities(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    entity = core.upsert_entity("Only entity", entity_type="concept")
+    second_entity = core.upsert_entity("Second entity", entity_type="concept")
+    db.save_rag_document(
+        doc_id="first-party-invalid-doc", path="/library/invalid.md", title="Invalid",
+        sha256="ghi", indexed_at="2026-12-31T08:00:00+05:00",
+        chunks=[{"chunk_id": "first-party-invalid-chunk", "ordinal": 0,
+                 "text": "Only entity is a stable and useful concept in this document.",
+                 "vector": b"", "model": "test", "dim": 0}],
+    )
+    graph = KnowledgeGraphManager(db, knowledge_core=core)
+    graph.sync_sources()
+    projected = {
+        str(node["source_id"]): str(node["id"])
+        for node in db.list_knowledge_nodes()
+        if node.get("source_type") == "oleg_knowledge_entity"
+    }
+    client = FakeOllama(json.dumps({"links": [
+        {"source_node_id": projected[entity], "target_node_id": projected[entity],
+         "relation_type": "related_to", "evidence_quote": "Only entity is a stable"},
+        {"source_node_id": "invented", "target_node_id": projected[second_entity],
+         "relation_type": "related_to", "evidence_quote": "Only entity is a stable"},
+    ]}))
+    result = SemanticKnowledgeExtractor(db, client, knowledge_core=core).propose_first_party_relations("qwen3.5:4b")
+    assert result["model_candidates"] == 0
+    assert result["suggestions_created"] == 0
+    assert core.graph_snapshot()["suggestions"] == []
+    assert core.graph_snapshot()["relations"] == []

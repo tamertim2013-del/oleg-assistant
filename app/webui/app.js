@@ -19,6 +19,7 @@
     knowledgeNodes: [],
     knowledgeEdges: [],
     knowledgeSuggestions: [],
+    knowledgeConflicts: [],
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
@@ -37,7 +38,7 @@
   };
 
   const PAGE_TITLES = {
-    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
+    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека', backups: 'Резервные копии',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
   };
@@ -525,6 +526,7 @@
       });
     }
     renderKnowledgeSuggestions();
+    renderKnowledgeConflicts();
   }
 
   function renderKnowledgeSuggestions() {
@@ -552,6 +554,38 @@
     });
   }
 
+  function renderKnowledgeConflicts() {
+    const list = $('knowledgeConflictsList');
+    if (!list) return;
+    const conflicts = state.knowledgeConflicts || [];
+    const count = $('knowledgeConflictCount');
+    if (count) count.textContent = `${conflicts.length} открытых`;
+    list.replaceChildren();
+    if (!conflicts.length) {
+      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Неразрешённых противоречий в базе фактов нет.'));
+      return;
+    }
+    conflicts.forEach(item => {
+      const card = el('article', 'knowledge-conflict-card');
+      const heading = el('div', 'knowledge-suggestion-title', `${item.subject} · ${item.predicate}`);
+      const explanation = el('p', 'knowledge-conflict-explanation', 'Олег обнаружил разные значения одного утверждения. Выбери, какое значение оставить активным. Второе не удаляется — оно сохранится в истории как superseded.');
+      const compare = el('div', 'knowledge-conflict-compare');
+      const existing = el('div', 'knowledge-conflict-value');
+      existing.append(el('small', '', 'ТЕКУЩЕЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.existing_object_value || 'Недоступно'));
+      const proposed = el('div', 'knowledge-conflict-value proposed');
+      proposed.append(el('small', '', 'НОВОЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.proposed_object_value || 'Недоступно'));
+      compare.append(existing, proposed);
+      const actions = el('div', 'knowledge-suggestion-actions');
+      const keepExisting = el('button', 'mini-action', 'Оставить текущее');
+      keepExisting.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_existing'));
+      const keepProposed = el('button', 'mini-action', 'Принять новое');
+      keepProposed.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_proposed'));
+      actions.append(keepExisting, keepProposed);
+      const meta = el('small', 'knowledge-conflict-meta', `Создано: ${safeDate(item.created_at)} · ID: ${item.id}`);
+      card.append(heading, explanation, compare, actions, meta);
+      list.appendChild(card);
+    });
+  }
   function renderActivity() {
     const list = $('activityList');
     list.replaceChildren();
@@ -787,8 +821,63 @@
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='oleg-finances.csv';a.click();URL.revokeObjectURL(url);
   }
 
+
+  function refreshBackups() {
+    if (!state.bridge || !$('backupList')) return;
+    state.bridge.getBackupState(raw => {
+      try {
+        const data = JSON.parse(raw || '{}');
+        const schedule = data.schedule || {};
+        $('backupScheduleStatus').textContent = schedule.enabled ? 'Включено' : 'Выключено';
+        $('backupLastSuccess').textContent = schedule.last_success ? safeDate(schedule.last_success) : 'Ещё не создавалась';
+        $('backupRetention').textContent = String(schedule.retention_count || 20) + ' копий · интервал ' + String(schedule.interval_hours || 24) + ' ч';
+        $('backupEnabled').checked = Boolean(schedule.enabled);
+        $('backupInterval').value = String(schedule.interval_hours || 24);
+        $('backupRetentionInput').value = String(schedule.retention_count || 20);
+        const error = $('backupLastError');
+        error.hidden = !schedule.last_error;
+        error.textContent = schedule.last_error || '';
+        const list = $('backupList');
+        list.replaceChildren();
+        const items = Array.isArray(data.backups) ? data.backups : [];
+        if (!items.length) {
+          list.appendChild(el('div', 'empty-state', 'Резервных копий пока нет. Олег создаст первую копию автоматически согласно расписанию.'));
+          return;
+        }
+        items.forEach(item => {
+          const row = el('article', 'data-row backup-row');
+          const details = el('div', 'backup-row-main');
+          details.appendChild(el('strong', '', item.name || 'Резервная копия'));
+          details.appendChild(el('small', '', safeDate(item.modified_at) + ' · ' + formatBytes(item.size || 0)));
+          row.appendChild(details);
+          const actions = el('div', 'backup-row-actions');
+          const verify = el('button', 'secondary-action', 'Проверить');
+          verify.type = 'button';
+          verify.addEventListener('click', () => state.bridge?.verifyBackup(item.path));
+          const restore = el('button', 'secondary-action', 'Восстановить');
+          restore.type = 'button';
+          restore.addEventListener('click', () => state.bridge?.restoreBackup(item.path));
+          actions.append(verify, restore);
+          row.appendChild(actions);
+          list.appendChild(row);
+        });
+      } catch (error) {
+        showToast('Не удалось загрузить резервные копии', error.message);
+      }
+    });
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) return value + ' Б';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' КБ';
+    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' МБ';
+    return (value / (1024 * 1024 * 1024)).toFixed(2) + ' ГБ';
+  }
+
   function renderPageData() {
     renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderKnowledgeGraph(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
+    if (state.page === 'backups') refreshBackups();
   }
 
   function applyState(next) {
@@ -805,6 +894,7 @@
     state.knowledgeNodes = next.knowledge_nodes || [];
     state.knowledgeEdges = next.knowledge_edges || [];
     state.knowledgeSuggestions = next.knowledge_suggestions || [];
+    state.knowledgeConflicts = next.knowledge_conflicts || [];
     state.events = next.events || [];
     state.security = next.security || [];
     state.customTools = next.custom_tools || [];
@@ -1404,6 +1494,13 @@
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
+    $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
+    $('backupScheduleForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      state.bridge?.setBackupSchedule($('backupEnabled').checked, Number($('backupInterval').value), Number($('backupRetentionInput').value));
+      window.setTimeout(refreshBackups, 250);
+    });
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
     $('reminderCancelBtnSecondary')?.addEventListener('click', () => $('reminderDialog')?.close());

@@ -225,6 +225,10 @@ class OlegWebBridge(QObject):
     def reviewKnowledgeSuggestion(self, suggestion_id: str, accept: bool) -> None:
         self.main_window.review_knowledge_suggestion_from_ui(suggestion_id, accept)
 
+    @Slot(str, str)
+    def resolveKnowledgeConflict(self, conflict_id: str, resolution: str) -> None:
+        self.main_window.resolve_knowledge_conflict_from_ui(str(conflict_id or ""), str(resolution or ""))
+
     @Slot(str, str, str, str)
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)
@@ -304,6 +308,26 @@ class OlegWebBridge(QObject):
     @Slot(str)
     def runDeveloperCommand(self, command_id: str) -> None:
         self.main_window.run_developer_command(str(command_id or ""))
+
+    @Slot(result=str)
+    def getBackupState(self) -> str:
+        return self.main_window.get_backup_state_from_ui()
+
+    @Slot()
+    def createBackup(self) -> None:
+        self.main_window.create_backup_from_ui()
+
+    @Slot(str)
+    def verifyBackup(self, backup_path: str) -> None:
+        self.main_window.verify_backup_from_ui(str(backup_path or ""))
+
+    @Slot(str)
+    def restoreBackup(self, backup_path: str) -> None:
+        self.main_window.restore_backup_from_ui(str(backup_path or ""))
+
+    @Slot(bool, int, int)
+    def setBackupSchedule(self, enabled: bool, interval_hours: int, retention_count: int) -> None:
+        self.main_window.set_backup_schedule_from_ui(bool(enabled), int(interval_hours), int(retention_count))
 
     @Slot(str)
     def showToast(self, title: str, message: str) -> None:

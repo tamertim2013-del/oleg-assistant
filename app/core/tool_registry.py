@@ -925,7 +925,7 @@ class ToolRegistry:
 
         extension_name = self.skill_registry.skill_for_tool(name)
         if extension_name and not self.skill_registry.is_enabled(extension_name):
-            reason = f"Расширение «{extension_name}» отключено в каталоге Skills & Plugins."
+            reason = f"Расширение «{extension_name}» отключено (отключённый статус) в каталоге Skills & Plugins."
             self.security.record_audit(
                 "tool_invocation", name, "sensitive", "denied", reason,
                 correlation_id, {"extension": extension_name},

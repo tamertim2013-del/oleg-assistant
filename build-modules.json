@@ -235,6 +235,23 @@
       "project_dir": "android",
       "gradle_task": ":app:assembleDebug",
       "artifact_path": "app/build/outputs/apk/debug/app-debug.apk"
+    },
+    {
+      "id": "oleg-knowledge-core",
+      "display_name": "Oleg First-Party Knowledge Core",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/knowledge_core.py",
+        "app/core/knowledge_extraction.py",
+        "app/core/knowledge_graph.py",
+        "app/bootstrap/runtime.py",
+        "app/core/knowledge_backup.py"
+      ],
+      "depends_on": []
     }
   ]
 }
