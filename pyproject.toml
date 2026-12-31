@@ -23,6 +23,10 @@ automation = [
     "pywinauto==0.6.9; sys_platform == 'win32'",
     "playwright==1.66.0; sys_platform == 'win32'",
 ]
+openclaw = [
+    "websockets>=14,<16",
+    "cryptography>=43,<47",
+]
 mobile = [
     "fastapi>=0.115,<1",
     "uvicorn>=0.30,<1",
