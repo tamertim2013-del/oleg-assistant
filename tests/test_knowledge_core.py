@@ -146,3 +146,17 @@ def test_fact_search_is_bounded_and_excludes_superseded_by_default(tmp_path):
     assert second["id"] not in [x["id"] for x in k.search_facts("Oleg owns")]
     assert second["id"] in [x["id"] for x in k.search_facts("Oleg owns", include_superseded=True)]
     assert k.search_facts("   ") == []
+
+
+def test_replayed_relation_suggestion_does_not_reopen_reviewed_decision(tmp_path):
+    k = make(tmp_path)
+    a = k.upsert_entity("Source")
+    b = k.upsert_entity("Target")
+    suggestion = k.suggest_relation(a, b, "supports", confidence=.5, evidence_text="Evidence from source document.")
+    assert k.review_relation_suggestion(suggestion, accept=True) == "accepted"
+    replay = k.suggest_relation(a, b, "supports", confidence=.7, evidence_text="New replay evidence.")
+    assert replay == suggestion
+    snapshot = k.graph_snapshot()
+    assert snapshot["suggestions"] == []
+    assert len(snapshot["relations"]) == 1
+    assert snapshot["relations"][0]["confidence"] == .5
