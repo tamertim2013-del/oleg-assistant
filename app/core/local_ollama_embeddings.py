@@ -69,6 +69,80 @@ class LocalOllamaEmbeddingProvider:
             """, (self.model, digest, json.dumps(vector), len(vector), now))
         return vector
 
+    def index_documents(self, knowledge_core: Any, *, batch_size: int = 16) -> dict[str, int]:
+        """Embed active documents in bounded batches and prune stale document vectors.
+
+        The query vector cache is retained separately; only vectors whose hashes match
+        active document title/content payloads are considered part of this index.
+        """
+        batch_size = max(1, min(int(batch_size), 128))
+        documents = knowledge_core.list_documents(limit=500)
+        indexed_hashes: set[str] = set()
+        embedded = 0
+        cached = 0
+        for offset in range(0, len(documents), batch_size):
+            for document in documents[offset:offset + batch_size]:
+                text = " ".join((
+                    str(document.get("title") or "").strip(),
+                    str(document.get("content") or "").strip(),
+                )).strip()
+                if not text:
+                    continue
+                digest = self._hash(text)
+                indexed_hashes.add(digest)
+                with self.db.connection() as connection:
+                    exists = connection.execute(
+                        "SELECT 1 FROM oleg_knowledge_embeddings WHERE model=? AND content_hash=?",
+                        (self.model, digest),
+                    ).fetchone()
+                if exists:
+                    cached += 1
+                else:
+                    self._vector(text)
+                    embedded += 1
+        with self.db.connection() as connection:
+            rows = connection.execute(
+                "SELECT content_hash FROM oleg_knowledge_embeddings WHERE model=?",
+                (self.model,),
+            ).fetchall()
+            stale = [
+                str(row["content_hash"]) for row in rows
+                if str(row["content_hash"]) not in indexed_hashes
+            ]
+            if stale:
+                connection.executemany(
+                    "DELETE FROM oleg_knowledge_embeddings WHERE model=? AND content_hash=?",
+                    [(self.model, digest) for digest in stale],
+                )
+        return {
+            "documents": len(documents), "embedded": embedded,
+            "cached": cached, "stale_removed": len(stale),
+        }
+
+    def index_status(self, knowledge_core: Any) -> dict[str, int]:
+        """Report active-document coverage for this model without generating vectors."""
+        documents = knowledge_core.list_documents(limit=500)
+        expected = {
+            self._hash(" ".join((
+                str(item.get("title") or "").strip(),
+                str(item.get("content") or "").strip(),
+            )).strip())
+            for item in documents
+            if str(item.get("title") or "").strip() or str(item.get("content") or "").strip()
+        }
+        with self.db.connection() as connection:
+            rows = connection.execute(
+                "SELECT content_hash FROM oleg_knowledge_embeddings WHERE model=?",
+                (self.model,),
+            ).fetchall()
+        present = {str(row["content_hash"]) for row in rows}
+        return {
+            "documents": len(expected),
+            "indexed": len(expected & present),
+            "missing": len(expected - present),
+            "stale": len(present - expected),
+        }
+
     def similarity(self, query: str, candidate: str) -> float:
         left = self._vector(query)
         right = self._vector(candidate)
