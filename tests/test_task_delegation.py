@@ -232,3 +232,25 @@ def test_expired_delegation_approval_cannot_be_consumed(tmp_path):
             request, approval_id,
             now=datetime.now(timezone.utc) + timedelta(hours=2),
         )
+
+
+
+def test_concurrent_approval_consumption_succeeds_exactly_once(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    gate = DelegationApprovalGate(db)
+    request = make_request()
+    approval_id, _created = gate.request(request)
+    assert db.resolve_approval_request(approval_id, "approved") is True
+
+    def consume_once(_index):
+        try:
+            return gate.consume(request, approval_id)
+        except DelegationError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(consume_once, range(16)))
+
+    proofs = [proof for proof in results if proof is not None]
+    assert len(proofs) == 1
+    assert proofs[0].approval_id == approval_id
