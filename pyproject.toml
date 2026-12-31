@@ -10,7 +10,7 @@ desktop_uia = [
     "uia-x[windows] @ git+https://github.com/doucej/uia-x.git@0fb29238e92f35ef0f22dc0fa0d5d1e8608acb23; sys_platform == 'win32'",
 ]
 build = ["pyinstaller>=6.22,<7", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "cryptography>=43,<47"]
-dev = ["pytest>=8.0", "numpy>=1.26,<3", "httpx>=0.27,<1"]
+dev = ["pytest>=8.0", "numpy>=1.26,<3", "httpx>=0.27,<1", "cryptography>=43,<47"]
 voice = [
     "sounddevice>=0.5.1,<1",
     "onnx-asr[cpu,hub]==0.13.0",
