@@ -46,9 +46,11 @@ class AgentOrchestrator:
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
-        self.db = task_engine.db
+        self.db = getattr(task_engine, "db", getattr(tools, "db", None))
+        if self.db is None:
+            raise ValueError("AgentOrchestrator requires a database-backed task engine or tool registry.")
         self.tools = tools
-        self.event_bus = event_bus or task_engine.event_bus
+        self.event_bus = event_bus or getattr(task_engine, "event_bus", getattr(tools, "event_bus", None))
         self._execution_lock = threading.RLock()
         self._schemas = {
             item["function"]["name"]: item["function"]["parameters"]
