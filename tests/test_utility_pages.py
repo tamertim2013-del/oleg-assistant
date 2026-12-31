@@ -7,6 +7,10 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from app.ui.utility_pages import TasksPage
 
 
+# Keep the QApplication Python wrapper alive until the test module is unloaded.
+_APP = QApplication.instance() or QApplication([])
+
+
 class FakeDatabase:
     def __init__(self):
         self.rows = []
@@ -31,7 +35,7 @@ class FakeDatabase:
 
 
 def _app():
-    return QApplication.instance() or QApplication([])
+    return _APP
 
 
 def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
@@ -57,6 +61,5 @@ def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
     page.delete_task()
     assert db.rows == []
     assert page.list.count() == 0
-    # Keep widget teardown to Python/Qt ownership cleanup; avoid close-time
-    # deferred events in the Windows offscreen test process.
+    page.close()
     assert app is QApplication.instance()
