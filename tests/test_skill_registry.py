@@ -514,13 +514,16 @@ def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeyp
     skills = tmp_path / "skills"
     skills.mkdir()
     plugins = tmp_path / "plugins"
+    user_skills = tmp_path / "user_skills"
     settings = Settings()
-    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry = SkillRegistry(
+        skills, settings, plugins_dir=plugins, user_skills_dir=user_skills,
+    )
     if extension_kind == "skill":
         registry.set_available_tools({"sample_run"})
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
-        target_manifest = skills / "sample" / "manifest.json"
+        target_manifest = user_skills / "sample" / "manifest.json"
         update = lambda: registry.update_skill("sample", manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
