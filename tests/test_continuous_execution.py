@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import threading
+import time
+from types import SimpleNamespace
+
+from app.core.continuous_execution import ContinuousExecutionEngine
+
+
+class FakeDatabase:
+    def __init__(self):
+        self.tasks = {}
+        self.payloads = {}
+
+    def get_agent_task_by_idempotency_key(self, key):
+        return next((v for v in self.tasks.values() if v["idempotency_key"] == key), None)
+
+    def create_agent_task(self, title, description="", priority="normal", idempotency_key=None, max_retries=0):
+        existing = self.get_agent_task_by_idempotency_key(idempotency_key)
+        if existing:
+            return existing["id"]
+        task_id = f"task-{len(self.tasks) + 1}"
+        self.tasks[task_id] = {"id": task_id, "title": title, "description": description,
+                               "status": "created", "priority": priority, "idempotency_key": idempotency_key}
+        self.payloads[task_id] = {}
+        return task_id
+
+    def get_agent_task(self, task_id):
+        return self.tasks.get(task_id)
+
+    def get_agent_task_payload(self, task_id):
+        return dict(self.payloads.get(task_id, {}))
+
+    def merge_agent_task_payload(self, task_id, values):
+        self.payloads[task_id].update(values)
+
+    def save_agent_task_payload(self, task_id, key, value):
+        self.payloads[task_id][key] = value
+
+    def list_agent_tasks(self):
+        return list(self.tasks.values())
+
+
+class FakeTaskEngine:
+    def __init__(self):
+        self.db = FakeDatabase()
+
+    def create_agent_task(self, **kwargs):
+        return self.db.create_agent_task(**kwargs)
+
+    def start_agent_task(self, task_id):
+        self.db.tasks[task_id]["status"] = "running"
+
+    def complete_agent_task(self, task_id):
+        self.db.tasks[task_id]["status"] = "completed"
+
+    def cancel_agent_task(self, task_id):
+        self.db.tasks[task_id]["status"] = "cancelled"
+
+
+class FakeDispatcher:
+    def __init__(self, db):
+        self.db = db
+        self.results = {}
+
+    def start(self):
+        pass
+
+    def enqueue(self, task_id):
+        self.results[task_id] = {"task_id": task_id, "status": "completed"}
+
+    def wait_for_task(self, task_id, timeout=0):
+        return self.results.get(task_id, {"task_id": task_id, "status": "running"})
+
+    def cancel(self, task_id):
+        self.results[task_id] = {"task_id": task_id, "status": "cancelled"}
+        return self.results[task_id]
+
+
+class FakeOrchestrator:
+    MAX_STEPS = 20
+
+    def __init__(self, db):
+        self.db = db
+        self.dispatcher = FakeDispatcher(db)
+        self.created = []
+
+    def create_plan(self, title, goal, steps, priority="normal", plan_id=None):
+        task_id = f"plan-{len(self.created) + 1}"
+        self.created.append({"task_id": task_id, "title": title, "goal": goal, "steps": steps, "plan_id": plan_id})
+        self.db.tasks[task_id] = {"id": task_id, "title": title, "status": "created", "idempotency_key": plan_id}
+        self.db.payloads[task_id] = {}
+        return task_id
+
+
+def test_session_runs_without_a_duration_limit_until_planner_finishes():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    remaining = iter([
+        {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}]},
+        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}]},
+        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}]},
+        None,
+    ])
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1)
+    session_id = engine.start_session("Build a large project", idempotency_key="session-unbounded")
+
+    for _ in range(12):
+        engine.tick(session_id)
+        if engine.inspect_session(session_id)["state"] == "completed":
+            break
+
+    result = engine.inspect_session(session_id)
+    assert result["state"] == "completed"
+    assert len(result["completed_plans"]) == 3
+    assert task_engine.db.tasks[session_id]["status"] == "completed"
+
+
+def test_session_persists_pending_plan_before_dispatch_for_restart_recovery():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}]},
+    )
+    session_id = engine.start_session("Long-running goal", idempotency_key="session-restart")
+
+    engine.tick(session_id)  # persist planner output
+    pending = engine.inspect_session(session_id)
+    assert pending["pending_plan"]["title"] == "Persisted"
+    assert pending["active_plan_id"] is None
+
+    engine.tick(session_id)  # materialize and enqueue deterministic child plan
+    active = engine.inspect_session(session_id)
+    assert active["active_plan_id"] == "plan-1"
+    assert active["pending_plan"] is None
+    assert orchestrator.created[0]["plan_id"]
+
+
+def test_pause_and_resume_are_durable_session_controls():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+    )
+    session_id = engine.start_session("Goal", idempotency_key="session-pause")
+    engine.pause_session(session_id)
+    assert engine.inspect_session(session_id)["state"] == "paused"
+    engine.resume_session(session_id)
+    assert engine.inspect_session(session_id)["state"] == "queued"

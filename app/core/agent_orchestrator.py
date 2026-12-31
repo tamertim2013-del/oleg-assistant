@@ -5,7 +5,7 @@ import threading
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass, field
 from typing import Any, TYPE_CHECKING
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from app.core.event_bus import AppEvent, EventBus
 if TYPE_CHECKING:
@@ -190,7 +190,7 @@ class AgentOrchestrator:
         if priority not in {"low", "normal", "high"}:
             raise PlanValidationError("Недопустимый приоритет плана.")
         validated = self.validate_steps(steps)
-        plan_id = str(uuid4())
+        plan_id = str(plan_id or uuid4())
         task_id = self.task_engine.create_agent_task(
             title=title, description=goal, priority=priority,
             idempotency_key=f"agent-plan:{plan_id}", max_retries=0,
