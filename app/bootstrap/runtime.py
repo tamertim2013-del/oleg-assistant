@@ -10,6 +10,7 @@ from app.core.database import Database
 from app.core.engine_manager import EngineManager
 from app.core.event_bus import EventBus
 from app.core.knowledge_graph import KnowledgeGraphManager
+from app.core.knowledge_core import OlegKnowledgeCore
 from app.core.memory import MemoryManager
 from app.core.mobile_gateway import MobileGateway
 from app.core.openclaw_gateway import OpenClawGatewayEngine
@@ -29,6 +30,7 @@ class RuntimeFoundation:
     data_dir: Path
     install_dir: Path
     db: Database
+    knowledge_core: OlegKnowledgeCore
     knowledge_graph: KnowledgeGraphManager
     bus: EventBus
     engine_manager: EngineManager
@@ -69,7 +71,8 @@ def create_runtime_foundation(
     resolved_install_dir = Path(install_dir) if install_dir is not None else get_install_dir()
 
     db = Database(resolved_data_dir / "oleg.sqlite3")
-    knowledge_graph = KnowledgeGraphManager(db)
+    knowledge_core = OlegKnowledgeCore(db)
+    knowledge_graph = KnowledgeGraphManager(db, knowledge_core=knowledge_core)
     bus = EventBus()
     bus.subscribe("*", db.save_event)
 
@@ -106,6 +109,7 @@ def create_runtime_foundation(
         data_dir=resolved_data_dir,
         install_dir=resolved_install_dir,
         db=db,
+        knowledge_core=knowledge_core,
         knowledge_graph=knowledge_graph,
         bus=bus,
         engine_manager=engine_manager,
