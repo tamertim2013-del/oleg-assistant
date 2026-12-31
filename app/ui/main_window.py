@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.core.event_bus import AppEvent
 from app.core.knowledge_graph import KnowledgeGraphManager
+from app.core.knowledge_backup import inspect_database_backup
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
@@ -334,6 +335,31 @@ class FigmaAnalysisWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class KnowledgeBackupWorker(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str, str)
+
+    def __init__(self, manager, operation: str, backup_path: str = "") -> None:
+        super().__init__()
+        self.manager = manager
+        self.operation = operation
+        self.backup_path = backup_path
+
+    def run(self) -> None:
+        try:
+            if self.operation == "create":
+                result = self.manager.create_backup("manual")
+            elif self.operation == "verify":
+                result = inspect_database_backup(self.backup_path)
+            elif self.operation == "restore":
+                result = self.manager.restore(self.backup_path, approved=True)
+            else:
+                raise ValueError("Неизвестная операция с резервной копией.")
+            self.completed.emit(self.operation, json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(self.operation, f"{type(exc).__name__}: {exc}")
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -358,6 +384,9 @@ class MainWindow(QMainWindow):
         self.db = foundation.db
         self.knowledge_graph = foundation.knowledge_graph
         self.knowledge_core = foundation.knowledge_core
+        self.knowledge_backup_manager = foundation.knowledge_backup_manager
+        self.knowledge_backup_scheduler = foundation.knowledge_backup_scheduler
+        self.knowledge_backup_worker: KnowledgeBackupWorker | None = None
         self.bus = foundation.bus
         self.engine_manager = foundation.engine_manager
         self.deskdive_engine = foundation.deskdive_engine
@@ -485,6 +514,7 @@ class MainWindow(QMainWindow):
         self.task_engine.reminder_due.connect(self.show_reminder)
         self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
         self._setup_tray()
+        self.knowledge_backup_scheduler.start()
 
         self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
         self._shortcut_new_chat.activated.connect(self.new_chat)
@@ -1895,6 +1925,63 @@ class MainWindow(QMainWindow):
         self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
+
+    def get_backup_state_from_ui(self) -> str:
+        state = {
+            "schedule": self.knowledge_backup_scheduler.status(),
+            "backups": self.knowledge_backup_manager.list_backups(verify=False),
+        }
+        return json.dumps(state, ensure_ascii=False, default=str)
+
+    def _start_backup_worker(self, operation: str, backup_path: str = "") -> None:
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            self.web_bridge.toastRequested.emit("Резервная операция уже выполняется", "Дождись завершения текущей операции.")
+            return
+        worker = KnowledgeBackupWorker(self.knowledge_backup_manager, operation, backup_path)
+        self.knowledge_backup_worker = worker
+        worker.completed.connect(self._backup_worker_completed)
+        worker.failed.connect(self._backup_worker_failed)
+        worker.start()
+
+    def create_backup_from_ui(self) -> None:
+        self._start_backup_worker("create")
+
+    def verify_backup_from_ui(self, backup_path: str) -> None:
+        if backup_path:
+            self._start_backup_worker("verify", backup_path)
+
+    def restore_backup_from_ui(self, backup_path: str) -> None:
+        if not backup_path:
+            return
+        answer = QMessageBox.question(
+            self, "Восстановление базы Олега",
+            "Текущая база данных будет заменена выбранной резервной копией.\n"
+            "Перед заменой Олег создаст контрольную копию текущей базы. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_backup_worker("restore", backup_path)
+
+    def set_backup_schedule_from_ui(self, enabled: bool, interval_hours: int, retention_count: int) -> None:
+        try:
+            self.knowledge_backup_scheduler.configure(
+                enabled=enabled, interval_hours=interval_hours, retention_count=retention_count
+            )
+            self.web_bridge.toastRequested.emit("Настройки резервирования сохранены", "Параметры действуют локально.")
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось сохранить расписание", str(exc))
+
+    def _backup_worker_completed(self, operation: str, result_json: str) -> None:
+        labels = {"create": "Резервная копия создана", "verify": "Резервная копия проверена", "restore": "База Олега восстановлена"}
+        self.web_bridge.toastRequested.emit(labels.get(operation, "Операция завершена"), "Операция завершена.")
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _backup_worker_failed(self, operation: str, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Ошибка резервной операции", message[:500])
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
     def _refresh_workspace_data(self) -> None:
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
@@ -2165,6 +2252,14 @@ class MainWindow(QMainWindow):
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Резервная операция ещё выполняется. Дождись её завершения и закрой Олега снова.", 8000)
+            return
+        if not self.knowledge_backup_scheduler.stop(timeout=5.0):
+            event.ignore()
+            self.statusBar().showMessage("Олег завершает резервное копирование. Повтори закрытие через несколько секунд.", 8000)
+            return
         coordinator = getattr(self, "shutdown_coordinator", None)
         if coordinator is not None:
             result = coordinator.shutdown(timeout=5.0)

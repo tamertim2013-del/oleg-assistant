@@ -37,7 +37,7 @@
   };
 
   const PAGE_TITLES = {
-    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
+    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека', backups: 'Резервные копии',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
   };
@@ -787,8 +787,63 @@
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='oleg-finances.csv';a.click();URL.revokeObjectURL(url);
   }
 
+
+  function refreshBackups() {
+    if (!state.bridge || !$('backupList')) return;
+    state.bridge.getBackupState(raw => {
+      try {
+        const data = JSON.parse(raw || '{}');
+        const schedule = data.schedule || {};
+        $('backupScheduleStatus').textContent = schedule.enabled ? 'Включено' : 'Выключено';
+        $('backupLastSuccess').textContent = schedule.last_success ? safeDate(schedule.last_success) : 'Ещё не создавалась';
+        $('backupRetention').textContent = String(schedule.retention_count || 20) + ' копий · интервал ' + String(schedule.interval_hours || 24) + ' ч';
+        $('backupEnabled').checked = Boolean(schedule.enabled);
+        $('backupInterval').value = String(schedule.interval_hours || 24);
+        $('backupRetentionInput').value = String(schedule.retention_count || 20);
+        const error = $('backupLastError');
+        error.hidden = !schedule.last_error;
+        error.textContent = schedule.last_error || '';
+        const list = $('backupList');
+        list.replaceChildren();
+        const items = Array.isArray(data.backups) ? data.backups : [];
+        if (!items.length) {
+          list.appendChild(el('div', 'empty-state', 'Резервных копий пока нет. Олег создаст первую копию автоматически согласно расписанию.'));
+          return;
+        }
+        items.forEach(item => {
+          const row = el('article', 'data-row backup-row');
+          const details = el('div', 'backup-row-main');
+          details.appendChild(el('strong', '', item.name || 'Резервная копия'));
+          details.appendChild(el('small', '', safeDate(item.modified_at) + ' · ' + formatBytes(item.size || 0)));
+          row.appendChild(details);
+          const actions = el('div', 'backup-row-actions');
+          const verify = el('button', 'secondary-action', 'Проверить');
+          verify.type = 'button';
+          verify.addEventListener('click', () => state.bridge?.verifyBackup(item.path));
+          const restore = el('button', 'secondary-action', 'Восстановить');
+          restore.type = 'button';
+          restore.addEventListener('click', () => state.bridge?.restoreBackup(item.path));
+          actions.append(verify, restore);
+          row.appendChild(actions);
+          list.appendChild(row);
+        });
+      } catch (error) {
+        showToast('Не удалось загрузить резервные копии', error.message);
+      }
+    });
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) return value + ' Б';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' КБ';
+    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' МБ';
+    return (value / (1024 * 1024 * 1024)).toFixed(2) + ' ГБ';
+  }
+
   function renderPageData() {
     renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderKnowledgeGraph(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
+    if (state.page === 'backups') refreshBackups();
   }
 
   function applyState(next) {
@@ -1404,6 +1459,13 @@
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
+    $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
+    $('backupScheduleForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      state.bridge?.setBackupSchedule($('backupEnabled').checked, Number($('backupInterval').value), Number($('backupRetentionInput').value));
+      window.setTimeout(refreshBackups, 250);
+    });
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
     $('reminderCancelBtnSecondary')?.addEventListener('click', () => $('reminderDialog')?.close());

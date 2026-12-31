@@ -192,3 +192,23 @@ The Knowledge Core base branch now includes shared cross-process lease schedulin
 
 ### EN
 `KnowledgeBackupManager` is now constructed by `create_runtime_foundation` and exposed through the shared RuntimeFoundation/RuntimeServices graph. Its catalog is rooted at `<data_dir>/backups`. Backup creation is not triggered implicitly during service initialization; the UI and a future scheduler can call the same manager without creating competing catalogs.
+
+
+## K9E — Scheduled backup operations and UI / Автоматическое резервирование и интерфейс
+
+### RU
+- Добавлен локальный фоновый планировщик: первый запуск проверяется сразу после старта приложения, далее — по сохранённому интервалу. Значения по умолчанию: включено, 24 часа, хранить 20 копий.
+- Настройки, время последней попытки/успешной копии и последняя ошибка сохраняются в SQLite settings.
+- Планировщик корректно останавливается при закрытии приложения; если резервная операция ещё идёт, закрытие откладывается, чтобы не прерывать запись.
+- Создание, проверка и восстановление из UI выполняются в отдельном QThread. Восстановление дополнительно подтверждается нативным диалогом и создаёт pre-restore backup.
+- Добавлен раздел «Резервные копии»: ручное создание, список файлов, проверка, восстановление, интервал и политика хранения.
+- Операции сериализованы одним lock внутри менеджера, чтобы планировщик и UI не выполняли запись/восстановление одновременно.
+
+Планировщик работает только пока запущен Олег; системный запуск до входа пользователя и резервирование при выключенном ПК не входят в этот slice. Архивы пока не зашифрованы. Список показывает метаданные; целостность проверяется отдельной командой «Проверить». SHA-256 защищает от случайного повреждения, но не является криптографической подписью от злоумышленника.
+
+### EN
+A local background scheduler checks the persisted schedule immediately after app startup and then at the configured interval. Defaults are enabled, every 24 hours, retaining 20 copies. Settings, last attempt/success timestamps, and the latest error are persisted in SQLite. The scheduler stops during application shutdown; if a backup operation is still running, shutdown is deferred rather than interrupting the database write.
+
+Manual creation, verification, and restore from the UI run in a dedicated QThread. Restore additionally requires a native confirmation dialog and creates a pre-restore backup. The new Backups page exposes manual backup, listing, verification, restore, interval, and retention controls. A shared manager lock serializes scheduler and UI operations.
+
+The scheduler runs only while Oleg is running; pre-login Windows service scheduling and backups while the PC is off are outside this slice. Archives are not encrypted yet. The list shows metadata and integrity is checked explicitly via Verify. SHA-256 detects accidental corruption but is not an adversarial cryptographic signature.

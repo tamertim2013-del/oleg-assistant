@@ -305,6 +305,26 @@ class OlegWebBridge(QObject):
     def runDeveloperCommand(self, command_id: str) -> None:
         self.main_window.run_developer_command(str(command_id or ""))
 
+    @Slot(result=str)
+    def getBackupState(self) -> str:
+        return self.main_window.get_backup_state_from_ui()
+
+    @Slot()
+    def createBackup(self) -> None:
+        self.main_window.create_backup_from_ui()
+
+    @Slot(str)
+    def verifyBackup(self, backup_path: str) -> None:
+        self.main_window.verify_backup_from_ui(str(backup_path or ""))
+
+    @Slot(str)
+    def restoreBackup(self, backup_path: str) -> None:
+        self.main_window.restore_backup_from_ui(str(backup_path or ""))
+
+    @Slot(bool, int, int)
+    def setBackupSchedule(self, enabled: bool, interval_hours: int, retention_count: int) -> None:
+        self.main_window.set_backup_schedule_from_ui(bool(enabled), int(interval_hours), int(retention_count))
+
     @Slot(str)
     def showToast(self, title: str, message: str) -> None:
         # HTML may request only a presentation toast; no privileged action is exposed.

@@ -11,7 +11,7 @@ from app.core.engine_manager import EngineManager
 from app.core.event_bus import EventBus
 from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.knowledge_core import OlegKnowledgeCore
-from app.core.knowledge_backup import KnowledgeBackupManager
+from app.core.knowledge_backup import KnowledgeBackupManager, KnowledgeBackupScheduler
 from app.core.memory import MemoryManager
 from app.core.mobile_gateway import MobileGateway
 from app.core.openclaw_gateway import OpenClawGatewayEngine
@@ -33,6 +33,7 @@ class RuntimeFoundation:
     db: Database
     knowledge_core: OlegKnowledgeCore | None
     knowledge_backup_manager: KnowledgeBackupManager
+    knowledge_backup_scheduler: KnowledgeBackupScheduler
     knowledge_graph: KnowledgeGraphManager
     bus: EventBus
     engine_manager: EngineManager
@@ -78,6 +79,7 @@ def create_runtime_foundation(
     # production Database always exposes connection() and gets the first-party core.
     knowledge_core = OlegKnowledgeCore(db) if callable(getattr(db, "connection", None)) else None
     knowledge_backup_manager = KnowledgeBackupManager(db, resolved_data_dir / "backups")
+    knowledge_backup_scheduler = KnowledgeBackupScheduler(db, knowledge_backup_manager)
     knowledge_graph = (
         KnowledgeGraphManager(db, knowledge_core=knowledge_core)
         if knowledge_core is not None
@@ -126,6 +128,7 @@ def create_runtime_foundation(
         db=db,
         knowledge_core=knowledge_core,
         knowledge_backup_manager=knowledge_backup_manager,
+        knowledge_backup_scheduler=knowledge_backup_scheduler,
         knowledge_graph=knowledge_graph,
         bus=bus,
         engine_manager=engine_manager,
@@ -176,6 +179,8 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         install_dir=foundation.install_dir,
         db=foundation.db,
         knowledge_core=foundation.knowledge_core,
+        knowledge_backup_manager=getattr(foundation, "knowledge_backup_manager", None),
+        knowledge_backup_scheduler=getattr(foundation, "knowledge_backup_scheduler", None),
         knowledge_graph=foundation.knowledge_graph,
         bus=foundation.bus,
         engine_manager=foundation.engine_manager,

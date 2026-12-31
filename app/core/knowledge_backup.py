@@ -7,12 +7,12 @@ import json
 import re
 import sqlite3
 import tempfile
+import threading
 import zipfile
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 
 FORMAT_VERSION = 1
@@ -211,8 +211,13 @@ class KnowledgeBackupManager:
         self.database = database
         self.backup_dir = Path(backup_dir)
         self.retention_count = int(retention_count)
+        self._operation_lock = threading.RLock()
 
     def create_backup(self, purpose: str = "scheduled") -> dict[str, Any]:
+        with self._operation_lock:
+            return self._create_backup_locked(purpose)
+
+    def _create_backup_locked(self, purpose: str) -> dict[str, Any]:
         safe_purpose = re.sub(r"[^a-zA-Z0-9_-]+", "-", purpose).strip("-_")[:32] or "manual"
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         path = self.backup_dir / f"oleg-{stamp}-{safe_purpose}.zip"
@@ -239,6 +244,10 @@ class KnowledgeBackupManager:
         return sorted(items, key=lambda item: item["modified_at"], reverse=True)
 
     def prune(self) -> dict[str, Any]:
+        with self._operation_lock:
+            return self._prune_locked()
+
+    def _prune_locked(self) -> dict[str, Any]:
         items = self.list_backups(verify=True)
         valid = [item for item in items if item.get("valid")]
         removed = []
@@ -248,6 +257,10 @@ class KnowledgeBackupManager:
         return {"retained": min(len(valid), self.retention_count), "removed": removed}
 
     def restore(self, backup_path: str | Path, approved: bool = False) -> dict[str, Any]:
+        with self._operation_lock:
+            return self._restore_locked(backup_path, approved)
+
+    def _restore_locked(self, backup_path: str | Path, approved: bool) -> dict[str, Any]:
         if approved is not True:
             raise KnowledgeBackupError("Restore requires explicit approval")
         inspect_database_backup(backup_path)
@@ -267,3 +280,111 @@ class KnowledgeBackupManager:
             ) from exc
         result["pre_restore_backup"] = rollback["path"]
         return result
+
+
+class KnowledgeBackupScheduler:
+    """Persistent, local-only backup schedule with a stoppable daemon worker."""
+
+    ENABLED_KEY = "knowledge_backup_enabled"
+    INTERVAL_KEY = "knowledge_backup_interval_hours"
+    RETENTION_KEY = "knowledge_backup_retention_count"
+    LAST_SUCCESS_KEY = "knowledge_backup_last_success"
+    LAST_ATTEMPT_KEY = "knowledge_backup_last_attempt"
+    LAST_ERROR_KEY = "knowledge_backup_last_error"
+
+    def __init__(self, database: Any, manager: KnowledgeBackupManager, poll_seconds: float = 60.0) -> None:
+        self.database = database
+        self.manager = manager
+        self.poll_seconds = max(5.0, float(poll_seconds))
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._run_lock = threading.Lock()
+
+    def _get(self, key: str, default: str) -> str:
+        return str(self.database.get_setting(key, default) or default)
+
+    def configure(self, *, enabled: bool, interval_hours: int, retention_count: int) -> dict[str, Any]:
+        if not 1 <= int(interval_hours) <= 720:
+            raise ValueError("Интервал резервирования должен быть от 1 до 720 часов.")
+        if not 1 <= int(retention_count) <= 500:
+            raise ValueError("Количество хранимых копий должно быть от 1 до 500.")
+        self.database.set_setting(self.ENABLED_KEY, "1" if enabled else "0")
+        self.database.set_setting(self.INTERVAL_KEY, str(int(interval_hours)))
+        self.database.set_setting(self.RETENTION_KEY, str(int(retention_count)))
+        self.manager.retention_count = int(retention_count)
+        return self.status()
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "enabled": self._get(self.ENABLED_KEY, "1") == "1",
+            "interval_hours": int(self._get(self.INTERVAL_KEY, "24")),
+            "retention_count": int(self._get(self.RETENTION_KEY, "20")),
+            "last_success": self._get(self.LAST_SUCCESS_KEY, ""),
+            "last_attempt": self._get(self.LAST_ATTEMPT_KEY, ""),
+            "last_error": self._get(self.LAST_ERROR_KEY, ""),
+            "running": bool(self._thread and self._thread.is_alive()),
+        }
+
+    def run_if_due(self, *, now: datetime | None = None, force: bool = False) -> dict[str, Any]:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        current = current.astimezone(timezone.utc)
+        settings = self.status()
+        if not force and not settings["enabled"]:
+            return {"created": False, "reason": "disabled"}
+        if not self._run_lock.acquire(blocking=False):
+            return {"created": False, "reason": "already_running"}
+        try:
+            settings = self.status()
+            last_success = settings["last_success"]
+            if not force and last_success:
+                try:
+                    last = datetime.fromisoformat(last_success.replace("Z", "+00:00"))
+                    if current - last < timedelta(hours=settings["interval_hours"]):
+                        return {"created": False, "reason": "not_due"}
+                except ValueError:
+                    pass
+            self.database.set_setting(self.LAST_ATTEMPT_KEY, current.isoformat())
+            self.manager.retention_count = settings["retention_count"]
+            try:
+                backup = self.manager.create_backup("scheduled" if not force else "manual")
+                self.database.set_setting(self.LAST_SUCCESS_KEY, current.isoformat())
+                self.database.set_setting(self.LAST_ERROR_KEY, "")
+                retention = self.manager.prune()
+                return {"created": True, "backup": backup, "retention": retention}
+            except Exception as exc:
+                self.database.set_setting(self.LAST_ERROR_KEY, f"{type(exc).__name__}: {exc}"[:1000])
+                raise
+        finally:
+            self._run_lock.release()
+
+    def _loop(self) -> None:
+        try:
+            self.run_if_due()
+        except Exception:
+            pass
+        while not self._stop_event.wait(self.poll_seconds):
+            try:
+                self.run_if_due()
+            except Exception:
+                continue
+
+    def start(self) -> bool:
+        if self._thread and self._thread.is_alive():
+            return False
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="oleg-knowledge-backup", daemon=True)
+        self._thread.start()
+        return True
+
+    def stop(self, timeout: float = 5.0) -> bool:
+        self._stop_event.set()
+        thread = self._thread
+        if thread is None:
+            return True
+        thread.join(max(0.0, float(timeout)))
+        stopped = not thread.is_alive()
+        if stopped:
+            self._thread = None
+        return stopped
