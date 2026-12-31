@@ -90,7 +90,8 @@ async def test_budget_shrink_blocks_new_requests_until_old_lease_released():
     await next_lease.release()
 
 
-def test_high_cpu_pressure_reduces_available_scheduler_slots():
+def test_high_cpu_pressure_reduces_available_scheduler_slots(monkeypatch):
+    monkeypatch.setattr("oleg_core.hardware_monitor.os.cpu_count", lambda: 12)
     monitor = HardwareMonitor(
         ResourceManager(ResourceBudget(1000, 500, 1)),
         memory_probe=FakeProbe(MemoryReading(16000, 12000)),
