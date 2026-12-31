@@ -726,8 +726,12 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     assert settings.get_setting(f"extension_enabled:{name}") == "0"
     assert not (root / name).exists()
     assert registry.list_extensions()["count"] == 0
-    quarantined = list(tmp_path.glob(f".oleg-install-failed-{root.name}-{name}-*"))
-    assert len(quarantined) == 1
+    quarantine_prefix = f".oleg-install-failed-{root.name}-{name}-"
+    quarantined = [
+        path for path in root.parent.iterdir()
+        if path.name.startswith(quarantine_prefix) and path.is_dir()
+    ]
+    assert len(quarantined) == 1, [path.name for path in root.parent.iterdir()]
     assert (quarantined[0] / "manifest.json").is_file()
 
 
