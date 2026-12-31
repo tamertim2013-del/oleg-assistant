@@ -440,7 +440,7 @@ class OpenClawGatewayClient:
         except Exception as exc:
             self.close()
             raise OpenClawGatewayOutcomeUnknown(
-                "Gateway tool invocation was sent but no definitive result arrived; do not retry with a new key."
+                "Gateway tool invocation was sent but no definitive result arrived; reconcile using the same idempotency key and do not retry with a new key."
             ) from exc
         payload = response.get("payload")
         if not isinstance(payload, dict) or not isinstance(payload.get("ok"), bool):
