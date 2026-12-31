@@ -325,7 +325,7 @@ class OlegKnowledgeCore:
 
     def search_facts(self, query: str, *, limit: int = 20, include_superseded: bool = False) -> list[dict[str, Any]]:
         """Bounded lexical lookup over canonical facts, excluding superseded claims by default."""
-        terms = [term.casefold() for term in re.findall(r"[\\w-]{2,}", str(query or ""))]
+        terms = [term.casefold() for term in re.findall(r"[\w-]{2,}", str(query or ""))]
         if not terms:
             return []
         clauses = " AND ".join(
