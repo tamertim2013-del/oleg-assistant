@@ -58,3 +58,18 @@ Oleg owns and manages its first-party knowledge base. Obsidian, Notion, GitHub, 
 - Graph snapshots expose pending suggestions separately from confirmed relations.
 
 This is not automatic NLP extraction. It establishes safe lifecycle and review primitives; extraction and ranking quality remain separate work.
+
+
+## K4A — conservative relation extraction (2026-12-31)
+
+### RU
+Добавлен `KnowledgeRelationExtractor` — ограниченный детерминированный extractor для явных конструкций на русском и английском языках:
+- depends on / зависит от → `depends_on`;
+- is part of / является частью / входит в → `part_of`;
+- supports / поддерживает → `supports`;
+- contradicts / противоречит → `contradicts`.
+
+Extractor сопоставляет только сущности, уже существующие в Knowledge Core, сохраняет фрагмент исходного текста как evidence и создаёт pending suggestion. Он не создаёт сущности автоматически и не активирует связи. Неоднозначные формулировки пропускаются. Это baseline extraction, а не полноценный NLP/LLM semantic parser; качество ограничено словарём явных шаблонов.
+
+### EN
+Added `KnowledgeRelationExtractor`, a bounded deterministic extractor for explicit English/Russian relation cues. It matches only entities already present in the Knowledge Core, stores a source excerpt as evidence, and creates pending suggestions. It does not create entities or activate edges. Ambiguous phrasing is ignored. This is a conservative baseline, not a full NLP/LLM semantic parser; coverage is limited to explicit patterns.
