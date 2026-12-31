@@ -369,3 +369,14 @@ def test_normalized_scenario_duration_is_revalidated_and_tampering_is_rejected(t
     result = engine.validate_scenario(project_id)
     assert result["ready"] is False
     assert any("duration_seconds must match" in error for error in result["errors"])
+
+
+def test_selected_scenario_static_guard_uses_class_format_allowlist(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Static scenario guard")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+
+    project_dir = workspace / "videos" / project_id
+    assert engine.renderer._require_selected_scenario(project_dir) == "story-a"
