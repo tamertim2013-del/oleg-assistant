@@ -35,6 +35,20 @@ class MemoryManager:
 
         self.embedding_provider = LocalOllamaEmbeddingProvider(self.db, model, client)
 
+    def rebuild_local_embedding_index(self, *, batch_size: int = 16) -> dict[str, int]:
+        """Index active Knowledge Core documents with the explicitly configured local model."""
+        if self.knowledge_core is None or self.embedding_provider is None:
+            return {"documents": 0, "embedded": 0, "cached": 0, "stale_removed": 0}
+        return self.embedding_provider.index_documents(
+            self.knowledge_core, batch_size=batch_size
+        )
+
+    def local_embedding_index_status(self) -> dict[str, int]:
+        """Return local embedding index coverage without making model calls."""
+        if self.knowledge_core is None or self.embedding_provider is None:
+            return {"documents": 0, "indexed": 0, "missing": 0, "stale": 0}
+        return self.embedding_provider.index_status(self.knowledge_core)
+
     @staticmethod
     def _tokens(text: str) -> set[str]:
         return {
