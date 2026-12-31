@@ -1,6 +1,4 @@
 from pathlib import Path
-import json
-import sqlite3
 import zipfile
 
 import pytest
@@ -28,7 +26,7 @@ def test_backup_is_verified_and_restores_knowledge(tmp_path):
     restored = restore_database_backup(db, backup)
     assert restored["restored"] is True
     assert core.get_document(original["id"])["content"] == "important knowledge"
-    assert core.list_documents() == [core.get_document(original["id"])] if False else len(core.list_documents()) == 1
+    assert len(core.list_documents()) == 1
 
 
 def test_backup_rejects_modified_payload(tmp_path):

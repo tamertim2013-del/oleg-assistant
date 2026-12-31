@@ -248,7 +248,8 @@
         "app/core/knowledge_core.py",
         "app/core/knowledge_extraction.py",
         "app/core/knowledge_graph.py",
-        "app/bootstrap/runtime.py"
+        "app/bootstrap/runtime.py",
+        "app/core/knowledge_backup.py"
       ],
       "depends_on": []
     }
