@@ -9,6 +9,7 @@ protector. Only encrypted bytes are written to disk.
 
 import base64
 import ctypes
+import ctypes.wintypes
 import json
 import os
 import tempfile
