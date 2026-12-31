@@ -252,7 +252,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "Whether to replace an existing file; defaults to False"
+            "description": "Whether to replace an existing file; defaults to false"
           }
         },
         "required": [
