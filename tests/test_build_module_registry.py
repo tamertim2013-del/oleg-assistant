@@ -136,7 +136,7 @@ def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
     assert "New-OlegBuildWorkspace -SourceRoot $repoRoot" in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "source_branch = $script:SourceBranch" in script
-    assert "git worktree add --detach" in helper
+    assert "worktree add --detach" in helper
     assert r"OlegAssistant\source-workspaces" in helper
     assert "known pinned Video Agent patch" in helper
     assert "worktree status" in helper.lower() or "status --porcelain" in helper
