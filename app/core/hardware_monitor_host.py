@@ -87,6 +87,13 @@ class HardwareMonitorHost:
                 loop.call_soon(self._ready.set)
                 loop.run_forever()
             else:
+                # stop() may arrive while the initial telemetry sample is
+                # awaiting I/O. Do not report a successful start after that
+                # request; let start() fail deterministically and release the
+                # service on its owning event loop.
+                self._startup_error = RuntimeError(
+                    "Hardware monitor host stopped during startup"
+                )
                 self._ready.set()
         finally:
             try:
