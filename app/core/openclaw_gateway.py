@@ -59,7 +59,9 @@ class DpapiIdentityStore:
     ENTROPY = b"Oleg.OpenClaw.DeviceIdentity.v1"
 
     def __init__(self, path: str | Path) -> None:
-        self.path = Path(path).expanduser().resolve()
+        # Keep the final path component unresolved so the explicit symlink checks below
+        # can detect a linked identity file instead of silently following it.
+        self.path = Path(os.path.abspath(Path(path).expanduser()))
 
     @property
     def token_path(self) -> Path:
