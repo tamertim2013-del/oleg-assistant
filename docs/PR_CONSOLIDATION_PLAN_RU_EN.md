@@ -1,7 +1,7 @@
 # Oleg PR Consolidation Plan / План объединения PR Олега
 
-**Date / Дата:** 2026-12-31  
-**Repository / Репозиторий:** `tamertim2013-del/oleg-assistant`  
+**Date / Дата:** 2026-12-31
+**Repository / Репозиторий:** `tamertim2013-del/oleg-assistant`
 **Evidence / Основание:** open PR metadata, branch/base relationships and changed-file lists retrieved from GitHub. This is a consolidation proposal, not permission to merge unreviewed code.
 
 ## RU — Рекомендуемая стратегия
