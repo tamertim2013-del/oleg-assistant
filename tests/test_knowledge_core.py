@@ -3,32 +3,111 @@ import pytest
 from app.core.database import Database
 from app.core.knowledge_core import KnowledgeCoreError, OlegKnowledgeCore
 
-def make(tmp_path): return OlegKnowledgeCore(Database(tmp_path/'oleg.sqlite3'))
+
+def make(tmp_path: Path) -> OlegKnowledgeCore:
+    return OlegKnowledgeCore(Database(tmp_path / "oleg.sqlite3"))
+
 
 def test_document_uses_oleg_id_and_keeps_source_provenance(tmp_path):
-    k=make(tmp_path); item=k.upsert_document('Research','Source text',source_type='notion',source_ref='page-1',source_uri='https://notion.so/page-1')
-    stored=k.get_document(item['id']); assert item['id'].startswith('okd_'); assert stored['content']=='Source text'; assert stored['sources'][0]['source_ref']=='page-1'
+    k = make(tmp_path)
+    item = k.upsert_document("Research", "Source text", source_type="notion",
+                             source_ref="page-1", source_uri="https://notion.so/page-1")
+    stored = k.get_document(item["id"])
+    assert item["id"].startswith("okd_")
+    assert stored["content"] == "Source text"
+    assert stored["sources"][0]["source_ref"] == "page-1"
 
-def test_document_update_keeps_first_party_identity(tmp_path):
-    k=make(tmp_path); a=k.upsert_document('Title','v1',document_id='stable'); b=k.upsert_document('Title','v2',document_id='stable')
-    assert a['id']==b['id']=='stable'; assert k.get_document('stable')['content']=='v2'
 
-def test_fact_dedup_and_confidence_validation(tmp_path):
-    k=make(tmp_path); a=k.add_fact('Oleg','owns','Knowledge Core'); b=k.add_fact('Oleg','owns','Knowledge Core',confidence=.8)
-    assert a==b
-    with pytest.raises(KnowledgeCoreError): k.add_fact('Oleg','owns','Core',confidence=1.2)
+def test_external_source_mapping_reuses_oleg_document_id(tmp_path):
+    k = make(tmp_path)
+    first = k.upsert_document("Imported", "v1", source_type="notion", source_ref="page-9")
+    second = k.upsert_document("Imported", "v2", source_type="notion", source_ref="page-9")
+    assert first["id"] == second["id"]
+    assert second["changed"] is True
+    assert k.get_document(first["id"])["content"] == "v2"
+
+
+def test_document_revision_history_preserves_previous_content(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document("Title", "v1", document_id="stable")
+    k.upsert_document("Title", "v2", document_id="stable", source_revision="rev-2")
+    stored = k.get_document(item["id"])
+    assert stored["content"] == "v2"
+    assert len(stored["revisions"]) == 1
+    assert stored["revisions"][0]["content"] == "v1"
+    assert stored["revisions"][0]["revision_no"] == 1
+
+
+def test_identical_document_import_does_not_create_revision(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document("Title", "same", document_id="stable")
+    k.upsert_document("Title", "same", document_id="stable")
+    assert k.get_document(item["id"])["revisions"] == []
+
+
+def test_fact_dedup_and_conflict_detection(tmp_path):
+    k = make(tmp_path)
+    first = k.add_fact("Oleg", "owns", "Knowledge Core")
+    duplicate = k.add_fact("Oleg", "owns", "Knowledge Core", confidence=.8)
+    contradictory = k.add_fact("Oleg", "owns", "External Vault")
+    assert first["id"] == duplicate["id"]
+    assert contradictory["conflicts"] == [first["id"]]
+    conflicts = k.list_fact_conflicts()
+    assert len(conflicts) == 1
+    k.resolve_fact_conflict(conflicts[0]["id"], resolution="keep_existing")
+    assert k.list_fact_conflicts() == []
+
 
 def test_entities_dedup_and_grouped_graph(tmp_path):
-    k=make(tmp_path); a=k.upsert_entity('Knowledge Core',entity_type='project',group_key='Oleg'); b=k.upsert_entity(' knowledge   core ',entity_type='project',group_key='Oleg')
-    assert a==b; snap=k.graph_snapshot(group='Oleg'); assert len(snap['entities'])==1; assert snap['groups']==['Oleg']
+    k = make(tmp_path)
+    first = k.upsert_entity("Knowledge Core", entity_type="project", group_key="Oleg")
+    second = k.upsert_entity(" knowledge   core ", entity_type="project", group_key="Oleg")
+    assert first == second
+    snap = k.graph_snapshot(group="Oleg")
+    assert len(snap["entities"]) == 1
+    assert snap["groups"] == ["Oleg"]
 
-def test_relations_require_valid_existing_entities(tmp_path):
-    k=make(tmp_path); a=k.upsert_entity('Memory'); b=k.upsert_entity('RAG'); rid=k.add_relation(a,b,'related_to')
-    assert rid==k.graph_snapshot()['relations'][0]['id']
-    with pytest.raises(KnowledgeCoreError): k.add_relation(a,a,'related_to')
-    with pytest.raises(KnowledgeCoreError): k.add_relation(a,b,'made_up')
 
-def test_document_group_filter_and_validation(tmp_path):
-    k=make(tmp_path); k.upsert_document('A','body',metadata={'group':'alpha'}); k.upsert_document('B','body',metadata={'group':'beta'})
-    assert [x['title'] for x in k.list_documents(group='alpha')]==['A']
-    with pytest.raises(KnowledgeCoreError): k.upsert_document('','body')
+def test_relation_suggestion_requires_review_before_graph_activation(tmp_path):
+    k = make(tmp_path)
+    a = k.upsert_entity("Memory")
+    b = k.upsert_entity("RAG")
+    suggestion = k.suggest_relation(a, b, "related_to", confidence=.82,
+                                    evidence_text="Both are Oleg knowledge subsystems.")
+    snap = k.graph_snapshot()
+    assert len(snap["suggestions"]) == 1
+    assert snap["relations"] == []
+    assert k.review_relation_suggestion(suggestion, accept=True) == "accepted"
+    snap = k.graph_snapshot()
+    assert len(snap["relations"]) == 1
+    assert snap["suggestions"] == []
+
+
+def test_relation_suggestion_can_be_rejected(tmp_path):
+    k = make(tmp_path)
+    a = k.upsert_entity("A")
+    b = k.upsert_entity("B")
+    suggestion = k.suggest_relation(a, b, "related_to", confidence=.4, evidence_text="Weak evidence")
+    assert k.review_relation_suggestion(suggestion, accept=False) == "rejected"
+    assert k.graph_snapshot()["relations"] == []
+
+
+def test_invalid_relations_and_confidence_are_rejected(tmp_path):
+    k = make(tmp_path)
+    a = k.upsert_entity("A")
+    b = k.upsert_entity("B")
+    with pytest.raises(KnowledgeCoreError):
+        k.suggest_relation(a, a, "related_to", confidence=.5, evidence_text="self")
+    with pytest.raises(KnowledgeCoreError):
+        k.suggest_relation(a, b, "invented", confidence=.5, evidence_text="unknown")
+    with pytest.raises(KnowledgeCoreError):
+        k.add_fact("Oleg", "owns", "Core", confidence=1.2)
+
+
+def test_document_group_filter_and_input_validation(tmp_path):
+    k = make(tmp_path)
+    k.upsert_document("A", "body", metadata={"group": "alpha"})
+    k.upsert_document("B", "body", metadata={"group": "beta"})
+    assert [x["title"] for x in k.list_documents(group="alpha")] == ["A"]
+    with pytest.raises(KnowledgeCoreError):
+        k.upsert_document("", "body")
