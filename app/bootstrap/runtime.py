@@ -6,6 +6,7 @@ from pathlib import Path
 from app.core.agent_runtime import AgentRuntime
 from app.bootstrap.coordination import CoreCoordinationServices, create_core_coordination_services
 from app.core.agent_orchestrator import AgentOrchestrator
+from app.core.continuous_execution import ContinuousExecutionEngine
 from app.core.database import Database
 from app.core.engine_manager import EngineManager
 from app.core.event_bus import EventBus
@@ -18,6 +19,7 @@ from app.core.openclaw_gateway import OpenClawGatewayEngine
 from app.core.paths import get_data_dir, get_install_dir
 from app.core.security import SecurityManager
 from app.core.shutdown_coordinator import ShutdownCoordinator
+from app.core.hardware_monitor_host import HardwareMonitorHost
 from app.core.task_engine import TaskEngine
 from app.core.tool_registry import ToolRegistry
 from app.skills.desktop_agent.deskdive_engine import DeskDiveEngine
@@ -57,6 +59,8 @@ class RuntimeServices(RuntimeFoundation):
     shutdown_coordinator: ShutdownCoordinator
     agent_runtime: AgentRuntime
     mobile_gateway: MobileGateway
+    continuous_execution_engine: ContinuousExecutionEngine | None = None
+    hardware_monitor_host: HardwareMonitorHost | None = None
 
 
 def create_runtime_foundation(
@@ -156,13 +160,45 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         video_engine=foundation.video_agent_engine,
     )
     agent_orchestrator = tool_registry.orchestrator
+    continuous_execution_engine = getattr(tool_registry, "continuous_engine", None)
+    coordination = getattr(foundation, "core_coordination", None)
+    monitor_service = getattr(coordination, "hardware_monitor_service", None)
+    hardware_monitor_host = (
+        HardwareMonitorHost(monitor_service) if monitor_service is not None else None
+    )
+    dispatcher = agent_orchestrator.dispatcher
+    if monitor_service is not None and callable(getattr(dispatcher, "set_max_concurrent", None)):
+
+        def update_dispatch_capacity(health) -> None:
+            snapshot = getattr(health, "snapshot", None)
+            if snapshot is None:
+                return  # Keep the last safe admission limit when telemetry is unavailable.
+            budget = monitor_service.monitor.budget_for(snapshot)
+            # A concurrent plan reserves a conservative 4 GiB envelope in both
+            # RAM and VRAM. This intentionally keeps 6 GiB GPUs at one worker.
+            ram_slots = max(1, budget.ram_mb // 4096)
+            vram_slots = max(1, budget.vram_mb // 4096)
+            dispatcher.set_max_concurrent(
+                min(budget.cpu_slots, ram_slots, vram_slots, dispatcher.max_worker_capacity)
+            )
+
+        monitor_service.on_sample = update_dispatch_capacity
+    supervisors = tuple(
+        supervisor for supervisor in (continuous_execution_engine, hardware_monitor_host)
+        if supervisor is not None
+    )
     shutdown_coordinator = ShutdownCoordinator(
         agent_orchestrator.dispatcher,
         foundation.engine_manager,
         tool_registry,
+        supervisors=supervisors,
     )
     try:
+        if hardware_monitor_host is not None:
+            hardware_monitor_host.start()
         agent_orchestrator.dispatcher.start()
+        if continuous_execution_engine is not None:
+            continuous_execution_engine.start()
         agent_runtime = AgentRuntime(foundation.memory_manager, tool_registry, foundation.bus)
         mobile_gateway = MobileGateway(foundation.db, agent_runtime, foundation.model_name)
     except Exception:
@@ -197,6 +233,8 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         shutdown_coordinator=shutdown_coordinator,
         agent_runtime=agent_runtime,
         mobile_gateway=mobile_gateway,
+        continuous_execution_engine=continuous_execution_engine,
+        hardware_monitor_host=hardware_monitor_host,
         core_coordination=foundation.core_coordination,
     )
 

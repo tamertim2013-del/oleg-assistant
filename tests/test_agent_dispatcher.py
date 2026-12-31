@@ -256,3 +256,53 @@ def test_dispatcher_rejects_restart_until_old_poll_thread_exits(tmp_path):
     assert result["status"] == "completed"
     assert len(tools.calls) == 1
     assert dispatcher.stop(timeout=1) is True
+
+
+def test_dispatcher_pauses_running_plan_at_safe_step_boundary(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path, blocking=True)
+    task_id = make_plan(orchestrator, "Пауза активного плана", [
+        {"tool": "calculate", "arguments": {"expression": "1+1"}},
+        {"tool": "calculate", "arguments": {"expression": "2+2"}},
+    ])
+    dispatcher = orchestrator.dispatcher
+    dispatcher.enqueue(task_id)
+
+    assert tools.started.wait(3)
+    requested = dispatcher.pause(task_id)
+    assert requested["status"] == "pause_requested"
+    tools.release.set()
+
+    result = dispatcher.wait_for_task(task_id, timeout=5)
+    assert result["status"] == "paused"
+    assert result["completed_steps"] == 1
+    assert len(tools.calls) == 1
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    assert orchestrator.inspect_plan(task_id)["steps"][1]["status"] == "pending"
+
+    resumed = dispatcher.run_and_wait(task_id, timeout=5)
+    assert resumed["status"] == "completed"
+    assert len(tools.calls) == 2
+
+
+def test_dispatcher_pauses_queued_plan_without_running_it(tmp_path):
+    db, _tasks, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator)
+    db.save_agent_task_payload(task_id, "dispatcher_state", "queued")
+
+    result = orchestrator.dispatcher.pause(task_id)
+
+    assert result["status"] == "paused"
+    assert db.get_agent_task_payload(task_id)["dispatcher_state"] == "paused"
+    assert tools.calls == []
+
+
+def test_dispatcher_admission_limit_can_follow_resource_budget(tmp_path):
+    _db, _tasks, _tools, orchestrator = make_stack(tmp_path)
+    dispatcher = orchestrator.dispatcher
+
+    assert dispatcher.max_concurrent == 1
+    assert dispatcher.max_worker_capacity == 4
+    assert dispatcher.set_max_concurrent(3) == 3
+    assert dispatcher.set_max_concurrent(99) == 4
+    assert dispatcher.set_max_concurrent(0) == 1
+    assert dispatcher.max_concurrent == 1

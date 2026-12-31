@@ -42,7 +42,7 @@ class AgentOrchestrator:
     PLAN_CHECKPOINT = "agent_plan_v1"
     STEP_CHECKPOINT_PREFIX = "agent_plan_step_"
     MAX_STEPS = 20
-    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step", "cancel_agent_plan"})
+    PLAN_MANAGEMENT_TOOLS = frozenset({"create_agent_plan", "inspect_agent_plan", "execute_agent_plan", "resolve_agent_plan_step", "cancel_agent_plan", "start_continuous_session", "inspect_continuous_session", "pause_continuous_session", "resume_continuous_session", "cancel_continuous_session"})
 
     def __init__(self, task_engine: TaskEngine, tools: ToolRegistry, event_bus: EventBus | None = None) -> None:
         self.task_engine = task_engine
@@ -118,8 +118,8 @@ class AgentOrchestrator:
     def draft_plan(self, goal: str, model: str, client: Any | None = None) -> dict[str, Any]:
         """Ask a local model for a JSON-only draft; validate it without executing tools."""
         goal = str(goal).strip()
-        if not goal or len(goal) > 4000:
-            raise PlanValidationError("Цель должна содержать от 1 до 4000 символов.")
+        if not goal or len(goal) > 12000:
+            raise PlanValidationError("Цель должна содержать от 1 до 12000 символов.")
         if client is None:
             from app.core.ollama_client import OllamaClient
             client = OllamaClient()
@@ -138,7 +138,7 @@ class AgentOrchestrator:
                 "Ты — планировщик локального агента Олег. Составь безопасный и минимальный план. "
                 "Верни только один JSON-объект без Markdown и пояснений: "
                 '{"title":"...","goal":"...","steps":[{"tool":"точное_имя_инструмента",'
-                '"arguments":{},"label":"краткое описание"}]}. '
+                '"arguments":{},"label":"краткое описание"}],"session_complete":false}. '
                 "Используй только инструменты из каталога. Не выдумывай инструменты или аргументы. "
                 "Семантика инструментов обязательна: create_agent_task только создаёт запись задачи в списке Олега; "
                 "create_note только сохраняет заметку во внутренней базе; open_path только открывает уже существующий путь. "
@@ -150,7 +150,8 @@ class AgentOrchestrator:
                 "затем вызови write_file с относительным путём и полным содержимым. "
                 "После изменений используй check_python_syntax, workspace_git_status и workspace_git_diff. "
                 "run_workspace_tests запускает код проекта и требует отдельного подтверждения пользователя. "
-                "Если цель нельзя выполнить имеющимися инструментами, верни steps=[] и объясни ограничение в goal. "
+                "Для обычного плана session_complete=false. В непрерывной сессии ставь session_complete=true только если вся долгосрочная цель действительно достигнута. "
+                "Если продолжение невозможно из-за отсутствия инструмента или внешнего блокера, верни steps=[] и session_complete=false; это не означает успех. "
                 "Не включай публикацию, оплату, отправку сообщений или удаление данных без отдельного шага подтверждения."
             )},
             {"role": "user", "content": json.dumps({"goal": goal, "available_tools": tool_catalog}, ensure_ascii=False)},
@@ -176,10 +177,12 @@ class AgentOrchestrator:
             "steps": [step.to_dict() for step in steps],
             "validated": True,
             "executable": bool(steps),
+            "session_complete": draft.get("session_complete") is True,
         }
 
     def create_plan(
         self, title: str, goal: str, steps: list[PlanStep | dict[str, Any]], priority: str = "normal",
+        plan_id: str | None = None,
     ) -> str:
         title = str(title).strip()
         goal = str(goal).strip()
@@ -190,7 +193,7 @@ class AgentOrchestrator:
         if priority not in {"low", "normal", "high"}:
             raise PlanValidationError("Недопустимый приоритет плана.")
         validated = self.validate_steps(steps)
-        plan_id = str(uuid4())
+        plan_id = str(plan_id or uuid4())
         task_id = self.task_engine.create_agent_task(
             title=title, description=goal, priority=priority,
             idempotency_key=f"agent-plan:{plan_id}", max_retries=0,

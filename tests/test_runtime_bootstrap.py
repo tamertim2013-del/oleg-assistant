@@ -65,8 +65,9 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
             self.args = (db, agent_runtime, model_name)
 
     class FakeShutdownCoordinator:
-        def __init__(self, dispatcher, engine_manager, tool_registry):
+        def __init__(self, dispatcher, engine_manager, tool_registry, *, supervisors=()):
             self.args = (dispatcher, engine_manager, tool_registry)
+            self.supervisors = tuple(supervisors)
 
     monkeypatch.setattr(runtime, "Database", FakeDatabase)
     monkeypatch.setattr(runtime, "KnowledgeGraphManager", lambda db: ("knowledge", db))
@@ -113,6 +114,9 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
         services.engine_manager,
         services.tool_registry,
     )
+    assert services.hardware_monitor_host is not None
+    assert services.hardware_monitor_host in services.shutdown_coordinator.supervisors
+    assert services.hardware_monitor_host.stop(timeout=2.0) is True
     assert services.mobile_gateway.args == (
         services.db,
         services.agent_runtime,
@@ -170,7 +174,7 @@ def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp
     monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: object())
     monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: object())
     monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
-    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args: object())
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args, **kwargs: object())
     monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
     monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
 
@@ -265,3 +269,88 @@ def test_runtime_completion_rolls_back_started_dispatcher_when_gateway_fails(mon
     assert registries[0].orchestrator.dispatcher.started is True
     assert registries[0].orchestrator.dispatcher.stopped is True
     assert registries[0].shutdown_called is True
+
+
+def test_runtime_wires_hardware_samples_to_dispatcher_capacity(monkeypatch, tmp_path):
+    class FakeDispatcher:
+        max_worker_capacity = 4
+
+        def __init__(self):
+            self.limit = 1
+            self.started = False
+
+        def set_max_concurrent(self, value):
+            self.limit = max(1, min(value, self.max_worker_capacity))
+            return self.limit
+
+        def start(self):
+            self.started = True
+
+        def stop(self, timeout=2.0):
+            return True
+
+    class FakeMonitorService:
+        def __init__(self):
+            self.on_sample = None
+            self.monitor = SimpleNamespace(
+                budget_for=lambda _snapshot: SimpleNamespace(
+                    ram_mb=9000, vram_mb=9000, cpu_slots=3,
+                )
+            )
+
+    class FakeHost:
+        def __init__(self, service):
+            self.service = service
+
+        def start(self):
+            self.service.on_sample(SimpleNamespace(snapshot=object()))
+
+        def stop(self, timeout=2.0):
+            return True
+
+    class FakeToolRegistry:
+        def __init__(self, *args, **kwargs):
+            self.orchestrator = SimpleNamespace(dispatcher=FakeDispatcher())
+
+        def shutdown(self):
+            pass
+
+    class FakeShutdownCoordinator:
+        def __init__(self, *args, supervisors=()):
+            self.supervisors = tuple(supervisors)
+
+        def shutdown(self, timeout=2.0):
+            return {}
+
+    monitor_service = FakeMonitorService()
+    foundation = SimpleNamespace(
+        data_dir=tmp_path / "data",
+        install_dir=tmp_path / "install",
+        db=object(),
+        knowledge_core=None,
+        knowledge_backup_manager=object(),
+        knowledge_backup_scheduler=object(),
+        knowledge_graph=object(),
+        bus=object(),
+        engine_manager=object(),
+        deskdive_engine=object(),
+        video_agent_engine=object(),
+        openclaw_engine=object(),
+        conversation_id="adaptive-dispatch",
+        model_name="qwen3.5:4b",
+        memory_manager=object(),
+        task_engine=object(),
+        security_manager=object(),
+        core_coordination=SimpleNamespace(hardware_monitor_service=monitor_service),
+    )
+    monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
+    monkeypatch.setattr(runtime, "HardwareMonitorHost", FakeHost)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", FakeShutdownCoordinator)
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
+    monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
+
+    services = runtime.complete_runtime_services(foundation)
+
+    assert callable(monitor_service.on_sample)
+    assert services.agent_orchestrator.dispatcher.limit == 2
+    assert services.agent_orchestrator.dispatcher.started is True

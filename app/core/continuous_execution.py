@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+
+PlanNext = Callable[[dict[str, Any]], dict[str, Any] | None]
+
+
+class ContinuousExecutionError(RuntimeError):
+    """A continuous session violates its durable execution contract."""
+
+class ContinuousExecutionBlocked(ContinuousExecutionError):
+    """The goal cannot progress without a user decision or new capability."""
+
+
+class ContinuousExecutionEngine:
+    """Unbounded-lifetime supervisor for a stream of bounded, verified agent plans.
+
+    A session has no duration deadline. It advances one durable plan at a time,
+    persisting planner output before dispatch so a process restart can recover
+    the exact pending plan without asking the model to invent it again.
+    """
+
+    SESSION_KEY = "continuous_session_v1"
+    ACTIVE_STATES = frozenset({"queued", "running", "waiting_resource"})
+    TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
+
+    def __init__(
+        self,
+        task_engine: Any,
+        orchestrator: Any,
+        plan_next: PlanNext,
+        *,
+        poll_interval: float = 1.0,
+        autostart: bool = True,
+    ) -> None:
+        if not callable(plan_next):
+            raise TypeError("plan_next must be callable")
+        self.task_engine = task_engine
+        self.db = getattr(task_engine, "db", getattr(orchestrator, "db", None))
+        if self.db is None:
+            raise ValueError("ContinuousExecutionEngine requires a database-backed task engine.")
+        self.orchestrator = orchestrator
+        self.dispatcher = orchestrator.dispatcher
+        self.plan_next = plan_next
+        self.poll_interval = max(0.1, float(poll_interval))
+        self.autostart = bool(autostart)
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.RLock()
+        self._driving: set[str] = set()
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def start(self) -> None:
+        """Start the supervisor; persisted active sessions are discovered automatically."""
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self.dispatcher.start()
+            self._stop.clear()
+            self._thread = threading.Thread(
+                target=self._run, name="oleg-continuous-execution", daemon=True,
+            )
+            self._thread.start()
+            self._wake.set()
+
+    def stop(self, timeout: float = 5.0) -> bool:
+        """Stop only the supervisor loop; do not cancel durable work or its child plans."""
+        self._stop.set()
+        self._wake.set()
+        thread = self._thread
+        if thread and thread.is_alive():
+            thread.join(max(0.0, float(timeout)))
+        return not (thread and thread.is_alive())
+
+    def start_session(
+        self,
+        goal: str,
+        *,
+        title: str = "Непрерывная автономная задача",
+        priority: str = "normal",
+        idempotency_key: str | None = None,
+    ) -> str:
+        goal = str(goal).strip()
+        title = str(title).strip()
+        if not goal or len(goal) > 12000:
+            raise ValueError("Цель должна содержать от 1 до 12000 символов.")
+        if not title or len(title) > 200:
+            raise ValueError("Название должно содержать от 1 до 200 символов.")
+        if priority not in {"low", "normal", "high"}:
+            raise ValueError("Недопустимый приоритет.")
+        session_key = idempotency_key or f"continuous-session:{uuid4()}"
+        task_id = self.task_engine.create_agent_task(
+            title=title, description=goal, priority=priority,
+            idempotency_key=session_key, max_retries=0,
+        )
+        payload = self.db.get_agent_task_payload(task_id)
+        existing = payload.get(self.SESSION_KEY)
+        if existing is None:
+            payload[self.SESSION_KEY] = {
+                "schema_version": 1,
+                "state": "queued",
+                "goal": goal,
+                "title": title,
+                "priority": priority,
+                "plan_sequence": 0,
+                "pending_plan": None,
+                "active_plan_id": None,
+                "completed_plans": [],
+                "blocked_plans": [],
+                "created_at": self._now(),
+                "updated_at": self._now(),
+                "last_error": None,
+                "planner_retry_count": 0,
+                "planner_retry_at": None,
+            }
+            self.db.merge_agent_task_payload(task_id, payload)
+        elif existing.get("goal") != goal:
+            raise ContinuousExecutionError("Idempotency key is already bound to another session goal.")
+        if self.autostart:
+            self.start()
+        self._wake.set()
+        return task_id
+
+    def pause_session(self, session_id: str) -> dict[str, Any]:
+        session = self._get_session(session_id)
+        if session["state"] in self.TERMINAL_STATES:
+            raise ContinuousExecutionError("Завершённую сессию нельзя приостановить.")
+        active_id = session.get("active_plan_id")
+        session["state"] = "pause_requested" if active_id else "paused"
+        session["pause_requested_at"] = self._now()
+        session["updated_at"] = self._now()
+        self._save_session(session_id, session)
+        if active_id:
+            child_pause = self.dispatcher.pause(active_id)
+            session["pause_phase"] = child_pause.get("status", "pause_requested")
+            self._save_session(session_id, session)
+        else:
+            session["pause_phase"] = "paused"
+            self._save_session(session_id, session)
+        self._wake.set()
+        return self.inspect_session(session_id)
+
+    def resume_session(self, session_id: str) -> dict[str, Any]:
+        session = self._get_session(session_id)
+        if session["state"] in self.TERMINAL_STATES:
+            raise ContinuousExecutionError("Завершённую сессию нельзя возобновить.")
+        active_id = session.get("active_plan_id")
+        if active_id:
+            child_payload = self.db.get_agent_task_payload(active_id)
+            if child_payload.get("recovery_required"):
+                raise ContinuousExecutionError(
+                    "Дочерний план требует сверки внешних действий и явного подтверждения восстановления."
+                )
+        session["state"] = "queued"
+        session["pause_phase"] = None
+        session["pause_requested_at"] = None
+        session["last_error"] = None
+        session["planner_retry_at"] = None
+        session["updated_at"] = self._now()
+        self._save_session(session_id, session)
+        if self.autostart:
+            self.start()
+        self._wake.set()
+        return self.inspect_session(session_id)
+
+    def cancel_session(self, session_id: str) -> dict[str, Any]:
+        session = self._get_session(session_id)
+        if session["state"] in self.TERMINAL_STATES:
+            return self.inspect_session(session_id)
+        session["state"] = "cancel_requested"
+        session["updated_at"] = self._now()
+        self._save_session(session_id, session)
+        active_id = session.get("active_plan_id")
+        if active_id:
+            self.dispatcher.cancel(active_id)
+        self._wake.set()
+        return self.inspect_session(session_id)
+
+    def inspect_session(self, session_id: str) -> dict[str, Any]:
+        task = self.db.get_agent_task(session_id)
+        if not task:
+            raise ValueError("Сессия не найдена.")
+        session = self._get_session(session_id)
+        return {
+            "session_id": session_id,
+            "task_status": task["status"],
+            **session,
+        }
+
+    def tick(self, session_id: str) -> dict[str, Any]:
+        """Advance one durable state transition; exposed for deterministic tests and hosts."""
+        session = self._get_session(session_id)
+        state = session["state"]
+        if state in self.TERMINAL_STATES or state in {"paused", "blocked"}:
+            return self.inspect_session(session_id)
+
+        active_id = session.get("active_plan_id")
+        if state == "cancel_requested":
+            if active_id:
+                result = self.dispatcher.wait_for_task(active_id, timeout=0)
+                if result.get("status") in {"running", "queued", "cancellation_requested"}:
+                    self.dispatcher.cancel(active_id)
+                    return self.inspect_session(session_id)
+            self._finalize(session_id, session, "cancelled")
+            return self.inspect_session(session_id)
+
+        if active_id:
+            child_payload = self.db.get_agent_task_payload(active_id)
+            if child_payload.get("recovery_required"):
+                session["state"] = "blocked"
+                session["last_error"] = (
+                    "Дочерний план прерван во время работы; требуется сверка возможных внешних эффектов."
+                )
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
+            result = self.dispatcher.wait_for_task(active_id, timeout=0)
+            child_state = str(result.get("status", "unknown"))
+            if child_state in {"running", "queued", "not_queued"}:
+                return self.inspect_session(session_id)
+            if child_state == "paused":
+                if state == "pause_requested":
+                    session["state"] = "paused"
+                    session["pause_phase"] = "paused"
+                    session["updated_at"] = self._now()
+                    self._save_session(session_id, session)
+                    return self.inspect_session(session_id)
+                # A graceful application shutdown pauses the child at a safe
+                # checkpoint. Re-queue it after restart/resume; never replay an
+                # ambiguous running/interrupted step (checked above).
+                self.dispatcher.enqueue(active_id)
+                return self.inspect_session(session_id)
+            child_task = self.db.get_agent_task(active_id) or {}
+            record = {
+                "task_id": active_id,
+                "title": child_task.get("title", ""),
+                "goal": str(child_task.get("description", ""))[:600],
+                "status": child_state,
+                "result": result,
+                "finished_at": self._now(),
+            }
+            if child_state == "completed":
+                session["completed_plans"].append(record)
+            else:
+                session["blocked_plans"].append(record)
+            session["active_plan_id"] = None
+            session["updated_at"] = self._now()
+            if state == "pause_requested":
+                session["state"] = "paused"
+            else:
+                session["state"] = "running"
+            self._save_session(session_id, session)
+            return self.inspect_session(session_id)
+
+        if state == "pause_requested":
+            session["state"] = "paused"
+            session["pause_phase"] = "paused"
+            session["updated_at"] = self._now()
+            self._save_session(session_id, session)
+            return self.inspect_session(session_id)
+
+        pending = session.get("pending_plan")
+        if pending is None:
+            retry_at = session.get("planner_retry_at")
+            if state == "waiting_resource" and retry_at:
+                try:
+                    retry_timestamp = datetime.fromisoformat(str(retry_at)).timestamp()
+                except ValueError:
+                    retry_timestamp = 0.0
+                if retry_timestamp > time.time():
+                    return self.inspect_session(session_id)
+            snapshot = dict(session)
+            try:
+                pending = self.plan_next(snapshot)
+            except ContinuousExecutionBlocked as exc:
+                # Missing capabilities or user input are durable blockers, not outages.
+                session["state"] = "blocked"
+                session["last_error"] = str(exc)
+                session["planner_retry_at"] = None
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
+            except Exception as exc:
+                # A local model or provider can be temporarily unavailable during a
+                # long unattended run. Preserve the session and retry with bounded
+                # exponential backoff instead of converting a transient outage into
+                # a permanent blocker.
+                failures = int(session.get("planner_retry_count") or 0) + 1
+                delay = min(5.0 * (2 ** min(failures - 1, 6)), 300.0)
+                session["state"] = "waiting_resource"
+                session["planner_retry_count"] = failures
+                session["planner_retry_at"] = datetime.fromtimestamp(
+                    time.time() + delay, timezone.utc,
+                ).isoformat()
+                session["last_error"] = f"Планировщик временно недоступен; повтор через {int(delay)} с: {exc}"
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
+            if pending is None:
+                final_state = "blocked" if session["blocked_plans"] else "completed"
+                self._finalize(session_id, session, final_state)
+                return self.inspect_session(session_id)
+            self._validate_plan(pending)
+            session["plan_sequence"] += 1
+            session["pending_plan"] = pending
+            session["planner_retry_count"] = 0
+            session["planner_retry_at"] = None
+            session["state"] = "running"
+            session["updated_at"] = self._now()
+            self._save_session(session_id, session)
+            # Yield after persisting planner output; the next supervisor tick materializes it.
+            return self.inspect_session(session_id)
+
+        sequence = session["plan_sequence"]
+        plan_id = str(uuid5(NAMESPACE_URL, f"oleg-continuous-plan:{session_id}:{sequence}"))
+        pending = session["pending_plan"]
+        child_id = self.orchestrator.create_plan(
+            title=pending["title"],
+            goal=pending["goal"],
+            steps=pending["steps"],
+            priority=pending.get("priority", session["priority"]),
+            plan_id=plan_id,
+        )
+        session["active_plan_id"] = child_id
+        session["pending_plan"] = None
+        session["state"] = "running"
+        session["updated_at"] = self._now()
+        self._save_session(session_id, session)
+        self.dispatcher.enqueue(child_id)
+        return self.inspect_session(session_id)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            found = False
+            for task in self.db.list_agent_tasks():
+                payload = self.db.get_agent_task_payload(task["id"])
+                session = payload.get(self.SESSION_KEY)
+                if not isinstance(session, dict) or session.get("state") not in self.ACTIVE_STATES | {"pause_requested", "cancel_requested"}:
+                    continue
+                found = True
+                try:
+                    self.tick(task["id"])
+                except Exception as exc:
+                    current = self._get_session(task["id"])
+                    current["state"] = "blocked"
+                    current["last_error"] = str(exc)
+                    current["updated_at"] = self._now()
+                    self._save_session(task["id"], current)
+            self._wake.wait(self.poll_interval if found else max(self.poll_interval, 2.0))
+            self._wake.clear()
+
+    def _validate_plan(self, plan: Any) -> None:
+        if not isinstance(plan, dict):
+            raise ContinuousExecutionError("Планировщик должен вернуть объект плана или None.")
+        title = plan.get("title")
+        goal = plan.get("goal")
+        steps = plan.get("steps")
+        if not isinstance(title, str) or not title.strip():
+            raise ContinuousExecutionError("У плана отсутствует название.")
+        if not isinstance(goal, str) or not goal.strip():
+            raise ContinuousExecutionError("У плана отсутствует цель.")
+        if not isinstance(steps, list) or not steps:
+            raise ContinuousExecutionError("План должен содержать хотя бы один исполняемый шаг.")
+        if len(steps) > self.orchestrator.MAX_STEPS:
+            raise ContinuousExecutionError("План превышает лимит шагов одного дочернего плана.")
+
+    def _get_session(self, session_id: str) -> dict[str, Any]:
+        task = self.db.get_agent_task(session_id)
+        if not task:
+            raise ValueError("Сессия не найдена.")
+        session = self.db.get_agent_task_payload(session_id).get(self.SESSION_KEY)
+        if not isinstance(session, dict) or session.get("schema_version") != 1:
+            raise ContinuousExecutionError("У задачи отсутствует корректное состояние автономной сессии.")
+        return session
+
+    def _save_session(self, session_id: str, session: dict[str, Any]) -> None:
+        session["updated_at"] = self._now()
+        self.db.save_agent_task_payload(session_id, self.SESSION_KEY, session)
+
+    def _finalize(self, session_id: str, session: dict[str, Any], state: str) -> None:
+        session["state"] = state
+        session["active_plan_id"] = None if state in {"completed", "cancelled"} else session.get("active_plan_id")
+        session["finished_at"] = self._now() if state in self.TERMINAL_STATES else None
+        self._save_session(session_id, session)
+        task = self.db.get_agent_task(session_id)
+        if task and task["status"] == "created":
+            if state == "cancelled":
+                self.task_engine.cancel_agent_task(session_id)
+            elif state in {"completed", "failed"}:
+                self.task_engine.start_agent_task(session_id)
+                if state == "completed":
+                    self.task_engine.complete_agent_task(session_id)
+                else:
+                    self.task_engine.fail_agent_task(session_id, session.get("last_error") or "Сессия завершилась ошибкой.")

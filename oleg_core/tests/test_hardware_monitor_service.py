@@ -112,3 +112,17 @@ async def test_alert_callback_failure_does_not_break_monitoring():
     assert health.status == "critical"
     assert service.last_notification_error == "notification offline"
     assert (await service.run_once()).status == "critical"
+
+
+@pytest.mark.asyncio
+async def test_sample_callback_runs_for_every_sample_even_without_health_transition():
+    _, monitor = make_monitor()
+    samples = []
+    service = HardwareMonitorService(monitor, on_sample=samples.append)
+
+    first = await service.run_once()
+    second = await service.run_once()
+
+    assert first.status == second.status == "healthy"
+    assert len(samples) == 2
+    assert samples[0].snapshot == samples[1].snapshot

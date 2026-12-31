@@ -11,17 +11,19 @@ class AgentTaskDispatcher:
     """Persistent, opt-in queue for validated AgentOrchestrator plans."""
 
     def __init__(
-        self, orchestrator: Any, *, max_concurrent: int = 1, poll_interval: float = 0.5,
+        self, orchestrator: Any, *, max_concurrent: int = 1,
+        max_worker_capacity: int = 4, poll_interval: float = 0.5,
     ) -> None:
         self.orchestrator = orchestrator
         self.db = orchestrator.db
         self.task_engine = orchestrator.task_engine
-        self.max_concurrent = max(1, min(int(max_concurrent), 4))
+        self.max_worker_capacity = max(1, min(int(max_worker_capacity), 4))
+        self.max_concurrent = max(1, min(int(max_concurrent), self.max_worker_capacity))
         self.poll_interval = max(0.1, float(poll_interval))
         self._lock = threading.RLock()
         self._lifecycle_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(
-            max_workers=self.max_concurrent, thread_name_prefix="oleg-agent-task",
+            max_workers=self.max_worker_capacity, thread_name_prefix="oleg-agent-task",
         )
         self._executor_shutdown = False
         self._accepting = True
@@ -35,6 +37,14 @@ class AgentTaskDispatcher:
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
+    def set_max_concurrent(self, value: int) -> int:
+        """Adjust dispatch admission without terminating already-running workers."""
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("max_concurrent must be an integer")
+        with self._lock:
+            self.max_concurrent = max(1, min(value, self.max_worker_capacity))
+            return self.max_concurrent
+
     def start(self) -> None:
         # Serialize start/stop so a concurrent restart cannot race executor shutdown.
         with self._lifecycle_lock:
@@ -45,7 +55,7 @@ class AgentTaskDispatcher:
                     return
                 if self._executor_shutdown:
                     self._executor = ThreadPoolExecutor(
-                        max_workers=self.max_concurrent,
+                        max_workers=self.max_worker_capacity,
                         thread_name_prefix="oleg-agent-task",
                     )
                     self._executor_shutdown = False
@@ -238,6 +248,45 @@ class AgentTaskDispatcher:
             return future.result(timeout=timeout)
         except TimeoutError:
             return {"status": "running", "task_id": task_id, "message": "Задача продолжает выполняться в фоне."}
+
+    def pause(self, task_id: str) -> dict[str, Any]:
+        """Pause a plan at the next safe step boundary without cancelling it."""
+        with self._lock:
+            future = self._futures.get(task_id)
+            pause_event = self._pause_events.get(task_id)
+            if future and future.cancel():
+                # The worker had not started: leave the task checkpoint intact.
+                self._set_dispatch_state(task_id, "paused")
+                payload = self.db.get_agent_task_payload(task_id)
+                payload["dispatcher_result"] = {
+                    "task_id": task_id, "status": "paused", "next_step": 1,
+                    "message": "План приостановлен до запуска.",
+                }
+                self._save_payload(task_id, payload)
+                return {"task_id": task_id, "status": "paused"}
+            if future and not future.done() and pause_event:
+                pause_event.set()
+                return {
+                    "task_id": task_id, "status": "pause_requested",
+                    "message": "Запрошена пауза; текущая безопасная операция завершится перед остановкой.",
+                }
+        task = self.db.get_agent_task(task_id)
+        payload = self.db.get_agent_task_payload(task_id)
+        state = payload.get("dispatcher_state")
+        if state == "paused":
+            return {"task_id": task_id, "status": "paused"}
+        if state == "queued":
+            self._set_dispatch_state(task_id, "paused")
+            payload = self.db.get_agent_task_payload(task_id)
+            payload["dispatcher_result"] = {
+                "task_id": task_id, "status": "paused", "next_step": 1,
+                "message": "План приостановлен до запуска.",
+            }
+            self._save_payload(task_id, payload)
+            return {"task_id": task_id, "status": "paused"}
+        if task and task["status"] in {"created", "scheduled", "waiting_resource", "waiting_approval"}:
+            return {"task_id": task_id, "status": "paused"}
+        return {"task_id": task_id, "status": "not_running"}
 
     def cancel(self, task_id: str) -> dict[str, Any]:
         with self._lock:

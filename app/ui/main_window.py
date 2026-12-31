@@ -469,7 +469,9 @@ class MainWindow(QMainWindow):
         self.chat_page = ChatPage()
         self.tasks_page = TasksPage(self.db)
         self.notes_page = NotesPage(self.db)
-        self.agent_tasks_page = AgentTasksPage(self.db, self.task_engine)
+        self.agent_tasks_page = AgentTasksPage(
+            self.db, self.task_engine, getattr(self.runtime_services, "continuous_execution_engine", None),
+        )
         self.memory_page = MemoryPage(self.db)
         self.activity_page = ActivityLogPage(self.db)
         self.security_page = SecurityPage(self.security_manager)
@@ -1685,8 +1687,25 @@ class MainWindow(QMainWindow):
                 plan = self.agent_orchestrator.inspect_plan(task["id"])
             except (ValueError, KeyError, TypeError):
                 plan = None
+            payload = self.db.get_agent_task_payload(task["id"])
+            continuous_session = payload.get("continuous_session_v1")
+            if isinstance(continuous_session, dict):
+                row["is_continuous_session"] = True
+                row["continuous_state"] = continuous_session.get("state", "queued")
+                row["continuous_pause_phase"] = continuous_session.get("pause_phase")
+                row["continuous_completed_packages"] = len(continuous_session.get("completed_plans", []))
+                row["continuous_blocked_packages"] = len(continuous_session.get("blocked_plans", []))
+                row["continuous_active_plan_id"] = continuous_session.get("active_plan_id")
+                row["continuous_last_error"] = continuous_session.get("last_error")
+            else:
+                row["is_continuous_session"] = False
+                row["continuous_state"] = ""
+                row["continuous_pause_phase"] = None
+                row["continuous_completed_packages"] = 0
+                row["continuous_blocked_packages"] = 0
+                row["continuous_active_plan_id"] = None
+                row["continuous_last_error"] = None
             if plan:
-                payload = self.db.get_agent_task_payload(task["id"])
                 steps = plan.get("steps", [])
                 row["is_agent_plan"] = True
                 row["dispatcher_state"] = payload.get("dispatcher_state", "not_queued")
@@ -1712,6 +1731,33 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Отмена плана", str(result.get("status", "unknown")))
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
+        self._refresh_workspace_data()
+
+    def pause_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.pause_session(session_id)
+            self.web_bridge.toastRequested.emit(
+                "Пауза автономной сессии",
+                "Текущая операция завершится на безопасной границе." if result.get("state") == "pause_requested" else "Сессия приостановлена.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось приостановить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def resume_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.resume_session(session_id)
+            self.web_bridge.toastRequested.emit("Автономная сессия продолжена", str(result.get("state", "queued")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось продолжить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def cancel_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.cancel_session(session_id)
+            self.web_bridge.toastRequested.emit("Отмена автономной сессии", str(result.get("state", "cancel_requested")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось отменить сессию", str(exc))
         self._refresh_workspace_data()
 
     def _on_agent_task_recovered(self, event) -> None:
