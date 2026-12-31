@@ -309,13 +309,16 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
     assert waiting["planner_retry_at"]
     assert "Ollama is temporarily unavailable" in waiting["last_error"]
 
-    engine.tick(session_id)
-    assert len(attempts) == 1  # retry is not attempted before its persisted deadline
+    restarted = ContinuousExecutionEngine(
+        task_engine, orchestrator, flaky_planner, autostart=False,
+    )
+    restarted.tick(session_id)
+    assert len(attempts) == 1  # retry deadline survives supervisor recreation
 
-    session = engine._get_session(session_id)
+    session = restarted._get_session(session_id)
     session["planner_retry_at"] = "2000-01-01T00:00:00+00:00"
-    engine._save_session(session_id, session)
-    recovered = engine.tick(session_id)
+    restarted._save_session(session_id, session)
+    recovered = restarted.tick(session_id)
 
     assert len(attempts) == 2
     assert recovered["state"] == "running"
