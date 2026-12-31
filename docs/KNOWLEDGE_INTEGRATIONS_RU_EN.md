@@ -52,3 +52,13 @@ Oleg remains the single central agent and the source of task orchestration. Obsi
 ## Implementation evidence / Подтверждение реализации
 
 The first adapter slice is in app/core/knowledge_integrations.py; focused tests are in tests/test_knowledge_integrations.py. Tests are authored but must not be described as passed until executed on a real runner. No live Notion request or Windows acceptance is claimed.
+
+
+## K2 — protected connection settings (implementation slice)
+
+- Added a Windows DPAPI CurrentUser protector. Non-Windows default construction fails closed; no plaintext fallback is provided.
+- Provider credentials are stored as DPAPI ciphertext in the per-user application data area selected by the caller. SQLite stores only the selected Obsidian vault path and no Notion token.
+- Added explicit connect/status/disconnect configuration methods. Obsidian paths must be absolute and resolve to an existing directory.
+- Credential errors are deliberately generic and do not echo token material.
+- Automated tests cover injected protector round-trip, ciphertext-only persistence, deletion, malformed-store rejection, and provider settings.
+- Not yet verified: execution on Windows, DPAPI round-trip on the target PC, ACL review, actual Notion authentication/health check, UI connect/disconnect, and full test suite.
