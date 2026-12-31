@@ -84,7 +84,9 @@ class HardwareMonitorHost:
             if pending:
                 loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
             loop.close()
-            self._loop = None
+            with self._lock:
+                self._loop_active = False
+                self._loop = None
 
     def stop(self, timeout: float = 5.0) -> bool:
         timeout = max(0.0, float(timeout))
