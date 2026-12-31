@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import os
 from uuid import uuid4
 
+import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.ui.utility_pages import TasksPage
 
 
 # Keep the QApplication wrapper alive until the test module is unloaded.
-_APP = QApplication.instance() or QApplication([])
+_APP = (QApplication.instance() or QApplication([])) if os.name != "nt" else None
 
 
 class FakeDatabase:
@@ -38,6 +40,7 @@ def _app():
     return _APP
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Hosted Windows runners are headless; native UI is covered by UIA-X.")
 def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
     _app()
     db = FakeDatabase()
