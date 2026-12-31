@@ -276,13 +276,14 @@ class AgentTasksPage(QWidget):
                     "cancelled": "Автономная сессия · отменена",
                 }
                 status = session_labels.get(session_state, status)
-                if session_state == "waiting_resource":
-                    retry_at = continuous_session.get("planner_retry_at")
-                    if retry_at:
-                        label_retry = format_local_datetime(str(retry_at))
-                        # The label is appended after the common task title below.
             priority = {"high": "Высокий", "normal": "Обычный", "low": "Низкий"}.get(task["priority"], task["priority"])
             label = f"{status}  ·  {task['title']}  ·  приоритет: {priority}"
+            if isinstance(continuous_session, dict) and continuous_session.get("state") == "waiting_resource":
+                retry_at = continuous_session.get("planner_retry_at")
+                if retry_at:
+                    label += f"\nПовтор планировщика: {format_local_datetime(str(retry_at))}"
+                if continuous_session.get("last_error"):
+                    label += f"\n{str(continuous_session['last_error'])[:180]}"
             if task["next_retry_at"]:
                 label += f"\nПовтор после: {format_local_datetime(task['next_retry_at'])} (местное время)"
             payload = self.db.get_agent_task_payload(task["id"])
