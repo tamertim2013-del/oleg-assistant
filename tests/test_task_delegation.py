@@ -315,7 +315,7 @@ def test_coordinator_replay_does_not_reopen_or_reapprove_reservation(tmp_path):
     request = make_request(risk=DelegationRisk.EXTERNALLY_VISIBLE)
 
     first = coordinator.prepare(request)
-    second = coordinator.prepare(make_request(request_id="second-attempt"))
+    second = coordinator.prepare(make_request())
     assert first.approval_id
     assert second.created is False
     assert second.state == "approval_pending"
