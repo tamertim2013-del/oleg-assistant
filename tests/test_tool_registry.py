@@ -682,7 +682,7 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
     assert len(actual) == 88
     assert len(actual_names) == len(set(actual_names)) == 88
     assert actual_names == expected_names
-    assert actual == expected
+    assert actual == expected, "Tool schema fixture is stale; refresh the canonical baseline after schema changes."
 
 
 def test_every_registered_tool_has_an_explicit_dispatch_branch():
