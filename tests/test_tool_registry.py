@@ -759,7 +759,7 @@ def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monke
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
     monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
 
-    with pytest.raises(ToolExecutionError, match="политике безопасности"):
+    with pytest.raises(ToolExecutionError, match="политики безопасности"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-default-deny", call_index=1,
