@@ -23,7 +23,7 @@ class ContinuousExecutionEngine:
     """
 
     SESSION_KEY = "continuous_session_v1"
-    ACTIVE_STATES = frozenset({"queued", "running"})
+    ACTIVE_STATES = frozenset({"queued", "running", "waiting_resource"})
     TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
 
     def __init__(
@@ -116,6 +116,8 @@ class ContinuousExecutionEngine:
                 "created_at": self._now(),
                 "updated_at": self._now(),
                 "last_error": None,
+                "planner_retry_count": 0,
+                "planner_retry_at": None,
             }
             self.db.merge_agent_task_payload(task_id, payload)
         elif existing.get("goal") != goal:
@@ -159,6 +161,7 @@ class ContinuousExecutionEngine:
         session["pause_phase"] = None
         session["pause_requested_at"] = None
         session["last_error"] = None
+        session["planner_retry_at"] = None
         session["updated_at"] = self._now()
         self._save_session(session_id, session)
         if self.autostart:
@@ -264,12 +267,30 @@ class ContinuousExecutionEngine:
 
         pending = session.get("pending_plan")
         if pending is None:
+            retry_at = session.get("planner_retry_at")
+            if state == "waiting_resource" and retry_at:
+                try:
+                    retry_timestamp = datetime.fromisoformat(str(retry_at)).timestamp()
+                except ValueError:
+                    retry_timestamp = 0.0
+                if retry_timestamp > time.time():
+                    return self.inspect_session(session_id)
             snapshot = dict(session)
             try:
                 pending = self.plan_next(snapshot)
             except Exception as exc:
-                session["state"] = "blocked"
-                session["last_error"] = f"Планировщик завершился с ошибкой: {exc}"
+                # A local model or provider can be temporarily unavailable during a
+                # long unattended run. Preserve the session and retry with bounded
+                # exponential backoff instead of converting a transient outage into
+                # a permanent blocker.
+                failures = int(session.get("planner_retry_count") or 0) + 1
+                delay = min(5.0 * (2 ** min(failures - 1, 6)), 300.0)
+                session["state"] = "waiting_resource"
+                session["planner_retry_count"] = failures
+                session["planner_retry_at"] = datetime.fromtimestamp(
+                    time.time() + delay, timezone.utc,
+                ).isoformat()
+                session["last_error"] = f"Планировщик временно недоступен; повтор через {int(delay)} с: {exc}"
                 session["updated_at"] = self._now()
                 self._save_session(session_id, session)
                 return self.inspect_session(session_id)
@@ -280,6 +301,8 @@ class ContinuousExecutionEngine:
             self._validate_plan(pending)
             session["plan_sequence"] += 1
             session["pending_plan"] = pending
+            session["planner_retry_count"] = 0
+            session["planner_retry_at"] = None
             session["state"] = "running"
             session["updated_at"] = self._now()
             self._save_session(session_id, session)
