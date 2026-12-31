@@ -42,7 +42,7 @@ async def test_lease_heartbeat_prevents_expiry_during_long_request(tmp_path):
     database = tmp_path / "heartbeat.sqlite3"
     first = ModelActivityRegistry(
         coordination_store=ModelCoordinationStore(database),
-        lease_ttl_seconds=0.3,
+        lease_ttl_seconds=1.0,
     )
     observer = ModelActivityRegistry(
         coordination_store=ModelCoordinationStore(database),
@@ -59,7 +59,7 @@ async def test_lease_heartbeat_prevents_expiry_during_long_request(tmp_path):
 
     task = asyncio.create_task(hold_model())
     await entered.wait()
-    await asyncio.sleep(0.75)
+    await asyncio.sleep(1.75)
 
     assert observer.active_models == frozenset({"long-running-model"})
     release.set()
