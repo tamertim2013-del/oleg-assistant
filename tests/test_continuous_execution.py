@@ -218,3 +218,59 @@ def test_pause_session_requests_cooperative_pause_of_active_child():
     assert orchestrator.dispatcher.pause_calls == ["plan-1"]
     engine.tick(session_id)
     assert engine.inspect_session(session_id)["state"] == "paused"
+
+
+
+def test_new_supervisor_instance_recovers_persisted_pending_plan():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    planner = lambda _snapshot: {
+        "title": "Restart-safe package",
+        "goal": "Continue from durable plan",
+        "steps": [{"tool": "write_file"}],
+    }
+    first = ContinuousExecutionEngine(
+        task_engine, orchestrator, planner, autostart=False,
+    )
+    session_id = first.start_session(
+        "Survive process restart", idempotency_key="session-new-supervisor",
+    )
+    first.tick(session_id)  # persist planner output; simulate process exit
+
+    restarted = ContinuousExecutionEngine(
+        task_engine, orchestrator, planner, autostart=False,
+    )
+    restarted.tick(session_id)
+    recovered = restarted.inspect_session(session_id)
+
+    assert recovered["active_plan_id"] == "plan-1"
+    assert recovered["pending_plan"] is None
+    assert orchestrator.created[0]["plan_id"]
+
+
+def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {
+            "title": "External operation",
+            "goal": "Perform one external operation",
+            "steps": [{"tool": "send_message"}],
+        },
+        autostart=False,
+    )
+    session_id = engine.start_session(
+        "Do not duplicate external effects", idempotency_key="session-ambiguous-recovery",
+    )
+    engine.tick(session_id)
+    engine.tick(session_id)
+    active_id = engine.inspect_session(session_id)["active_plan_id"]
+    task_engine.db.payloads[active_id]["recovery_required"] = True
+
+    result = engine.tick(session_id)
+
+    assert result["state"] == "blocked"
+    assert result["active_plan_id"] == active_id
+    assert orchestrator.dispatcher.results.get(active_id) is None
+    assert "сверки" in result["last_error"]
