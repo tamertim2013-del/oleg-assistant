@@ -117,7 +117,7 @@ def test_generator_does_not_replace_symlinked_animation_files(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
     project = Path(created["project_path"])
     film = project / "film.mjs"
-    film.unlink()
+    film.unlink(missing_ok=True)
     target = tmp_path / "outside.mjs"
     target.write_text("do not overwrite", encoding="utf-8")
     try:
