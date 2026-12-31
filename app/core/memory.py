@@ -27,6 +27,13 @@ class MemoryManager:
     def __init__(self, db: Database, knowledge_core: Any | None = None) -> None:
         self.db = db
         self.knowledge_core = knowledge_core
+        self.embedding_provider: Any | None = None
+
+    def configure_local_embeddings(self, model: str, client: Any | None = None) -> None:
+        """Opt in to cached local Ollama embeddings; never selects or downloads a model."""
+        from app.core.local_ollama_embeddings import LocalOllamaEmbeddingProvider
+
+        self.embedding_provider = LocalOllamaEmbeddingProvider(self.db, model, client)
 
     @staticmethod
     def _tokens(text: str) -> set[str]:
@@ -202,9 +209,14 @@ class MemoryManager:
             return ""
         from app.core.hybrid_knowledge_retrieval import HybridKnowledgeRetriever
 
-        ranked = HybridKnowledgeRetriever(self.knowledge_core).search(
-            query, limit=max(5, min(max_facts + max_documents + 4, 30))
+        retriever = HybridKnowledgeRetriever(
+            self.knowledge_core,
+            embedding_similarity=(
+                self.embedding_provider.similarity if self.embedding_provider is not None else None
+            ),
+            embedding_weight=0.35 if self.embedding_provider is not None else 0.0,
         )
+        ranked = retriever.search(query, limit=max(5, min(max_facts + max_documents + 4, 30)))
         facts = [item for item in ranked if item["kind"] == "fact"][:max(1, min(max_facts, 20))]
         documents = [item for item in ranked if item["kind"] == "document"][:max(1, min(max_documents, 10))]
         entities = [item for item in ranked if item["kind"] == "entity"][:4]
