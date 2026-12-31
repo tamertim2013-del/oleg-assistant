@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -14,6 +16,11 @@ from app.skills.video_agent.process_worker import VideoAgentProcessWorker  # noq
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the packaged Video Agent MP4 smoke test.")
+    parser.add_argument("--output-dir", type=Path, default=None)
+    args = parser.parse_args()
+    output_dir = args.output_dir.expanduser().resolve() if args.output_dir else None
+
     runtime_root = Path(os.environ.get("OLEG_VIDEO_RUNTIME_ROOT", str(ROOT))).expanduser().resolve()
     install_root = runtime_root.parent if runtime_root.name.lower() == "_internal" else runtime_root
     with tempfile.TemporaryDirectory(prefix="oleg-video-runtime-smoke-") as temp:
@@ -126,11 +133,18 @@ def main() -> int:
             if result.get("quality_check_passed") is not True:
                 raise RuntimeError("Generated animation did not pass the renderer frame-quality check.")
 
+            artifact_path = None
+            if output_dir is not None:
+                output_dir.mkdir(parents=True, exist_ok=True)
+                artifact_path = output_dir / f"{project_id}.mp4"
+                shutil.copy2(video, artifact_path)
+
             report = {
                 "success": True,
                 "worker_state": health.state.value,
                 "project_id": project_id,
                 "video_bytes": video.stat().st_size,
+                "artifact_path": str(artifact_path) if artifact_path else None,
                 "resolution": result.get("resolution"),
                 "duration_seconds": result.get("duration_seconds"),
                 "quality_check_passed": result.get("quality_check_passed"),
