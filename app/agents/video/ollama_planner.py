@@ -94,6 +94,7 @@ class OllamaScenarioPlanner:
                 "creative_direction": "string",
                 "audience": "string",
                 "music_direction": "string",
+                "music_mood": "off|calm|bright|pulse|cinematic",
                 "sound_design": "string",
                 "scenes": [{
                     "title": "string", "visual_description": "string",
@@ -157,5 +158,6 @@ class OllamaScenarioPlanner:
                 scenes=tuple(scenes),
                 music_direction=str(raw.get("music_direction", "")),
                 sound_design=str(raw.get("sound_design", "")),
+                music_mood=str(raw.get("music_mood", "off")).casefold(),
             ))
         return tuple(options)

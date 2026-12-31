@@ -2,11 +2,11 @@
 
 **Master architecture / Главная архитектура:** [MASTER_SYSTEM_ARCHITECTURE_RU_EN.md](MASTER_SYSTEM_ARCHITECTURE_RU_EN.md) · [Machine-readable module catalog](architecture/oleg-module-catalog.yaml)  
 **Last updated / Обновлено:** 2026-12-29  
-**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).  
+**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. **Current build/video integration child / Текущая дочерняя ветка сборки и видео:** `integration/unified-build-compilation-20261229` — [Draft PR #61](https://github.com/tamertim2013-del/oleg-assistant/pull/61). See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).  
 **Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.  
 **Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.  
-**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Registry v2 now describes 15 component entries across PyInstaller, runtime bundle, Python package, in-process and Android Gradle kinds. Runtime provisioning is registry-dispatched; Windows components are dependency-validated and topologically ordered; build assets are produced in a commit-keyed isolated Git worktree. Android Gradle execution, safe worktree cleanup and install/update/rollback remain open.  
-**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — latest Windows CI run `52470038832` and related Core/Video/UIA-X/Figma runs failed before step 1 with empty step arrays and 404 logs; no new migration tests or Windows acceptance are claimed.  
+**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Registry v2 now describes 15 component entries across PyInstaller, runtime bundle, Python package, in-process and Android Gradle kinds. Runtime provisioning is now dispatched by the registry from the single Build-Oleg.ps1 entry point; Video, DeskDive and UIA-X handlers target the commit-keyed isolated worktree. Video Node/FFmpeg/Canvas install and manifest are transactional; DeskDive and UIA-X use staged/backup recovery. Packaged runtime hashes and MCP/Canvas smoke checks are part of the build gate. Android Gradle execution, safe worktree cleanup and full application install/update/rollback remain open.  
+**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — latest audited Oleg Windows CI run `52496679290` and Video Agent Render Smoke run `52496679270` failed before step 1 with empty step arrays (`steps=null`); no new migration tests or Windows acceptance are claimed.  
 **Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.  
 **Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.  
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
@@ -79,13 +79,13 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | Центральная безопасность и E2E | 🟡 Ожидает проверки | Базовые политики, approvals и audit существуют. Нужны интеграционные сценарии, конкурентная нагрузка, shutdown, path containment, redaction и recovery. |
 | Windows Desktop Agent | 🟡 Ожидает проверки | MCP transport, DeskDive adapter и authorization foundation реализованы. Остаются реальный GUI E2E, semantic UI-tree, физическое прерывание автоматизации и Engine UI. |
 | Tasks, Reminders and recovery | 🟡 Ожидает проверки | CRUD и lifecycle foundation есть. Напоминания, timezone, durable outbox, restart recovery и acknowledgement требуют запуска интеграционных тестов и приёмки. |
-| Task DAG and dependency guardrails | 🟡 Ожидает проверки | Защитные проверки состояний зависимостей и отмены prerequisite добавлены; выполнение регрессионных тестов не подтверждено. |
-| Knowledge Graph | 🟡 Ожидает проверки | Базовая схема, визуализация, source projection и evidence-backed suggestions реализованы; отдельные этапы проходили CI. Новые privacy/stale-source изменения и полная UI-приёмка ещё требуют проверки. |
+| Task DAG and dependency guardrails | 🟡 Ожидает проверки | Текущие TaskEngine/Database включают атомарные проверки зависимостей, cycle/state guards, crash-recovery acknowledgement и idempotent reminder outbox; старый PR #18 superseded. Regression tests совпадают с исходной веткой, запуск не подтверждён. |
+| Knowledge Graph | 🟡 Ожидает проверки | Схема, UI и semantic extraction интегрированы. Текущая линия добавляет исключение finance/archive/stale источников и расширенные privacy regression tests; старый PR #16 superseded. Полная UI-приёмка и запуск тестов ожидаются. |
 | Oleg Memory and RAG | 🟡 Ожидает проверки | Поиск заметок и RAG foundation есть. Усилены границы доверия и приватности; новые регрессионные проверки и интеграция ожидают запуска. |
 | Local finance ledger and voice entry | 🟢 Выполнено | Локальный финансовый учёт и голосовой ввод реализованы ранее; дальнейшая приёмка относится к полному пользовательскому сценарию и внешней синхронизации. |
 | Google Sheets OAuth and sync | 🟡 Ожидает проверки | Адаптер и OAuth worker подготовлены. Нужны локальная авторизация пользователя, live API validation, проверка разрешений и ошибок. OAuth JSON остаётся локально. |
 | Voice input/output and packaging | 🟡 Ожидает проверки | GigaAM v4 primary / Whisper fallback и Piper pipeline подготовлены. RHVoice installation/runtime и реальная запись/воспроизведение на Windows требуют проверки; озвучка должна оставаться отключаемой. |
-| Video Agent | 🟡 Ожидает проверки | Renderer, voice pipeline, project tools и packaged runtime имеют исторические проверки. Нужна актуальная интеграционная и пользовательская приёмка текущего кандидата. |
+| Video Agent | 🟡 Ожидает проверки | Segmented renderer/checkpoints, style registry, storyboard animatic, narration and current Worker/UI contracts integrated. Engine duplicate methods removed; final MP4 codec/dimensions/FPS/duration/size validation and transactional Node/FFmpeg/Canvas + manifest provisioning added. Build-Oleg dispatch and packaged runtime verification restored; static tests authored, CI runners fail before step 1, Windows render acceptance pending. |
 | Gmail and Google Calendar | 🟡 Ожидает проверки | REST operations, отдельный OAuth manager и approval-gated writes подготовлены. Нужны OAuth consent, live provider tests и настройки пользователя; отправка писем не открыта. |
 | Browser automation and network boundary | 🟡 Ожидает проверки | Controlled browser и route guard реализованы; остаются DNS rebinding/TOCTOU review и Windows/Playwright runtime acceptance. |
 | Figma | 🟡 Ожидает проверки | REST metadata/read path и allow-listed local bridge подготовлены. Полный сценарий создания/изменения дизайна и Windows acceptance открыты. |
@@ -94,7 +94,7 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | Autonomy and self-improvement | 🔵 В работе | Agent Runtime, plans, checkpoints, dispatcher, approval and recovery foundation есть. Нужны cross-feature E2E, cancellation/idempotency и контролируемый workflow предложений улучшений. |
 | Android Companion core | 🟡 Ожидает проверки | Draft PR [#22](https://github.com/tamertim2013-del/oleg-assistant/pull/22): Kotlin client, HTTPS LAN gateway, pairing, token revocation, per-device request serialization, durable request identity and synchronized lifecycle gate. 18 backend regression test functions prepared, including deterministic revocation-before-admission, stale `processing` quarantine after Gateway reconstruction, interrupted-request HTTP 409 (no automatic replay), in-flight revocation semantics and legacy SQLite migration; tests not run. Android UI now distinguishes the server's interrupted-execution HTTP 409 detail from transient device/conversation conflicts and request-ID payload mismatches. Only the interrupted case clears the quarantined ID, preserves the text as an encrypted local draft and fresh-submission marker across app restarts, warns about possible prior side effects and offers an explicit new submission with a fresh ID; other 409 cases retain the pending identity. Draft/marker clear atomically when the new request identity is durably stored or on unlink. Keyboard edits and speech-recognized additions both update the encrypted interrupted draft while a fresh request ID is required; save failure is surfaced. While an uncertain request ID is pending, the Android message field is locked so edits cannot silently discard the original payload and create a new ID that might duplicate external side effects; editing is re-enabled only after completion or explicit interrupted-state quarantine. Kotlin source and docs published; Gradle/build/device verification pending. Revocation rejects requests that have not crossed the durable admission boundary; accepted in-flight AgentRuntime work is not forcibly cancelled. Backend tests, Gradle build, TLS/LAN и физическое сопряжение не подтверждены. |
 | Android advanced capabilities | ⚪ Не начато | QR pairing, streamed audio, push notifications, offline queue/sync и file sync не реализованы в текущем scope. |
-| Windows packaging, installer and recovery | 🟡 Ожидает проверки | DEV28 candidate существует. Для текущего релиза нужны актуальная сборка, clean-profile startup, graceful shutdown, logs, archive integrity и SHA256. |
+| Windows packaging, installer and recovery | 🟡 Ожидает проверки | Single Build-Oleg.ps1 entry point now dispatches all three runtime bundles and verifies packaged runtime hashes/smokes; duplicate TOML metadata key removed. DEV28 candidate exists. Current build still needs a real PowerShell parse, pytest, PyInstaller run, clean-profile startup, graceful shutdown, logs, archive integrity and SHA256 acceptance. |
 | Final MVP acceptance and release | ⚪ Не начато | Требуются закрытие критического пути, evidence-based known-issues list, инструкции установки/отката и приёмка Windows; Android остаётся отдельным платформенным gate. |
 
 **Status discipline / Правило статусов:** “Выполнено” относится только к явно указанному объёму строки. Если код существует, но тесты не запускались или ручная проверка не сделана, ставится “Ожидает проверки”, а не “Выполнено”. “На паузе” используется только для сознательно отложенной работы, а “Не начато” — для ещё не начатого объёма.
@@ -152,8 +152,8 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | 🟢 | Provision Node 26, FFmpeg and Canvas in CI/release builds / Подготовить Node 26, FFmpeg и Canvas в CI и релизной сборке | CI #96 provisioned Node.js 26.15.1, FFmpeg 9.1 shared LGPL and Canvas 1.2.1 with SHA-256 verification; packaged runtime checks, pre-package and post-package Video Agent renders passed |
 | 🟡 | Verify render approval through the actual UI and AgentRuntime / Проверить подтверждение рендера через UI и AgentRuntime | Tool policy and unit tests exist; UI/E2E still pending |
 | 🟢 | Build and inspect frozen EXE with the complete Video runtime / Собрать и проверить EXE со всем Video runtime | CI #96 PyInstaller build passed; packaged runtime contents verified; post-package Video Agent render passed against _internal; frozen Олег.exe alive for 15 seconds; bilingual concept comparison included; ZIP/SHA artifact #17973681337 uploaded |
-| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Dedicated Draft branch feat/video-agent-animation-codegen. VideoAnimationCodeGenerator reads only a validated selected scenario and canonical animation_plan.json, creates scenario-bound film.mjs / sound.mjs, and produces animated Canvas compositions for data, city, nature, people, space and abstract scenes with camera motion, scene timing and captions. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
-| 🟡 | Original sound design from storyboard cues / Оригинальный звуковой дизайн по cues раскадровки | Scene sound cues remain in animation_plan.json; first codegen pass deliberately writes a silent, scenario-bound sound module until the pinned renderer sound API is verified. Original effects, mix and audio QA remain open. |
+| 🟡 | Validated storyboard → deterministic Canvas animation code generation / Генерация Canvas-анимации из проверенной раскадровки | Unified migration PR #61 now includes scenario-bound Canvas compositions for data, city, nature, people, space, abstract, technology/AI, transport, industry, finance, biology and product scenes. Camera directions now interpret English/Russian push-in, pull-out, pan, tilt, orbit, tracking, handheld and static commands. Focused tests are authored but not executed; JS syntax, draft render, frame QA and visual review remain open. |
+| 🟡 | Original sound design and music bed / Звуковые эффекты и музыкальная подложка | Scenario-bound procedural effects plus optional original music moods (calm/bright/pulse/cinematic) are generated through the pinned sound API; music defaults to off. Narration ducking now attenuates the bed to 18% of base gain with a 280 ms look-ahead and 550 ms recovery. Automated mean/peak measurement and clipping rejection are now in the sound smoke; voice/music balance, loudness targets and listening QA remain open. |
 
 ## 5. Main application and user workflows / Приложение и пользовательские сценарии
 
@@ -524,27 +524,30 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 | Scenario alternatives, explicit user selection and persisted storyboard / Альтернативы сценариев, выбор пользователя и сохранённая раскадровка | 100% | 0% | 🟡 |
 | Storyboard integrity validator and fail-closed code/render gate / Проверка целостности раскадровки и блокировка кода/рендера при ошибках | 100% | 0% | 🟡 |
 | Core ToolRegistry + SecurityManager + WorkerGateway adaptation / Адаптация Core: ToolRegistry, SecurityManager и WorkerGateway | 95% | 0% | 🟡 |
-| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 55% | 0% | 🟡 |
+| Storyboard-to-animation code generation / Генерация анимационного кода по раскадровке | 68% | 0% | 🟡 |
+| Procedural sound cues and sound.mjs generation / Процедурные звуковые cues и генерация sound.mjs | 65% | 0% | 🟡 |
 | Local voice, rendering and QA pipeline / Локальная озвучка, рендер и QA | 70% | 18% | 🟡 |
+| Procedural music moods, narration ducking and semantic visual domains / Музыкальные настроения, ducking речи и семантические визуальные домены | 65% | 0% | 🟡 |
 | Packaged Windows runtime and release delivery / Упакованный Windows runtime и доставка релиза | 25% | 0% | 🟡 |
-| **Video Agent MVP overall / Video Agent MVP в целом** | **46%** | **18%** | 🟡 |
+| **Video Agent MVP overall / Video Agent MVP в целом** | **52%** | **18%** | 🟡 |
 
 ### Delivered in this update / Реализовано в этом обновлении
 
 - Draft PR [#48](https://github.com/tamertim2013-del/oleg-assistant/pull/48): scenario package validation, 2–5 alternatives, 2–12 complete storyboard scenes per option, explicit selection persistence, storyboard validation, stale-code invalidation, and scenario-ID binding for film.mjs before rendering.
 - Draft PR [#47](https://github.com/tamertim2013-del/oleg-assistant/pull/47): Core tools for saving, inspecting, selecting and validating scenarios, routed through WorkerGateway with explicit SecurityManager policies.
 - Draft PR [#55](https://github.com/tamertim2013-del/oleg-assistant/pull/55): cumulative Windows build/update orchestrator, with the module registry, Video Agent/DeskDive runtime provisioning and packaged-runtime smoke checks.
-- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts. The first sound module remains intentionally silent; tests and render acceptance are pending.
+- Draft PR [#56](https://github.com/tamertim2013-del/oleg-assistant/pull/56): deterministic storyboard-to-Canvas code generator, scenario-bound film/sound source writing, runtime/Worker capability allowlists, and Core ToolRegistry/SecurityManager routing, plus an allowlisted read-only source inspection path for generated film.mjs and scenario artifacts.
+- Draft PR [#61](https://github.com/tamertim2013-del/oleg-assistant/pull/61), current unified migration line: selected scene sound notes produce stable `oleg_scene_NNN` cues; `sound.mjs` synthesizes original effects and optional mood-based music (off/calm/bright/pulse/cinematic) through the pinned sound API, with automatic narration ducking. The semantic Canvas generator now includes technology/AI, transport, industry, finance, biology and product domains. Tests and actual render/mix acceptance remain pending.
 - Focused tests cover selection, stale-selection invalidation, narration hand-off, storyboard integrity, worker capability parity and render/code gating. They are authored but **not executed** in this update.
-- GitHub Actions remains blocked by the previously recorded monthly usage limit; the Windows desktop is offline. No CI, Windows build or end-to-end acceptance is claimed for this update.
+- The unified Build-Oleg path now runs the silent renderer smoke and procedural-sound MP4 smoke after Video runtime provisioning and before PyInstaller; the manifest records pass/skip status and report location. The Video Agent workflow also includes the scenario/code-generation regression suite and uploads the sound-render report. These gates are authored but have not executed.
 - Both PRs remain Draft and unmerged. Backups: backup/pre-video-storyboard-validation-20261229 and backup/pre-core-storyboard-validation-20261229.
 
 ### Next exit gates / Следующие критерии выхода
 
 1. Run focused scenario tests and the existing Video Agent regression suite on an available runner.
 2. Verify Core → WorkerGateway → process worker → scenario store round-trip, including restart/recovery.
-3. Implement and inspect animation code generation from the selected storyboard; run a draft render before requesting final render approval.
-4. Verify local voice alignment for short and long narration, then verify MP4/SRT/poster output in the packaged Windows runtime.
+3. Inspect generated film.mjs and sound.mjs, run JavaScript syntax validation, focused scenario/codegen tests and a draft render; review the visual frames and sound mix before requesting final render approval.
+4. Verify local voice alignment for short and long narration, sound cue coverage/loudness, then verify MP4/SRT/poster output in the packaged Windows runtime.
 
 
 
@@ -654,6 +657,28 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 Implementation is estimated at 55%: the validated-plan gate, deterministic scene timeline, first Canvas composition pass, scenario markers, guarded file-pair write, Worker capability and Core tool/security route are now present in Draft PR #56. This is not a finished animation engine yet. The remaining 45% includes richer semantic visual generation and transitions, artist-directed refinement, sound API verification and original sound design, JavaScript syntax validation, draft rendering, frame QA, iterative correction and Windows packaged acceptance. Verified acceptance stays at 0% for this workstream until those checks actually run.
 
+### 2026-12-29 — VideoEngine deduplication and strict output validation / Устранение дублей VideoEngine и строгая проверка MP4
+
+- Removed 13 shadowing duplicate method definitions from VideoEngine; the selected-scenario validator retains its static binding. One canonical method set remains.
+- Preserved progress/cancellation and scenario checks while restoring quality-preset validation, render-plan failure states, poster integrity checks and strict ffprobe verification of codec, resolution, FPS, duration and exact file size.
+- Added AST regression tests against duplicate methods and tests for MP4 metadata mismatch/tampering. These tests are authored but not executed.
+- Implementation estimate: engine consolidation 75%; verified acceptance for this slice remains 0%.
+
+### 2026-12-29 — Camera direction and narration-safe mix / Движение камеры и микс без маскировки речи
+
+- Canvas camera commands now recognize English and Russian push-in, pull-out, pan, tilt, orbit, tracking, handheld and static directions. The generated animation maps them to zoom, translation, rotation and deterministic shake.
+- Music ducking now reaches 18% of base gain during speech (about 15 dB attenuation), with a 280 ms pre-roll and 550 ms smooth recovery.
+- Added regression coverage for Russian camera directions and exact ducking envelope values. Code and tests are authored; JavaScript syntax, actual frames, mix and Windows acceptance remain pending.
+- Implementation estimate: camera interpretation 55%, speech-safe mix 60%; verified acceptance for this slice remains 0%.
+
+### 2026-12-29 — Music and semantic visual expansion / Музыка и расширение визуальной семантики
+
+- Added storyboard-level music moods: off, calm, bright, pulse and cinematic. Off is the safe default for backward compatibility.
+- Generated an original deterministic music bed with chord pads, bass and a motif through the pinned sound API. Narration scene windows duck the bed with smooth transitions; no finished music recordings are downloaded.
+- Expanded the deterministic Canvas scene classifier with technology/AI, transport, industry, finance, biology and product-specific compositions.
+- Added tests for mood validation, explicit off, music synthesis/ducking and semantic renderer domains; extended the Windows sound smoke to require the music bed and include its status in the report. These tests and smoke gates are authored but not executed.
+- Implementation estimate: animation/code generation 65%, sound generation 65%, music/semantic expansion 60%; verified acceptance for this new work remains 0%.
+
 ## Shared Oleg Core package / Общий пакет Oleg Core
 
 ### RU
@@ -669,3 +694,27 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - `Build-Oleg.ps1` now installs `oleg_core[dev]` and runs the package's nested test suite after the main repository tests.
 - This is module consolidation, not verified runtime integration: wiring the shared SQLite stores into the desktop composition root, centralizing the telemetry publisher, executing pytest, and Windows multi-process acceptance remain pending.
 - Tests are not reported as passing until actually executed; previous GitHub Actions attempts failed before job steps were created. No Windows acceptance is claimed.
+
+
+## Unified Windows build entry point / Единая точка сборки Windows
+
+### RU
+- 🟢 Единая пользовательская точка входа Build-Oleg.ps1; реестр компонентов v2; dependency DAG; runtime provisioning через dispatcher; сборка в detached worktree.
+- 🟢 Добавлены действия Deploy и Rollback; Update с явным InstallPath выполняет fast-forward, тесты, сборку и установку одним запуском. Есть проверка SHA-256 Build Manifest, staging и резервная копия предыдущего каталога.
+- 🟢 В реестр добавлены SQLite/Knowledge Graph и Semantic Knowledge Extractor.
+- 🟡 Избирательная миграция Video Agent real-render из PR #43; очистка/retention build worktrees; Android Gradle packaging; окончательная проверка PowerShell/pytest/PyInstaller и Windows acceptance.
+- Acceptance: 0% для новых Deploy/Rollback действий до фактического запуска на Windows.
+
+### EN
+- 🟢 Single user-facing Build-Oleg.ps1 entry point; Build Registry v2; dependency DAG; registry-dispatched runtime provisioning; detached-worktree builds.
+- 🟢 Added Deploy and Rollback; Update with an explicit InstallPath performs fast-forward, tests, build and install in one run. Includes Build Manifest SHA-256 verification, staging and previous-directory backup.
+- 🟢 Added SQLite/Knowledge Graph and Semantic Knowledge Extractor sources to the build registry.
+- 🟡 Selective Video Agent real-render migration from PR #43; safe build-worktree retention/cleanup; Android Gradle packaging; final PowerShell/pytest/PyInstaller and Windows acceptance.
+- Acceptance: 0% for the new Deploy/Rollback actions until they are actually run on Windows.
+
+
+### Remaining selective migration / Остаток выборочной миграции
+- 🟡 Video Agent real-render (PR #43): adapt the segmented renderer/checkpoint/cache and encoder patch to the current engine; no blind merge.
+- 🟡 RHVoice follow-up and Android Companion deltas: reconcile source/runtime contracts and add acceptance gates.
+- 🟡 Release-candidate manifest adapter: only after Build Manifest mapping and evidence-backed acceptance gates are defined.
+- 🟢 Separate installer PR #53 was deliberately folded into the single Build-Oleg entry point rather than adding a second user-facing script.

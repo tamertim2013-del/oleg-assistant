@@ -25,6 +25,8 @@
     <div class="side-section-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
     <nav class="nav-list" aria-label="Разделы">
       <button class="nav-item active" data-page="chat"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-4A7.5 7.5 0 1 1 20 11.5Z"/></svg><span>Агент-сессии</span></button>
+      <button class="nav-item" data-page="figma"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Дизайн карточек</span></button>
+      <button class="nav-item" data-page="video"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg><span>Видеостудия</span></button>
       <button class="nav-item" data-page="tasks"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg><span>Задачи</span><span class="nav-count" id="taskCount">0</span></button>
       <button class="nav-item" data-page="finance"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/></svg><span>???????</span></button>
       <button class="nav-item" data-page="reminders"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg><span>Напоминания</span></button>
@@ -47,7 +49,6 @@
     <nav class="nav-list">
       <button class="nav-item" data-page="tools"><svg viewBox="0 0 24 24"><path d="m14 7 3-3 3 3-3 3M4 20l9-9M5 5l4-1 3 3-1 4-4 1-3-3zM14 14l5 5"/></svg><span>Инструменты</span></button>
       <button class="nav-item" data-page="developer"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/></svg><span>Среда разработки</span></button>
-      <button class="nav-item" data-page="figma"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Дизайн карточек</span></button>
       <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M5.6 5.6l3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5"/><circle cx="12" cy="12" r="3"/></svg><span>Скиллы и плагины</span></button>
     </nav>
 
@@ -136,7 +137,6 @@
             </div>
           </div>
         </section>
-        <section class="page-view" id="page-figma"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">FIGMA AGENT · PRODUCT DESIGN</span><h1>Дизайн карточек</h1><p>Загрузи фотографию товара. Олег проанализирует её локальной vision-моделью, покажет макет для проверки и предложит формат результата.</p></div><article class="figma-workflow-card"><div class="figma-workflow-icon">✦</div><div><h2>Создать карточку товара</h2><p>Фотография JPG, PNG или WEBP до 20 МБ. Анализ выполняется через локальную Ollama-модель; изображение не отправляется внешнему сервису.</p><ul><li>Предварительный просмотр перед экспортом</li><li>JPEG и PNG, включая прозрачный фон PNG</li><li>Отмена на любом этапе без создания файла</li></ul><button class="primary-action" id="figmaStartBtn">Выбрать фотографию и начать</button></div></article><p class="figma-workflow-note">Нативный экспорт Figma и многослойный PSD пока не подключены. При их выборе Олег сообщит об ограничении и не создаст вместо них сведённое изображение.</p></div></section>
         <section class="page-view" id="page-library"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Библиотека</h1><p>Заметки, память и результаты работы Олега в одном месте.</p></div><div class="library-cards"><button data-page="notes" class="library-card"><span>▤</span><strong>Заметки</strong><small>Сохранённые записи и идеи</small></button><button data-page="memory" class="library-card"><span>✧</span><strong>Память Олега</strong><small>Факты и контекст о проектах</small></button><button data-page="activity" class="library-card"><span>↗</span><strong>История действий</strong><small>События и ход выполнения</small></button></div></div></section>
         <section class="page-view" id="page-notes"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Заметки</h1><p>Твои локально сохранённые заметки.</p></div><div class="data-list" id="notesList"></div></div></section>
         <section class="page-view" id="page-memory"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">КОНТЕКСТ</span><h1>Память Олега</h1><p>Информация, которую Олег сохраняет по твоей команде.</p></div><div class="memory-page-actions"><button class="secondary-action" data-page="knowledge_graph">Открыть карту знаний</button><button class="primary-action" id="createMemoryBtn">＋ Добавить запись</button></div></div><div class="data-list" id="memoryList"></div></div></section>
@@ -235,6 +235,52 @@
             </div>
           </div>
         </section>
+        <section class="page-view" id="page-figma"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">FIGMA AGENT · PRODUCT DESIGN</span><h1>Дизайн карточек</h1><p>Загрузи фотографию товара. Олег проанализирует её локальной vision-моделью, покажет макет для проверки и предложит формат результата.</p></div><article class="figma-workflow-card"><div class="figma-workflow-icon">✦</div><div><h2>Создать карточку товара</h2><p>Фотография JPG, PNG или WEBP до 20 МБ. Анализ выполняется через локальную Ollama-модель; изображение не отправляется внешнему сервису.</p><ul><li>Предварительный просмотр перед экспортом</li><li>JPEG и PNG, включая прозрачный фон PNG</li><li>Отмена на любом этапе без создания файла</li></ul><button class="primary-action" id="figmaStartBtn">Выбрать фотографию и начать</button></div></article><p class="figma-workflow-note">Нативный экспорт Figma и многослойный PSD пока не подключены. При их выборе Олег сообщит об ограничении и не создаст вместо них сведённое изображение.</p></div></section>
+        <section class="page-view" id="page-video">
+          <div class="section-page video-page">
+            <div class="section-intro section-intro-actions">
+              <div><span class="page-eyebrow">OLEG · VIDEO AGENT</span><h1>Видеостудия</h1><p>Задай только тему. Локальный сценарный агент подготовит три разные концепции с покадровыми раскадровками — выбери одну перед созданием проекта.</p></div>
+              <button class="secondary-action" id="videoRefreshBtn">Проверить систему</button>
+            </div>
+            <div class="video-status-card">
+              <div><strong>Состояние видеоконтура</strong><small id="videoStatusText">Ожидание диагностики.</small></div>
+              <span class="video-state-pill" id="videoStatusPill">Не проверено</span>
+            </div>
+            <div class="video-runtime-grid" id="videoRuntimeChecks"><div class="empty-state-card">Нажми «Проверить систему», чтобы выполнить реальные проверки Node.js, FFmpeg, ffprobe и Canvas.</div></div>
+            <div class="developer-panel video-planning-panel">
+              <div class="developer-panel-heading"><div><strong>1. Тема и сценарии</strong><small>Ollama анализирует тему и предлагает три разные режиссёрские концепции.</small></div></div>
+              <label class="video-narration-label">Тема видеоролика<textarea id="videoTopic" rows="3" maxlength="2000" placeholder="Например: как искусственный интеллект изменит строительство в ближайшие 10 лет"></textarea></label>
+              <div class="developer-actions"><span>Сценарии и раскадровки создаются локальной моделью Олега.</span><button class="primary-action" id="videoPlanBtn">Создать 3 сценария</button></div>
+              <div id="videoTopicAnalysis" class="video-topic-analysis" hidden></div>
+              <div id="videoScenarioOptions" class="video-scenario-grid"><div class="empty-state-card">После анализа темы здесь появятся три сценария и их раскадровки.</div></div>
+            </div>
+            <div class="developer-panel video-create-panel">
+              <div class="developer-panel-heading"><div><strong>2. Параметры проекта</strong><small>Выбери формат и качество для выбранного сценария.</small></div></div>
+              <div class="video-form-grid">
+                <label>Название проекта<input id="videoTitle" maxlength="160" placeholder="Например, История древнего города"></label>
+                <label>Формат кадра<select id="videoAspect"><option value="9:16">9:16 · вертикальный</option><option value="4:5">4:5 · социальные сети</option><option value="1:1">1:1 · квадрат</option><option value="16:9">16:9 · широкий</option><option value="3:2">3:2</option><option value="2:3">2:3</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></label>
+                <label>Длительность, секунд<input id="videoDuration" type="number" min="5" max="3600" step="1" value="30"></label>
+                <label>Разрешение<select id="videoResolution"><option value="720p">HD · 720p</option><option value="1080p" selected>Full HD · 1080p</option><option value="1440p">2K · 1440p</option><option value="2160p">4K · 2160p</option></select></label>
+                <label>Частота кадров<select id="videoFps"><option value="24">24 FPS</option><option value="30" selected>30 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option></select></label>
+                <label>Профиль качества · сохраняется в проекте<select id="videoQuality"><option value="standard">Стандартный</option><option value="high" selected>Высокий</option><option value="maximum">Максимальный</option></select></label>
+                <label>Направление для брифа проекта<input id="videoStyle" maxlength="120" value="modern editorial" placeholder="Например, cinematic documentary"></label>
+              </div>
+              <label class="video-narration-label">Текст озвучки · необязательно<textarea id="videoNarration" rows="4" maxlength="8000" placeholder="Добавь готовый текст. Автоматическое создание сценариев будет подключено следующим этапом."></textarea></label>
+              <p class="video-capability-note">Выбранная раскадровка сохраняется в проекте и преобразуется в процедурный аниматик: анимированные композиции, сцены, заголовки и тайминг. Это визуальный черновик раскадровки, а не генерация фотореалистичных видеокадров. Генерация изображений/видеоматериалов для каждой сцены — отдельный следующий производственный этап.</p>
+              <div class="developer-actions"><span>Контейнер экспорта: MP4. Неподдерживаемые форматы не предлагаются.</span><button class="primary-action" id="videoCreateBtn">Создать проект из сценария</button></div>
+            </div>
+            <div class="developer-panel video-library-panel">
+              <div class="developer-panel-heading"><div><strong>Сохранённые видеопроекты</strong><small>Открой ранее созданный проект и продолжи работу.</small></div><button class="secondary-action" id="videoProjectRefreshBtn">Обновить список</button></div>
+              <div id="videoProjectsList" class="video-project-list"><div class="empty-state-card">Список проектов ещё не загружен.</div></div>
+            </div>
+            <div class="developer-panel video-progress-panel">
+              <div class="developer-panel-heading"><div><strong>Проект и рендер</strong><small id="videoProjectMeta">Проект ещё не создан.</small></div><button class="primary-action" id="videoRenderBtn" disabled>Запустить рендер</button></div>
+              <div class="video-progress-track"><span id="videoProgressBar"></span></div>
+              <pre id="videoProjectDetails">Здесь появится путь к проекту, состояние этапов и итоговый MP4.</pre>
+              <div class="video-output-row"><label>Режим рендера<select id="videoRenderQuality"><option value="draft" selected>Черновик</option><option value="final">Финальный</option></select></label><span id="videoOutputPath"></span></div>
+            </div>
+          </div>
+        </section>
         <section class="page-view" id="page-tools"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">АГЕНТ</span><h1>Инструменты</h1><p>Встроенные инструменты и пользовательский каталог. Записи каталога — метаданные, не исполняемые плагины.</p></div><button class="primary-action" id="createToolBtn">＋ Добавить</button></div><div class="tool-grid" id="toolGrid"></div></div></section>
         <section class="page-view" id="page-skills"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСШИРЕНИЯ</span><h1>Скиллы и плагины</h1><p>Встроенные и пользовательские навыки, последовательные цепочки до 20 шагов и декларативные плагины. Установка добавляет только manifest: произвольный код не загружается и не исполняется. Каждый вызов инструмента проверяет Security Manager.</p></div><div class="memory-page-actions"><button class="secondary-action" id="refreshExtensionsBtn">Обновить</button><button class="secondary-action" id="installSkillBtn">＋ Установить skill</button><button class="primary-action" id="installPluginBtn">＋ Установить plugin</button></div></div><div class="data-list" id="extensionsList"></div></div></section>
       </section>
@@ -291,6 +337,27 @@
   </div>
 </div>
 
+<dialog class="reminder-dialog app-form-dialog" id="appFormDialog" aria-labelledby="appFormTitle">
+  <form class="reminder-form" id="appForm">
+    <div class="reminder-dialog-heading"><h2 id="appFormTitle">Форма</h2><button class="secondary-action" type="button" id="appFormClose" aria-label="Закрыть форму">×</button></div>
+    <div id="appFormFields" class="app-form-fields"></div>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="appFormCancel">Отмена</button><button class="primary-action" type="submit" id="appFormSubmit">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog class="reminder-dialog error-dialog" id="errorDialog" aria-labelledby="errorDialogTitle">
+  <div class="reminder-form">
+    <div class="reminder-dialog-heading"><h2 id="errorDialogTitle">Ошибка Олега</h2><button class="secondary-action" type="button" id="errorDialogClose">×</button></div>
+    <div class="error-summary"><span id="errorCode">UI-UNHANDLED</span><strong id="errorMessage">Произошла ошибка.</strong></div>
+    <dl class="error-details">
+      <dt>Файл</dt><dd id="errorFile">Не определён</dd>
+      <dt>Строка / позиция</dt><dd id="errorLine">Не определена</dd>
+      <dt>Источник</dt><dd id="errorSource">Интерфейс</dd>
+    </dl>
+    <label for="errorStack">Трассировка и диагностические данные</label>
+    <textarea id="errorStack" class="error-stack" rows="8" readonly></textarea>
+    <div class="reminder-dialog-actions"><button class="secondary-action" type="button" id="errorCopyBtn">Скопировать диагностику</button><button class="primary-action" type="button" id="errorDialogOk">Закрыть</button></div>
+  </div>
+</dialog>
 <dialog class="reminder-dialog" id="reminderDialog" aria-labelledby="reminderDialogTitle">
   <form class="reminder-form" id="reminderForm">
     <div class="reminder-dialog-heading"><h2 id="reminderDialogTitle">Новое напоминание</h2><button class="secondary-action" type="button" id="reminderCancelBtn" aria-label="Закрыть форму">×</button></div>

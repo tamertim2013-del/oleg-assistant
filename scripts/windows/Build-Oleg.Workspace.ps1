@@ -19,7 +19,7 @@ function New-OlegBuildWorkspace {
 
     $expectedPatch = @(
         " M skills/make/scripts/film/film.mjs",
-        " M skills/make/scripts/render.mjs"
+        " M skills/make/scripts/film/score.mjs"
     ) | Sort-Object
 
     $sourceStatus = @(& $git -C $source status --porcelain)

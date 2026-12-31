@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtWidgets import QFileDialog
 
 
 class OlegWebBridge(QObject):
@@ -26,6 +27,7 @@ class OlegWebBridge(QObject):
     sidebarToggleRequested = Signal()
     searchRequested = Signal()
     developerStateChanged = Signal(str)
+    videoAgentStateChanged = Signal(str)
 
     def __init__(self, main_window: Any) -> None:
         super().__init__()
@@ -229,6 +231,22 @@ class OlegWebBridge(QObject):
     def saveCatalogItem(self, catalog: str, item_id: str, title: str, description: str) -> None:
         self.main_window.save_catalog_item(catalog, item_id, title, description)
 
+    @Slot(str, str, str, str, str)
+    def saveCatalogItemWithConfig(
+        self, catalog: str, item_id: str, title: str, description: str, config_json: str,
+    ) -> None:
+        try:
+            config = json.loads(config_json or "{}")
+            if not isinstance(config, dict):
+                raise ValueError("Конфигурация инструмента должна быть JSON-объектом.")
+            self.main_window.save_catalog_item(catalog, item_id, title, description, config)
+        except Exception as exc:
+            import traceback
+            self.toastRequested.emit(
+                "Не удалось сохранить инструмент",
+                f"{type(exc).__name__}: {exc}\\n\\n{traceback.format_exc()}",
+            )
+
     @Slot(str, str)
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
@@ -269,6 +287,21 @@ class OlegWebBridge(QObject):
     def refreshExtensions(self) -> None:
         self.main_window.refresh_extensions_from_ui()
 
+    @Slot(result=str)
+    def chooseFolder(self) -> str:
+        selected = QFileDialog.getExistingDirectory(
+            self.main_window, "Выберите папку", "",
+        )
+        return str(selected or "")
+
+    @Slot(result=str)
+    def chooseApplication(self) -> str:
+        selected, _filter = QFileDialog.getOpenFileName(
+            self.main_window, "Выберите приложение", "",
+            "Приложения Windows (*.exe);;Все файлы (*.*)",
+        )
+        return str(selected or "")
+
     @Slot()
     def chooseDeveloperWorkspace(self) -> None:
         self.main_window.choose_developer_workspace()
@@ -304,6 +337,45 @@ class OlegWebBridge(QObject):
     @Slot(str)
     def runDeveloperCommand(self, command_id: str) -> None:
         self.main_window.run_developer_command(str(command_id or ""))
+
+    @Slot(str)
+    @Slot()
+    def refreshVideoAgent(self) -> None:
+        self.main_window.refresh_video_agent_status()
+
+    @Slot(str, str, str, str, str, str, str, str)
+    def createVideoProject(
+        self, title: str, narration: str, aspect_ratio: str, duration: str,
+        resolution: str, fps: str, quality: str, style: str,
+    ) -> None:
+        self.main_window.create_video_project_from_ui(
+            title, narration, aspect_ratio, duration, resolution, fps, quality, style,
+        )
+
+    @Slot()
+    def refreshVideoProjects(self) -> None:
+        self.main_window.refresh_video_projects_from_ui()
+
+    @Slot(str)
+    def openVideoProject(self, project_id: str) -> None:
+        self.main_window.open_video_project_from_ui(str(project_id or ""))
+
+    @Slot(str)
+    def generateVideoScenarios(self, topic: str) -> None:
+        self.main_window.generate_video_scenarios_from_ui(str(topic or ""))
+
+    @Slot(str, str, str, str, str, str)
+    def createVideoProjectFromScenario(
+        self, title: str, aspect_ratio: str, resolution: str,
+        fps: str, quality: str, scenario_json: str,
+    ) -> None:
+        self.main_window.create_video_project_from_scenario(
+            title, aspect_ratio, resolution, fps, quality, scenario_json,
+        )
+
+    @Slot(str)
+    def renderVideoProject(self, quality: str) -> None:
+        self.main_window.render_video_project_from_ui(str(quality or "draft"))
 
     @Slot(str)
     def showToast(self, title: str, message: str) -> None:

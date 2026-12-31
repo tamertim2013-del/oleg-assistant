@@ -8,7 +8,7 @@ from app.agents.video.batch_export import (
     standard_export_profiles,
 )
 from app.agents.video.models import SceneSpec, StoryboardVariant, VideoProject
-from app.agents.video.visual_style import AspectRatio, Resolution, VideoOutputSettings
+from app.agents.video.visual_style import AspectRatio, QualityPreset, Resolution, VideoContainer, VideoOutputSettings
 
 
 def _project() -> VideoProject:
@@ -83,3 +83,43 @@ def test_batch_profile_requires_safe_slug_and_label() -> None:
         BatchExportProfile("../escape", "Bad", settings)
     with pytest.raises(ValueError, match="label"):
         BatchExportProfile("valid", "  ", settings)
+
+
+
+def test_batch_plan_preserves_container_quality_and_custom_profile(tmp_path: Path) -> None:
+    from app.agents.video.visual_style import QualityPreset, VideoContainer
+
+    source = _project()
+    profile = BatchExportProfile(
+        "custom_webm",
+        "Custom WebM export",
+        VideoOutputSettings(
+            aspect_ratio=AspectRatio.PORTRAIT_4_5,
+            resolution=Resolution.FULL_HD,
+            fps=50,
+            container=VideoContainer.WEBM,
+            quality_preset=QualityPreset.MAXIMUM,
+        ),
+    )
+    job = build_batch_export_plan(source, (profile,), tmp_path).jobs[0]
+    assert (job.project.width, job.project.height, job.project.fps) == (1080, 1350, 50)
+    assert job.project.output_container == "webm"
+    assert job.project.quality_preset == "maximum"
+    assert source.output_container == "mp4"
+    assert source.quality_preset == "high"
+
+
+@pytest.mark.parametrize("container", ["avi", "mkv", ""])
+def test_video_project_rejects_unsupported_output_container(container: str) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="output_container"):
+        replace(_project(), output_container=container)
+
+
+@pytest.mark.parametrize("quality", ["ultra", "best", ""])
+def test_video_project_rejects_unknown_quality_preset(quality: str) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="quality_preset"):
+        replace(_project(), quality_preset=quality)

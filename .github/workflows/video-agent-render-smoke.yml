@@ -3,20 +3,67 @@ name: Video Agent Windows Render Smoke
 on:
   push:
     branches:
+      - "integration/unified-build-compilation-20261229"
       - "feat/video-agent-real-render-mvp"
   pull_request:
     paths:
       - "app/skills/video_agent/**"
+      - "Build-Oleg.ps1"
+      - "build-modules.json"
       - "scripts/video_agent_render_smoke.py"
+      - "scripts/video_agent_sound_smoke.py"
+      - "tests/test_video_agent_sound_smoke.py"
+      - "tests/test_video_engine_method_integrity.py"
       - "scripts/provision_video_bundle.ps1"
+      - "tests/test_video_runtime_provisioner_contract.py"
       - "runtime/video-canvas/**"
       - "tests/test_video_agent_encoder.py"
+      - "tests/test_video_agent.py"
+      - "tests/test_video_agent_final_render_contract.py"
+      - "tests/test_video_agent_animation_codegen.py"
+      - "tests/test_video_scenarios.py"
+      - "tests/test_video_render_checkpoint.py"
+      - "tests/test_video_render_segments.py"
+      - "tests/test_video_segment_orchestration.py"
+      - "app/agents/video/**"
+      - "tests/test_video_visual_style.py"
+      - "tests/test_video_style_registry.py"
+      - "tests/test_video_style_registry_runtime.py"
+      - "tests/test_video_batch_export.py"
+      - "tests/test_video_voice_pipeline.py"
+      - "tests/test_video_agent_ui.py"
+      - "tests/test_video_storyboard_animatic.py"
+      - "tests/test_video_planning.py"
+      - "tests/test_video_ollama_planner.py"
+      - "app/agents/video/models.py"
+      - "app/ui/main_window.py"
+      - "app/ui/web_bridge.py"
+      - "app/webui/**"
+      - "app/agents/video/planning.py"
+      - "app/agents/video/ollama_planner.py"
+      - "tests/test_video_planning.py"
+      - "app/agents/video/storyboard_animatic.py"
       - ".gitmodules"
       - ".github/workflows/video-agent-render-smoke.yml"
 
 jobs:
+  # Isolate GitHub-hosted runner availability from the Windows-only media pipeline.
+  # These contract tests are platform-neutral and should run even if the Windows pool is unavailable.
+  cross-platform-contract-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project and test dependencies
+        run: python -m pip install -e . pytest
+      - name: Run Video Agent contract tests
+        run: python -m pytest -q tests/test_video_agent_encoder.py tests/test_video_agent.py tests/test_video_agent_final_render_contract.py tests/test_video_agent_animation_codegen.py tests/test_video_scenarios.py tests/test_video_agent_sound_smoke.py tests/test_video_engine_method_integrity.py tests/test_video_runtime_provisioner_contract.py tests/test_video_planning.py tests/test_video_ollama_planner.py tests/test_video_render_checkpoint.py tests/test_video_render_segments.py tests/test_video_segment_orchestration.py tests/test_video_visual_style.py tests/test_video_style_registry.py tests/test_video_style_registry_runtime.py tests/test_video_batch_export.py tests/test_video_voice_pipeline.py tests/test_video_planning.py tests/test_video_agent_ui.py tests/test_video_storyboard_animatic.py
+
   real-windows-render:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -37,8 +84,15 @@ jobs:
         run: |
           python scripts/video_agent_render_smoke.py --output-dir artifacts/video-agent-render
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify scenario-bound procedural sound generation and MP4 audio muxing
+        shell: pwsh
+        run: |
+          python scripts/video_agent_sound_smoke.py --output-dir artifacts/video-agent-sound
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: oleg-video-agent-windows-render
-          path: artifacts/video-agent-render
+          path: |
+            artifacts/video-agent-render
+            artifacts/video-agent-sound
           if-no-files-found: error

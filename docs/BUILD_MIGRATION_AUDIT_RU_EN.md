@@ -67,8 +67,8 @@ Statuses distinguish presence in the selected tree from verification and build p
 | Adult Creative Studio | PR #31 | Present | Treat as in-process capability; define optional Blender/runtime handling |
 | Android Companion | PR #22 ancestry and PR #58 | Present, but Android files differ from PR #22 head | Reconcile `mobile_gateway.py`, Kotlin client and tests; separate Gradle target |
 | Knowledge Graph + reminders + task DAG base | PR #19 ancestry | Present | Verify DB migrations, scheduler startup/shutdown and recovery |
-| Visual Knowledge Graph privacy hardening | PR #16 | Not fully integrated; 56 unique commits relative to selected line | Selectively migrate graph projection/privacy/UI changes and tests |
-| Task DAG state guardrails | PR #18 | Not fully integrated; 49 unique commits relative to selected line | Selectively migrate lifecycle/recovery safeguards and tests |
+| Visual Knowledge Graph privacy hardening | PR #16 | 🟢 Superseded by current line: graph schema/UI are present; current adds finance/archive/stale-source exclusions and expanded regression coverage | Keep current implementation; do not cherry-pick older branch |
+| Task DAG state guardrails | PR #18 | 🟢 Superseded by current line: atomic dependency checks, cycle/state guards, crash recovery acknowledgement and reminder outbox are present; regression test file matches | Keep current implementation; do not cherry-pick older branch |
 | RHVoice SAPI5 follow-up | `feat/rhvoice-sapi5-tts` | Not fully reconciled; 6 unique commits in its branch | Review speech output conflicts and port only missing improvements |
 | Segmented Video render / style registry / checkpoint recovery | PR #32/#43 | Not integrated into selected line; divergent history | Separate high-risk video migration; port modules and tests by dependency slices |
 | Build candidate manifest validator | PR #51 | Separate branch, not in selected line | Evaluate and integrate as the release-gate validator; avoid duplicate manifest formats |
@@ -212,8 +212,8 @@ Current acceptance remains **unverified** for the selected integration head. Exi
 
 1. Finish the branch inventory, including every open PR and all non-backup feature branches; record source SHA, unique file paths, overlap and migration decision.
 2. Add PowerShell parser/negative DAG tests, target-specific profile resolution, and Android dependency validation.
-3. Compare and selectively port PR #16 and PR #18. Their changes touch shared DB, memory, task engine and UI files, so do not cherry-pick blindly.
-4. Audit PR #43's segmented renderer against the integrated Video Agent Worker and decide which renderer modules/contracts can be ported without replacing the working Worker path.
+3. PR #16/#18 review completed against current source: their older capabilities are already present in newer, safer implementations. Preserve the current Core/DB contracts; no cherry-pick is required.
+4. PR #43 file-level reconciliation: 19/42 files are byte-identical; current versions of the remaining files retain newer Core/Worker/UI contracts. The provisioner now includes source-branch transactional rollback, manifest rollback and explicit native exit-code checks. Continue semantic review of renderer and UI contracts; do not merge the divergent PR.
 5. Review the RHVoice SAPI5 follow-up and Android differences.
 6. Reconcile PR #50–53 with the current Build-Oleg pipeline; retain useful manifest validation and artifact retention, but fold install/bootstrap behavior into the single root command.
 7. Implement Android Gradle execution, safe old-worktree retention/cleanup, and transactional install/update/rollback.
@@ -336,3 +336,106 @@ At HEAD `f02df82baf2d0129e59ce5ae8f729c35043b6072`:
 - PR #60 is Draft/open, mergeable, based on `dev/4.3.0-dev29-core-baseline`; compare shows 750 commits ahead, 0 behind, 204 changed files.
 
 These are Git-tree and static-structure checks only. They do not execute Python tests, parse PowerShell with the Windows parser, run PyInstaller, or prove runtime behavior.
+
+
+---
+
+## 12. Unified entry point and transactional deployment / Единая точка входа и транзакционное развёртывание
+
+### RU
+- Build-Oleg.ps1 остаётся единственной пользовательской точкой входа. Внутренние PowerShell/Python helpers вызываются оркестратором и не являются отдельными пользовательскими установщиками.
+- Добавлены действия Deploy и Rollback. Deploy проходит через подготовку среды, тестовый gate, provisioning зарегистрированных runtime-компонентов, PyInstaller, проверку SHA-256 по Build Manifest и только затем заменяет каталог приложения.
+- Перед заменой текущая версия копируется в %LOCALAPPDATA%\OlegAssistant\install-backups. Сначала готовится staging-каталог на том же диске, затем выполняется directory swap; при ошибке выполняется попытка вернуть прежний каталог.
+- Rollback восстанавливает последнюю сохранённую версию для того же InstallPath. Резервные копии не удаляются автоматически. Пользовательские данные в AppData не затрагиваются.
+- Для Deploy и Rollback требуется явный InstallPath; путь не угадывается и не меняется автоматически. Для обновления исходников, сборки и установки одним запуском передайте InstallPath в Update:
+  ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- PR #16/#18 повторно сверены по файлам: текущая линия уже содержит Knowledge Graph, semantic extraction, визуальный UI и DAG guardrails. Текущие реализации строже исходных: privacy-фильтры исключают finance/archive/stale источники; Task Engine использует атомарные проверки зависимостей, crash-recovery acknowledgement и reminder outbox. Тесты графа расширены, тест guardrails совпадает с PR #18. Старые ветки не cherry-pick-ать.
+- PR #43: 19 из 42 файлов совпадают побайтно. Текущие версии engine/runtime/UI отличаются, поскольку включают более новые Worker, сценарные, cancellation/progress и модульные контракты. В provisioner перенесены атомарная транзакция установки Node/FFmpeg/Canvas, rollback manifest и проверки exit code; PR #43 не объединять целиком.
+
+### EN
+- Build-Oleg.ps1 remains the only user-facing entry point. Internal PowerShell/Python helpers are orchestrated by it and are not separate user installers.
+- Added Deploy and Rollback actions. Deploy runs environment preparation, the test gate, registered runtime provisioning, PyInstaller, Build Manifest SHA-256 verification, and only then replaces the application directory.
+- Before replacement, the current version is copied to %LOCALAPPDATA%\OlegAssistant\install-backups. A staging directory is prepared on the same volume before the directory swap; failures trigger an attempt to restore the previous directory.
+- Rollback restores the latest saved version for the same InstallPath. Backups are not automatically deleted. AppData user data is left untouched.
+- Deploy and Rollback require an explicit InstallPath; no install location is guessed or silently changed. For a one-run source fast-forward, build and install, pass InstallPath to Update:
+  ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'
+- PR #16/#18 have been re-audited file by file: the current line already contains Knowledge Graph, semantic extraction, graph UI and DAG guardrails. Current implementations are stricter than the source branches: privacy filters exclude finance/archive/stale sources; Task Engine uses atomic dependency checks, crash-recovery acknowledgement and a reminder outbox. Graph tests are expanded, and the task guardrail test file matches PR #18. Do not cherry-pick the older branches.
+- PR #43: 19 of 42 files are byte-identical. Current engine/runtime/UI versions differ because they contain newer Worker, scenario, cancellation/progress and modular contracts. The provisioner now includes a transactional Node/FFmpeg/Canvas install, manifest rollback and explicit exit-code checks; do not merge PR #43 wholesale.
+
+Verification status: committed implementation and static assertions only. PowerShell parsing, pytest execution, PyInstaller, deploy/rollback on Windows and installed-app acceptance remain unverified while the Windows PC is offline and CI jobs fail before step execution.
+
+
+### CI follow-up for unified build PR #61 / Повторная проверка CI для PR #61
+
+- Runs 52471853241 and 52472244036 (Oleg Windows CI) completed with failure, but both test jobs (test-windows, validate-source-linux) contain empty step arrays and the build job was skipped.
+- No test command, PowerShell parser, PyInstaller or runtime action was executed. Treat this as the same GitHub Actions runner/billing infrastructure blocker observed on the prior migration head, not as a code-level test failure.
+- PR #61 remains Draft and mergeable. Windows acceptance remains 0%.
+
+
+Для обновления исходной ветки, полной сборки и установки одним запуском используйте: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Если InstallPath не передан, Update обновляет исходники и создаёт проверяемый build candidate без замены установленного приложения.
+For a one-run source fast-forward, full build and install, use: ./Build-Oleg.ps1 -Action Update -InstallPath 'D:\OpenAI\oleg_build\dist\Олег'. Without InstallPath, Update refreshes the source and creates a verifiable build candidate without replacing the installed application.
+
+
+## 13. Selective migration decisions / Решения по выборочной миграции
+
+### RU
+- PR #16: текущая линия содержит все проверенные базовые возможности Knowledge Graph/semantic extraction. Текущие graph/extractor и UI отличаются более строгими privacy/stale-source фильтрами и расширенными тестами; старые версии не переносить.
+- PR #18: task DAG guardrails уже реализованы в текущих TaskEngine/Database: атомарные проверки статуса и циклов, отменённые prerequisites, crash recovery с явным acknowledgement, отложенный scheduler start и idempotent reminder outbox. Файл regression tests совпадает с PR #18; старую реализацию не переносить.
+- PR #43: пофайловая сверка 42 путей: 19 файлов побайтно совпадают. В остальных текущие версии сохраняют более новые engine/runtime/UI контракты; исходная ветка не содержит текущих music mood, privacy/safety limits и части security policy tests. Из provisioner перенесены transactional rollback всех трёх runtime-компонентов и manifest, уникальные backup names и явные native exit-code checks. Остаётся финальный semantic review всех 42 путей и Windows acceptance; PR не объединять вслепую.
+- PR #50: только GitHub Actions artifact retention; это не блокер единого локального сборщика.
+- PR #51: release candidate manifest validator использует отдельную схему сервисов/контрактов и семи acceptance gates. Текущий Build Manifest имеет другую схему; сначала нужен adapter и реальные evidence для gates, иначе можно ошибочно маркировать кандидат accepted.
+- PR #52: меняет только CI workflow. Не переносить без проверки job semantics; текущие runs всё ещё завершаются с пустыми step arrays.
+- PR #53: отдельный Install-Oleg.ps1 намеренно не добавляется как второй пользовательский entry point. Его цель — покрыта Deploy/Update/Rollback внутри Build-Oleg.ps1.
+- RHVoice follow-up и Android Companion deltas остаются отдельными потоками миграции.
+
+### EN
+- PR #16: the current line contains the reviewed Knowledge Graph/semantic-extraction capabilities. Current graph/extractor/UI versions add stricter privacy/stale-source filters and expanded tests; do not port the older versions.
+- PR #18: task DAG guardrails already exist in current TaskEngine/Database: atomic state/cycle checks, cancelled-prerequisite rejection, crash recovery with explicit acknowledgement, deferred scheduler start and an idempotent reminder outbox. Its regression-test file matches PR #18; keep the newer implementation.
+- PR #43: file-level review of 42 paths found 19 byte-identical files. Current versions of the remaining engine/runtime/UI files preserve newer scenario, Worker, cancellation/progress and modular contracts; the source branch also lacks some current music-mood and security-policy coverage. The provisioner now includes transactional rollback for Node/FFmpeg/Canvas and the manifest, transaction-scoped backup names and explicit native exit-code checks. Final semantic review and Windows acceptance remain; do not merge the PR blindly.
+- PR #50: GitHub Actions artifact retention only; not a blocker for the unified local builder.
+- PR #51: the release-candidate manifest validator uses a separate service/contract schema and seven acceptance gates. The current Build Manifest has a different schema; an adapter and real gate evidence are required before it can be used, otherwise a candidate could be incorrectly marked accepted.
+- PR #52: CI workflow-only changes. Do not port without validating job semantics; current runs still fail with empty step arrays.
+- PR #53: the separate Install-Oleg.ps1 is intentionally not added as a second user-facing entry point. Its purpose is covered by Deploy/Update/Rollback inside Build-Oleg.ps1.
+- RHVoice follow-up and Android Companion deltas remain separate migration streams.
+
+
+## 14. Branch consolidation and deletion gate / Консолидация и удаление веток
+
+### RU
+- На последней полной пагинации GitHub API найдено 202 ветки. В репозитории остаются несколько открытых Draft PR, включая #58–#61 и отдельные feature streams.
+- Рабочая линия: integration/unified-build-compilation-20261229; PR #61 открыт как Draft и основан на integration/oleg-single-mainline-20261229. PR #60 также остаётся Draft; default branch main ещё не является проверенной итоговой линией.
+- До удаления веток необходимо: закончить file-level migration review, проверить Build-Oleg.ps1, получить исполняемые CI jobs, выполнить Windows acceptance, зафиксировать release tags и сохранить только нужные recovery backups.
+- PR #16/#18 нельзя считать мигрированными целиком: их уникальные изменения затрагивают Core/Memory/Task Engine и должны быть приведены к правилу неизменяемого ядра.
+- В текущем GitHub connector нет операции удаления branch refs. Поэтому destructive cleanup не выполнялся. После подтверждённой миграции ветки будут удаляться централизованно, с сохранением одной рабочей линии и необходимых резервных точек.
+
+### EN
+- The latest fully paginated GitHub API inventory returned 202 branches. Several Draft PRs remain open, including #58–#61 and separate feature streams.
+- Working line: integration/unified-build-compilation-20261229; PR #61 is open as Draft against integration/oleg-single-mainline-20261229. PR #60 also remains Draft; default branch main is not yet a verified final line.
+- Before deleting branches: finish file-level migration review, validate Build-Oleg.ps1, obtain executable CI jobs, complete Windows acceptance, create release tags and retain only necessary recovery backups.
+- PR #16/#18 cannot be treated as fully migrated: their unique changes touch Core/Memory/Task Engine and must comply with the immutable-Core constraint.
+- The current GitHub connector does not expose a branch-ref deletion operation. No destructive cleanup has been performed. Once migration is verified, branch deletion will be centralized, leaving one working line and the required recovery points.
+
+
+## 15. Build orchestrator runtime dispatch repair / Восстановление диспетчеризации runtime в сборщике
+
+### RU
+- Повторная проверка Build-Oleg.ps1 выявила, что основной сценарий вызывал Invoke-RegisteredRuntimeProvisioning и Invoke-PackagedRuntimeVerification, но определения отсутствовали. Реальная FullBuild/Build ветка могла останавливаться до PyInstaller. Восстановлены пять функций: Invoke-VideoRuntimeProvisioning, Invoke-DeskDiveProvisioning, Invoke-UIAXProvisioning, Invoke-RegisteredRuntimeProvisioning и Invoke-PackagedRuntimeVerification.
+- Все три runtime handlers теперь вызываются из build registry и получают только изолированный commit-keyed worktree:
+  - Video: transactional Node.js/FFmpeg/Canvas provisioning; voice Python venv is staged, import-verified and moved atomically, while incompatible existing environments are preserved.
+  - DeskDive: официальный pinned v0.5.2 archive, SHA-256 verification, MCP handshake, staged install/rollback.
+  - UIA-X: build sidecar из build Python, MCP handshake, backup/rollback.
+- После PyInstaller проверяются фактические runtime-файлы внутри dist, SHA-256 сверяется с источником; выполняются packaged UIA-X и DeskDive MCP smoke, Node/FFmpeg/ffprobe и Canvas smoke.
+- Устранён duplicate key desktop_uia в pyproject.toml, из-за которого TOML parser мог отвергать project metadata.
+- Allow-list известных изменений pinned explainer-video submodule расширен на score.mjs: caption-disable patch больше не блокирует повторное использование build worktree и безопасный Update.
+- Обновлены статические regression tests и workflow path/test list. Тесты пока не запускались: Oleg Windows CI run 52496679290 и Video Agent Render Smoke run 52496679270 завершились до первого шага (steps=null), Windows PC offline. PowerShell parser, PyInstaller и packaged smoke acceptance остаются непроверенными.
+
+### EN
+- A fresh Build-Oleg.ps1 audit found that the main flow called Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification without defining them. FullBuild/Build could stop before PyInstaller. Restored five functions: Invoke-VideoRuntimeProvisioning, Invoke-DeskDiveProvisioning, Invoke-UIAXProvisioning, Invoke-RegisteredRuntimeProvisioning and Invoke-PackagedRuntimeVerification.
+- All three runtime handlers are now dispatched from the build registry and receive only the isolated commit-keyed worktree:
+  - Video: transactional Node.js/FFmpeg/Canvas provisioning; voice Python venv is staged, import-verified and atomically installed without overwriting an incompatible existing environment.
+  - DeskDive: official pinned v0.5.2 archive, SHA-256 verification, MCP handshake and staged install/rollback.
+  - UIA-X: sidecar build with the build Python, MCP handshake and backup/rollback.
+- After PyInstaller, actual runtime files inside dist are verified and SHA-256 compared with their sources; packaged UIA-X and DeskDive MCP smoke plus Node/FFmpeg/ffprobe and Canvas smoke are run.
+- Removed the duplicate desktop_uia key from pyproject.toml, which could make TOML parsing reject project metadata.
+- Extended the pinned explainer-video submodule allow-list to include score.mjs, so the caption-disable patch no longer blocks reusable worktrees or safe Update.
+- Updated static regression tests and workflow path/test lists. Tests remain unexecuted: Oleg Windows CI run 52496679290 and Video Agent Render Smoke run 52496679270 failed before step 1 (steps=null), and the Windows PC is offline. PowerShell parsing, PyInstaller and packaged-smoke acceptance remain unverified.

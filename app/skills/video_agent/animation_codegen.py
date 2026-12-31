@@ -134,10 +134,23 @@ const drawScene = (g, k, scene, local, index) => {{
   g.fillStyle=glow; g.fillRect(0,0,W,H);
   g.save();
   const camera=scene.camera.toLowerCase();
-  const panX=(camera.includes("left") || camera.includes("слева"))?-1:(camera.includes("right") || camera.includes("справа"))?1:0;
-  const panY=(camera.includes("up") || camera.includes("вверх"))?-1:(camera.includes("down") || camera.includes("вниз"))?1:0;
-  const zoom=camera.includes("zoom")?1+0.12*p:1+0.025*Math.sin(local*Math.PI);
-  g.translate(W/2 + panX*W*0.035*p,H/2 + panY*H*0.035*p);
+  const hasCamera=(...terms)=>terms.some(term=>camera.includes(term));
+  const panX=hasCamera("left","pan left","влево","слева","панорама влево")?-1:
+    hasCamera("right","pan right","вправо","справа","панорама вправо")?1:0;
+  const panY=hasCamera("up","tilt up","вверх","наклон вверх")?-1:
+    hasCamera("down","tilt down","вниз","наклон вниз")?1:0;
+  const pushIn=hasCamera("push in","dolly in","zoom in","наезд","приближен","приблизить");
+  const pullOut=hasCamera("pull out","dolly out","zoom out","отъезд","удален","удаление","отдалить");
+  const staticShot=hasCamera("static","locked","tripod","неподвиж","статич");
+  const orbit=hasCamera("orbit","orbiting","облет","облёт","обход","облет камеры");
+  const handheld=hasCamera("handheld","camera shake","shake","дрож","тряск","с рук");
+  const tracking=hasCamera("tracking","follow","сопровожд","следован","камера следует");
+  const zoom=pushIn?1+0.12*p:pullOut?1.12-0.12*p:staticShot?1:1+0.025*Math.sin(local*Math.PI);
+  const shakeX=handheld?Math.sin(local*41+index)*W*0.003:0;
+  const shakeY=handheld?Math.cos(local*37+index)*H*0.003:0;
+  const trackX=tracking?W*0.018*Math.sin(local*Math.PI*2):0;
+  g.translate(W/2 + panX*W*0.035*p + shakeX + trackX,H/2 + panY*H*0.035*p + shakeY);
+  g.rotate(orbit?0.035*Math.sin(local*Math.PI*2):0);
   g.scale(zoom,zoom); g.translate(-W/2,-H/2);
   g.globalAlpha=0.16;
   g.strokeStyle=palette[3]; g.lineWidth=Math.max(1,W*0.0015);
@@ -146,8 +159,14 @@ const drawScene = (g, k, scene, local, index) => {{
     g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke();
   }}
   g.globalAlpha=1;
-  const mode=words.match(/city|город|дом|здание|архитект|дом|строитель/)?"city":
+  const mode=words.match(/city|город|дом|здание|архитект|строитель/)?"city":
     words.match(/data|данн|цифр|граф|аналит|рост|процент|эконом/)?"data":
+    words.match(/chip|neural|network|software|computer|robot|ai|технолог|компьют|нейросет|цифров|робот|микросхем|датчик/)?"technology":
+    words.match(/car|vehicle|train|ship|plane|road|транспорт|автомобил|поезд|самол[её]т|корабл|дорог/)?"transport":
+    words.match(/factory|industrial|machine|engine|production|завод|станок|производств|механизм|цех|оборудован/)?"industry":
+    words.match(/money|bank|market|investment|price|budget|currency|деньг|банк|рынок|инвестиц|цен|бюджет|валют/)?"finance":
+    words.match(/cell|dna|molecule|biology|medical|virus|клетк|днк|молекул|биолог|медицин|вирус|организм/)?"biology":
+    words.match(/product|bottle|package|товар|продукт|упаковк|карточк/)?"product":
     words.match(/nature|природ|лес|дерев|растен|земл|вода|океан|климат/)?"nature":
     words.match(/people|человек|команд|семь|люд|общест|врач|ученик/)?"people":
     words.match(/rocket|космос|планет|звезд|запуск|будущ/)?"space":"abstract";
@@ -169,6 +188,62 @@ const drawScene = (g, k, scene, local, index) => {{
     g.globalAlpha=1; g.beginPath(); g.moveTo(W*0.1,H*0.57);
     for(let n=0;n<7;n++) g.lineTo(W*(0.14+n*0.11),H*(0.48-0.18*Math.sin((n+local*2)*0.7)));
     g.stroke();
+  }} else if(mode==="technology") {{
+    const chipX=W*0.5, chipY=H*0.43, chip=W*0.25;
+    g.globalAlpha=0.25; g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004);
+    for(let n=0;n<12;n++) {{
+      const side=n%4, step=Math.floor(n/4), offset=(step-1)*chip*0.42;
+      g.beginPath();
+      if(side===0) {{ g.moveTo(chipX+offset,chipY-chip*0.5); g.lineTo(chipX+offset,chipY-chip*0.9); g.lineTo(W*(0.1+step*0.06),H*0.12); }}
+      if(side===1) {{ g.moveTo(chipX+chip*0.5,chipY+offset); g.lineTo(chipX+chip*0.9,chipY+offset); g.lineTo(W*0.88,H*(0.2+step*0.08)); }}
+      if(side===2) {{ g.moveTo(chipX-offset,chipY+chip*0.5); g.lineTo(chipX-offset,chipY+chip*0.9); g.lineTo(W*(0.18+step*0.07),H*0.86); }}
+      if(side===3) {{ g.moveTo(chipX-chip*0.5,chipY-offset); g.lineTo(chipX-chip*0.9,chipY-offset); g.lineTo(W*0.12,H*(0.22+step*0.07)); }}
+      g.stroke();
+    }}
+    g.globalAlpha=1; g.fillStyle=palette[2]; g.fillRect(chipX-chip*0.5,chipY-chip*0.5,chip,chip);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.009); g.strokeRect(chipX-chip*0.5,chipY-chip*0.5,chip,chip);
+    g.fillStyle=palette[0]; g.font="800 "+Math.round(W*0.055)+"px Arial"; g.textAlign="center";
+    g.fillText("AI",chipX,chipY+W*0.018); g.textAlign="left";
+    for(let n=0;n<8;n++) {{
+      const x=W*(0.12+(n%4)*0.25), y=H*(0.16+Math.floor(n/4)*0.55);
+      g.globalAlpha=0.35+0.65*Math.abs(Math.sin(local*3+n)); g.beginPath(); g.arc(x,y,W*0.009,0,Math.PI*2); g.fill();
+    }}
+    g.globalAlpha=1;
+  }} else if(mode==="transport") {{
+    const roadY=H*0.7;
+    g.fillStyle=palette[1]; g.fillRect(0,roadY,W,H*0.18);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.006); g.setLineDash([W*0.04,W*0.03]);
+    g.beginPath(); g.moveTo(0,roadY+H*0.09); g.lineTo(W,roadY+H*0.09); g.stroke(); g.setLineDash([]);
+    const x=W*(0.18+0.5*p), y=roadY-H*0.14;
+    g.fillStyle=palette[2]; g.beginPath(); g.moveTo(x,y+H*0.08); g.lineTo(x+W*0.08,y); g.lineTo(x+W*0.3,y); g.lineTo(x+W*0.38,y+H*0.08); g.closePath(); g.fill();
+    g.fillRect(x,y+H*0.08,W*0.38,H*0.1);
+    g.fillStyle=palette[0]; for(const wx of [x+W*0.07,x+W*0.29]) {{ g.beginPath(); g.arc(wx,y+H*0.19,W*0.035,0,Math.PI*2); g.fill(); }}
+  }} else if(mode==="industry") {{
+    const base=H*0.7;
+    g.fillStyle=palette[1]; g.fillRect(W*0.12,base-H*0.24,W*0.76,H*0.24);
+    g.fillStyle=palette[2]; g.beginPath(); g.moveTo(W*0.12,base-H*0.24); g.lineTo(W*0.27,base-H*0.39); g.lineTo(W*0.42,base-H*0.24); g.lineTo(W*0.57,base-H*0.39); g.lineTo(W*0.72,base-H*0.24); g.closePath(); g.fill();
+    for(let n=0;n<3;n++) {{ const x=W*(0.22+n*0.25); g.fillStyle=palette[3]; g.fillRect(x,base-H*(0.55+(n%2)*0.08),W*0.07,H*0.31); g.globalAlpha=0.25+0.2*Math.sin(local*3+n); g.beginPath(); g.arc(x+W*0.04,base-H*0.62,W*(0.04+0.01*Math.sin(local*2+n)),0,Math.PI*2); g.fill(); g.globalAlpha=1; }}
+    g.fillStyle=palette[0]; for(let n=0;n<8;n++) g.fillRect(W*(0.19+(n%4)*0.16),base-H*0.18,W*0.055,H*0.065);
+  }} else if(mode==="finance") {{
+    const coinX=W*0.34, coinY=H*0.43, coinR=Math.min(W,H)*0.14;
+    g.fillStyle=palette[2]; g.beginPath(); g.arc(coinX,coinY,coinR*(0.92+0.05*Math.sin(local*3)),0,Math.PI*2); g.fill();
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(3,W*0.009); g.stroke();
+    g.fillStyle=palette[0]; g.font="800 "+Math.round(coinR*1.1)+"px Arial"; g.textAlign="center"; g.fillText("₽",coinX,coinY+coinR*0.38); g.textAlign="left";
+    for(let n=0;n<5;n++) {{ const bh=H*(0.12+0.22*((n*17)%7)/6)*p; g.fillStyle=palette[3]; g.fillRect(W*(0.58+n*0.065),H*0.7-bh,W*0.045,bh); }}
+    g.strokeStyle=palette[2]; g.beginPath(); g.moveTo(W*0.55,H*0.43); g.lineTo(W*0.68,H*0.32); g.lineTo(W*0.78,H*0.38); g.lineTo(W*0.9,H*0.2); g.stroke();
+  }} else if(mode==="biology") {{
+    const cx2=W*0.5, cy2=H*0.43, r2=Math.min(W,H)*0.2;
+    g.fillStyle=palette[1]; g.globalAlpha=0.72; g.beginPath(); g.arc(cx2,cy2,r2*(0.9+0.04*Math.sin(local*2)),0,Math.PI*2); g.fill(); g.globalAlpha=1;
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004);
+    for(let n=0;n<8;n++) {{ const a=n*Math.PI/4+local*0.2, x=cx2+Math.cos(a)*r2*0.72, y=cy2+Math.sin(a)*r2*0.72; g.beginPath(); g.moveTo(cx2,cy2); g.lineTo(x,y); g.stroke(); g.fillStyle=palette[2]; g.beginPath(); g.arc(x,y,r2*0.11,0,Math.PI*2); g.fill(); }}
+    g.fillStyle=palette[2]; g.beginPath(); g.arc(cx2,cy2,r2*0.26,0,Math.PI*2); g.fill();
+  }} else if(mode==="product") {{
+    const bx=W*0.5, by=H*0.62, bw=W*0.28, bh=H*0.34;
+    g.fillStyle=palette[1]; g.beginPath(); g.ellipse(bx,by+bh*0.42,bw*0.9,bh*0.16,0,0,Math.PI*2); g.fill();
+    g.fillStyle=palette[2]; g.fillRect(bx-bw*0.5,by-bh*0.5,bw,bh*0.72);
+    g.fillStyle=palette[3]; g.fillRect(bx-bw*0.25,by-bh*0.42,bw*0.5,bh*0.11);
+    g.strokeStyle=palette[3]; g.lineWidth=Math.max(2,W*0.004); g.strokeRect(bx-bw*0.5,by-bh*0.5,bw,bh*0.72);
+    g.globalAlpha=0.55; g.fillStyle=palette[0]; g.font="700 "+Math.round(W*0.035)+"px Arial"; g.textAlign="center"; g.fillText("PRODUCT",bx,by+bh*0.04); g.textAlign="left"; g.globalAlpha=1;
   }} else if(mode==="nature") {{
     for(let n=0;n<9;n++) {{
       const x=W*(0.08+n*0.105), h=H*(0.12+0.18*((n*13)%7)/6);
@@ -242,18 +317,191 @@ export default k => (g,t) => {{
 }};
 '''
     @staticmethod
-    def _sound_source(scenario_id: str) -> str:
-        return (
-            f"// OLEG_VIDEO_SCENARIO_ID: {scenario_id}\n"
-            "// Sound cues are preserved in animation_plan.json. This safe initial pass is intentionally silent;\n"
-            "// the audio design pass can add original local effects after the renderer's sound API is verified.\n"
-            "export default s => {};\n"
-        )
+    def _sound_events(plan: dict[str, Any]) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        silent_words = {"silent", "silence", "none", "no sound", "без звука", "тишина", "без звуков"}
+        for index, raw in enumerate(plan.get("scenes", []), start=1):
+            if not isinstance(raw, dict):
+                continue
+            description = raw.get("sound", "")
+            if not isinstance(description, str) or not description.strip() or description.strip().casefold() in silent_words:
+                continue
+            cue_id = raw.get("sound_cue_id")
+            if not isinstance(cue_id, str) or not cue_id.startswith("oleg_scene_"):
+                raise VideoAnimationCodeError(f"Scene {index} has sound but no scenario-bound score cue.")
+            if not cue_id.replace("_", "").isalnum() or len(cue_id) > 60:
+                raise VideoAnimationCodeError(f"Scene {index} has an invalid sound cue identifier.")
+            events.append({
+                "cue_id": cue_id,
+                "description": VideoAnimationCodeGenerator._safe_text(description, f"scenes[{index}].sound", 500),
+                "seed": 1701 + index * 97,
+                "scene_index": index,
+            })
+        return events
+
+    @staticmethod
+    def _sound_source(plan: dict[str, Any]) -> str:
+        scenario_id = plan["scenario_id"]
+        events = VideoAnimationCodeGenerator._sound_events(plan)
+        payload = json.dumps(events, ensure_ascii=False, separators=(",", ":"))
+        return f'''// OLEG_VIDEO_SCENARIO_ID: {scenario_id}
+// Original deterministic procedural sound effects. No downloads, imports or external processes.
+const EVENTS = {payload};
+const contains = (text, words) => words.some(word => text.includes(word));
+
+function makeCue(s, event) {{
+  const text = event.description.toLowerCase();
+  const seed = event.seed;
+  let sound;
+  let level = -12;
+
+  if (contains(text, ["impact", " удар", "удар", "паден", "столкнов", "crash", "hit", "thud", "boom", "взрыв", "хлоп"])) {{
+    const click = s.filter(s.noise(0.018, seed), "high", 2800, 0.8);
+    const body = s.body(s.knock(1.5, seed + 1), [[87, 0.24, 0.9], [163, 0.18, 0.55], [287, 0.1, 0.24]], 0.28);
+    const low = s.env(s.tone(0.32, t => Math.max(42, 112 - 170 * t), "sine"), [[0, 0.65], [0.32, 0]]);
+    sound = s.mix([click, 0, 0.22], [body, 0, 0.78], [low, 0.012, 0.24]);
+    level = -8;
+  }} else if (contains(text, ["click", "tick", "tap", "switch", "key", "клик", "щелч", "кноп", "переключ"])) {{
+    const click = s.filter(s.noise(0.025, seed), "high", 3200, 0.9);
+    const body = s.body(s.knock(0.2, seed + 1), [[2140, 0.035, 0.8], [1170, 0.06, 0.24], [430, 0.08, 0.08]], 0.08);
+    sound = s.mix([click, 0, 0.3], [body, 0, 0.72]);
+    level = -10;
+  }} else if (contains(text, ["whoosh", "sweep", "wind", "swish", "воздух", "свист", "взмах", "переход"])) {{
+    const air = s.filter(s.noise(0.68, seed), "band", t => 420 + 1900 * Math.sin(Math.PI * t / 0.68), 0.72);
+    sound = s.env(air, [[0, 0], [0.12, 0.72], [0.42, 0.48], [0.68, 0]]);
+    level = -13;
+  }} else if (contains(text, ["water", "rain", "splash", "wave", "вода", "дожд", "брызг", "волна", "капл"])) {{
+    const drops = s.filter(s.noise(0.72, seed), "low", 1150, 0.8);
+    const sparkle = s.filter(s.noise(0.42, seed + 1), "high", 4200, 0.7);
+    sound = s.mix(
+      [s.env(drops, [[0, 0], [0.08, 0.62], [0.48, 0.42], [0.72, 0]]), 0, 0.8],
+      [s.env(sparkle, [[0, 0], [0.12, 0.35], [0.34, 0]]), 0.04, 0.22]
+    );
+    level = -13;
+  }} else if (contains(text, ["paper", "page", "rustle", "cloth", "лист", "бумаг", "страниц", "шелест", "ткан"])) {{
+    const texture = s.filter(s.noise(0.38, seed), "band", 1850, 0.95);
+    sound = s.env(texture, [[0, 0], [0.04, 0.48], [0.19, 0.24], [0.38, 0]]);
+    level = -14;
+  }} else if (contains(text, ["bell", "chime", "glass", "ring", "колокол", "звон", "стекл", "хруст"])) {{
+    sound = s.body(s.knock(0.35, seed), [[612, 0.72, 0.8], [947, 0.88, 0.48], [1381, 0.55, 0.22], [2017, 0.32, 0.1]], 0.82);
+    level = -12;
+  }} else if (contains(text, ["beep", "electronic", "digital", "pulse", "signal", "сигнал", "электрон", "импульс", "пик"])) {{
+    const tone = s.tone(0.34, t => 520 + 360 * Math.sin(Math.PI * t / 0.34), "sine");
+    sound = s.env(tone, [[0, 0], [0.025, 0.7], [0.22, 0.42], [0.34, 0]]);
+    level = -13;
+  }} else {{
+    const texture = s.filter(s.noise(0.34, seed), "band", 1450 + (event.scene_index % 4) * 260, 0.82);
+    const body = s.body(s.knock(0.8 + (event.scene_index % 3) * 0.25, seed + 1), [[240, 0.14, 0.55], [510, 0.1, 0.2]], 0.16);
+    sound = s.mix([s.env(texture, [[0, 0], [0.05, 0.42], [0.28, 0.18], [0.34, 0]]), 0, 0.5], [body, 0.015, 0.45]);
+    level = -14;
+  }}
+
+  return {{ sound: s.room(sound, {{ secs: 0.24, size: 3.2, dark: 0.68, wet: 0.16 }}), level }};
+}}
+
+export default s => {{
+  for (const event of EVENTS) {{
+    const generated = makeCue(s, event);
+    s.put(generated.sound, "cue:" + event.cue_id, generated.level);
+  }}
+}};
+'''
+
+    @staticmethod
+    def _music_source(plan: dict[str, Any]) -> tuple[str, bool]:
+        mood = str(plan.get("music_mood", "off")).casefold()
+        if mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+            raise VideoAnimationCodeError(f"Unsupported music mood: {mood}.")
+        if mood == "off":
+            return "// Original music bed disabled by the selected storyboard.\nexport default s => {};\n", False
+
+        moods = {
+            "calm": {"bpm": 70, "chords": [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 53]], "level": -25},
+            "bright": {"bpm": 84, "chords": [[53, 57, 60, 64], [57, 60, 64, 67], [50, 53, 57, 60], [46, 50, 53, 57]], "level": -23},
+            "pulse": {"bpm": 96, "chords": [[50, 53, 57, 60], [46, 50, 53, 57], [43, 46, 50, 53], [45, 48, 52, 55]], "level": -22},
+            "cinematic": {"bpm": 76, "chords": [[50, 53, 57, 60], [46, 50, 53, 57], [41, 45, 48, 52], [48, 52, 55, 59]], "level": -24},
+        }
+        selected = moods[mood]
+        duration = float(plan["duration_seconds"])
+        voice_windows = [
+            [float(scene["start_seconds"]), float(scene["end_seconds"])]
+            for scene in plan.get("scenes", [])
+            if str(scene.get("narration", "")).strip()
+        ]
+        payload = json.dumps({
+            "duration": duration,
+            "bpm": selected["bpm"],
+            "chords": selected["chords"],
+            "voice_windows": voice_windows,
+            "level": selected["level"],
+        }, separators=(",", ":"), allow_nan=False)
+        source = f'''// Original deterministic procedural music bed. Mood: {mood}. No samples or downloads.
+const MUSIC = {payload};
+const hz = midi => 440 * Math.pow(2, (midi - 69) / 12);
+const CHORD_HZ = MUSIC.chords.map(chord => chord.map(note => hz(note + 12)));
+const BASS_HZ = MUSIC.chords.map(chord => hz(chord[0] - 12));
+const clamp = value => Math.max(0, Math.min(1, value));
+const smooth = value => {{ const x = clamp(value); return x * x * (3 - 2 * x); }};
+
+function duckAt(t) {{
+  let voice = 0;
+  for (const [start, end] of MUSIC.voice_windows) {{
+    const attack = smooth((t - (start - 0.28)) / 0.28);
+    const release = 1 - smooth((t - end) / 0.55);
+    voice = Math.max(voice, attack * release);
+  }}
+  return 1 - 0.82 * voice;
+}}
+
+function musicSample(t) {{
+  const beat = 60 / MUSIC.bpm;
+  const chordSpan = beat * 8;
+  const chordIndex = Math.floor(t / chordSpan) % MUSIC.chords.length;
+  const chord = MUSIC.chords[chordIndex];
+  let pad = 0;
+  for (let i = 0; i < chord.length; i++) {{
+    const frequency = CHORD_HZ[chordIndex][i];
+    const detune = i % 2 ? 1.0017 : 0.9983;
+    pad += Math.sin(2 * Math.PI * frequency * detune * t + i * 0.31) * (i === 0 ? 0.34 : 0.23);
+  }}
+  const bassPulse = 0.5 + 0.5 * Math.cos(2 * Math.PI * t / (beat * 2));
+  const bass = Math.sin(2 * Math.PI * BASS_HZ[chordIndex] * t) * (0.12 + bassPulse * 0.08);
+  const step = Math.floor(t / (beat * 2));
+  const localBeat = (t % (beat * 2));
+  const motifFrequency = CHORD_HZ[chordIndex][1 + (step % (chord.length - 1))] * 2;\n  const pluck = Math.sin(2 * Math.PI * motifFrequency * t) * Math.exp(-localBeat / 0.38) * 0.11;
+  const fadeIn = smooth(t / 1.25);
+  const fadeOut = smooth((MUSIC.duration - t) / 2.0);
+  return (pad * 0.17 + bass + pluck) * fadeIn * fadeOut * duckAt(t);
+}}
+
+export default s => {{
+  const bed = s.make(MUSIC.duration, musicSample);
+  const softened = s.filter(bed, "low", 5200, 0.7);
+  s.put(s.room(softened, {{ secs: 0.35, size: 4.2, dark: 0.72, wet: 0.12 }}), "cue:oleg_music_bed", MUSIC.level);
+}};
+'''
+        return source, True
 
     def generate(self, project_id: str) -> dict[str, Any]:
         project, plan = self._load_plan(project_id)
         film = self._film_source(plan)
-        sound = self._sound_source(plan["scenario_id"])
+        sound_events = self._sound_events(plan)
+        sound = self._sound_source(plan)
+        music, music_enabled = self._music_source(plan)
+        if music_enabled:
+            music_header, music_body = music.split("export default s => {", 1)
+            music_declarations = music_header.split("\n", 1)[1]
+            sound = sound.replace(
+                "const EVENTS = ",
+                music_declarations + "\nconst EVENTS = ",
+                1,
+            )
+            sound = sound.replace(
+                "export default s => {\n  for (const event of EVENTS) {",
+                "export default s => {" + music_body.rsplit("};", 1)[0] + "\n  for (const event of EVENTS) {"
+            )
+            if "const MUSIC =" not in sound or "function musicSample(t)" not in sound or sound == self._sound_source(plan):
+                raise VideoAnimationCodeError("Could not compose the complete procedural music bed into sound.mjs.")
         targets = (project / "film.mjs", project / "sound.mjs")
         for target in targets:
             if target.is_symlink() or (target.exists() and not target.is_file()):
@@ -296,6 +544,9 @@ export default k => (g,t) => {{
             "film_bytes": len(film.encode("utf-8")),
             "sound_bytes": len(sound.encode("utf-8")),
             "generator": "deterministic-canvas-v1",
-            "sound_design": "deferred",
+            "sound_design": "procedural_synthesis" if sound_events else "silent_by_request",
+            "sound_cues": len(sound_events),
+            "music_mood": plan.get("music_mood", "calm"),
+            "music_bed": music_enabled,
             "next": "Inspect the generated film.mjs, run a draft render, review the frames and refine the scene code before final-render approval.",
         }

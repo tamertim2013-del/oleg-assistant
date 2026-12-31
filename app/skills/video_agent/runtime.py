@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import gcd
+import json
 from pathlib import Path
 from typing import Any
 
 from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 from app.core.paths import get_data_dir
+from app.agents.video.style_registry import StylePackRegistry
 from app.skills.video_agent.engine import VideoEngine, VideoEngineError
 from app.skills.video_agent.jobs import VideoRenderJobManager
 from app.skills.video_agent.scenarios import VideoScenarioManager
@@ -15,7 +18,7 @@ from app.skills.video_agent.animation_codegen import VideoAnimationCodeGenerator
 class VideoAgentEngine:
     """Lifecycle adapter and guarded project API for the local Video Agent."""
 
-    CORE_CHECKS = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+    CORE_CHECKS = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch", "node_runtime", "ffmpeg_runtime", "ffprobe_runtime", "canvas_runtime", "video_encoder_available")
 
     def __init__(
         self,
@@ -38,11 +41,13 @@ class VideoAgentEngine:
             version="0.7.0",
             runtime="python",
             capabilities=(
-                "video.runtime_preflight", "video.guide", "video.project.create", "video.project.write",
+                "video.runtime_preflight", "video.guide", "video.project.create", "video.project.create_from_scenario", "video.project.write",
                 "video.project.inspect", "video.project.list", "video.project.read", "video.render",
                 "video.job.submit", "video.job.status", "video.job.cancel",
                 "video.scenario.save", "video.scenario.inspect", "video.scenario.select", "video.scenario.validate",
                 "video.animation.generate",
+                "video.styles.list", "video.styles.get", "video.styles.install", "video.styles.remove",
+                "video.output.configure",
             ),
             optional=True,
             metadata={"renderer": "blen-labs/explainer-video", "render_mode": "Node.js 26 permission sandbox"},
@@ -51,6 +56,7 @@ class VideoAgentEngine:
         self.jobs = VideoRenderJobManager(self, self.data_dir)
         self.scenarios = VideoScenarioManager(self.renderer)
         self.animation_codegen = VideoAnimationCodeGenerator(self.renderer, self.scenarios)
+        self.style_registry = StylePackRegistry(self.data_dir / "video-style-packs")
 
     def set_workspace_dir(self, path: str | Path) -> Path:
         candidate = Path(path).expanduser().resolve()
@@ -85,7 +91,84 @@ class VideoAgentEngine:
         )
 
     def create_project(self, title: str, **kwargs: Any) -> dict[str, Any]:
-        return self.renderer.create_project(title, **kwargs)
+        style_id = kwargs.pop("style_id", None)
+        style_version = kwargs.pop("style_version", None)
+        selected_style = None
+        if style_id is not None:
+            pack = self.style_registry.get_pack(str(style_id), style_version)
+            requested_ratio = kwargs.get("aspect_ratio", "9:16")
+            if requested_ratio not in pack.supported_aspect_ratios:
+                raise VideoEngineError(
+                    f"Стиль {pack.style_id} не поддерживает формат {requested_ratio}."
+                )
+            kwargs["style"] = f"{pack.style.rendering_direction}; {pack.style.prompt_suffix}"
+            selected_style = {
+                "style_id": pack.style_id, "version": pack.version,
+                "name_ru": pack.style.name_ru, "name_en": pack.style.name_en,
+                "prompt_suffix": pack.style.prompt_suffix,
+            }
+        result = self.renderer.create_project(title, **kwargs)
+        if selected_style is not None:
+            result["selected_style"] = selected_style
+            project_path = Path(result["project_path"])
+            project_doc = project_path / "PROJECT.md"
+            content = project_doc.read_text(encoding="utf-8")
+            content += (
+                f"\n## Selected style pack\n"
+                f"- ID: {selected_style['style_id']}\n"
+                f"- Version: {selected_style['version']}\n"
+                f"- Prompt direction: {selected_style['prompt_suffix']}\n"
+            )
+            project_doc.write_text(content, encoding="utf-8")
+            score_path = project_path / "score.json"
+            score = json.loads(score_path.read_text(encoding="utf-8"))
+            score["oleg_style"] = {"style_id": selected_style["style_id"], "version": selected_style["version"]}
+            temporary = score_path.with_name("score.json.tmp")
+            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(score_path)
+        return result
+
+    def create_project_from_scenario(
+        self,
+        title: str,
+        scenario_payload: dict[str, Any],
+        *,
+        aspect_ratio: str = "9:16",
+        resolution: str = "1080p",
+        fps: int = 30,
+        quality_preset: str = "high",
+    ) -> dict[str, Any]:
+        return self.renderer.create_project_from_scenario(
+            title, scenario_payload, aspect_ratio=aspect_ratio,
+            resolution=resolution, fps=fps, quality_preset=quality_preset,
+        )
+
+    def configure_output_settings(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
+        project = self.renderer._project_path(project_id)
+        score_path = project / "score.json"
+        if not score_path.is_file() or score_path.is_symlink():
+            raise VideoEngineError("score.json проекта недоступен.")
+        score = json.loads(score_path.read_text(encoding="utf-8"))
+        selected = score.get("oleg_style")
+        if isinstance(selected, dict):
+            pack = self.style_registry.get_pack(selected.get("style_id", ""), selected.get("version"))
+            current_size = score.get("size", "9:16")
+            if isinstance(current_size, (list, tuple)) and len(current_size) == 2:
+                width, height = current_size
+                divisor = gcd(int(width), int(height)) if width and height else 1
+                current_ratio = f"{int(width) // divisor}:{int(height) // divisor}"
+            else:
+                current_ratio = str(current_size)
+            requested_ratio = kwargs.get("aspect_ratio", current_ratio)
+            requested_resolution = kwargs.get("resolution", "1080p")
+            requested_fps = kwargs.get("fps", 30)
+            if requested_ratio not in pack.supported_aspect_ratios:
+                raise VideoEngineError(f"Выбранный стиль {pack.style_id} не поддерживает формат {requested_ratio}.")
+            if requested_resolution not in pack.supported_resolutions:
+                raise VideoEngineError(f"Выбранный стиль {pack.style_id} не поддерживает разрешение {requested_resolution}.")
+            if requested_fps not in pack.supported_fps:
+                raise VideoEngineError(f"Выбранный стиль {pack.style_id} не поддерживает {requested_fps} FPS.")
+        return self.renderer.configure_output_settings(project_id, **kwargs)
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         return self.renderer.write_project_file(project_id, file_name, content)
@@ -106,13 +189,22 @@ class VideoAgentEngine:
         missing = [key for key in self.CORE_CHECKS if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Video runtime is incomplete: " + ", ".join(missing))
-        return self.renderer.render_project(
+        result = self.renderer.render_project(
             project_id,
             quality=quality,
             generate_voice=generate_voice,
             progress_callback=progress_callback,
             cancel_event=cancel_event,
         )
+        if quality == "final" and (
+            result.get("quality") != "final" or result.get("quality_check_passed") is not True
+        ):
+            raise VideoEngineError(
+                "Финальный рендер остановлен: визуальный QA не пройден; "
+                "черновик не считается готовым финальным видео. "
+                + str(result.get("quality_report") or result.get("message") or "")
+            )
+        return result
 
     def submit_render_job(
         self, project_id: str, *, quality: str = "final", generate_voice: bool = True,
@@ -141,6 +233,22 @@ class VideoAgentEngine:
 
     def generate_animation_code(self, project_id: str) -> dict[str, Any]:
         return self.animation_codegen.generate(project_id)
+
+    def list_styles(self, *, category: str | None = None, tags: tuple[str, ...] = ()) -> dict[str, Any]:
+        packs = self.style_registry.list_packs(category=category, tags=tags)
+        return {"success": True, "styles": [pack.to_dict() for pack in packs]}
+
+    def get_style(self, style_id: str, version: str | None = None) -> dict[str, Any]:
+        pack = self.style_registry.get_pack(style_id, version)
+        return {"success": True, "style": pack.to_dict(), "prompt_suffix": pack.style.prompt_suffix}
+
+    def install_style_pack(self, source_dir: str | Path) -> dict[str, Any]:
+        pack = self.style_registry.install_pack(Path(source_dir))
+        return {"success": True, "style": pack.to_dict()}
+
+    def remove_style_pack(self, style_id: str) -> dict[str, Any]:
+        self.style_registry.remove_pack(style_id)
+        return {"success": True, "style_id": style_id, "removed": True}
 
     def inspect_project(self, project_id: str) -> dict[str, Any]:
         result = self.renderer.inspect_project(project_id)
@@ -176,10 +284,21 @@ class VideoAgentEngine:
                 raise ValueError("video.guide accepts no arguments.")
             return self.get_guide()
         if capability == "video.project.create":
-            allowed = {"title", "narration", "aspect_ratio", "target_duration", "style"}
+            allowed = {"title", "narration", "aspect_ratio", "target_duration", "style", "style_id", "style_version"}
             if set(arguments) - allowed or "title" not in arguments:
                 raise ValueError("Invalid video.project.create arguments.")
             return self.create_project(**arguments)
+        if capability == "video.project.create_from_scenario":
+            allowed = {"title", "scenario", "aspect_ratio", "resolution", "fps", "quality_preset"}
+            if set(arguments) - allowed or "scenario" not in arguments:
+                raise ValueError("Invalid video.project.create_from_scenario arguments.")
+            return self.create_project_from_scenario(
+                str(arguments.get("title", "")), arguments["scenario"],
+                aspect_ratio=arguments.get("aspect_ratio", "9:16"),
+                resolution=arguments.get("resolution", "1080p"),
+                fps=arguments.get("fps", 30),
+                quality_preset=arguments.get("quality_preset", "high"),
+            )
         if capability == "video.scenario.save":
             if set(arguments) != {"project_id", "package"}:
                 raise ValueError("Invalid video.scenario.save arguments.")
@@ -244,6 +363,29 @@ class VideoAgentEngine:
             if set(arguments) - {"limit"}:
                 raise ValueError("Invalid video.project.list arguments.")
             return self.list_projects(arguments.get("limit", 30))
+        if capability == "video.styles.list":
+            if set(arguments) - {"category", "tags"}:
+                raise ValueError("Invalid video.styles.list arguments.")
+            return self.list_styles(category=arguments.get("category"), tags=tuple(arguments.get("tags", ())))
+        if capability == "video.styles.get":
+            if set(arguments) - {"style_id", "version"} or "style_id" not in arguments:
+                raise ValueError("Invalid video.styles.get arguments.")
+            return self.get_style(arguments["style_id"], arguments.get("version"))
+        if capability == "video.styles.install":
+            if set(arguments) != {"source_dir"}:
+                raise ValueError("Invalid video.styles.install arguments.")
+            return self.install_style_pack(arguments["source_dir"])
+        if capability == "video.styles.remove":
+            if set(arguments) != {"style_id"}:
+                raise ValueError("Invalid video.styles.remove arguments.")
+            return self.remove_style_pack(arguments["style_id"])
+        if capability == "video.output.configure":
+            allowed = {"project_id", "aspect_ratio", "resolution", "fps", "output_container", "quality_preset", "custom_width", "custom_height"}
+            if set(arguments) - allowed or "project_id" not in arguments:
+                raise ValueError("Invalid video.output.configure arguments.")
+            project_id = arguments["project_id"]
+            options = {key: value for key, value in arguments.items() if key != "project_id"}
+            return self.configure_output_settings(project_id, **options)
         raise ValueError(f"Unsupported Video Agent capability: {capability}")
 
     def get_guide(self) -> dict[str, Any]:

@@ -56,13 +56,18 @@ class VideoScenarioManager:
         for index, raw in enumerate(options, start=1):
             if not isinstance(raw, dict):
                 raise VideoScenarioError(f"Scenario option {index} must be an object.")
-            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "scenes"}
+            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "music_mood", "scenes"}
             if set(raw) - allowed:
                 raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
             scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
             if not scenario_id.replace("-", "").replace("_", "").isalnum() or scenario_id in seen_ids:
                 raise VideoScenarioError(f"Scenario option {index} has an invalid or duplicate id.")
             seen_ids.add(scenario_id)
+            music_mood = self._text(raw.get("music_mood", "off"), f"options[{index}].music_mood", 24)
+            if music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+                raise VideoScenarioError(
+                    f"Scenario {scenario_id} music_mood must be off, calm, bright, pulse or cinematic."
+                )
             scenes = raw.get("scenes")
             if not isinstance(scenes, list) or not 2 <= len(scenes) <= self.MAX_SCENES:
                 raise VideoScenarioError(f"Scenario {scenario_id} must contain 2..{self.MAX_SCENES} storyboard scenes.")
@@ -114,6 +119,7 @@ class VideoScenarioManager:
                 "audience": self._text(raw.get("audience", ""), "scenario.audience", 300, required=False),
                 "narration": narration,
                 "visual_direction": self._text(raw.get("visual_direction", ""), "scenario.visual_direction", 800, required=False),
+                "music_mood": music_mood,
                 "duration_seconds": total_duration,
                 "scenes": normalized_scenes,
             })
@@ -154,7 +160,7 @@ class VideoScenarioManager:
             "status": validated["status"],
             "option_count": len(validated["options"]),
             "options": [{"id": item["id"], "title": item["title"], "hook": item["hook"],
-                         "summary": item["summary"], "duration_seconds": item["duration_seconds"]}
+                         "summary": item["summary"], "duration_seconds": item["duration_seconds"], "music_mood": item["music_mood"]}
                         for item in validated["options"]],
             "next": "Present all scenario options to the user and wait for an explicit choice. Do not generate film.mjs or render yet.",
         }
@@ -185,6 +191,7 @@ class VideoScenarioManager:
             f"**Hook:** {scenario['hook']}", "",
             scenario["summary"], "",
             f"**Visual direction:** {scenario['visual_direction']}", "",
+            f"**Music mood:** {scenario.get('music_mood', 'off')}", "",
         ]
         for index, scene in enumerate(scenario["scenes"], start=1):
             lines.extend([
@@ -218,11 +225,13 @@ class VideoScenarioManager:
                 "camera": scene["camera"],
                 "on_screen_text": scene["on_screen_text"],
                 "sound": scene["sound"],
+                "sound_cue_id": f"oleg_scene_{index:03d}" if VideoScenarioManager._sound_requested(scene.get("sound")) else None,
             })
         return {
             "version": "1.0",
             "scenario_id": scenario["id"],
             "title": scenario["title"],
+            "music_mood": scenario.get("music_mood", "off"),
             "aspect_ratio": score.get("size", "9:16"),
             "fps": score.get("fps", 30),
             "duration_seconds": cursor,
@@ -325,6 +334,46 @@ class VideoScenarioManager:
                     errors.append("score.json narration does not match the selected scenario.")
                 if not checks["duration_matches"]:
                     errors.append("score.json duration does not match the selected storyboard.")
+                checks["music_mood_matches"] = score.get("music_mood", "off") == scenario.get("music_mood", "off")
+                if not checks["music_mood_matches"]:
+                    errors.append("score.json music mood does not match the selected storyboard.")
+                raw_cues = score.get("cues", []) if isinstance(score, dict) else []
+                cues_well_formed = isinstance(raw_cues, list) and all(isinstance(cue, dict) for cue in raw_cues)
+                actual_sound_cues = [
+                    cue for cue in raw_cues
+                    if str(cue.get("id", "")).startswith("oleg_scene_")
+                ] if cues_well_formed else None
+                expected_sound_cues = []
+                cursor = 0.0
+                for index, scene in enumerate(scenario["scenes"], start=1):
+                    scene_duration = float(scene["duration_seconds"])
+                    if self._sound_requested(scene.get("sound")):
+                        expected_sound_cues.append({
+                            "id": f"oleg_scene_{index:03d}",
+                            "at": round(cursor + min(0.12, scene_duration * 0.08), 3),
+                            "see": scene["visual"][:500],
+                            "sound": scene["sound"],
+                        })
+                    cursor += scene_duration
+                checks["sound_cues_match_plan"] = actual_sound_cues == expected_sound_cues
+                if not checks["sound_cues_match_plan"]:
+                    errors.append("score.json sound cues do not match the selected storyboard.")
+                actual_music_cues = [
+                    cue for cue in raw_cues
+                    if cue.get("id") == "oleg_music_bed"
+                ] if cues_well_formed else None
+                expected_music_cues = (
+                    [{
+                        "id": "oleg_music_bed",
+                        "at": 0,
+                        "see": scenario["scenes"][0]["visual"][:500],
+                        "sound": f"Original {scenario.get('music_mood', 'off')} music bed.",
+                    }]
+                    if scenario.get("music_mood", "off") != "off" else []
+                )
+                checks["music_cue_matches"] = actual_music_cues == expected_music_cues
+                if not checks["music_cue_matches"]:
+                    errors.append("score.json music cue does not match the selected storyboard mood.")
             except (OSError, json.JSONDecodeError):
                 checks["narration_handoff"] = False
                 checks["duration_matches"] = False
@@ -359,7 +408,16 @@ class VideoScenarioManager:
             "duration_seconds": scenario["duration_seconds"] if scenario else None,
             "checks": checks,
             "errors": errors,
-            "next": "Generate original film.mjs and sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
+            "next": "Generate original film.mjs and procedural sound.mjs from the validated storyboard." if not errors else "Fix every validation error before generating animation code.",
+        }
+
+    @staticmethod
+    def _sound_requested(value: Any) -> bool:
+        if not isinstance(value, str):
+            return False
+        normalized = value.strip().casefold()
+        return bool(normalized) and normalized not in {
+            "silent", "silence", "none", "no sound", "без звука", "тишина", "без звуков",
         }
 
     def select(self, project_id: str, scenario_id: str) -> dict[str, Any]:
@@ -378,9 +436,39 @@ class VideoScenarioManager:
         if score_path.is_symlink():
             raise VideoScenarioError("score.json cannot be a symbolic link.")
         score = json.loads(score_path.read_text(encoding="utf-8")) if score_path.is_file() else {}
+        if not isinstance(score, dict):
+            raise VideoScenarioError("score.json must contain a JSON object.")
+        existing_cues = score.get("cues", [])
+        if existing_cues is None:
+            existing_cues = []
+        if not isinstance(existing_cues, list) or any(not isinstance(item, dict) for item in existing_cues):
+            raise VideoScenarioError("score.json cues must be a list of objects.")
+        cues = [item for item in existing_cues if not str(item.get("id", "")).startswith("oleg_scene_")]
+        cursor = 0.0
+        generated_count = 0
+        for index, scene in enumerate(scenario["scenes"], start=1):
+            duration = float(scene["duration_seconds"])
+            if self._sound_requested(scene.get("sound")):
+                cues.append({
+                    "id": f"oleg_scene_{index:03d}",
+                    "at": round(cursor + min(0.12, duration * 0.08), 3),
+                    "see": scene["visual"][:500],
+                    "sound": scene["sound"],
+                })
+                generated_count += 1
+            cursor += duration
         score["lines"] = [{"text": line.strip(), "gap": 0.25} for line in scenario["narration"].splitlines() if line.strip()]
         score["duration"] = float(scenario["duration_seconds"])
+        score["music_mood"] = scenario.get("music_mood", "off")
         score["captions"] = {"chars": 24, "most": 5} if score["lines"] else False
+        if scenario.get("music_mood", "off") != "off":
+            cues.append({
+                "id": "oleg_music_bed",
+                "at": 0,
+                "see": "Continuous original music bed for the selected storyboard.",
+                "sound": f"Original {scenario['music_mood']} music bed.",
+            })
+        score["cues"] = cues
         self._atomic_json(score_path, score)
         self._atomic_json(project / "animation_plan.json", self._animation_plan(scenario, score))
         storyboard_path = project / "storyboard.md"
@@ -392,5 +480,7 @@ class VideoScenarioManager:
         return {"success": True, "project_id": project.name, "status": "selected",
                 "selected_scenario": selection, "storyboard_path": str(storyboard_path),
                 "animation_plan_path": str(project / "animation_plan.json"),
+                "sound_cue_count": generated_count,
                 "scene_count": len(scenario["scenes"]), "duration_seconds": scenario["duration_seconds"],
-                "next": "Validate the storyboard and animation_plan.json. Only when ready=true, generate scenario-bound film.mjs and sound.mjs, then request separate approval before rendering."}
+                "next": "Validate the storyboard and animation_plan.json. Only when ready=true, generate scenario-bound film.mjs and original procedural sound.mjs, then request separate approval before rendering."}
+

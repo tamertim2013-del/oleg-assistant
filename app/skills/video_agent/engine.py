@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -23,8 +24,231 @@ class VideoRenderCancelled(VideoEngineError):
     """A render job was cooperatively cancelled at a subprocess boundary."""
 
 
+def _score_dimensions(score: dict[str, Any]) -> tuple[int, int]:
+    """Return validated even-pixel output dimensions from a renderer score."""
+    size = score.get("size")
+    presets = {
+        "9:16": (1080, 1920), "4:5": (1080, 1350),
+        "1:1": (1080, 1080), "16:9": (1920, 1080),
+        "3:2": (1620, 1080), "2:3": (1080, 1620),
+        "4:3": (1440, 1080), "3:4": (1080, 1440),
+    }
+    if isinstance(size, str):
+        dimensions = presets.get(size)
+        if dimensions is None:
+            raise ValueError("Unknown aspect-ratio preset.")
+        return dimensions
+    if not isinstance(size, list) or len(size) != 2:
+        raise ValueError("Output size must be a supported ratio or a two-item pixel-size list.")
+    width, height = size
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value % 2 for value in (width, height)):
+        raise ValueError("Output dimensions must be positive even integers.")
+    return width, height
+
+
+def _score_captions_enabled(score: dict[str, Any]) -> bool:
+    return score.get("captions") is not False
+
+
+
+def _clear_stale_subtitle_artifact(project: Path) -> None:
+    """Remove only this project's generated SRT when captions are disabled."""
+    subtitle = project / f"{project.name}.srt"
+    if subtitle.is_symlink():
+        raise VideoEngineError("Файл субтитров не может быть символической ссылкой.")
+    if not subtitle.exists():
+        return
+    if not subtitle.is_file():
+        raise VideoEngineError("Путь выходных субтитров должен быть обычным файлом.")
+    try:
+        subtitle.unlink()
+    except OSError as exc:
+        raise VideoEngineError(f"Не удалось удалить устаревший SRT: {exc}") from exc
+
+
+def _validate_narration_artifacts(voice_path: Path, words_path: Path) -> dict[str, Any]:
+    """Validate the real WAV container and ensure word timestamps fit its timeline."""
+    if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in (voice_path, words_path)):
+        raise VideoEngineError("Озвученный ролик не содержит корректные WAV и метаданные синхронизации.")
+    try:
+        with wave.open(str(voice_path), "rb") as reader:
+            channels = reader.getnchannels()
+            sample_width = reader.getsampwidth()
+            sample_rate = reader.getframerate()
+            frame_count = reader.getnframes()
+            compression = reader.getcomptype()
+            payload_bytes = len(reader.readframes(frame_count))
+            wav_duration = frame_count / sample_rate if sample_rate > 0 else 0.0
+    except (OSError, EOFError, wave.Error) as exc:
+        raise VideoEngineError(f"Файл дикторской речи не является корректным WAV: {exc}") from exc
+    if (channels != 1 or sample_width != 2 or sample_rate != 22050 or compression != "NONE"
+        or frame_count <= 0 or payload_bytes != frame_count * channels * sample_width or not math.isfinite(wav_duration)):
+        raise VideoEngineError("WAV дикторской речи должен быть полным mono PCM 16-bit / 22050 Hz.")
+    try:
+        metadata = json.loads(words_path.read_text(encoding="utf-8-sig"))
+        duration = float(metadata.get("duration") or 0)
+        words = metadata.get("words")
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise VideoEngineError("Метаданные синхронизации дикторской речи некорректны.") from exc
+    tolerance = max(0.01, 1.0 / sample_rate)
+    if not isinstance(metadata, dict) or not isinstance(words, list) or not words or not math.isfinite(duration) or duration <= 0 or abs(duration - wav_duration) > tolerance:
+        raise VideoEngineError("Длительность WAV не совпадает с метаданными синхронизации.")
+    previous_end = 0.0
+    for index, word in enumerate(words, start=1):
+        if not isinstance(word, dict) or not isinstance(word.get("w"), str) or not word["w"].strip():
+            raise VideoEngineError(f"Некорректное слово в метаданных синхронизации: позиция {index}.")
+        start, end = word.get("start"), word.get("end")
+        if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+            or not math.isfinite(float(start)) or not math.isfinite(float(end))
+            or start < 0 or end <= start or start < previous_end - 0.02 or end > wav_duration + tolerance):
+            raise VideoEngineError(f"Временные метки слова {index} выходят за границы WAV или нарушают порядок.")
+        previous_end = float(end)
+    return metadata
+
+
+def _validate_subtitle_artifact(srt_path: Path, words_metadata: dict[str, Any], max_duration: float) -> None:
+    """Require the current SRT to cover the same ordered words as voice alignment."""
+    if srt_path.is_symlink() or not srt_path.is_file() or srt_path.stat().st_size == 0:
+        raise VideoEngineError("Не создан актуальный SRT-файл запрошенных субтитров.")
+    try:
+        content = srt_path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
+    except (OSError, UnicodeError) as exc:
+        raise VideoEngineError(f"Не удалось прочитать SRT: {exc}") from exc
+    blocks = [block for block in re.split(r"\n{2,}", content) if block.strip()]
+    expected_words = [word.get("w") for word in words_metadata.get("words", []) if isinstance(word, dict)]
+    actual_words: list[str] = []
+    previous_end = 0.0
+
+    def parse_timestamp(value: str) -> float | None:
+        match = re.fullmatch(r"(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})", value)
+        if not match:
+            return None
+        hours, minutes, seconds, millis = (int(part) for part in match.groups())
+        return hours * 3600 + minutes * 60 + seconds + millis / 1000
+
+    if not blocks or not expected_words:
+        raise VideoEngineError("SRT или список синхронизированных слов пуст.")
+    for index, block in enumerate(blocks, start=1):
+        lines = block.splitlines()
+        if len(lines) != 3 or lines[0].strip() != str(index):
+            raise VideoEngineError(f"Некорректный блок SRT №{index}.")
+        timing = re.fullmatch(r"(\S+)\s+-->\s+(\S+)", lines[1].strip())
+        if not timing:
+            raise VideoEngineError(f"Некорректный таймкод SRT №{index}.")
+        start = parse_timestamp(timing.group(1))
+        end = parse_timestamp(timing.group(2))
+        if (start is None or end is None or start < previous_end - 0.001
+            or end <= start or end > max_duration + 0.01):
+            raise VideoEngineError(f"Таймкод SRT №{index} выходит за границы или нарушает порядок.")
+        caption_words = lines[2].strip().split()
+        if not caption_words:
+            raise VideoEngineError(f"Пустой текст SRT №{index}.")
+        actual_words.extend(caption_words)
+        previous_end = end
+    if actual_words != expected_words:
+        raise VideoEngineError("Текст SRT не совпадает с актуальным порядком слов из words.json.")
+
+
+def _validate_final_audio_stream(
+    audio_stream: dict[str, Any], expected_duration: float, *, minimum_duration: float = 0.0,
+) -> float:
+    """Validate ffprobe's final MP4 audio stream and its coverage of the timeline."""
+    if not isinstance(audio_stream, dict):
+        raise VideoEngineError("В итоговом MP4 отсутствует корректная аудиодорожка.")
+    codec = audio_stream.get("codec_name")
+    try:
+        duration = float(audio_stream.get("duration") or 0)
+        sample_rate = int(audio_stream.get("sample_rate") or 0)
+        channels = int(audio_stream.get("channels") or 0)
+    except (TypeError, ValueError, OverflowError):
+        duration, sample_rate, channels = 0.0, 0, 0
+    tolerance = max(0.1, 1.0 / 30.0 + 0.02)
+    if (not isinstance(codec, str) or not codec.strip()
+        or not math.isfinite(duration) or duration <= 0
+        or sample_rate <= 0 or channels <= 0
+        or not math.isfinite(expected_duration) or expected_duration <= 0
+        or duration > expected_duration + tolerance
+        or duration + tolerance < minimum_duration):
+        raise VideoEngineError(
+            "Аудиодорожка MP4 имеет некорректный кодек/параметры или не покрывает ожидаемую длительность."
+        )
+    return duration
+
+def _validate_video_output_metadata(
+    metadata: Any, score: dict[str, Any], video_path: Path, *, expected_duration: float | None = None,
+) -> dict[str, Any]:
+    """Fail closed unless ffprobe confirms the MP4 matches its requested timeline and profile."""
+    if not isinstance(metadata, dict):
+        raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.")
+    streams = metadata.get("streams")
+    fmt = metadata.get("format")
+    if not isinstance(streams, list) or not isinstance(fmt, dict):
+        raise VideoEngineError("ffprobe вернул некорректную структуру метаданных MP4.")
+    video_stream = next(
+        (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "video"),
+        None,
+    )
+    audio_stream = next(
+        (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "audio"),
+        {},
+    )
+    if video_stream is None:
+        raise VideoEngineError("Итоговый MP4 не содержит видеопоток.")
+    try:
+        actual_duration = float(fmt.get("duration") or 0)
+        reported_size = int(fmt.get("size") or 0)
+        actual_size = video_path.stat().st_size
+        width = int(video_stream.get("width") or 0)
+        height = int(video_stream.get("height") or 0)
+        expected_width, expected_height = _score_dimensions(score)
+    except (OSError, TypeError, ValueError, OverflowError) as exc:
+        raise VideoEngineError(f"Не удалось проверить размеры и длительность MP4: {exc}") from exc
+    fps = score.get("fps", 30)
+    if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
+        raise VideoEngineError("FPS в score.json должен быть положительным целым числом.")
+    raw_rate = video_stream.get("avg_frame_rate")
+    try:
+        numerator, denominator = str(raw_rate).split("/", 1)
+        actual_fps = float(numerator) / float(denominator)
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        actual_fps = 0.0
+    codec = video_stream.get("codec_name")
+    if expected_duration is None:
+        expected_duration = score.get("duration")
+    if isinstance(expected_duration, bool) or not isinstance(expected_duration, (int, float)):
+        expected_duration = actual_duration
+    tolerance = max(0.1, 1.0 / fps + 0.02)
+    if (
+        not isinstance(codec, str) or not codec.strip()
+        or not math.isfinite(actual_duration) or actual_duration <= 0
+        or not math.isfinite(actual_fps) or abs(actual_fps - fps) > 0.01
+        or width != expected_width or height != expected_height
+        or reported_size <= 0 or actual_size <= 0 or reported_size != actual_size
+        or not math.isfinite(float(expected_duration))
+        or abs(actual_duration - float(expected_duration)) > tolerance
+    ):
+        raise VideoEngineError(
+            "Метаданные MP4 не совпадают с ожидаемыми кодеком, размером кадра, FPS, длительностью или размером файла."
+        )
+    return {
+        "video_stream": video_stream,
+        "audio_stream": audio_stream,
+        "duration_seconds": actual_duration,
+        "file_size_bytes": actual_size,
+        "resolution": f"{width}x{height}",
+        "fps": actual_fps,
+        "video_codec": codec,
+    }
+
+
+def _score_has_sound_cues(score: dict[str, Any]) -> bool:
+    cues = score.get("cues")
+    return isinstance(cues, list) and any(
+        isinstance(cue, dict) and bool(cue.get("sound")) for cue in cues
+    )
+
 class VideoEngine:
-    FORMATS = {"9:16", "4:5", "1:1", "16:9"}
+    FORMATS = {"9:16", "4:5", "1:1", "16:9", "3:2", "2:3", "4:3", "3:4"}
 
     def __init__(
         self, workspace_dir: Path, data_dir: Path, project_root: Path | None = None,
@@ -61,32 +285,117 @@ class VideoEngine:
         self.voice_script = Path(__file__).resolve().parent / "voice_pipeline.py"
         self._video_encoder_cache: str | None = None
 
+    def _encoder_patch_is_applied(self) -> bool:
+        """The pinned upstream script must honor the locally verified LGPL encoder."""
+        try:
+            source = (self.film_dir / "film.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return (
+            'const codecArgs = encoder === "h264_mf"' in source
+            and "...codecArgs" in source
+            and 'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];' in source
+            and "...filterArgs" in source
+            and 'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";' in source
+            and 'const qualityPreset = process.env.OLEG_VIDEO_QUALITY_PRESET || "high";' in source
+            and "const qualityLevels = {" in source
+            and 'const segmentFrom = fromFlag ? Number(fromFlag.slice(7)) : 0;' in source
+            and "t: (firstFrame + i) / film.fps" in source
+            and 'outFile(dir, "render_segments", segmentId + ".mp4")' in source
+        )
+
+
+    def _caption_disable_patch_is_applied(self) -> bool:
+        """The pinned score parser must preserve an explicit captions=false choice."""
+        try:
+            source = (self.film_dir / "score.mjs").read_text(encoding="utf-8-sig")
+        except OSError:
+            return False
+        return 'phrases: score.captions === false ? [] : phrases(words, score.captions || {}),' in source
+
+
+    def _probe_runtime_command(
+        self, args: list[str], *, cwd: Path, timeout: int = 8,
+        extra_env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        env = os.environ.copy()
+        env["PATH"] = str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + env.get("PATH", "")
+        if extra_env:
+            env.update(extra_env)
+        try:
+            result = subprocess.run(
+                args, cwd=str(cwd), env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            output = ((result.stdout or "") + (result.stderr or "")).strip()
+            return {"ok": result.returncode == 0, "output": output[-500:], "returncode": result.returncode}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": f"Timed out after {timeout}s", "returncode": None}
+        except OSError as exc:
+            return {"ok": False, "output": str(exc)[:500], "returncode": None}
+
+
     def status(self) -> dict[str, Any]:
         models = self.data_dir / "models"
         piper = models / "piper" / "ru_RU-dmitri-medium.onnx"
         whisper = models / "whisper" / "models--Systran--faster-whisper-small" / "snapshots"
         snapshots = list(whisper.glob("*")) if whisper.is_dir() else []
         checks = {
-            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs")),
+            "source_repo": all((self.film_dir / name).is_file() for name in ("film.mjs", "mix.mjs", "check.mjs", "score.mjs")),
             "voice_pipeline": self.voice_script.is_file(),
             "voice_python": self.video_python.is_file(),
             "node26": self.node.is_file(),
             "ffmpeg": (self.ffmpeg_bin / "ffmpeg.exe").is_file(),
             "ffprobe": (self.ffmpeg_bin / "ffprobe.exe").is_file(),
             "canvas": (self.canvas_cache / "node_modules" / "@napi-rs" / "canvas").is_dir(),
+            "ffmpeg_encoder_patch": self._encoder_patch_is_applied(),
+            "caption_disable_patch": self._caption_disable_patch_is_applied(),
             "piper_voice": piper.is_file() and piper.with_suffix(".onnx.json").is_file(),
             "whisper_small": any(p.is_dir() for p in snapshots),
         }
-        core_keys = ("source_repo", "node26", "ffmpeg", "ffprobe", "canvas")
+        runtime_env = {
+            "PATH": str(self.node.parent) + os.pathsep + str(self.ffmpeg_bin) + os.pathsep + os.environ.get("PATH", ""),
+        }
+        node_probe = self._probe_runtime_command([str(self.node), "--version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffmpeg_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        ffprobe_probe = self._probe_runtime_command([str(self.ffmpeg_bin / "ffprobe.exe"), "-version"], cwd=self.film_dir, extra_env=runtime_env)
+        canvas_probe = self._probe_runtime_command(
+            [str(self.node), "-e", "const c=require('@napi-rs/canvas'); const x=c.createCanvas(16,16); if(x.width!==16) process.exit(2); console.log('canvas-ok')"],
+            cwd=self.canvas_cache,
+            extra_env={**runtime_env, "CANVAS_PATH": str(self.canvas_cache)},
+        ) if checks["canvas"] and node_probe["ok"] else {"ok": False, "output": "Canvas directory or Node.js runtime unavailable", "returncode": None}
+        encoder = self._video_encoder() if ffmpeg_probe["ok"] else "unavailable"
+        checks.update({
+            "node_runtime": node_probe["ok"],
+            "ffmpeg_runtime": ffmpeg_probe["ok"],
+            "ffprobe_runtime": ffprobe_probe["ok"],
+            "canvas_runtime": canvas_probe["ok"],
+            "video_encoder_available": encoder != "unavailable",
+        })
+        core_keys = (
+            "source_repo", "node26", "ffmpeg", "ffprobe", "canvas",
+            "node_runtime", "ffmpeg_runtime", "ffprobe_runtime", "canvas_runtime",
+            "video_encoder_available", "ffmpeg_encoder_patch", "caption_disable_patch",
+        )
         core_ready = all(checks[key] for key in core_keys)
         voice_ready = all(checks[key] for key in ("voice_pipeline", "voice_python", "piper_voice", "whisper_small"))
+        diagnostics = {
+            "node": node_probe["output"], "ffmpeg": ffmpeg_probe["output"],
+            "ffprobe": ffprobe_probe["output"], "canvas": canvas_probe["output"],
+        }
         return {
             "success": core_ready and voice_ready, "ready_for_silent_video": core_ready,
             "ready_for_narrated_video": core_ready and voice_ready, "checks": checks,
+            "runtime_diagnostics": diagnostics,
             "runtime_root": str(self.runtime_root), "projects_dir": str(self.projects_dir),
-            "runtime": "Node.js 26 permission sandbox + FFmpeg + optional local Piper/Whisper",
-            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны."),
+            "runtime": "Node.js 26 permission sandbox + LGPL FFmpeg + Canvas + optional local Piper/Whisper",
+            "video_encoder": encoder,
+            "message": "Видеодвижок готов." if core_ready and voice_ready else ("Доступен рендер без диктора; голосовые компоненты не полностью настроены." if core_ready else "Не все компоненты видеодвижка доступны. Подробности находятся в runtime_diagnostics."),
         }
+
+    @staticmethod
+
 
     @staticmethod
     def _slug(value: str) -> str:
@@ -100,12 +409,44 @@ class VideoEngine:
         candidate = Path(project_id).expanduser()
         if not candidate.is_absolute():
             candidate = root / candidate
-        if candidate.is_symlink():
-            raise VideoEngineError("Папка видеопроекта не может быть символической ссылкой.")
-        candidate = candidate.resolve()
+        # Inspect the lexical path before resolve(): resolving first hides a
+        # symlink in the project directory (or any parent below videos/).
+        lexical_candidate = Path(os.path.abspath(str(candidate)))
+        try:
+            relative = lexical_candidate.relative_to(root)
+        except ValueError:
+            raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.") from None
+        cursor = root
+        for part in relative.parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise VideoEngineError("Папка видеопроекта и её родительские каталоги не могут быть символическими ссылками.")
+        candidate = lexical_candidate.resolve()
         if candidate == root or not candidate.is_relative_to(root):
             raise VideoEngineError("Видеопроекты разрешено открывать только внутри workspace/videos.")
         return candidate
+
+    def _video_encoder(self) -> str:
+        if self._video_encoder_cache:
+            return self._video_encoder_cache
+        try:
+            result = subprocess.run(
+                [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
+                cwd=str(self.film_dir), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            available = (result.stdout + result.stderr) if result.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            available = ""
+        for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
+            if any(
+                re.search(r"^\s*[A-Z.]{6}\s+" + re.escape(encoder) + r"(?:\s|$)", line)
+                for line in available.splitlines()
+            ):
+                self._video_encoder_cache = encoder
+                return encoder
+        return "unavailable"
 
     @staticmethod
     def _require_selected_scenario(project: Path) -> str | None:
@@ -145,9 +486,18 @@ class VideoEngine:
             raise VideoEngineError("score.json должен содержать JSON-объект.")
         if storyboard != scenario:
             raise VideoEngineError("storyboard.json не соответствует выбранному сценарию; повтори фиксацию выбора.")
-        aspect_ratio = score.get("size") if isinstance(score, dict) else None
+        frame_size = score.get("size") if isinstance(score, dict) else None
+        if isinstance(frame_size, str):
+            valid_frame_size = frame_size in self.FORMATS
+        elif isinstance(frame_size, list) and len(frame_size) == 2:
+            valid_frame_size = all(
+                type(value) is int and 320 <= value <= 7680 and value % 2 == 0
+                for value in frame_size
+            )
+        else:
+            valid_frame_size = False
         fps = score.get("fps") if isinstance(score, dict) else None
-        if aspect_ratio not in self.FORMATS or isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
+        if not valid_frame_size or isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120:
             raise VideoEngineError("score.json содержит неподдерживаемый формат кадра или FPS.")
         if animation_plan != VideoScenarioManager._animation_plan(scenario, score):
             raise VideoEngineError("animation_plan.json не соответствует выбранной раскадровке или настройкам проекта.")
@@ -186,9 +536,22 @@ class VideoEngine:
         if not title or len(title) > 160:
             raise VideoEngineError("Название проекта должно содержать от 1 до 160 символов.")
         if aspect_ratio not in self.FORMATS:
-            raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9.")
-        if isinstance(target_duration, bool) or not isinstance(target_duration, int) or not 1 <= target_duration <= 180:
-            raise VideoEngineError("Целевая длительность должна быть целым числом от 1 до 180 секунд.")
+            raise VideoEngineError("Формат должен быть одним из: 9:16, 4:5, 1:1, 16:9, 3:2, 2:3, 4:3, 3:4.")
+        from app.agents.video.duration_policy import build_render_segments, validate_video_duration
+        try:
+            validate_video_duration(target_duration)
+        except ValueError as exc:
+            raise VideoEngineError(str(exc)) from exc
+        render_segments = build_render_segments(target_duration)
+        if aspect_ratio in {"9:16", "4:5", "1:1", "16:9"}:
+            renderer_size: str | list[int] = aspect_ratio
+        else:
+            from app.agents.video.visual_style import AspectRatio, Resolution, VideoOutputSettings
+            profile = VideoOutputSettings(
+                aspect_ratio=AspectRatio(aspect_ratio),
+                resolution=Resolution.FULL_HD,
+            )
+            renderer_size = [profile.width, profile.height]
         if len(narration) > 8000:
             raise VideoEngineError("Текст озвучки не должен превышать 8000 символов.")
         self.projects_dir.mkdir(parents=True, exist_ok=True)
@@ -197,7 +560,7 @@ class VideoEngine:
         project.mkdir(parents=False, exist_ok=False)
         lines = [{"text": line.strip(), "gap": 0.25} for line in narration.splitlines() if line.strip()]
         score: dict[str, Any] = {
-            "size": aspect_ratio,
+            "size": renderer_size,
             "fps": 30,
             "blur": 5,
             "captions": {"chars": 24, "most": 5},
@@ -207,10 +570,30 @@ class VideoEngine:
             "lines": lines,
             "cues": [],
         }
+        score["duration"] = float(target_duration)
         if not lines:
-            score["duration"] = float(target_duration)
             score["captions"] = False
         (project / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
+        render_plan = {
+            "schema_version": 1,
+            "duration_seconds": target_duration,
+            "segment_seconds": 300,
+            "execution_status": "tracked_per_quality",
+            "executions": {},
+            "segments": [
+                {
+                    "index": segment.index,
+                    "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds,
+                    "duration_seconds": segment.duration_seconds,
+                    "status": "pending",
+                }
+                for segment in render_segments
+            ],
+        }
+        (project / "render_plan.json").write_text(
+            json.dumps(render_plan, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         starter = '''// Oleg Video Agent starter scene. Replace this with the storyboard animation.
 // This file runs only inside the explainer-video Node permission worker.
 export default k => {
@@ -240,20 +623,21 @@ export default k => {
         (project / "film.mjs").write_text(starter, encoding="utf-8")
         (project / "sound.mjs").write_text("// Optional original sound design. Keep all effects local and original.\nexport default s => {};\n", encoding="utf-8")
         (project / "PROJECT.md").write_text(
-            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Scenario workflow\n- Prepare 2–5 distinct scenario alternatives with complete 2–12-scene storyboards.\n- Save them as scenarios.json and wait for the user's explicit selection.\n- Validate the selected storyboard before writing animation code.\n- When scenarios.json exists, the first line of both film.mjs and sound.mjs must be // OLEG_VIDEO_SCENARIO_ID: <scenario_id>.\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `storyboard.json` / `storyboard.md`: selected storyboard.\n- `animation_plan.json`: derived scene timeline with exact start/end times.\n- `film.mjs`: original animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
+            f"# {title}\n\n- Aspect ratio: {aspect_ratio}\n- Target duration: {target_duration} s\n- Visual direction: {style}\n- Narration: {'Piper Dmitri + local Whisper word alignment' if lines else 'No narration'}\n\n## Scenario workflow\n- Prepare 2–5 distinct scenario alternatives with complete 2–12-scene storyboards.\n- Save them as scenarios.json and wait for the user's explicit selection.\n- Validate the selected storyboard before writing animation code.\n- When scenarios.json exists, the first line of both film.mjs and sound.mjs must be // OLEG_VIDEO_SCENARIO_ID: <scenario_id>.\n\n## Files\n- `score.json`: narration, format, timing and cues.\n- `render_plan.json`: planned five-minute segments plus per-quality execution and reuse status.\n- `storyboard.json` / `storyboard.md`: selected storyboard.\n- `animation_plan.json`: derived scene timeline with exact start/end times.\n- `film.mjs`: original animation scene code (runs in the Node permission sandbox).\n- `sound.mjs`: optional original sound effects.\n- Output: `{project_id}.mp4`, `.srt`, and `poster.jpg`.\n",
             encoding="utf-8",
         )
         return {
             "success": True, "project_id": project_id, "project_path": str(project),
-            "files": ["score.json", "film.mjs", "sound.mjs", "PROJECT.md"],
+            "files": ["score.json", "render_plan.json", "film.mjs", "sound.mjs", "PROJECT.md"],
             "narration_lines": len(lines),
+            "render_plan": render_plan,
             "next": "Изучи PROJECT.md и score.json. Подготовь 2–5 альтернатив с полными раскадровками, сохрани их и дождись явного выбора пользователя. После выбора вызови validate_explainer_video_storyboard и продолжай только при ready=true. Затем создай film.mjs и sound.mjs с маркером выбранного scenario_id, проверь результат и запроси отдельное подтверждение перед финальным рендером.",
         }
 
     PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
     PROJECT_READ_ALLOWLIST = PROJECT_FILE_ALLOWLIST | {
         "PROJECT.md", "scenarios.json", "selected_scenario.json",
-        "storyboard.json", "storyboard.md", "animation_plan.json",
+        "storyboard.json", "storyboard.md", "animation_plan.json", "render_plan.json", "render_state.json",
     }
 
     def read_project_file(self, project_id: str, file_name: str) -> dict[str, Any]:
@@ -278,6 +662,196 @@ export default k => {
             "success": True, "project_id": project.name, "file_name": file_name,
             "bytes_read": size, "content": content,
         }
+
+    def create_project_from_scenario(
+        self,
+        title: str,
+        scenario_payload: dict[str, Any],
+        *,
+        aspect_ratio: str = "9:16",
+        resolution: str = "1080p",
+        fps: int = 30,
+        quality_preset: str = "high",
+    ) -> dict[str, Any]:
+        """Create a project from a validated scenario and persist a procedural storyboard animatic."""
+        from app.agents.video.storyboard_animatic import (
+            build_storyboard_animatic_module,
+            scenario_to_dict,
+            validate_scenario_payload,
+        )
+
+        try:
+            scenario = validate_scenario_payload(scenario_payload)
+        except (TypeError, ValueError, KeyError, AttributeError) as exc:
+            raise VideoEngineError(f"Раскадровка не прошла проверку: {exc}") from exc
+        duration = int(round(scenario.duration_seconds))
+        narration = "\n".join(scene.narration for scene in scenario.scenes)
+        result = self.create_project(
+            title or scenario.title,
+            narration=narration,
+            aspect_ratio=aspect_ratio,
+            target_duration=duration,
+            style=scenario.creative_direction,
+        )
+        project = self._project_path(result["project_id"])
+        try:
+            storyboard = {
+                "schema_version": 1,
+                "theme": str(scenario_payload.get("theme") or title or scenario.title)[:2000],
+                "scenario": scenario_to_dict(scenario),
+                "target_duration_seconds": scenario.duration_seconds,
+                "animation_mode": "procedural_storyboard_animatic",
+            }
+            storyboard_path = project / "storyboard.json"
+            film_path = project / "film.mjs"
+            storyboard_tmp = storyboard_path.with_suffix(".json.tmp")
+            film_tmp = film_path.with_suffix(".mjs.tmp")
+            storyboard_tmp.write_text(
+                json.dumps(storyboard, ensure_ascii=True, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            film_tmp.write_text(build_storyboard_animatic_module(scenario), encoding="utf-8")
+            storyboard_tmp.replace(storyboard_path)
+            film_tmp.replace(film_path)
+            project_file = project / "PROJECT.md"
+            with project_file.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "\n## Selected scenario / Выбранный сценарий\n"
+                    f"- Scenario: {scenario.title}\n"
+                    f"- Creative direction: {scenario.creative_direction}\n"
+                    f"- Storyboard scenes: {len(scenario.scenes)}\n"
+                    f"- Planned duration: {scenario.duration_seconds:.1f} s\n"
+                    "- Scene rendering: deterministic procedural storyboard animatic; no external footage is generated.\n"
+                )
+            settings = self.configure_output_settings(
+                result["project_id"],
+                aspect_ratio=aspect_ratio,
+                resolution=resolution,
+                fps=fps,
+                quality_preset=quality_preset,
+            )
+            result.update({
+                "storyboard_path": str(storyboard_path),
+                "scene_count": len(scenario.scenes),
+                "target_duration_seconds": scenario.duration_seconds,
+                "animation_mode": storyboard["animation_mode"],
+                "output_settings": settings.get("output_settings"),
+            })
+            result["files"] = sorted(set(result.get("files", [])) | {"storyboard.json"})
+            return result
+        except Exception:
+            # The project directory was created by this call; do not leave a half-created project.
+            import shutil
+            shutil.rmtree(project, ignore_errors=True)
+            raise
+
+    PROJECT_FILE_ALLOWLIST = {"idea.md", "sources.md", "score.json", "film.mjs", "sound.mjs"}
+
+
+    def configure_output_settings(
+        self,
+        project_id: str,
+        *,
+        aspect_ratio: str = "16:9",
+        resolution: str = "1080p",
+        fps: int = 30,
+        output_container: str = "mp4",
+        quality_preset: str = "high",
+        custom_width: int | None = None,
+        custom_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply dimensions and frame rate to the primary explainer-video score.
+
+        The pinned renderer accepts explicit even-pixel dimensions and FPS in score.json.
+        It currently writes MP4 only. Quality is stored as a requested preset, but the
+        upstream renderer does not yet expose per-preset codec/rate-control settings.
+        """
+        from app.agents.video.visual_style import (
+            AspectRatio, QualityPreset, Resolution, VideoContainer, VideoOutputSettings,
+        )
+
+        try:
+            settings = VideoOutputSettings(
+                aspect_ratio=AspectRatio(aspect_ratio),
+                resolution=Resolution(resolution),
+                fps=fps,
+                container=VideoContainer(output_container),
+                quality_preset=QualityPreset(quality_preset),
+                custom_width=custom_width,
+                custom_height=custom_height,
+            )
+        except (TypeError, ValueError) as exc:
+            raise VideoEngineError(f"Некорректные параметры экспорта: {exc}") from exc
+        if settings.container.value != "mp4":
+            raise VideoEngineError(
+                "Основной VideoEngine пока создаёт только MP4. WebM и MOV появятся после "
+                "добавления и проверки соответствующих кодеков и контейнеров."
+            )
+
+        project = self._project_path(project_id)
+        score_path = project / "score.json"
+        if not project.is_dir() or not score_path.is_file():
+            raise VideoEngineError("Видеопроект или score.json не найден.")
+        if score_path.is_symlink():
+            raise VideoEngineError("score.json не может быть символической ссылкой.")
+        try:
+            score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoEngineError("Не удалось прочитать корректный score.json.") from exc
+        original_score_bytes = score_path.read_bytes()
+        if not isinstance(score, dict):
+            raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
+
+        profile = settings.to_dict()
+        score["size"] = [settings.width, settings.height]
+        score["fps"] = settings.fps
+        score["oleg_output"] = {
+            **profile,
+            "container_applied": "mp4",
+            "quality_preset_applied": False,
+            "quality_preset_configured": True,
+        }
+        temporary = score_path.with_name("score.json.tmp")
+        try:
+            temporary.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(score_path)
+            package_path = project / "scenarios.json"
+            selected_path = project / "selected_scenario.json"
+            plan_path = project / "animation_plan.json"
+            if selected_path.is_file():
+                if any(path.is_symlink() for path in (package_path, selected_path, plan_path)):
+                    raise VideoEngineError("Файлы сценарного плана не могут быть символическими ссылками.")
+                package = json.loads(package_path.read_text(encoding="utf-8"))
+                selected = json.loads(selected_path.read_text(encoding="utf-8"))
+                options = package.get("options") if isinstance(package, dict) else None
+                scenario_id = selected.get("scenario_id") if isinstance(selected, dict) else None
+                scenario = next((item for item in options if isinstance(item, dict) and item.get("id") == scenario_id), None) if isinstance(options, list) else None
+                if scenario is None:
+                    raise VideoEngineError("Не удалось обновить animation_plan.json: выбранный сценарий не найден.")
+                plan = VideoScenarioManager._animation_plan(scenario, score)
+                plan_temp = plan_path.with_name("animation_plan.json.tmp")
+                plan_temp.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                plan_temp.replace(plan_path)
+        except Exception as exc:
+            temporary.unlink(missing_ok=True)
+            restore = score_path.with_name("score.json.restore.tmp")
+            try:
+                restore.write_bytes(original_score_bytes)
+                restore.replace(score_path)
+            finally:
+                restore.unlink(missing_ok=True)
+            if isinstance(exc, VideoEngineError):
+                raise
+            raise VideoEngineError(f"Не удалось согласованно сохранить настройки экспорта и сценарный план: {exc}") from exc
+        return {
+            "success": True,
+            "project_id": project.name,
+            "output_settings": score["oleg_output"],
+            "applied_to_renderer": ["dimensions", "fps", "mp4_container"],
+            "scheduled_for_render": ["quality_preset"],
+            "pending_renderer_controls": [],
+        }
+
 
     def write_project_file(self, project_id: str, file_name: str, content: str) -> dict[str, Any]:
         if file_name not in self.PROJECT_FILE_ALLOWLIST:
@@ -307,26 +881,6 @@ export default k => {
         target.write_text(content, encoding="utf-8", newline="\n")
         return {"success": True, "project_id": project.name, "file_name": file_name,
                 "bytes_written": target.stat().st_size, "path": str(target)}
-
-    def _video_encoder(self) -> str:
-        if self._video_encoder_cache:
-            return self._video_encoder_cache
-        try:
-            result = subprocess.run(
-                [str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-encoders"],
-                cwd=str(self.film_dir), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            available = (result.stdout + result.stderr) if result.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            available = ""
-        for encoder in ("libx264", "h264_mf", "h264_nvenc", "mpeg4"):
-            if encoder in available:
-                self._video_encoder_cache = encoder
-                return encoder
-        self._video_encoder_cache = "mpeg4"
-        return self._video_encoder_cache
 
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -391,12 +945,13 @@ export default k => {
         timeout: int = 900,
         *,
         cancel_event: Any = None,
+        env_overrides: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         if cancel_event is not None and cancel_event.is_set():
             raise VideoRenderCancelled("Рендер отменён пользователем.")
         try:
             process = subprocess.Popen(
-                args, cwd=str(self.film_dir), env=self._env(),
+                args, cwd=str(self.film_dir), env={**self._env(), **(env_overrides or {})},
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -420,6 +975,239 @@ export default k => {
                     raise VideoEngineError(f"Этап видеорендера превысил лимит {timeout} секунд.")
         return {"returncode": process.returncode, "output": (output or "")[-12000:]}
 
+    def _render_segment_set(
+        self, project: Path, score: dict[str, Any], *, quality: str,
+        render_env: dict[str, str], cancel_event: Any = None, progress_callback: Any = None,
+    ) -> dict[str, Any]:
+        """Render or safely reuse independently encoded absolute-time segments."""
+        from app.agents.video.duration_policy import build_render_segments
+        from app.skills.video_agent.render_segments import (
+            SegmentArtifactError, build_segment_fingerprint, file_sha256, project_source_digest,
+            read_segment_metadata, renderer_source_digest, update_render_plan, validate_segment_probe, write_concat_manifest, write_segment_metadata,
+        )
+
+        try:
+            width, height = _score_dimensions(score)
+        except ValueError as exc:
+            raise VideoEngineError(f"Некорректные размеры сегмента в score.json: {exc}") from exc
+        fps = score.get("fps", 30)
+        if isinstance(fps, bool) or not isinstance(fps, int) or fps <= 0:
+            raise VideoEngineError("FPS в score.json должен быть положительным целым числом.")
+        duration = float(score.get("duration") or 0)
+        if duration <= 0:
+            # Narrated films receive their final duration from audio/words.json.
+            words_path = project / "audio" / "words.json"
+            if words_path.is_file():
+                words = json.loads(words_path.read_text(encoding="utf-8-sig"))
+                duration = float(words.get("duration") or 0)
+        if not math.isfinite(duration) or duration <= 0:
+            raise VideoEngineError("Длительность таймлайна для сегментного рендера должна быть конечной и положительной.")
+
+        encoder = os.environ.get("OLEG_FFMPEG_VIDEO_ENCODER") or os.environ.get("FFMPEG_VIDEO_ENCODER") or render_env.get("FFMPEG_VIDEO_ENCODER") or self._video_encoder()
+        codec = "mpeg4" if encoder == "mpeg4" else "h264"
+        node_identity = self._run([str(self.node), "--version"], timeout=15, cancel_event=cancel_event)
+        ffmpeg_identity = self._run([str(self.ffmpeg_bin / "ffmpeg.exe"), "-version"], timeout=15, cancel_event=cancel_event)
+        if node_identity["returncode"] != 0 or ffmpeg_identity["returncode"] != 0:
+            raise VideoEngineError("Не удалось определить версии Node.js и FFmpeg для проверки кэша сегментов.")
+        try:
+            renderer_digest = renderer_source_digest(
+                self.third_party, ("scripts/film", "fonts")
+            )
+            canvas_digest = renderer_source_digest(
+                self.canvas_cache / "node_modules", ("@napi-rs",)
+            )
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось подтвердить исходники видеорендерера: {exc}") from exc
+        renderer_revision = (
+            "56058a4269a597c82ff85068898982161429ed1c+oleg-absolute-time-segments-v1"
+            + "|" + renderer_digest
+            + "|" + canvas_digest
+            + "|" + node_identity["output"].strip()
+            + "|" + ffmpeg_identity["output"]
+        )
+        try:
+            source_digest = project_source_digest(project)
+            frame_aligned_duration = int(duration * fps + 1e-9) / fps
+            if frame_aligned_duration <= 0:
+                raise SegmentArtifactError("Timeline is shorter than one output frame.")
+            segments = build_render_segments(frame_aligned_duration)
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            raise VideoEngineError(f"Не удалось подготовить план сегментов: {exc}") from exc
+
+        update_render_plan(
+            project / "render_plan.json", quality, "running",
+            segment_count=len(segments), rendered_segments=0, reused_segments=0,
+            planned_segments=[
+                {
+                    "index": item.index, "start_seconds": item.start_seconds,
+                    "end_seconds": item.end_seconds, "duration_seconds": item.duration_seconds,
+                    "status": "pending",
+                }
+                for item in segments
+            ],
+        )
+        output_dir = project / "render_segments"
+        if output_dir.is_symlink():
+            raise VideoEngineError("Каталог сегментов не может быть символической ссылкой.")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        results: list[dict[str, Any]] = []
+        rendered = reused = 0
+        node = str(self.node)
+        for segment in segments:
+            segment_id = f"{quality}-{segment.index:04d}"
+            video_path = output_dir / f"{segment_id}.mp4"
+            metadata_path = output_dir / f"{segment_id}.json"
+            # Never turn an unsafe cache path into a cache miss: the renderer
+            # must not be allowed to write through a pre-existing symlink.
+            if video_path.is_symlink() or metadata_path.is_symlink():
+                raise VideoEngineError(f"Путь артефакта сегмента {segment.index} является символической ссылкой.")
+            fingerprint = build_segment_fingerprint(
+                project_digest=source_digest, renderer_revision=renderer_revision,
+                segment_index=segment.index, start_seconds=segment.start_seconds,
+                end_seconds=segment.end_seconds, width=width, height=height, fps=fps,
+                quality=quality, encoder=encoder,
+            )
+            expected_duration = segment.duration_seconds
+            media: dict[str, Any] | None = None
+            was_reused = False
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index, segment_status="running",
+                start_seconds=segment.start_seconds, end_seconds=segment.end_seconds,
+            )
+            try:
+                saved = read_segment_metadata(metadata_path, expected_fingerprint=fingerprint)
+                if saved.get("status") != "completed" or saved.get("file_name") != video_path.name:
+                    raise SegmentArtifactError("Segment metadata does not describe a completed expected artifact.")
+                if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
+                    raise SegmentArtifactError("Segment MP4 is missing or too small.")
+                probe = self._run([
+                    str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels",
+                    "-of", "json", str(video_path),
+                ], timeout=30, cancel_event=cancel_event)
+                if probe["returncode"] != 0:
+                    raise SegmentArtifactError("ffprobe could not read the cached segment.")
+                media = validate_segment_probe(
+                    json.loads(probe["output"]), duration_seconds=expected_duration,
+                    width=width, height=height, fps=fps, video_codec=codec,
+                    audio_expected=False,
+                )
+                if saved.get("file_size_bytes") != video_path.stat().st_size:
+                    raise SegmentArtifactError("Cached segment file size changed.")
+                if saved.get("sha256") != file_sha256(video_path):
+                    raise SegmentArtifactError("Cached segment content hash changed.")
+                reused += 1
+                was_reused = True
+            except (SegmentArtifactError, OSError, json.JSONDecodeError, TypeError, ValueError):
+                command = [
+                    node, str(self.film_dir / "film.mjs"), "video", str(project),
+                    f"--from={segment.start_seconds:.9f}",
+                    f"--to={segment.end_seconds:.9f}",
+                    f"--segment={segment_id}",
+                ]
+                if quality == "draft":
+                    command.append("--draft")
+                result = self._run(command, timeout=max(900, int(expected_duration * 30)), cancel_event=cancel_event, env_overrides=render_env)
+                if result["returncode"] != 0:
+                    raise VideoEngineError(
+                        f"Рендер сегмента {segment.index}/{len(segments)} не удался: {result['output'][-3000:]}"
+                    )
+                if not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size < 2048:
+                    raise VideoEngineError(f"Сегмент {segment.index} не создал корректный MP4.")
+                probe = self._run([
+                    str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+                    "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+                    "-of", "json", str(video_path),
+                ], timeout=30, cancel_event=cancel_event)
+                if probe["returncode"] != 0:
+                    raise VideoEngineError(f"ffprobe не смог проверить сегмент {segment.index}.")
+                try:
+                    media = validate_segment_probe(
+                        json.loads(probe["output"]), duration_seconds=expected_duration,
+                        width=width, height=height, fps=fps, video_codec=codec,
+                        audio_expected=False,
+                    )
+                except (SegmentArtifactError, json.JSONDecodeError) as exc:
+                    raise VideoEngineError(f"Сегмент {segment.index} не прошёл проверку: {exc}") from exc
+                artifact_sha256 = file_sha256(video_path)
+                write_segment_metadata(metadata_path, {
+                    "fingerprint": fingerprint, "status": "completed",
+                    "sha256": artifact_sha256,
+                    "segment_index": segment.index, "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds, "file_name": video_path.name,
+                    "file_size_bytes": video_path.stat().st_size, "media": media,
+                    "renderer_revision": renderer_revision, "encoder": encoder,
+                })
+                rendered += 1
+            results.append({
+                "index": segment.index, "start_seconds": segment.start_seconds,
+                "end_seconds": segment.end_seconds, "path": str(video_path),
+                "reused": was_reused,
+            })
+            self._report_progress(
+                progress_callback,
+                25 + int(40 * segment.index / max(1, len(segments))),
+                f"Сегмент {segment.index}/{len(segments)} готов",
+            )
+            update_render_plan(
+                project / "render_plan.json", quality, "running",
+                segment_index=segment.index,
+                segment_status="reused" if was_reused else "completed",
+                file_name=video_path.name, file_size_bytes=video_path.stat().st_size,
+                sha256=file_sha256(video_path),
+            )
+
+        concat_list = output_dir / f"{quality}-concat.txt"
+        try:
+            write_concat_manifest(concat_list, [item["path"] for item in results])
+        except SegmentArtifactError as exc:
+            raise VideoEngineError(f"Не удалось безопасно подготовить сборку сегментов: {exc}") from exc
+        look_dir = project / "look"
+        if look_dir.is_symlink():
+            raise VideoEngineError("Каталог look не может быть символической ссылкой.")
+        look_dir.mkdir(parents=True, exist_ok=True)
+        picture_path = look_dir / "picture.mp4"
+        if picture_path.is_symlink():
+            raise VideoEngineError("picture.mp4 не может быть символической ссылкой.")
+        assembled = self._run([
+            str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-map", "0:v:0", "-c:v", "copy", "-an", "-movflags", "+faststart",
+            str(picture_path),
+        ], timeout=max(120, int(duration * 2)), cancel_event=cancel_event)
+        if assembled["returncode"] != 0 or not picture_path.is_file() or picture_path.is_symlink() or picture_path.stat().st_size < 2048:
+            raise VideoEngineError("Не удалось собрать проверенные сегменты в полную видеодорожку: " + assembled["output"][-3000:])
+        assembled_probe = self._run([
+            str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate",
+            "-of", "json", str(picture_path),
+        ], timeout=30, cancel_event=cancel_event)
+        if assembled_probe["returncode"] != 0:
+            raise VideoEngineError("ffprobe не смог проверить собранную видеодорожку.")
+        try:
+            assembled_media = validate_segment_probe(
+                json.loads(assembled_probe["output"]),
+                duration_seconds=frame_aligned_duration,
+                width=width, height=height, fps=fps, video_codec=codec,
+                audio_expected=False,
+            )
+        except (SegmentArtifactError, json.JSONDecodeError) as exc:
+            raise VideoEngineError(f"Собранная видеодорожка не прошла проверку: {exc}") from exc
+        update_render_plan(
+            project / "render_plan.json", quality, "completed",
+            segment_count=len(segments), rendered_segments=rendered,
+            reused_segments=reused, assembled_path=str(picture_path),
+            duration_seconds=frame_aligned_duration,
+        )
+        return {
+            "path": str(picture_path), "segments": results,
+            "rendered_segments": rendered, "reused_segments": reused,
+            "output": assembled["output"],
+            "assembled_media": assembled_media,
+        }
+
+
     def render_project(
         self,
         project_id: str,
@@ -429,36 +1217,92 @@ export default k => {
         progress_callback: Any = None,
         cancel_event: Any = None,
     ) -> dict[str, Any]:
+        project = self._project_path(project_id)
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        checkpoint = RenderCheckpointStore(project)
+        initial_attempt = int(checkpoint.snapshot().get("attempt", 0))
+        try:
+            return self._render_project_attempt(
+                project_id, quality=quality, generate_voice=generate_voice,
+                progress_callback=progress_callback, cancel_event=cancel_event,
+            )
+        except Exception as exc:
+            try:
+                if int(checkpoint.snapshot().get("attempt", 0)) > initial_attempt:
+                    checkpoint.fail(str(exc))
+            except Exception:
+                pass
+            raise
+
+    def _render_project_attempt(
+        self,
+        project_id: str,
+        *,
+        quality: str = "draft",
+        generate_voice: bool = True,
+        progress_callback: Any = None,
+        cancel_event: Any = None,
+    ) -> dict[str, Any]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise VideoRenderCancelled("Рендер отменён пользователем.")
         if quality not in {"draft", "final"}:
             raise VideoEngineError("quality должен быть draft или final.")
         project = self._project_path(project_id)
+        from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+        checkpoint = RenderCheckpointStore(project)
+        checkpoint.start(quality)
         selected_scenario_id = self._require_selected_scenario(project)
         score_path, scene_path = project / "score.json", project / "film.mjs"
-        if score_path.is_symlink() or scene_path.is_symlink():
-            raise VideoEngineError("score.json и film.mjs не могут быть символическими ссылками.")
+        sound_path = project / "sound.mjs"
+        if score_path.is_symlink() or scene_path.is_symlink() or sound_path.is_symlink():
+            raise VideoEngineError("score.json, film.mjs и sound.mjs не могут быть символическими ссылками.")
+        if sound_path.exists() and not sound_path.is_file():
+            raise VideoEngineError("sound.mjs должен быть обычным файлом.")
         if not score_path.is_file() or not scene_path.is_file():
             raise VideoEngineError("В проекте должны быть score.json и film.mjs.")
         if selected_scenario_id:
             marker = f"// OLEG_VIDEO_SCENARIO_ID: {selected_scenario_id}"
             if marker not in scene_path.read_text(encoding="utf-8").splitlines():
                 raise VideoEngineError("Рендер заблокирован: film.mjs не привязан к выбранному сценарию.")
-            sound_path = project / "sound.mjs"
-            if sound_path.is_symlink() or not sound_path.is_file():
+            if not sound_path.is_file():
                 raise VideoEngineError("Рендер заблокирован: sound.mjs отсутствует или является символической ссылкой.")
             if marker not in sound_path.read_text(encoding="utf-8").splitlines():
                 raise VideoEngineError("Рендер заблокирован: sound.mjs не привязан к выбранному сценарию.")
-        score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        try:
+            score = json.loads(score_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise VideoEngineError(f"score.json не удалось прочитать: {exc}") from exc
+        if not isinstance(score, dict):
+            raise VideoEngineError("Корень score.json должен быть JSON-объектом.")
+        output_profile = score.get("oleg_output") or {}
+        if not isinstance(output_profile, dict):
+            raise VideoEngineError("oleg_output в score.json должен быть JSON-объектом.")
+        quality_preset = output_profile.get("quality_preset", "high")
+        if quality_preset not in {"draft", "standard", "high", "maximum"}:
+            raise VideoEngineError("В score.json указан неизвестный пресет качества.")
+        render_env = {"OLEG_VIDEO_QUALITY_PRESET": quality_preset}
         has_narration = bool(score.get("lines"))
+        has_sound_cues = _score_has_sound_cues(score)
+        captions_enabled = _score_captions_enabled(score)
+        try:
+            expected_duration = float(score.get("duration") or 0)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise VideoEngineError("Длительность проекта в score.json некорректна.") from exc
+        if not math.isfinite(expected_duration) or expected_duration < 0:
+            raise VideoEngineError("Длительность проекта в score.json должна быть конечной и неотрицательной.")
+        voice_duration = 0.0
+        words_metadata: dict[str, Any] | None = None
         if has_narration and not generate_voice:
             raise VideoEngineError("В сценарии есть текст диктора. Для синхронных субтитров и аудио включи generate_voice.")
         status = self.status()
-        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas"]
+        required_checks = ["source_repo", "node26", "ffmpeg", "ffprobe", "canvas", "ffmpeg_encoder_patch", "caption_disable_patch"]
         if has_narration and generate_voice:
             required_checks.extend(["voice_pipeline", "voice_python", "piper_voice", "whisper_small"])
         missing = [key for key in required_checks if not status["checks"].get(key, False)]
         if missing:
             raise VideoEngineError("Видеодвижок не готов: " + ", ".join(missing))
         self._report_progress(progress_callback, 1, "Проверка проекта и runtime")
+        checkpoint.mark("voice", "running")
         if has_narration and generate_voice:
             self._report_progress(progress_callback, 5, "Подготовка локальной озвучки")
             voice = self._run([
@@ -467,34 +1311,88 @@ export default k => {
             ], timeout=240, cancel_event=cancel_event)
             if voice["returncode"] != 0:
                 raise VideoEngineError("Не удалось подготовить локальную озвучку: " + voice["output"][-3000:])
+            words_metadata = _validate_narration_artifacts(
+                project / "audio" / "voice.wav", project / "audio" / "words.json",
+            )
+            voice_duration = float(words_metadata["duration"])
+            if expected_duration > 0 and expected_duration + 0.01 < voice_duration:
+                raise VideoEngineError("Длительность таймлайна короче WAV дикторской речи: голос будет обрезан.")
+            if expected_duration <= 0:
+                expected_duration = voice_duration
+        else:
+            from app.skills.video_agent.voice_pipeline import _clear_stale_voice_artifacts
+            _clear_stale_voice_artifacts(project)
+        _clear_stale_subtitle_artifact(project)
         self._report_progress(progress_callback, 12, "Озвучка подготовлена")
+        checkpoint.mark("voice", "completed", narration=has_narration and generate_voice)
         if not (project / "sound.mjs").is_file():
             (project / "sound.mjs").write_text("export default s => {};\n", encoding="utf-8")
 
         node = str(self.node)
         self._report_progress(progress_callback, 16, "Расчёт временной шкалы")
+        checkpoint.mark("timeline", "running")
         times = self._run([node, str(self.film_dir / "film.mjs"), "times", str(project)], timeout=90, cancel_event=cancel_event)
         if times["returncode"] != 0:
             raise VideoEngineError("Ошибка сценария или временной шкалы: " + times["output"][-3000:])
+        checkpoint.mark("timeline", "completed")
 
         self._report_progress(progress_callback, 25, "Черновой рендер кадров")
-        draft = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project), "--draft"], timeout=900, cancel_event=cancel_event)
-        if draft["returncode"] != 0:
-            raise VideoEngineError("Черновой рендер не удался: " + draft["output"][-3000:])
+        checkpoint.mark("draft", "running")
+        try:
+            draft_segments = self._render_segment_set(
+                project, score, quality="draft", render_env=render_env,
+                cancel_event=cancel_event, progress_callback=progress_callback,
+            )
+        except VideoEngineError as exc:
+            from app.skills.video_agent.render_segments import update_render_plan
+            try:
+                update_render_plan(project / "render_plan.json", "draft", "failed", error=str(exc)[-2000:])
+            except Exception:
+                pass
+            checkpoint.mark("draft", "failed", error=str(exc)[-2000:])
+            raise
+        draft = {"returncode": 0, "output": draft_segments["output"]}
+        checkpoint.mark("draft", "completed", segment_count=len(draft_segments["segments"]), rendered_segments=draft_segments["rendered_segments"], reused_segments=draft_segments["reused_segments"])
         self._report_progress(progress_callback, 55, "Проверка качества кадров")
+        checkpoint.mark("visual_qa", "running")
         checks = self._run([node, str(self.film_dir / "check.mjs"), str(project)], timeout=900, cancel_event=cancel_event)
         quality_ok = checks["returncode"] == 0
+        checkpoint.mark("visual_qa", "completed", passed=quality_ok, report=checks["output"][-2000:])
+        checkpoint.mark("final_picture", "running")
         if quality == "final" and quality_ok:
             self._report_progress(progress_callback, 68, "Финальный рендер изображения")
-            final_picture = self._run([node, str(self.film_dir / "film.mjs"), "video", str(project)], timeout=1200, cancel_event=cancel_event)
-            if final_picture["returncode"] != 0:
-                raise VideoEngineError("Финальный рендер изображения не удался: " + final_picture["output"][-3000:])
+            try:
+                final_segments = self._render_segment_set(
+                    project, score, quality="final", render_env=render_env,
+                    cancel_event=cancel_event, progress_callback=progress_callback,
+                )
+            except VideoEngineError as exc:
+                from app.skills.video_agent.render_segments import update_render_plan
+                try:
+                    update_render_plan(project / "render_plan.json", "final", "failed", error=str(exc)[-2000:])
+                except Exception:
+                    pass
+                checkpoint.mark("final_picture", "failed", error=str(exc)[-2000:])
+                raise
+            final_picture = {"returncode": 0, "output": final_segments["output"]}
+            checkpoint.mark("final_picture", "completed", segment_count=len(final_segments["segments"]), rendered_segments=final_segments["rendered_segments"], reused_segments=final_segments["reused_segments"])
         elif quality == "final" and not quality_ok:
+            from app.skills.video_agent.render_segments import update_render_plan
+            update_render_plan(
+                project / "render_plan.json", "final", "failed",
+                error="Visual QA did not pass; final render was not started.",
+            )
+            checkpoint.mark("final_picture", "failed", error="Visual QA did not pass; final render was not started.")
             quality = "draft"
+        else:
+            checkpoint.mark("final_picture", "completed", skipped=True)
 
         self._report_progress(progress_callback, 82, "Сборка MP4 и аудио")
+        checkpoint.mark("audio_mix", "running")
         mixed = self._run([node, str(self.film_dir / "mix.mjs"), str(project)], timeout=600, cancel_event=cancel_event)
         video_path = project / f"{project.name}.mp4"
+        if video_path.is_symlink():
+            raise VideoEngineError("Итоговый MP4 не может быть символической ссылкой.")
         if mixed["returncode"] != 0:
             mix_output = mixed.get("output", "")
             no_narration = not score.get("lines")
@@ -508,7 +1406,7 @@ export default k => {
                 and "true peak -Infinity" in mix_output
             )
             picture_path = project / "look" / "picture.mp4"
-            if not silent_without_audio or not picture_path.is_file():
+            if not silent_without_audio or picture_path.is_symlink() or not picture_path.is_file():
                 raise VideoEngineError("Сборка MP4/звука не прошла проверку: " + mix_output[-4000:])
             video_only = self._run([
                 str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
@@ -518,31 +1416,59 @@ export default k => {
             if video_only["returncode"] != 0:
                 raise VideoEngineError("Не удалось собрать беззвучный MP4: " + video_only["output"][-3000:])
             mixed = {"returncode": 0, "output": "Создан MP4 без аудиодорожки: в сценарии нет дикторского текста и звуковых событий.\n" + video_only["output"]}
-        if not video_path.is_file() or video_path.stat().st_size < 2048:
+        if video_path.is_symlink() or not video_path.is_file() or video_path.stat().st_size < 2048:
             raise VideoEngineError("Рендер завершился без корректного MP4-файла.")
+        checkpoint.mark("audio_mix", "completed")
         poster = project / "poster.jpg"
+        if poster.is_symlink():
+            raise VideoEngineError("Постер не может быть символической ссылкой.")
         self._report_progress(progress_callback, 92, "Создание постера и проверка MP4")
+        checkpoint.mark("output_probe", "running")
         poster_result = self._run([
             str(self.ffmpeg_bin / "ffmpeg.exe"), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", "0.5", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(poster),
         ], timeout=60, cancel_event=cancel_event)
+        if poster_result["returncode"] != 0 or not poster.is_file() or poster.is_symlink() or poster.stat().st_size < 128:
+            raise VideoEngineError("Не удалось создать корректный постер готового MP4: " + poster_result.get("output", "")[-2000:])
         probe = self._run([
             str(self.ffmpeg_bin / "ffprobe.exe"), "-v", "error", "-show_entries",
-            "format=duration,size:stream=codec_type,width,height", "-of", "json", str(video_path),
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels",
+            "-of", "json", str(video_path),
         ], timeout=30, cancel_event=cancel_event)
-        metadata: dict[str, Any] = {}
-        if probe["returncode"] == 0:
-            try:
-                metadata = json.loads(probe["output"])
-            except json.JSONDecodeError:
-                metadata = {}
-        streams = metadata.get("streams", [])
-        video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
-        audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
-        fmt = metadata.get("format", {})
-        if cancel_event is not None and cancel_event.is_set():
-            raise VideoRenderCancelled("Рендер отменён пользователем.")
+        if probe["returncode"] != 0:
+            raise VideoEngineError("ffprobe не смог проверить итоговый MP4: " + probe["output"][-2000:])
+        try:
+            metadata = json.loads(probe["output"])
+        except json.JSONDecodeError as exc:
+            raise VideoEngineError("ffprobe вернул некорректный JSON для итогового MP4.") from exc
+        video_info = _validate_video_output_metadata(
+            metadata, score, video_path, expected_duration=expected_duration,
+        )
+        audio_stream = video_info["audio_stream"]
+        if has_narration or has_sound_cues:
+            _validate_final_audio_stream(
+                audio_stream, expected_duration,
+                minimum_duration=voice_duration if has_narration else 0.0,
+            )
+        if has_narration and generate_voice:
+            subtitle_path = project / f"{project.name}.srt"
+            if captions_enabled:
+                if words_metadata is None:
+                    raise VideoEngineError("Отсутствуют метаданные слов для проверки субтитров.")
+                _validate_subtitle_artifact(subtitle_path, words_metadata, expected_duration)
+            elif subtitle_path.exists():
+                raise VideoEngineError("Субтитры отключены, но после рендера остался SRT-файл.")
         self._report_progress(progress_callback, 100, "Рендер завершён и проверен")
+        checkpoint.mark(
+            "output_probe", "completed",
+            video_path=str(video_path),
+            file_size_bytes=video_info["file_size_bytes"],
+            video_codec=video_info["video_codec"],
+            resolution=video_info["resolution"],
+            fps=video_info["fps"],
+            duration_seconds=video_info["duration_seconds"],
+            audio=bool(audio_stream),
+        )
         return {
             "success": True,
             "project_id": project.name,
@@ -552,9 +1478,14 @@ export default k => {
             "video_path": str(video_path),
             "srt_path": str(project / f"{project.name}.srt") if (project / f"{project.name}.srt").is_file() else None,
             "poster_path": str(poster) if poster.is_file() else None,
-            "duration_seconds": float(fmt.get("duration") or 0),
-            "file_size_bytes": int(fmt.get("size") or video_path.stat().st_size),
-            "resolution": f"{video_stream.get('width', 0)}x{video_stream.get('height', 0)}" if video_stream else None,
+            "duration_seconds": video_info["duration_seconds"],
+            "file_size_bytes": video_info["file_size_bytes"],
+            "resolution": video_info["resolution"],
+            "fps": video_info["fps"],
+            "video_codec": video_info["video_codec"],
+            "output_profile": output_profile,
+            "quality_preset": quality_preset,
+            "quality_preset_applied": self._encoder_patch_is_applied(),
             "audio": bool(audio_stream),
             "render_log": (draft["output"] + "\n" + mixed["output"])[-5000:],
             "message": "Финальный ролик создан и проверен." if quality_ok and quality == "final" else "Создан черновой ролик. Проверь отчёт качества и при необходимости поправь film.mjs.",
@@ -566,16 +1497,56 @@ export default k => {
             raise VideoEngineError("Видеопроект не найден.")
         score_path = project / "score.json"
         score = json.loads(score_path.read_text(encoding="utf-8-sig")) if score_path.is_file() else {}
+        render_plan = None
+        render_state = None
+        render_progress_error = None
+        plan_path = project / "render_plan.json"
+        if plan_path.is_file() and not plan_path.is_symlink():
+            try:
+                render_plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+                if not isinstance(render_plan, dict):
+                    raise ValueError("render_plan.json must contain an object.")
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                render_progress_error = f"render_plan.json: {exc}"
+        try:
+            from app.skills.video_agent.render_checkpoint import RenderCheckpointStore
+            render_state = RenderCheckpointStore(project).snapshot()
+        except (OSError, ValueError, RuntimeError) as exc:
+            detail = f"render_state.json: {exc}"
+            render_progress_error = f"{render_progress_error}; {detail}" if render_progress_error else detail
+        storyboard_summary = None
+        storyboard_path = project / "storyboard.json"
+        if storyboard_path.is_file() and not storyboard_path.is_symlink():
+            try:
+                storyboard_data = json.loads(storyboard_path.read_text(encoding="utf-8-sig"))
+                scenario = storyboard_data.get("scenario", {}) if isinstance(storyboard_data, dict) else {}
+                scenes = scenario.get("scenes", []) if isinstance(scenario, dict) else []
+                storyboard_summary = {
+                    "title": scenario.get("title", ""),
+                    "scene_count": len(scenes) if isinstance(scenes, list) else 0,
+                    "target_duration_seconds": storyboard_data.get("target_duration_seconds"),
+                    "animation_mode": storyboard_data.get("animation_mode", ""),
+                }
+            except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+                storyboard_summary = {"error": "storyboard.json is invalid"}
         video = project / f"{project.name}.mp4"
         return {
             "success": True, "project_id": project.name, "project_path": str(project),
             "files": sorted(p.name for p in project.iterdir() if p.is_file()),
             "narration_lines": len(score.get("lines") or []),
             "aspect_ratio": score.get("size"),
+            "fps": score.get("fps", 30),
+            "output_profile": score.get("oleg_output"),
+            "storyboard": storyboard_summary,
+            "render_plan": render_plan,
+            "render_state": render_state,
+            "render_progress_error": render_progress_error,
             "rendered": video.is_file(),
             "video_path": str(video) if video.is_file() else None,
             "video_size_bytes": video.stat().st_size if video.is_file() else None,
         }
+
+
 
     def list_projects(self, limit: int = 30) -> dict[str, Any]:
         self.projects_dir.mkdir(parents=True, exist_ok=True)

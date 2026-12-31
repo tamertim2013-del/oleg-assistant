@@ -33,12 +33,15 @@ class ScenarioOption:
     scenes: tuple[SceneSpec, ...]
     music_direction: str = ""
     sound_design: str = ""
+    music_mood: str = "off"
 
     def __post_init__(self) -> None:
         if not all(value.strip() for value in (self.title, self.premise, self.creative_direction, self.audience)):
             raise ValueError("scenario metadata must not be empty")
         if not self.scenes:
             raise ValueError("scenario must include a complete scene-by-scene storyboard")
+        if self.music_mood not in {"off", "calm", "bright", "pulse", "cinematic"}:
+            raise ValueError("scenario music_mood must be off, calm, bright, pulse or cinematic")
         validate_video_duration(self.duration_seconds)
 
     @property
@@ -52,6 +55,7 @@ class ScenarioOption:
             audience=self.audience,
             target_duration_seconds=round(self.duration_seconds),
             scenes=self.scenes,
+            music_mood=self.music_mood,
         )
 
 
@@ -92,4 +96,4 @@ def create_topic_scenario_plan(theme: str, planner: ScenarioPlanner) -> TopicSce
         raise ValueError("planner analysis theme does not match the user's topic")
     options = tuple(planner.generate_scenarios(analysis))
     validate_scenario_options(options)
-    return TopicScenarioPlan(analysis=analysis, options=options)
+    return TopicScenarioPlan(analysis=analysis, options=options[:3])

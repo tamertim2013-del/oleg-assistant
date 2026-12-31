@@ -89,14 +89,27 @@ def test_core_spec_collects_pinned_deskdive_runtime_when_provisioned() -> None:
 
 def test_worker_spec_bundles_voice_pipeline_as_runtime_data() -> None:
     worker_spec = (ROOT / "video_agent_worker.spec").read_text(encoding="utf-8")
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
     assert 'ROOT / "app" / "skills" / "video_agent" / "voice_pipeline.py"' in worker_spec
     assert '"app/skills/video_agent"' in worker_spec
+    assert '"app/agents/video"' in worker_spec
+    assert "collect_submodules(\"app.agents.video\")" in worker_spec
+    assert "function New-CandidateManifest" in script
+    assert "candidate-manifest.json" in script
+    assert "tools\\build_candidate_manifest.py" in script
 
 
 def test_build_orchestrator_provisions_and_smoke_tests_uiax() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-VideoAgentRuntimeSmoke" in script
+    assert "video_agent_render_smoke.py" in script
+    assert "video_agent_sound_smoke.py" in script
+    assert (ROOT / "scripts" / "video_agent_sound_smoke.py").is_file()
+    assert "Invoke-VideoAgentRuntimeSmoke -Root $buildRoot" in script
+    assert "video_runtime_smoke_status" in script
+    assert chr(8) not in script
     assert "function Invoke-UIAXProvisioning" in script
-    assert "Invoke-UIAXProvisioning -Root $repoRoot" in script
+    assert "Invoke-UIAXProvisioning -Root $Root" in script
     assert "uiax_runtime_status = $script:UIAXProvisioningStatus" in script
     assert "Packaged UIA-X MCP smoke test" in script
 
@@ -143,17 +156,18 @@ def test_cumulative_builder_uses_isolated_reusable_git_worktree() -> None:
 
 def test_all_runtime_provisioning_runs_against_build_workspace() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert "Invoke-VideoRuntimeProvisioning -Root $buildRoot" in script
-    assert "Invoke-DeskDiveProvisioning -Root $buildRoot" in script
-    assert "Invoke-UIAXProvisioning -Root $buildRoot" in script
+    assert "Invoke-RegisteredRuntimeProvisioning -Root $buildRoot" in script
+    assert '"video" { Invoke-VideoRuntimeProvisioning -Root $Root }' in script
+    assert '"deskdive" { Invoke-DeskDiveProvisioning -Root $Root }' in script
+    assert '"uiax" { Invoke-UIAXProvisioning -Root $Root }' in script
     assert "Invoke-FullBuild -Root $buildRoot" in script
     assert "Invoke-FullBuild -Root $repoRoot" not in script
 
 
 def test_oleg_core_build_install_is_non_editable() -> None:
     script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
-    assert 'pip install --disable-pip-version-check $coreSpec' in script
-    assert 'pip install --disable-pip-version-check -e $coreSpec' not in script
+    assert '& $python -m pip install --disable-pip-version-check $packageSpec' in script
+    assert '& $python -m pip install --disable-pip-version-check -e $packageSpec' not in script
 
 
 def test_registry_covers_runtime_packages_and_in_process_agents() -> None:
@@ -243,3 +257,36 @@ def test_all_registered_component_source_paths_exist() -> None:
             assert (ROOT / module["path"] / "pyproject.toml").is_file()
         elif module["kind"] == "android_gradle":
             assert (ROOT / module["project_dir"]).is_dir()
+
+
+def test_cumulative_builder_exposes_transactional_deploy_and_rollback() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert '"Deploy", "Rollback"' in script
+    assert "function Test-OlegBuildCandidate" in script
+    assert "function Invoke-OlegDeploy" in script
+    assert "function Invoke-OlegRollback" in script
+    assert 'Invoke-OlegDeploy -BuildRoot $script:BuildRoot -DestinationRoot $InstallPath' in script
+    assert r"OlegAssistant\install-backups" in script
+    assert "User data under AppData was not modified." in script
+
+
+def test_registry_covers_visual_knowledge_graph_extractor_sources() -> None:
+    modules = {item["id"]: item for item in _registry()["modules"]}
+    paths = set(modules["knowledge-and-task-engine"]["source_paths"])
+    assert "app/core/database.py" in paths
+    assert "app/core/knowledge_graph.py" in paths
+    assert "app/core/semantic_knowledge_extractor.py" in paths
+
+
+def test_deploy_action_runs_the_test_gate() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'if ($Action -eq "FullBuild" -or $Action -eq "Update" -or $Action -eq "Deploy")' in script
+    assert "InstallPath must be a dedicated directory outside the source checkout and build workspace." in script
+    assert '$metadata.state = "installed"' in script
+
+
+def test_update_with_install_path_runs_full_deploy() -> None:
+    script = (ROOT / "Build-Oleg.ps1").read_text(encoding="utf-8")
+    assert 'if ($Action -eq "Update") {' in script
+    assert 'Invoke-GitUpdate -Root $repoRoot' in script
+    assert 'if ($Action -eq "Deploy" -or ($Action -eq "Update" -and -not [string]::IsNullOrWhiteSpace($InstallPath)))' in script

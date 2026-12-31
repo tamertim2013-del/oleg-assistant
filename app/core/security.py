@@ -102,6 +102,11 @@ class SecurityManager:
         "figma_create_text": {"risk": "dangerous", "decision": "Создание текстового слоя в открытом документе Figma с записью в аудит"},
         "figma_create_rectangle": {"risk": "dangerous", "decision": "Создание фигуры в открытом документе Figma с записью в аудит"},
         "get_explainer_video_guide": {"risk": "safe", "decision": "Чтение локального руководства Video Agent"},
+        "list_explainer_video_styles": {"risk": "safe", "decision": "Чтение каталога встроенных и установленных стилей Video Agent"},
+        "get_explainer_video_style": {"risk": "safe", "decision": "Чтение описания и ограничений выбранного стиля"},
+        "install_explainer_video_style_pack": {"risk": "dangerous", "decision": "Установка декларативного style pack в AppData; требуется одноразовое подтверждение"},
+        "remove_explainer_video_style_pack": {"risk": "dangerous", "decision": "Удаление установленного style pack; требуется одноразовое подтверждение"},
+        "configure_explainer_video_output": {"risk": "sensitive", "decision": "Изменение настроек локального видеопроекта с записью в аудит"},
         "create_explainer_video_project": {"risk": "sensitive", "decision": "Создание папки проекта видео внутри настроенной рабочей папки с записью в аудит"},
         "save_explainer_video_scenarios": {"risk": "sensitive", "decision": "Сохранение 2–5 альтернатив сценария внутри видеопроекта с записью в аудит"},
         "inspect_explainer_video_scenarios": {"risk": "safe", "decision": "Чтение сохранённых сценарных альтернатив и статуса выбора"},
@@ -215,37 +220,25 @@ class SecurityManager:
 
         args_hash = self._arguments_hash(arguments)
         now = self._utc_now()
-        approved = self.db.find_approval_by_hash(args_hash, ("approved",), tool_name)
+        approved = self.db.consume_approved_approval_request(
+            arguments_hash=args_hash, tool_name=tool_name,
+            correlation_id=correlation_id, now=now.isoformat(),
+        )
         if approved:
-            try:
-                still_valid = datetime.fromisoformat(approved["expires_at"]) > now
-            except (TypeError, ValueError):
-                still_valid = False
-            if still_valid and approved["tool_name"] == tool_name:
-                consumed = self.db.resolve_approval_request(
-                    approved["id"], "consumed", expected_status="approved",
-                )
-                if consumed:
-                    reason = "Одноразовое подтверждение пользователя применено к совпадающему вызову."
-                    self.record_audit("tool_authorization", tool_name, risk, "allowed", reason,
-                                      correlation_id, {"approval_id": approved["id"], "argument_keys": argument_keys})
-                    return AuthorizationDecision("allowed", risk, reason, approved["id"])
-            if not still_valid:
-                self.db.resolve_approval_request(approved["id"], "expired", expected_status="approved")
+            reason = "Одноразовое подтверждение пользователя применено к совпадающему вызову."
+            self.record_audit("tool_authorization", tool_name, risk, "allowed", reason,
+                              correlation_id, {"approval_id": approved["id"], "argument_keys": argument_keys})
+            return AuthorizationDecision("allowed", risk, reason, approved["id"])
 
-        pending = self.db.find_approval_by_hash(args_hash, ("pending",), tool_name)
-        if pending and pending["tool_name"] == tool_name:
-            approval_id = pending["id"]
-        else:
-            approval_id = str(uuid4())
-            self.db.create_approval_request(
-                request_id=approval_id, created_at=now.isoformat(),
-                expires_at=(now + timedelta(minutes=self.APPROVAL_TTL_MINUTES)).isoformat(),
-                tool_name=tool_name, arguments_hash=args_hash,
-                arguments_preview=self._redact(arguments), risk_level=risk,
-                reason="Опасное действие требует явного подтверждения в разделе «Безопасность».",
-                correlation_id=correlation_id,
-            )
+        approval = self.db.get_or_create_pending_approval_request(
+            request_id=str(uuid4()), created_at=now.isoformat(),
+            expires_at=(now + timedelta(minutes=self.APPROVAL_TTL_MINUTES)).isoformat(),
+            tool_name=tool_name, arguments_hash=args_hash,
+            arguments_preview=self._redact(arguments), risk_level=risk,
+            reason="Опасное действие требует явного подтверждения в разделе «Безопасность».",
+            correlation_id=correlation_id,
+        )
+        approval_id = approval["id"]
         reason = "Ожидается подтверждение пользователя; действие не выполнялось."
         self.record_audit("tool_authorization", tool_name, risk, "approval_required", reason,
                           correlation_id, {"approval_id": approval_id, "argument_keys": argument_keys})

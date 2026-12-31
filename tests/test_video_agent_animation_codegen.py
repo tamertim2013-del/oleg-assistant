@@ -64,6 +64,10 @@ def _ready_generator(tmp_path: Path):
 
 def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "calm"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
     validation = scenarios.validate(created["project_id"])
     assert validation["ready"] is True
 
@@ -81,10 +85,113 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "scenario-one-result" in film
     assert "От идеи к действию" in film
     assert "k.caption(tGlobal)" in film
+    for mode in ("technology", "transport", "industry", "finance", "biology", "product"):
+        assert f'mode==="{mode}"' in film
     assert "createRadialGradient" in film
     assert "fetch(" not in film
     assert "process." not in film
-    assert "sound_design" in result
+    assert result["sound_design"] == "procedural_synthesis"
+    assert result["sound_cues"] == 2
+    score = json.loads((project / "score.json").read_text(encoding="utf-8"))
+    assert [cue["id"] for cue in score["cues"]] == ["oleg_scene_001", "oleg_scene_002", "oleg_music_bed"]
+    assert all(cue["sound"] for cue in score["cues"])
+    plan = json.loads((project / "animation_plan.json").read_text(encoding="utf-8"))
+    assert [scene["sound_cue_id"] for scene in plan["scenes"]] == ["oleg_scene_001", "oleg_scene_002"]
+    assert "s.put(generated.sound, \"cue:\" + event.cue_id, generated.level)" in sound
+    assert '"cue:oleg_music_bed", MUSIC.level' in sound
+    assert "s.body(" in sound and "s.noise(" in sound and "s.room(" in sound
+    assert "const MUSIC =" in sound and "function musicSample(t)" in sound
+    assert "duckAt(t)" in sound and "MUSIC.voice_windows" in sound
+    assert "return 1 - 0.82 * voice;" in sound
+    assert "(start - 0.28)" in sound and "(t - end) / 0.55" in sound
+    assert "s.make(MUSIC.duration, musicSample)" in sound
+    assert sound.count("export default s =>") == 1
+    assert "{{" not in sound and "}}" not in sound
+    assert "export default s => {};" not in sound
+
+
+def test_film_camera_directives_support_russian_cinematic_moves():
+    plan = {
+        "scenario_id": "camera-test",
+        "title": "Camera test",
+        "duration_seconds": 4.0,
+        "aspect_ratio": "16:9",
+        "fps": 24,
+        "scenes": [
+            {
+                "scene_id": "camera-open",
+                "start_seconds": 0.0,
+                "end_seconds": 2.0,
+                "duration_seconds": 2.0,
+                "narration": "",
+                "visual": "A product appears.",
+                "camera": "Медленный наезд и облёт камеры с сопровождением",
+                "on_screen_text": "Opening",
+                "sound": "",
+            },
+            {
+                "scene_id": "camera-close",
+                "start_seconds": 2.0,
+                "end_seconds": 4.0,
+                "duration_seconds": 2.0,
+                "narration": "",
+                "visual": "The product moves away.",
+                "camera": "Отъезд, панорама вправо, наклон вниз и съёмка с рук",
+                "on_screen_text": "Closing",
+                "sound": "",
+            },
+        ],
+    }
+
+    source = VideoAnimationCodeGenerator._film_source(plan)
+    assert 'hasCamera("push in"' in source and '"наезд"' in source
+    assert 'hasCamera("pull out"' in source and '"отъезд"' in source
+    assert 'hasCamera("orbit"' in source and '"облёт"' in source
+    assert 'hasCamera("tracking"' in source and '"сопровожд"' in source
+    assert 'hasCamera("right"' in source and '"панорама вправо"' in source
+    assert 'hasCamera("down"' in source and '"наклон вниз"' in source
+    assert 'hasCamera("static"' in source and '"неподвиж"' in source
+    assert 'hasCamera("handheld"' in source and '"с рук"' in source
+    assert "g.rotate(orbit?" in source
+    assert "const shakeX=handheld?" in source
+
+
+def test_generator_creates_mood_based_music_bed_with_narration_ducking(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "calm"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
+    result = generator.generate(created["project_id"])
+    project = Path(created["project_path"])
+    sound = (project / "sound.mjs").read_text(encoding="utf-8")
+    plan = json.loads((project / "animation_plan.json").read_text(encoding="utf-8"))
+
+    assert plan["music_mood"] == "calm"
+    assert result["music_mood"] == "calm"
+    assert result["music_bed"] is True
+    assert "const MUSIC =" in sound
+    assert "s.make(MUSIC.duration, musicSample)" in sound
+    assert "duckAt(t)" in sound
+    assert "MUSIC.voice_windows" in sound
+    assert 's.put(s.room(softened' in sound
+    assert "No samples or downloads" in sound
+
+
+def test_generator_respects_explicit_music_off_choice(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    package = _package()
+    package["options"][0]["music_mood"] = "off"
+    scenarios.save(created["project_id"], package)
+    scenarios.select(created["project_id"], "scenario-one")
+
+    result = generator.generate(created["project_id"])
+    sound = (Path(created["project_path"]) / "sound.mjs").read_text(encoding="utf-8")
+    assert result["music_mood"] == "off"
+    assert result["music_bed"] is False
+    assert "const MUSIC =" not in sound
+    assert "s.make(MUSIC.duration" not in sound
+    assert result["sound_cues"] == 2
 
 
 def test_generator_blocks_before_explicit_scenario_selection(tmp_path):
@@ -106,6 +213,21 @@ def test_generator_rejects_tampered_animation_plan(tmp_path):
     plan["scenes"][0]["end_seconds"] = 99
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
 
+    with pytest.raises(VideoAnimationCodeError, match="storyboard validation"):
+        generator.generate(created["project_id"])
+
+
+def test_generator_rejects_tampered_sound_cues(tmp_path):
+    engine, scenarios, generator, created = _ready_generator(tmp_path)
+    project = Path(created["project_path"])
+    score_path = project / "score.json"
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    score["cues"][0]["sound"] = "different sound"
+    score_path.write_text(json.dumps(score), encoding="utf-8")
+
+    validation = scenarios.validate(created["project_id"])
+    assert validation["ready"] is False
+    assert validation["checks"]["sound_cues_match_plan"] is False
     with pytest.raises(VideoAnimationCodeError, match="storyboard validation"):
         generator.generate(created["project_id"])
 
@@ -209,3 +331,9 @@ def test_silent_storyboard_can_generate_animation_without_voice(tmp_path):
     score = json.loads((Path(created["project_path"]) / "score.json").read_text(encoding="utf-8"))
     assert score["lines"] == []
     assert score["captions"] is False
+    assert score["cues"] == []
+    assert result["sound_design"] == "silent_by_request"
+    assert result["sound_cues"] == 0
+    sound = (Path(created["project_path"]) / "sound.mjs").read_text(encoding="utf-8")
+    assert "const EVENTS = [];" in sound
+    assert "s.put(" in sound

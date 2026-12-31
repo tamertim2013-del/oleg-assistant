@@ -12,7 +12,7 @@
 4. Сохрани варианты через `save_explainer_video_scenarios`, затем покажи пользователю названия, hook, краткое описание и длительность каждого варианта. **Остановись и дождись явного выбора пользователя.** Не выбирай за пользователя и не генерируй `film.mjs` до выбора.
 5. После выбора вызови `select_explainer_video_scenario`. Он сохраняет выбранную раскадровку, формирует `animation_plan.json` с точными start/end таймкодами сцен и переносит текст озвучки в `score.json`.
 6. Вызови `validate_explainer_video_storyboard`. Продолжай только если результат содержит `ready=true`; при ошибках исправь передачу данных и повтори проверку. Worker дополнительно блокирует запись анимации и рендер при несовпадении выбранного сценария, раскадровки или озвучки.
-7. Только после успешной проверки вызови `generate_explainer_video_animation_code`: он создаст первый детерминированный Canvas-анимационный проход из выбранного storyboard и `animation_plan.json`, с отдельной композицией сцен, движением камеры, динамикой и синхронными субтитрами. Это стартовая визуальная версия, а не финальный арт-дирекшн: изучи `film.mjs`, затем доработай композицию, визуальные метафоры и переходы под конкретный сюжет. Звуковой модуль на первом проходе намеренно безопасно беззвучный; звуковые пожелания сохраняются в `animation_plan.json` и реализуются отдельным проходом после проверки API звука. Первая строка обоих файлов `film.mjs` и `sound.mjs` обязана содержать точный маркер `// OLEG_VIDEO_SCENARIO_ID: <scenario_id>` из выбранного варианта. Worker отклонит код без маркера и не позволит отрендерить стартовую заглушку или код от другого сценария. Не используй один и тот же визуальный шаблон для разных роликов.
+7. Только после успешной проверки вызови `generate_explainer_video_animation_code`: он создаст первый детерминированный Canvas-анимационный проход из выбранного storyboard и `animation_plan.json`, с отдельной композицией сцен, движением камеры, динамикой и синхронными субтитрами. Это стартовая визуальная версия, а не финальный арт-дирекшн: изучи `film.mjs`, затем доработай композицию, визуальные метафоры и переходы под конкретный сюжет. Звуковой модуль генерирует оригинальные процедурные эффекты из звуковых cues раскадровки через проверенный API `s.body/noise/tone/env/filter/room/put`; загрузка готовых звуков и внешние вызовы не используются. Музыкальная подложка и более сложный саунд-дизайн остаются отдельным следующим этапом. Первая строка обоих файлов `film.mjs` и `sound.mjs` обязана содержать точный маркер `// OLEG_VIDEO_SCENARIO_ID: <scenario_id>` из выбранного варианта. Worker отклонит код без маркера и не позволит отрендерить стартовую заглушку или код от другого сценария. Не используй один и тот же визуальный шаблон для разных роликов.
 8. Используй `k.caption(t)` для синхронных субтитров и `k.note(word, x, y, w, h, size)` или `k.noteAt(...)` для слов, нарисованных как формы/текстуры, чтобы проверка могла их обнаружить.
 9. Вызови `render_explainer_video` с `quality="final"` только после отдельного подтверждения пользователя через SecurityManager. Движок синтезирует голос локальным Piper, выровняет каждое слово локальным Whisper Small, сделает черновой рендер, проверит кадры, затем сделает финальный рендер и смешает звук. Если проверка не пройдёт, будет возвращён черновик и список замечаний.
 10. Проверь результат через `inspect_explainer_video_project`. В отчёте укажи точные пути MP4, SRT и постера, длительность, разрешение, наличие аудио и результаты QA. Не называй черновик финалом.
@@ -71,3 +71,35 @@
 - Правила `say` поддерживают только замены один-к-одному. Числа, сокращения и имена лучше писать так, как они должны произноситься.
 - Видеомодуль не скачивает шрифты, изображения, музыку и модели. Используются установленные локальные ресурсы.
 - Стиль, сценарий, визуальные кадры и звуковой дизайн остаются работой агента; проверяющие скрипты — автоматическая страховка, а не замена редакторской оценки.
+
+
+## Music bed and semantic visuals / Музыкальная подложка и семантическая визуализация
+
+### RU
+- Каждая альтернатива раскадровки может выбрать music_mood: off, calm, bright, pulse или cinematic. По умолчанию off, чтобы старые и явно беззвучные проекты не получили музыку неожиданно.
+- Для выбранного mood генератор создаёт оригинальную процедурную музыкальную подложку из синтезированных тонов, аккордов, баса и короткого мотива. Готовые записи и внешние аудио не загружаются.
+- Подложка автоматически приглушается на сценах с дикторским текстом; используются плавные атака/возврат и fade-in/fade-out. Эффекты сцен остаются отдельными cue-событиями.
+- Семантический Canvas-рендерер распознаёт дополнительные визуальные домены: технологии/ИИ, транспорт, промышленность, финансы, биология и продуктовые объекты — помимо города, данных, природы, людей, космоса и абстракции.
+- Реальное качество музыки, loudness, отсутствие маскировки речи, JavaScript syntax, кадры и Windows render всё ещё требуют запуска smoke/QA.
+
+### EN
+- Each storyboard alternative may select music_mood: off, calm, bright, pulse or cinematic. The default is off, so legacy and explicitly silent projects do not unexpectedly gain music.
+- For a selected mood, the generator creates an original procedural bed from synthesized tones, chords, bass and a short motif. No finished recordings or external audio are loaded.
+- The bed is automatically ducked during narrated scenes with smooth attack/release and fade-in/fade-out. Scene effects remain separate cue events.
+- The semantic Canvas renderer now recognizes additional visual domains: technology/AI, transport, industry, finance, biology and product objects, alongside city, data, nature, people, space and abstract scenes.
+- Actual musical quality, loudness, speech masking, JavaScript syntax, frames and Windows render still require smoke/QA execution.
+
+
+## Camera direction and narration-safe music / Движение камеры и музыка без маскировки речи
+
+### RU
+- Поле camera в каждой сцене — режиссёрская команда, а не декоративная подпись. Генератор понимает push-in/наезд/приближение, pull-out/отъезд, pan left/right/панораму влево-вправо, tilt up/down/наклон вверх-вниз, orbit/облёт, tracking/сопровождение, handheld/съёмку с рук и static/неподвижный кадр.
+- Направления камеры преобразуются в масштабирование, сдвиг, вращение и детерминированную микротряску. Команда static отключает автоматическое масштабирование; остальные неизвестные команды сохраняют мягкое движение по умолчанию.
+- Во время дикторской речи музыкальная подложка снижается до 18% исходного уровня (приглушение примерно на 15 dB), начинается заранее за 280 ms и плавно возвращается в течение 550 ms после окончания реплики.
+- Это режиссёрская процедурная анимация Canvas 2D; сложная 3D-камера, физика и motion blur остаются отдельным будущим уровнем.
+
+### EN
+- Each scene's camera field is an actionable direction, not a decorative label. The generator recognizes push-in, pull-out, pan left/right, tilt up/down, orbit, tracking, handheld and static/locked shots in English and Russian.
+- Camera directions map to scale, translation, rotation and deterministic micro-shake. Static shots disable automatic zoom; unknown directions retain a subtle default motion.
+- During narration, the music bed is reduced to 18% of its base level (about 15 dB attenuation), starts ducking 280 ms ahead and smoothly recovers over 550 ms after speech ends.
+- This is procedural Canvas 2D camera animation; advanced 3D camera rigs, physics and motion blur remain future work.

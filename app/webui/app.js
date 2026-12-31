@@ -6,6 +6,7 @@
     bridge: null,
     page: 'chat',
     developer: { workspace: '', status: 'Выбери папку проекта для начала работы.', result: '', inventory: '', busy: false, pending_approval: false, pending_tool: '', console_output: '', console_events: [], console_busy: false },
+    video: { status: 'idle', message: 'Проверь готовность локального видеоконтура.', busy: false, project_id: '' },
     conversationId: '',
     messages: [],
     conversations: [],
@@ -24,6 +25,7 @@
     security: [],
     customTools: [],
     customExtensions: [],
+    moduleCapabilities: {},
     models: [],
     model: '',
     voiceModel: 'gigaam',
@@ -37,9 +39,41 @@
   };
 
   const PAGE_TITLES = {
-    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
+    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', finance: 'Финансы', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек', video: 'Видеостудия'
+  };
+
+  // UI capability registry: presentation/navigation metadata only. Core contracts remain untouched.
+  const UI_CAPABILITIES = {
+    chat: { title: 'Агент-сессии', status: 'ready', page: 'chat' },
+    tasks: { title: 'Задачи и планировщик', status: 'ready', page: 'tasks' },
+    reminders: { title: 'Напоминания', status: 'ready', page: 'reminders' },
+    finance: { title: 'Финансы', status: 'ready', page: 'finance' },
+    library: { title: 'Библиотека', status: 'ready', page: 'library' },
+    notes: { title: 'Заметки', status: 'ready', page: 'notes' },
+    memory: { title: 'Память Олега', status: 'ready', page: 'memory' },
+    knowledge: { title: 'Карта знаний', status: 'ready', page: 'knowledge_graph' },
+    activity: { title: 'История действий', status: 'ready', page: 'activity' },
+    security: { title: 'Безопасность', status: 'ready', page: 'security' },
+    tools: { title: 'Инструменты', status: 'ready', page: 'tools' },
+    skills: { title: 'Скиллы и плагины', status: 'ready', page: 'skills' },
+    developer: { title: 'Среда разработки', status: 'ready', page: 'developer' },
+    figma: { title: 'Figma Agent', status: 'ready', page: 'figma' },
+    video: { title: 'Video Agent', status: 'ready', page: 'video' },
+    'desktop-agent': { title: 'Desktop Agent', status: 'ready', page: 'developer' },
+    'video-agent-worker': { title: 'Video Agent Worker', status: 'ready', page: 'video' },
+    'deskdive-runtime': { title: 'DeskDive Runtime', status: 'ready', page: 'developer' },
+    'uiax-runtime': { title: 'UIA-X Runtime', status: 'ready', page: 'developer' },
+    'photoshop-agent': { title: 'Photoshop Agent', status: 'development', description: 'Полноценный Photoshop Agent с управлением документами, слоями, масками, эффектами и экспортом.' },
+    'adult-creative-studio': { title: 'Adult Creative Studio', status: 'development', description: 'Отдельная студия создания контента с управлением персонажами, сценами, генерацией и историей проектов.' },
+    'google-workspace': { title: 'Google Workspace', status: 'development', description: 'Единый рабочий модуль Gmail, Calendar, Drive и Docs с безопасным управлением доступом.' },
+    'android-companion': { title: 'Android Companion', status: 'development', description: 'Мобильный клиент Олега, синхронизация задач и защищённое сопряжение устройств.' }
+  };
+  const PAGE_CAPABILITIES = {
+    chat: 'chat', tasks: 'tasks', reminders: 'reminders', finance: 'finance', library: 'library',
+    notes: 'notes', memory: 'memory', knowledge_graph: 'knowledge', activity: 'activity',
+    security: 'security', tools: 'tools', skills: 'skills', developer: 'developer', figma: 'figma', video: 'video'
   };
 
   function safeDate(value) {
@@ -72,11 +106,149 @@
   }
 
   function showToast(title, message = '') {
+    if (/ошибк|не удалось|failed|failure|exception/i.test(String(title || ''))) {
+      const details = String(message || title || 'Операция завершилась ошибкой.');
+      const traceMatch = details.match(/File ["']([^"']+)["'], line (\d+)/);
+      openErrorDialog({
+        code: 'APP-OPERATION-ERROR',
+        message: details,
+        stack: details,
+        file: traceMatch?.[1],
+        line: traceMatch?.[2]
+      }, String(title || 'Ошибка приложения'));
+      return;
+    }
     const toast = el('div', 'toast');
     toast.appendChild(el('strong', '', title));
     if (message) toast.appendChild(el('small', '', message));
     $('toastStack').appendChild(toast);
     window.setTimeout(() => toast.remove(), 3800);
+  }
+
+  let activeFormSubmit = null;
+  let lastUiError = null;
+
+  function openErrorDialog(error, source = 'Интерфейс') {
+    const dialog = $('errorDialog');
+    if (!dialog) { showToast('Ошибка Олега', String(error?.message || error)); return; }
+    const message = String(error?.message || error || 'Неизвестная ошибка');
+    const stack = String(error?.stack || message);
+    const match = stack.match(/(?:qrc:\/\/\/|file:\/\/\/)?([^()\n]+):(\d+):(\d+)/);
+    $('errorCode').textContent = String(error?.code || 'UI-UNHANDLED');
+    $('errorMessage').textContent = message;
+    $('errorFile').textContent = error?.file || (match ? match[1] : 'Не определён');
+    $('errorLine').textContent = error?.line || (match ? match[2] + ':' + match[3] : 'Не определена');
+    $('errorSource').textContent = source;
+    $('errorStack').value = stack;
+    lastUiError = { code: $('errorCode').textContent, message, file: $('errorFile').textContent, line: $('errorLine').textContent, source, stack, timestamp: new Date().toISOString() };
+    if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+  }
+
+  function openFormDialog(config) {
+    const dialog = $('appFormDialog');
+    const form = $('appForm');
+    const host = $('appFormFields');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      openErrorDialog(new Error('Текущий WebView не поддерживает диалоговые формы.'), 'UI-FORM');
+      return;
+    }
+    $('appFormTitle').textContent = config.title || 'Форма';
+    $('appFormSubmit').hidden = false;
+    $('appFormSubmit').textContent = config.submitLabel || 'Сохранить';
+    host.replaceChildren();
+    activeFormSubmit = config.onSubmit;
+    (config.fields || []).forEach(field => {
+      const row = el('div', 'app-form-field');
+      const label = el('label', '', field.label || field.name);
+      label.htmlFor = 'appField-' + field.name;
+      row.appendChild(label);
+      let input;
+      if (field.type === 'textarea') {
+        input = el('textarea', ''); input.rows = field.rows || 3;
+      } else if (field.type === 'select') {
+        input = el('select', '');
+        (field.options || []).forEach(option => {
+          const item = el('option', '', option.label ?? option);
+          item.value = option.value ?? option;
+          input.appendChild(item);
+        });
+      } else if (field.type === 'folder' || field.type === 'application') {
+        const picker = el('div', 'app-path-picker');
+        input = el('input', ''); input.type = 'text'; input.readOnly = true;
+        const choose = el('button', 'secondary-action', field.type === 'folder' ? 'Выбрать папку' : 'Выбрать приложение');
+        choose.type = 'button';
+        choose.addEventListener('click', () => {
+          const method = field.type === 'folder' ? 'chooseFolder' : 'chooseApplication';
+          const bridgeMethod = state.bridge?.[method];
+          if (typeof bridgeMethod !== 'function') {
+            openErrorDialog(new Error('В текущей сборке отсутствует системный обозреватель для этого типа пути.'), 'UI-PATH-PICKER');
+            return;
+          }
+          bridgeMethod.call(state.bridge, selected => { if (selected) input.value = String(selected); });
+        });
+        picker.append(input, choose);
+        row.appendChild(picker);
+      } else {
+        input = el('input', ''); input.type = field.type || 'text';
+      }
+      input.id = 'appField-' + field.name;
+      input.name = field.name;
+      input.value = field.value ?? '';
+      if (field.placeholder) input.placeholder = field.placeholder;
+      if (field.required) input.required = true;
+      if (field.min !== undefined) input.min = field.min;
+      if (field.max !== undefined) input.max = field.max;
+      if (field.step !== undefined) input.step = field.step;
+      if (field.maxLength !== undefined) input.maxLength = field.maxLength;
+      if (!(field.type === 'folder' || field.type === 'application')) row.appendChild(input);
+      if (field.hint) row.appendChild(el('small', 'app-form-hint', field.hint));
+      host.appendChild(row);
+    });
+    if (config.description) host.prepend(el('p', 'app-form-description', config.description));
+    if (dialog.open) dialog.close();
+    dialog.showModal();
+    const first = host.querySelector('input:not([readonly]),textarea,select');
+    if (first) first.focus();
+  }
+
+  function closeFormDialog() {
+    $('appFormDialog')?.close();
+    activeFormSubmit = null;
+  }
+
+  function showModuleDevelopment(moduleId) {
+    const item = state.moduleCapabilities[moduleId] || UI_CAPABILITIES[moduleId] || { title: moduleId, status: 'development' };
+    const dialog = $('appFormDialog');
+    if (dialog.open) dialog.close();
+    $('appFormTitle').textContent = 'В разработке';
+    $('appFormSubmit').hidden = true;
+    const host = $('appFormFields'); host.replaceChildren();
+    host.appendChild(el('div', 'module-status-icon', '◷'));
+    host.appendChild(el('strong', 'module-status-title', item.title || moduleId));
+    host.appendChild(el('p', 'app-form-description', item.description || 'Этот модуль ещё не включён в текущую сборку Олега.'));
+    host.appendChild(el('p', 'app-form-hint', 'Кнопка уже подключена. После реализации модуль откроется здесь автоматически — менять интерфейс не потребуется.'));
+    activeFormSubmit = null;
+    dialog.showModal();
+  }
+
+  function openModule(moduleId) {
+    const item = state.moduleCapabilities[moduleId] || UI_CAPABILITIES[moduleId];
+    if (!item) { showModuleDevelopment(moduleId); return; }
+    const status = item.status || 'development';
+    if (status !== 'ready') {
+      if (status === 'disabled' || status === 'not_installed') {
+        openFormDialog({ title: item.title, description: item.description || 'Модуль пока недоступен.', fields: [], submitLabel: 'Закрыть' });
+        $('appFormSubmit').hidden = true;
+      } else showModuleDevelopment(moduleId);
+      return;
+    }
+    if (item.page) {
+      if (state.bridge?.navigateTo) state.bridge.navigateTo(item.page);
+      else setPage(item.page);
+      return;
+    }
+    openFormDialog({ title: item.title, description: item.description || 'Модуль доступен. Для запуска опиши нужное действие Олегу.', fields: [], submitLabel: 'Закрыть' });
+    $('appFormSubmit').hidden = true;
   }
 
   function setPage(page) {
@@ -302,16 +474,26 @@
   }
 
   function createAgentTask() {
-    const title = prompt('Название задачи:'); if (!title || !title.trim()) return;
-    const description = prompt('Описание (необязательно):') || '';
-    const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
-    state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+    openFormDialog({
+      title: 'Новая задача',
+      fields: [
+        { name: 'title', label: 'Название задачи', type: 'text', required: true, maxLength: 200, placeholder: 'Например, подготовить отчёт' },
+        { name: 'description', label: 'Описание и критерии результата', type: 'textarea', rows: 4, placeholder: 'Что нужно сделать и как проверить результат?' },
+        { name: 'priority', label: 'Приоритет', type: 'select', value: 'normal', options: [{value:'low',label:'Низкий'},{value:'normal',label:'Обычный'},{value:'high',label:'Высокий'}] }
+      ],
+      onSubmit: values => { state.bridge?.createAgentTask(values.title.trim(), values.description || '', values.priority || 'normal'); closeFormDialog(); }
+    });
   }
   function editAgentTask(task) {
-    const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
-    const description = (prompt('Описание:', task.description || '') ?? (task.description || ''));
-    const priority = prompt('Приоритет: high / normal / low', task.priority || 'normal') || 'normal';
-    state.bridge.editAgentTask(task.id, title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+    openFormDialog({
+      title: 'Изменить задачу',
+      fields: [
+        { name: 'title', label: 'Название задачи', type: 'text', required: true, maxLength: 200, value: task.title },
+        { name: 'description', label: 'Описание и критерии результата', type: 'textarea', rows: 4, value: task.description || '' },
+        { name: 'priority', label: 'Приоритет', type: 'select', value: task.priority || 'normal', options: [{value:'low',label:'Низкий'},{value:'normal',label:'Обычный'},{value:'high',label:'Высокий'}] }
+      ],
+      onSubmit: values => { state.bridge?.editAgentTask(task.id, values.title.trim(), values.description || '', values.priority || 'normal'); closeFormDialog(); }
+    });
   }
 
   function emptyCard(title, description) {
@@ -589,16 +771,36 @@
 
   function renderTools() {
     const builtins = [
-      ['Открытие приложений', 'Запуск программ из разрешённого списка Windows.'],
-      ['Файлы и папки', 'Открытие разрешённых пользовательских каталогов и документов.'],
-      ['UI Automation', 'Поиск элементов окон по именам и ролям, заполнение обычных полей.'],
-      ['Управляемый браузер', 'Навигация, чтение страниц и работа с элементами через отдельный Chromium.'],
-      ['Заметки и память', 'Сохранение и поиск локальной информации.'],
-      ['Задачи и напоминания', 'Создание задач, планирование и проверка статусов.'],
-      ['Калькулятор', 'Безопасные арифметические выражения без исполнения кода.'],
+      ['open-applications', 'Открытие приложений', 'Запуск программ из разрешённого списка Windows.', 'desktop-agent'],
+      ['files-folders', 'Файлы и папки', 'Открытие разрешённых пользовательских каталогов и документов.', 'desktop-agent'],
+      ['ui-automation', 'UI Automation', 'Поиск элементов окон по именам и ролям, заполнение обычных полей.', 'uiax-runtime'],
+      ['controlled-browser', 'Управляемый браузер', 'Навигация, чтение страниц и работа с элементами через отдельный Chromium.', 'desktop-agent'],
+      ['notes-memory', 'Заметки и память', 'Сохранение и поиск локальной информации.', 'knowledge'],
+      ['tasks-reminders', 'Задачи и напоминания', 'Создание задач, планирование и проверка статусов.', 'tasks'],
+      ['calculator', 'Калькулятор', 'Безопасные арифметические выражения без исполнения кода.', 'tools'],
     ];
     const grid = $('toolGrid'); grid.replaceChildren();
-    builtins.forEach(([title, desc]) => { const card = el('div', 'tool-card'); card.appendChild(el('strong', '', title)); card.appendChild(el('p', '', desc)); card.appendChild(el('small','catalog-note','Встроенный · системный')); grid.appendChild(card); });
+    builtins.forEach(([id, title, desc, moduleId]) => {
+      const card = el('button', 'tool-card tool-card-button');
+      card.type = 'button';
+      card.appendChild(el('strong', '', title));
+      card.appendChild(el('p', '', desc));
+      card.appendChild(el('small','catalog-note','Встроенный · системный'));
+      card.addEventListener('click', () => openModule(moduleId));
+      grid.appendChild(card);
+    });
+    const futureModules = ['photoshop-agent','adult-creative-studio','google-workspace','android-companion'];
+    futureModules.forEach(id => {
+      const item = state.moduleCapabilities[id] || UI_CAPABILITIES[id];
+      if (!item) return;
+      const card = el('button', 'tool-card tool-card-button module-coming-soon');
+      card.type = 'button';
+      card.appendChild(el('strong', '', item.title));
+      card.appendChild(el('p', '', item.description || 'Модуль появится в одной из следующих сборок.'));
+      card.appendChild(el('small','catalog-note','В разработке · нажми, чтобы узнать подробности'));
+      card.addEventListener('click', () => openModule(id));
+      grid.appendChild(card);
+    });
     (state.customTools || []).forEach(item => grid.appendChild(catalogCard(item,'tools')));
     const ext = $('extensionsList'); ext.replaceChildren();
     const extensions = state.extensions || [];
@@ -638,11 +840,12 @@
     });
     const discoveryErrors = state.extension_discovery_errors || [];
     if (discoveryErrors.length) {
-      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\n'),
+      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\\n'),
         'Проверка manifest и каталогов', discoveryErrors.length + ' предупреждений', 'warning'));
     }
     if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный skill или plugin, чтобы привязать существующие инструменты.'));
   }
+
 
   function installExtensionFromPrompt(kind, existing = null) {
     const label = kind === 'plugin' ? 'plugin' : 'skill';
@@ -695,9 +898,15 @@
     actions.append(edit,del); card.appendChild(actions); return card;
   }
   function saveCatalog(kind, item = null) {
-    const title = prompt('Название:', item?.title || ''); if (!title || !title.trim()) return;
-    const description = prompt('Описание:', item?.description || '') || '';
-    state.bridge.saveCatalogItem(kind,item?.id || '',title.trim(),description);
+    openFormDialog({
+      title: item ? 'Изменить инструмент' : 'Добавить инструмент',
+      description: 'Сейчас каталог хранит описание инструмента. Исполняемые обработчики и их параметры подключаются отдельно через реестр возможностей — запись каталога сама по себе не запускает код.',
+      fields: [
+        { name: 'title', label: 'Название', type: 'text', required: true, maxLength: 120, value: item?.title || '', placeholder: 'Например, открыть рабочую папку' },
+        { name: 'description', label: 'Описание и назначение', type: 'textarea', rows: 4, maxLength: 1000, value: item?.description || '' }
+      ],
+      onSubmit: values => { state.bridge?.saveCatalogItem(kind, item?.id || '', values.title.trim(), values.description || ''); closeFormDialog(); }
+    });
   }
 
   function renderRightPanel() {
@@ -797,6 +1006,7 @@
     state.conversations = next.conversations || state.conversations;
     state.messages = next.messages || state.messages;
     state.agentTasks = next.agent_tasks || [];
+    state.moduleCapabilities = next.module_capabilities || state.moduleCapabilities || {};
     state.reminders = next.reminders || [];
     state.financeTransactions = next.finance_transactions || [];
     state.financeSummary = next.finance_summary || state.financeSummary;
@@ -1330,6 +1540,156 @@
     if (voiceToggle) { voiceToggle.classList.toggle('on', state.speechOutputEnabled); voiceToggle.setAttribute('aria-checked', String(state.speechOutputEnabled)); }
   }
 
+  function renderVideoAgentState(next) {
+    if (!next) return;
+    state.video = { ...state.video, ...next };
+    const statusLabels = {
+      idle: 'Ожидание', status: 'Проверка…', ready: 'Готов', blocked: 'Есть блокировки',
+      plan: 'Создание сценариев…', scenarios_ready: 'Сценарии готовы',
+      create: 'Создание…', create_scenario: 'Сборка проекта…',
+      project_created: 'Проект создан', render: 'Рендер…',
+      rendering: 'Рендер…', completed: 'Завершено', failed: 'Ошибка', project: 'Проект готов'
+    };
+    $('videoStatusPill').textContent = statusLabels[state.video.status] || state.video.status || 'Неизвестно';
+    $('videoStatusText').textContent = state.video.message || '';
+    $('videoCreateBtn').disabled = !!state.video.busy ||
+      ((state.video.scenario_options || []).length > 0 && !state.video.selected_scenario);
+    $('videoPlanBtn').disabled = !!state.video.busy;
+    $('videoPlanBtn').textContent = state.video.busy && state.video.status === 'plan' ? 'Готовлю варианты…' : 'Создать 3 сценария';
+    $('videoCreateBtn').textContent = state.video.busy && ['create', 'create_scenario'].includes(state.video.status)
+      ? 'Создаётся…' : (state.video.selected_scenario ? 'Создать проект из выбранного сценария' : 'Создать пустой проект');
+    $('videoRenderBtn').disabled = !!state.video.busy || !state.video.project_id || !(state.video.runtime || {}).ready_for_silent_video;
+    $('videoRenderBtn').textContent = state.video.busy && ['render', 'rendering'].includes(state.video.status) ? 'Рендер выполняется…' : 'Запустить рендер';
+
+    const analysis = state.video.analysis || {};
+    const analysisHost = $('videoTopicAnalysis');
+    analysisHost.replaceChildren();
+    if (analysis.key_message) {
+      analysisHost.hidden = false;
+      analysisHost.append(
+        el('strong', '', 'Анализ темы · ' + (analysis.objective || '')),
+        el('div', '', 'Аудитория: ' + (analysis.audience || '—') + ' · Тон: ' + (analysis.tone || '—')),
+        el('div', '', 'Ключевая мысль: ' + analysis.key_message),
+        el('div', '', 'Рекомендуемая длительность: ' + (analysis.suggested_duration_seconds || '—') + ' сек. · Визуальный язык: ' + (analysis.visual_style || '—'))
+      );
+    } else analysisHost.hidden = true;
+
+    const scenarioHost = $('videoScenarioOptions');
+    scenarioHost.replaceChildren();
+    const options = Array.isArray(state.video.scenario_options) ? state.video.scenario_options : [];
+    if (!options.length) {
+      scenarioHost.appendChild(el('div', 'empty-state-card', 'После анализа темы здесь появятся три сценария и их раскадровки.'));
+    } else {
+      options.forEach((option, index) => {
+        const selected = state.video.selected_scenario_index === index;
+        const card = el('article', 'video-scenario-card' + (selected ? ' selected' : ''));
+        card.appendChild(el('h3', '', (index + 1) + '. ' + option.title));
+        card.appendChild(el('p', '', option.premise));
+        card.appendChild(el('p', '', option.creative_direction));
+        const meta = el('div', 'video-scenario-meta');
+        meta.append(
+          el('span', '', (option.scenes || []).length + ' сцен'),
+          el('span', '', Math.round((option.scenes || []).reduce((sum, scene) => sum + Number(scene.duration_seconds || 0), 0)) + ' сек.'),
+          el('span', '', option.audience || 'Общая аудитория')
+        );
+        card.appendChild(meta);
+        const details = document.createElement('details');
+        details.className = 'video-scenario-scenes';
+        details.appendChild(el('summary', '', 'Показать раскадровку · ' + (option.scenes || []).length + ' сцен'));
+        (option.scenes || []).forEach((scene, sceneIndex) => {
+          const row = el('div', 'video-scenario-scene');
+          row.appendChild(el('strong', '', (sceneIndex + 1) + '. ' + scene.title + ' · ' + scene.duration_seconds + ' с'));
+          row.appendChild(el('small', '', scene.visual_description));
+          row.appendChild(el('small', '', 'Диктор: ' + scene.narration));
+          if (scene.camera) row.appendChild(el('small', '', 'Камера: ' + scene.camera));
+          details.appendChild(row);
+        });
+        card.appendChild(details);
+        const choose = el('button', 'secondary-action', selected ? 'Выбран этот сценарий' : 'Выбрать сценарий');
+        choose.type = 'button';
+        choose.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        choose.addEventListener('click', () => {
+          state.video.selected_scenario = {
+            ...option,
+            theme: (state.video.analysis || {}).theme || $('videoTopic').value.trim()
+          };
+          state.video.selected_scenario_index = index;
+          renderVideoAgentState({ ...state.video });
+        });
+        card.appendChild(choose);
+        scenarioHost.appendChild(card);
+      });
+    }
+
+    const projectHost = $('videoProjectsList');
+    projectHost.replaceChildren();
+    const savedProjects = Array.isArray(state.video.projects) ? state.video.projects : [];
+    if (!savedProjects.length) {
+      projectHost.appendChild(el('div', 'empty-state-card', 'Сохранённых проектов пока нет или список ещё не обновлялся.'));
+    } else {
+      savedProjects.forEach(project => {
+        const row = el('div', 'video-project-item' + (project.rendered ? ' is-rendered' : ''));
+        const info = el('div');
+        info.appendChild(el('strong', '', project.project_id));
+        info.appendChild(el('small', '', (project.rendered ? 'MP4 готов' : 'Рендер не завершён') + ' · ' + (project.updated_at || 'дата неизвестна')));
+        const open = el('button', 'secondary-action', 'Открыть');
+        open.type = 'button';
+        open.addEventListener('click', () => state.bridge?.openVideoProject(project.project_id));
+        row.append(info, open);
+        projectHost.appendChild(row);
+      });
+    }
+
+    const runtime = state.video.runtime || {};
+    const checks = runtime.checks || {};
+    const labels = {
+      source_repo: 'Renderer source', node26: 'Node.js 26', node_runtime: 'Node.js runtime',
+      ffmpeg: 'FFmpeg', ffmpeg_runtime: 'FFmpeg runtime', ffprobe: 'ffprobe',
+      ffprobe_runtime: 'ffprobe runtime', canvas: 'Canvas module', canvas_runtime: 'Canvas smoke check',
+      ffmpeg_encoder_patch: 'Encoder patch', caption_disable_patch: 'Caption controls', video_encoder_available: 'H.264 encoder',
+      voice_pipeline: 'Voice pipeline', voice_python: 'Voice Python', piper_voice: 'Piper voice', whisper_small: 'Whisper model'
+    };
+    const host = $('videoRuntimeChecks');
+    host.replaceChildren();
+    const entries = Object.entries(labels);
+    if (!entries.some(([key]) => Object.prototype.hasOwnProperty.call(checks, key))) {
+      host.appendChild(el('div', 'empty-state-card', 'Диагностика ещё не запускалась.'));
+    } else {
+      entries.forEach(([key, label]) => {
+        const card = el('div', 'video-check-card');
+        const name = el('strong', '', label);
+        const value = el('span', checks[key] ? 'video-check-ok' : 'video-check-fail', checks[key] ? 'Доступно' : 'Не готово');
+        card.append(name, value);
+        host.appendChild(card);
+      });
+    }
+    const project = state.video.project || (state.video.result && state.video.result.project_path ? state.video.result : null);
+    if (project) {
+      $('videoProjectMeta').textContent = 'Проект: ' + (project.project_id || state.video.project_id || 'создан');
+      const renderState = project.render_state || {};
+      const plan = project.render_plan || {};
+      const progress = renderState.progress;
+      const execution = (plan.executions || {}).final || (plan.executions || {}).draft || {};
+      const segmentStates = Object.values(execution.segments || {});
+      const completedSegments = segmentStates.filter(item => item && item.status === 'completed').length;
+      const segmentTotal = Array.isArray(plan.segments) ? plan.segments.length : 0;
+      const derivedProgress = segmentTotal ? (completedSegments / segmentTotal) * 100 : 0;
+      const percent = Number.isFinite(Number(progress)) ? Math.max(0, Math.min(100, Number(progress))) : (project.rendered ? 100 : derivedProgress);
+      $('videoProgressBar').style.width = percent + '%';
+      $('videoProjectDetails').textContent =
+        'Папка: ' + (project.project_path || '—') + '\n' +
+        'Состояние: ' + (renderState.status || state.video.status || '—') + '\n' +
+        'Раскадровка: ' + (project.storyboard && project.storyboard.title ? project.storyboard.title + ' · ' + project.storyboard.scene_count + ' сцен' : 'не выбрана') + '\n' +
+        'Этапы: ' + JSON.stringify(renderState.stages || {}, null, 2) + '\n' +
+        'Сегменты: ' + JSON.stringify(plan.executions || {}, null, 2) +
+        (project.render_progress_error ? '\nОшибка журнала: ' + project.render_progress_error : '');
+      $('videoOutputPath').textContent = project.video_path || '';
+    } else if (state.video.result) {
+      $('videoProjectDetails').textContent = JSON.stringify(state.video.result, null, 2);
+    }
+    if (state.video.status === 'failed') $('videoProjectDetails').textContent = state.video.message || 'Ошибка Video Agent.';
+  }
+
   function connectBridge() {
     if (!window.qt || !qt.webChannelTransport || typeof QWebChannel === 'undefined') {
       showToast('Связь с ядром Олега не установлена', 'Перезапусти приложение.');
@@ -1339,6 +1699,7 @@
       state.bridge = channel.objects.bridge;
       const bridge = state.bridge;
       bridge.developerStateChanged.connect(payload => { try { renderDeveloperState(JSON.parse(payload)); } catch (_) {} });
+      bridge.videoAgentStateChanged.connect(payload => { try { renderVideoAgentState(JSON.parse(payload)); } catch (_) {} });
       bridge.messageAdded.connect((role, content) => {
         if (role === 'user') $('welcomeBlock').hidden = true;
         renderMessage(role, content);
@@ -1396,6 +1757,13 @@
   function focusSearch() { $('sidebarSearch').hidden = false; $('sidebarSearch').focus(); }
 
   function init() {
+    window.addEventListener('error', event => {
+      openErrorDialog({ message: event.message || 'Необработанная ошибка JavaScript', stack: event.error?.stack || event.message, file: event.filename, line: event.lineno, code: 'UI-JS-ERROR' }, 'JavaScript');
+    });
+    window.addEventListener('unhandledrejection', event => {
+      const reason = event.reason;
+      openErrorDialog({ message: reason?.message || String(reason || 'Необработанное отклонение Promise'), stack: reason?.stack || String(reason), code: 'UI-PROMISE-REJECTION' }, 'Promise');
+    });
     const financeDate = $('financeDate');
     if (financeDate && !financeDate.value) {
       const now = new Date();
@@ -1403,6 +1771,32 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
+    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
+    $('videoRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoAgent());
+    $('videoProjectRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshVideoProjects());
+    $('videoPlanBtn')?.addEventListener('click', () => {
+      const topic = $('videoTopic').value.trim();
+      if (!topic) { showToast('Укажи тему ролика', 'Сценарному агенту нужна хотя бы одна тема.'); return; }
+      state.video.selected_scenario = null;
+      state.video.selected_scenario_index = -1;
+      state.video.scenario_options = [];
+      state.video.analysis = {};
+      state.bridge?.generateVideoScenarios(topic);
+    });
+    $('videoCreateBtn')?.addEventListener('click', () => {
+      if (state.video.selected_scenario) {
+        state.bridge?.createVideoProjectFromScenario(
+          $('videoTitle').value, $('videoAspect').value, $('videoResolution').value,
+          $('videoFps').value, $('videoQuality').value, JSON.stringify(state.video.selected_scenario)
+        );
+      } else {
+        state.bridge?.createVideoProject(
+          $('videoTitle').value, $('videoNarration').value, $('videoAspect').value,
+          $('videoDuration').value, $('videoResolution').value, $('videoFps').value, $('videoQuality').value, $('videoStyle').value
+        );
+      }
+    });
+    $('videoRenderBtn')?.addEventListener('click', () => state.bridge?.renderVideoProject($('videoRenderQuality').value));
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
@@ -1448,6 +1842,33 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
+    $('appFormClose')?.addEventListener('click', closeFormDialog);
+    $('appFormCancel')?.addEventListener('click', closeFormDialog);
+    $('appForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      if (typeof activeFormSubmit !== 'function') { closeFormDialog(); return; }
+      const values = {};
+      new FormData(event.currentTarget).forEach((value, key) => { values[key] = value; });
+      try { activeFormSubmit(values); }
+      catch (error) { openErrorDialog(error, 'UI-FORM-SUBMIT'); }
+    });
+    $('errorDialogClose')?.addEventListener('click', () => $('errorDialog').close());
+    $('errorDialogOk')?.addEventListener('click', () => $('errorDialog').close());
+    $('errorCopyBtn')?.addEventListener('click', async () => {
+      const payload = JSON.stringify(lastUiError || { stack: $('errorStack').value }, null, 2);
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(payload);
+        else {
+          const area = $('errorStack'); area.value = payload; area.focus(); area.select();
+          if (!document.execCommand('copy')) throw new Error('Буфер обмена недоступен.');
+        }
+        showToast('Диагностика скопирована', 'Передай этот блок для устранения ошибки.');
+      } catch (error) {
+        $('errorStack').value = payload;
+        $('errorStack').focus(); $('errorStack').select();
+        showToast('Не удалось скопировать', 'Текст диагностики выделен — скопируй его вручную.');
+      }
+    });
     $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
     $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
     $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
@@ -1461,7 +1882,6 @@
       const commandId = $('developerCommandSelect')?.value || '';
       if (commandId) state.bridge?.runDeveloperCommand(commandId);
     });
-    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
     $('developerRunBtn')?.addEventListener('click', () => {
       const task = $('developerTaskInput').value.trim();
       if (task) state.bridge?.runDeveloperTask(task);
@@ -1479,7 +1899,11 @@
     $('messageInput').addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendCurrentMessage(); }
     });
-    document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => state.bridge?.navigateTo(button.dataset.page)));
+    document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => {
+      const page = button.dataset.page;
+      const moduleId = PAGE_CAPABILITIES[page] || page;
+      openModule(moduleId);
+    }));
     document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => { $('messageInput').value = button.dataset.prompt; $('messageInput').dispatchEvent(new Event('input')); $('messageInput').focus(); }));
     $('voiceBtn').addEventListener('click', () => state.bridge?.openVoiceMode());
     $('voiceBack').addEventListener('click', () => state.bridge?.closeVoiceMode());

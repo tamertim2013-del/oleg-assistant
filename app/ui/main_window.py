@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from dataclasses import replace
+from dataclasses import asdict, replace
 from tempfile import TemporaryDirectory
 from shutil import copy2
 import json
@@ -251,6 +251,93 @@ class DeveloperCommandWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class VideoAgentWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, engine, action: str, payload: dict | None = None) -> None:
+        super().__init__()
+        self.engine = engine
+        self.action = action
+        self.payload = payload or {}
+
+    def run(self) -> None:
+        try:
+            if self.action == "status":
+                result = self.engine.status()
+            elif self.action == "list_projects":
+                result = self.engine.list_projects()
+            elif self.action == "open_project":
+                result = self.engine.inspect_project(self.payload["project_id"])
+            elif self.action == "plan":
+                from app.agents.video.ollama_planner import OllamaScenarioPlanner
+                from app.agents.video.planning import create_topic_scenario_plan
+                planner = OllamaScenarioPlanner(
+                    self.payload["model"],
+                    context_tokens=self.payload.get("context_tokens", 8192),
+                    output_tokens=self.payload.get("output_tokens", 4096),
+                )
+                plan = create_topic_scenario_plan(self.payload["topic"], planner)
+                result = {
+                    "analysis": asdict(plan.analysis),
+                    "options": [asdict(option) for option in plan.options],
+                }
+            elif self.action == "create_scenario":
+                result = self.engine.create_project_from_scenario(
+                    self.payload.get("title", ""),
+                    self.payload["scenario"],
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    resolution=self.payload.get("resolution", "1080p"),
+                    fps=self.payload.get("fps", 30),
+                    quality_preset=self.payload.get("quality", "high"),
+                )
+            elif self.action == "create":
+                result = self.engine.create_project(
+                    self.payload["title"],
+                    narration=self.payload.get("narration", ""),
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    target_duration=self.payload.get("duration", 30),
+                    style=self.payload.get("style", "modern editorial"),
+                )
+                settings = self.engine.configure_output_settings(
+                    result["project_id"],
+                    aspect_ratio=self.payload.get("aspect_ratio", "9:16"),
+                    resolution=self.payload.get("resolution", "1080p"),
+                    fps=self.payload.get("fps", 30),
+                    quality_preset=self.payload.get("quality", "high"),
+                )
+                result["output_settings"] = settings.get("output_settings")
+            elif self.action == "render":
+                result = self.engine.render_project(
+                    self.payload["project_id"],
+                    quality=self.payload.get("quality", "draft"),
+                    generate_voice=True,
+                )
+            else:
+                raise ValueError("Неизвестная операция Video Agent.")
+            self.completed.emit(json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class VideoAgentInspectWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, engine, project_id: str) -> None:
+        super().__init__()
+        self.engine = engine
+        self.project_id = project_id
+
+    def run(self) -> None:
+        try:
+            result = self.engine.inspect_project(self.project_id)
+            self.completed.emit(json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+
 class FinanceSheetsSyncWorker(QThread):
     succeeded = Signal(str)
     failed = Signal(str)
@@ -426,6 +513,16 @@ class MainWindow(QMainWindow):
         self.developer_console_output = "Выбери безопасную команду из списка."
         self.developer_console_events: list[dict[str, str]] = []
         self.developer_status = "Выбери папку проекта для начала работы."
+        self.video_agent_worker: VideoAgentWorker | None = None
+        self.video_agent_busy = False
+        self.video_agent_project_id = ""
+        self.video_agent_project_narration_lines: int | None = None
+        self.video_agent_inspect_worker: VideoAgentInspectWorker | None = None
+        self.video_agent_runtime: dict = {}
+        self.video_agent_state: dict = {"status": "idle", "message": "Проверь готовность локального видеоконтура."}
+        self.video_agent_poll_timer = QTimer(self)
+        self.video_agent_poll_timer.setInterval(1500)
+        self.video_agent_poll_timer.timeout.connect(self._poll_video_agent_progress)
 
         # Keep the existing Qt pages as hidden compatibility adapters for the mature
         # business logic. The visible application is now HTML/CSS/JS in Qt WebEngine.
@@ -1015,6 +1112,228 @@ class MainWindow(QMainWindow):
             self.web_bridge.pageChanged.emit(page_id)
             if page_id == "developer":
                 self._emit_developer_state()
+            elif page_id == "video":
+                self.refresh_video_agent_status()
+
+    def _emit_video_agent_state(self) -> None:
+        payload = {
+            **self.video_agent_state,
+            "busy": self.video_agent_busy,
+            "project_id": self.video_agent_project_id,
+            "runtime": self.video_agent_runtime or self.video_agent_state.get("runtime", {}),
+        }
+        self.web_bridge.videoAgentStateChanged.emit(json.dumps(payload, ensure_ascii=False, default=str))
+
+    def _start_video_agent_worker(self, action: str, payload: dict | None = None) -> None:
+        if self.video_agent_busy:
+            self.web_bridge.toastRequested.emit("Video Agent занят", "Дождись завершения текущей операции.")
+            return
+        self.video_agent_busy = True
+        self.video_agent_state = {"status": action, "message": "Операция выполняется в фоновом потоке."}
+        self._emit_video_agent_state()
+        worker = VideoAgentWorker(self.video_agent_engine, action, payload)
+        self.video_agent_worker = worker
+        if action == "render":
+            self.video_agent_poll_timer.start()
+        worker.completed.connect(self._video_agent_worker_completed)
+        worker.failed.connect(self._video_agent_worker_failed)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def refresh_video_agent_status(self) -> None:
+        self._start_video_agent_worker("status")
+
+    def create_video_project_from_ui(
+        self, title: str, narration: str, aspect_ratio: str, duration: str,
+        resolution: str, fps: str, quality: str, style: str,
+    ) -> None:
+        try:
+            payload = {
+                "title": str(title or "").strip(),
+                "narration": str(narration or ""),
+                "aspect_ratio": str(aspect_ratio or "9:16"),
+                "duration": int(duration),
+                "resolution": str(resolution or "1080p"),
+                "fps": int(fps),
+                "quality": str(quality or "high"),
+                "style": str(style or "modern editorial").strip()[:120],
+            }
+            if not payload["title"]:
+                raise ValueError("Укажи название видеопроекта.")
+            if payload["duration"] < 5 or payload["duration"] > 3600:
+                raise ValueError("Длительность должна быть от 5 секунд до 60 минут.")
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Проверь параметры проекта", str(exc))
+            return
+        self._start_video_agent_worker("create", payload)
+
+    def refresh_video_projects_from_ui(self) -> None:
+        self._start_video_agent_worker("list_projects")
+
+    def open_video_project_from_ui(self, project_id: str) -> None:
+        value = str(project_id or "").strip()
+        if not value or len(value) > 160:
+            self.web_bridge.toastRequested.emit("Некорректный проект", "Не удалось определить ID проекта.")
+            return
+        self._start_video_agent_worker("open_project", {"project_id": value})
+
+    def generate_video_scenarios_from_ui(self, topic: str) -> None:
+        value = str(topic or "").strip()
+        if not value or len(value) > 2000:
+            self.web_bridge.toastRequested.emit("Укажи тему ролика", "Тема должна содержать от 1 до 2000 символов.")
+            return
+        model = str(self.model_name or "").strip()
+        if not model:
+            self.web_bridge.toastRequested.emit("Модель Ollama не выбрана", "Сначала подключи локальную языковую модель.")
+            return
+        self.video_agent_state = {"status": "plan", "message": "Анализирую тему и создаю три сценария с раскадровками."}
+        self._start_video_agent_worker("plan", {
+            "topic": value,
+            "model": model,
+            "context_tokens": 8192,
+            "output_tokens": 4096,
+        })
+
+    def create_video_project_from_scenario(
+        self, title: str, aspect_ratio: str, resolution: str,
+        fps: str, quality: str, scenario_json: str,
+    ) -> None:
+        try:
+            scenario = json.loads(str(scenario_json or ""))
+            if not isinstance(scenario, dict):
+                raise ValueError("Выбранный сценарий имеет неверный формат.")
+            payload = {
+                "title": str(title or "").strip() or str(scenario.get("title") or "").strip(),
+                "aspect_ratio": str(aspect_ratio or "9:16"),
+                "resolution": str(resolution or "1080p"),
+                "fps": int(fps),
+                "quality": str(quality or "high"),
+                "scenario": scenario,
+            }
+            if not payload["title"]:
+                raise ValueError("У сценария отсутствует название.")
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось подготовить сценарий", str(exc))
+            return
+        self._start_video_agent_worker("create_scenario", payload)
+
+    def render_video_project_from_ui(self, quality: str) -> None:
+        if not self.video_agent_project_id:
+            self.web_bridge.toastRequested.emit("Нет видеопроекта", "Сначала создай проект.")
+            return
+        if not self.video_agent_runtime.get("ready_for_silent_video"):
+            self.web_bridge.toastRequested.emit("Видеоконтур не готов", "Сначала проверь runtime и устрани блокирующие компоненты.")
+            return
+        if self.video_agent_project_narration_lines is None:
+            self.web_bridge.toastRequested.emit("Нет данных проекта", "Повтори открытие проекта или создай новый проект.")
+            return
+        if self.video_agent_project_narration_lines and not self.video_agent_runtime.get("ready_for_narrated_video"):
+            self.web_bridge.toastRequested.emit("Озвучка не готова", "Для проекта с диктором нужны доступные Piper и Whisper. Удали текст озвучки или настрой голосовой runtime.")
+            return
+        self.video_agent_poll_timer.start()
+        self._start_video_agent_worker("render", {
+            "project_id": self.video_agent_project_id,
+            "quality": quality if quality in {"draft", "final"} else "draft",
+        })
+
+    def _video_agent_worker_completed(self, raw: str) -> None:
+        self.video_agent_busy = False
+        try:
+            result = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            result = {"success": False, "message": "Video Agent вернул некорректный ответ."}
+        if result.get("project_id"):
+            self.video_agent_project_id = str(result["project_id"])
+        if result.get("narration_lines") is not None:
+            self.video_agent_project_narration_lines = int(result["narration_lines"])
+        if self.video_agent_state.get("status") == "list_projects":
+            self.video_agent_state = {
+                "status": "projects_loaded",
+                "message": f"Найдено проектов: {result.get('count', 0)}.",
+                "projects": result.get("projects", []),
+            }
+        elif self.video_agent_state.get("status") == "open_project":
+            self.video_agent_state = {
+                "status": "project",
+                "message": "Проект открыт. Можно продолжить работу или запустить новый рендер.",
+                "project": result,
+            }
+        elif self.video_agent_state.get("status") == "plan":
+            self.video_agent_state = {
+                "status": "scenarios_ready",
+                "message": "Готовы три сценария. Выбери один, чтобы создать проект.",
+                "analysis": result.get("analysis", {}),
+                "scenario_options": result.get("options", []),
+            }
+        elif result.get("checks") is not None:
+            self.video_agent_runtime = result
+            self.video_agent_state = {
+                "status": "ready" if result.get("ready_for_silent_video") else "blocked",
+                "message": result.get("message") or "Проверка локального видеоконтура завершена.",
+                "runtime": result,
+            }
+        elif self.video_agent_state.get("status") in {"create", "create_scenario"}:
+            self.video_agent_state = {"status": "project_created", "message": "Проект создан из выбранной раскадровки." if result.get("scene_count") else "Проект создан.", "result": result}
+        else:
+            self.video_agent_state = {
+                "status": "completed", "message": result.get("message", "Операция завершена."),
+                "result": result,
+            }
+        self.video_agent_poll_timer.stop()
+        self._emit_video_agent_state()
+        if self.video_agent_project_id and self.video_agent_state.get("status") == "completed":
+            QTimer.singleShot(150, self._poll_video_agent_progress)
+
+    def _video_agent_worker_failed(self, error: str) -> None:
+        self.video_agent_busy = False
+        self.video_agent_poll_timer.stop()
+        self.video_agent_state = {"status": "failed", "message": error}
+        self._emit_video_agent_state()
+        self.web_bridge.toastRequested.emit("Ошибка Video Agent", error)
+
+    def _poll_video_agent_progress(self) -> None:
+        if not self.video_agent_project_id:
+            return
+        if self.video_agent_inspect_worker and self.video_agent_inspect_worker.isRunning():
+            return
+        worker = VideoAgentInspectWorker(self.video_agent_engine, self.video_agent_project_id)
+        self.video_agent_inspect_worker = worker
+        worker.completed.connect(self._video_agent_inspect_completed)
+        worker.failed.connect(self._video_agent_inspect_failed)
+        worker.finished.connect(self._video_agent_inspect_worker_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _video_agent_inspect_worker_finished(self) -> None:
+        self.video_agent_inspect_worker = None
+
+    def _video_agent_inspect_completed(self, raw: str) -> None:
+        try:
+            result = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            self._video_agent_inspect_failed("Video Agent вернул некорректное состояние проекта.")
+            return
+        status = "rendering" if self.video_agent_busy else "project"
+        self.video_agent_state = {
+            **self.video_agent_state,
+            "status": status,
+            "message": "Состояние проекта обновлено.",
+            "project": result,
+        }
+        if result.get("narration_lines") is not None:
+            self.video_agent_project_narration_lines = int(result["narration_lines"])
+        self._emit_video_agent_state()
+
+    def _video_agent_inspect_failed(self, error: str) -> None:
+        self.video_agent_state = {
+            **self.video_agent_state,
+            "inspection_error": error,
+            "message": "Не удалось обновить состояние проекта: " + error,
+        }
+        self._emit_video_agent_state()
+        if not self.video_agent_busy:
+            self.video_agent_poll_timer.stop()
+
 
     def start_finance_voice_entry(self) -> None:
         self.finance_voice_entry = True
@@ -1714,13 +2033,28 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return []
 
-    def save_catalog_item(self, catalog: str, item_id: str, title: str, description: str) -> None:
+    def save_catalog_item(
+        self, catalog: str, item_id: str, title: str, description: str,
+        config: dict | None = None,
+    ) -> None:
         key = "custom_tools" if catalog == "tools" else "custom_extensions" if catalog == "extensions" else ""
         if not key or not title.strip():
             return
         from uuid import uuid4
         entries = self._get_catalog(key)
-        entry = {"id": item_id or str(uuid4()), "title": title.strip(), "description": description.strip()}
+        entry = {
+            "id": item_id or str(uuid4()),
+            "title": title.strip(),
+            "description": description.strip(),
+        }
+        if catalog == "tools":
+            safe_config = config if isinstance(config, dict) else {}
+            entry["config"] = {
+                "handler": str(safe_config.get("handler", "workflow_reference"))[:80],
+                "target_path": str(safe_config.get("target_path", ""))[:2048],
+                "working_directory": str(safe_config.get("working_directory", ""))[:2048],
+                "timeout_seconds": max(1, min(int(safe_config.get("timeout_seconds", 30) or 30), 600)),
+            }
         found = False
         for index, current in enumerate(entries):
             if current.get("id") == item_id and item_id:

@@ -20,6 +20,7 @@ def scenario(index, direction):
     return {
         "title": f"Вариант {index}", "premise": f"Идея {index}",
         "creative_direction": direction, "audience": "Широкая аудитория",
+        "music_mood": "cinematic",
         "scenes": [
             {
                 "title": f"Сцена {index}.{n}", "visual_description": "Городской пейзаж",
@@ -52,6 +53,8 @@ def test_ollama_planner_analyzes_topic_and_generates_three_complete_options():
     assert len(plan.options[0].scenes) == 3
     assert plan.options[0].scenes[0].on_screen_text == "Главная мысль"
     assert plan.options[0].scenes[0].camera == "Медленный наезд"
+    assert plan.options[0].music_mood == "cinematic"
+    assert plan.options[0].to_storyboard_variant().music_mood == "cinematic"
     assert client.calls[0][0] == "qwen3.5:4b"
     assert client.calls[0][2]["think"] is False
 
