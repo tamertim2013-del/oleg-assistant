@@ -91,7 +91,10 @@ class HardwareMonitorService:
         warnings: list[str] = []
         critical: list[str] = []
         for label, reading in (("RAM", snapshot.ram), ("VRAM", snapshot.vram)):
-            free_ratio = reading.available_mb / reading.total_mb if reading.total_mb else 0.0
+            # Missing device telemetry is unknown, not zero free memory.
+            if reading.total_mb <= 0:
+                continue
+            free_ratio = reading.available_mb / reading.total_mb
             if free_ratio <= self.critical_free_ratio:
                 critical.append(f"{label}: critically low free memory ({free_ratio:.0%})")
             elif free_ratio <= self.warning_free_ratio:
