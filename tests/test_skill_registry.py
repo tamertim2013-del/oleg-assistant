@@ -631,7 +631,7 @@ def test_failed_update_rollback_reports_error_and_keeps_extension_disabled(tmp_p
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        target = skills / name
+        target = registry.user_skills_dir / name
         update = lambda: registry.update_skill(name, manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
