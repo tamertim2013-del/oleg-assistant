@@ -348,3 +348,24 @@ def test_non_object_score_file_blocks_animation_generation(tmp_path: Path) -> No
             project_id, "film.mjs",
             "// OLEG_VIDEO_SCENARIO_ID: story-a\nexport default k => (g, t) => {};",
         )
+
+
+def test_normalized_scenario_duration_is_revalidated_and_tampering_is_rejected(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    engine = VideoAgentEngine(tmp_path, workspace_dir=workspace, data_dir=tmp_path / "data")
+    project_id = engine.create_project("Scenario duration integrity")["project_id"]
+    engine.save_scenarios(project_id, _package())
+    engine.select_scenario(project_id, "story-a")
+    project_dir = workspace / "videos" / project_id
+
+    # A normal save/select/validate cycle must accept the normalized duration field.
+    assert engine.validate_scenario(project_id)["ready"] is True
+
+    package_path = project_dir / "scenarios.json"
+    package = json.loads(package_path.read_text(encoding="utf-8"))
+    package["options"][0]["duration_seconds"] = 999
+    package_path.write_text(json.dumps(package), encoding="utf-8")
+
+    result = engine.validate_scenario(project_id)
+    assert result["ready"] is False
+    assert any("duration_seconds must match" in error for error in result["errors"])
