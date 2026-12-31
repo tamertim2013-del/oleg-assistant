@@ -208,6 +208,7 @@ def test_first_party_semantic_extractor_rejects_unknown_or_self_entities(tmp_pat
     db = Database(tmp_path / "oleg.sqlite3")
     core = OlegKnowledgeCore(db)
     entity = core.upsert_entity("Only entity", entity_type="concept")
+    second_entity = core.upsert_entity("Second entity", entity_type="concept")
     db.save_rag_document(
         doc_id="first-party-invalid-doc", path="/library/invalid.md", title="Invalid",
         sha256="ghi", indexed_at="2026-12-31T08:00:00+05:00",
@@ -217,14 +218,15 @@ def test_first_party_semantic_extractor_rejects_unknown_or_self_entities(tmp_pat
     )
     graph = KnowledgeGraphManager(db, knowledge_core=core)
     graph.sync_sources()
-    projected = next(
-        str(node["id"]) for node in db.list_knowledge_nodes()
-        if node.get("source_type") == "oleg_knowledge_entity" and node.get("source_id") == entity
-    )
+    projected = {
+        str(node["source_id"]): str(node["id"])
+        for node in db.list_knowledge_nodes()
+        if node.get("source_type") == "oleg_knowledge_entity"
+    }
     client = FakeOllama(json.dumps({"links": [
-        {"source_node_id": projected, "target_node_id": projected,
+        {"source_node_id": projected[entity], "target_node_id": projected[entity],
          "relation_type": "related_to", "evidence_quote": "Only entity is a stable"},
-        {"source_node_id": "invented", "target_node_id": projected,
+        {"source_node_id": "invented", "target_node_id": projected[second_entity],
          "relation_type": "related_to", "evidence_quote": "Only entity is a stable"},
     ]}))
     result = SemanticKnowledgeExtractor(db, client, knowledge_core=core).propose_first_party_relations("qwen3.5:4b")
