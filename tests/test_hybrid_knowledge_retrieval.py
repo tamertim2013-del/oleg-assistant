@@ -33,13 +33,15 @@ def test_confirmed_graph_neighbour_receives_boost_but_pending_does_not(tmp_path)
     source = core.upsert_entity("Memory Engine", entity_type="project", group_key="Oleg")
     confirmed = core.upsert_entity("Knowledge Retrieval", entity_type="concept", group_key="Oleg")
     pending = core.upsert_entity("Unreviewed Guess", entity_type="concept", group_key="Oleg")
-    core.suggest_relation(source, confirmed, "supports", confidence=.9,
-                          evidence_text="Memory Engine supports Knowledge Retrieval.")
-    core.suggest_relation(source, pending, "related_to", confidence=.9,
-                          evidence_text="Unreviewed possible relation.")
-    core.review_relation_suggestion(
-        core.graph_snapshot()["suggestions"][0]["id"], accept=True
+    confirmed_suggestion = core.suggest_relation(
+        source, confirmed, "supports", confidence=.9,
+        evidence_text="Memory Engine supports Knowledge Retrieval."
     )
+    core.suggest_relation(
+        source, pending, "related_to", confidence=.9,
+        evidence_text="Unreviewed possible relation."
+    )
+    core.review_relation_suggestion(confirmed_suggestion, accept=True)
 
     results = HybridKnowledgeRetriever(core).search("Memory Engine", limit=10)
     by_title = {item["title"]: item for item in results if item["kind"] == "entity"}
