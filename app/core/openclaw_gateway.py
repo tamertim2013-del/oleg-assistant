@@ -44,7 +44,10 @@ def validate_loopback_gateway_url(value: str) -> str:
         raise ValueError("OpenClaw Gateway port must be 18789.")
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
         raise ValueError("OpenClaw Gateway URL must not contain a path, query or fragment.")
-    return value
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"ws://{host}:18789"
 
 
 class DpapiIdentityStore:
