@@ -330,3 +330,38 @@ def test_first_party_projection_keeps_user_graph_nodes_and_edges(tmp_path):
 
     assert {node["id"] for node in db.list_knowledge_nodes()} >= {manual_a, manual_b}
     assert any(edge["id"] == manual_edge for edge in db.list_knowledge_edges())
+
+
+
+def test_first_party_relation_suggestions_are_reviewed_through_graph_snapshot(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(db)
+    document = core.upsert_document(
+        "Architecture", "Memory Engine depends on Knowledge Core.",
+        source_type="oleg", source_ref="architecture",
+    )
+    source_id = core.upsert_entity("Memory Engine", entity_type="concept")
+    target_id = core.upsert_entity("Knowledge Core", entity_type="project")
+    suggestion_id = core.suggest_relation(
+        source_id, target_id, "depends_on", confidence=0.91,
+        evidence_text="Memory Engine depends on Knowledge Core.",
+        evidence_document_id=document["id"],
+    )
+    graph = KnowledgeGraphManager(db, knowledge_core=core)
+    graph.sync_sources()
+
+    before = graph.snapshot()
+    pending = next(item for item in before["knowledge_suggestions"] if item["id"] == suggestion_id)
+    assert pending["first_party_core"] is True
+    assert pending["source_id"] != source_id
+    assert pending["target_id"] != target_id
+    assert not before["knowledge_edges"]
+
+    assert graph.review_first_party_suggestion(suggestion_id, True) is True
+    after = graph.snapshot()
+    assert all(item["id"] != suggestion_id for item in after["knowledge_suggestions"])
+    assert len(after["knowledge_edges"]) == 1
+    assert after["knowledge_edges"][0]["relation_type"] == "depends_on"
+    assert graph.review_first_party_suggestion(suggestion_id, True) is False
