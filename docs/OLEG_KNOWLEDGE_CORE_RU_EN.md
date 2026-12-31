@@ -94,3 +94,12 @@ Extractor не создаёт кандидаты связей через гра�
 - Confirmed relations are projected as edges with provenance (relation ID, confidence and evidence document ID).
 - Pending suggestions are not projected as edges; review remains a Knowledge Core operation so legacy UI cannot silently accept only a projection.
 - Projection is idempotent, uses dedicated source types, and preserves user-authored nodes and edges.
+
+
+## K5B — First-party relation review / Проверка связей Knowledge Core
+
+The existing Knowledge Graph review surface now displays pending relation suggestions from Oleg Knowledge Core alongside legacy graph suggestions. Review actions are routed by suggestion ID to the canonical core ledger; accepting a suggestion activates the canonical relation and reprojects it into the graph. Rejecting it records the review outcome without creating an active edge. Pending suggestions are never projected as active edges. Graph endpoint IDs are resolved to the projected first-party entity nodes before display.
+
+Существующий интерфейс проверки Knowledge Graph теперь показывает ожидающие предложения связей из Oleg Knowledge Core вместе с прежними предложениями графа. Действие проверки маршрутизируется по ID предложения в канонический реестр Knowledge Core: принятие активирует каноническую связь и обновляет проекцию графа, отклонение сохраняет результат проверки без создания активного ребра. Непроверенные предложения никогда не отображаются как активные связи. Идентификаторы концов связей преобразуются в ID узлов графа перед показом.
+
+Validation added: pending visibility, graph-node endpoint mapping, acceptance, reprojection and duplicate-review rejection. Full CI status remains authoritative.
