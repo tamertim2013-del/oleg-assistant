@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
-from uuid import uuid4
+from uuid import uuid4, uuid5, NAMESPACE_URL
 
 
 class DelegationError(RuntimeError):
@@ -147,17 +147,22 @@ class DelegationApprovalGate:
 
     def request(self, request: DelegationRequest) -> tuple[str, bool]:
         now = datetime.now(timezone.utc)
-        existing = self._db.find_approval_by_hash(
-            request.fingerprint, ("pending",), self.TOOL_NAME,
-        )
+        approval_id = str(uuid5(
+            NAMESPACE_URL,
+            f"oleg-openclaw-delegation:{request.idempotency_key}:{request.fingerprint}",
+        ))
+        existing = self._db.get_approval_request(approval_id)
         if existing is not None:
-            return str(existing["id"]), False
-        approval_id = str(uuid4())
-        self._db.create_approval_request(
+            if (
+                existing.get("tool_name") != self.TOOL_NAME
+                or existing.get("arguments_hash") != request.fingerprint
+            ):
+                raise IdempotencyConflict("Deterministic approval ID is bound to another request.")
+            return approval_id, False
+        created = self._db.create_delegation_approval_request(
             request_id=approval_id,
             created_at=now.isoformat(),
             expires_at=(now + self._ttl).isoformat(),
-            tool_name=self.TOOL_NAME,
             arguments_hash=request.fingerprint,
             arguments_preview={
                 "capability": request.capability,
@@ -171,7 +176,7 @@ class DelegationApprovalGate:
             reason="Делегированное действие требует подтверждения точного отпечатка запроса.",
             correlation_id=request.correlation_id,
         )
-        return approval_id, True
+        return approval_id, created
 
     def consume(
         self, request: DelegationRequest, approval_id: str,
@@ -269,10 +274,18 @@ class DelegationCoordinator:
             raise ValueError("Coordinator time must be timezone-aware.")
         self._deadline(request, current)
         row, created = self.ledger.reserve(request)
-        if not created:
+        if not created and row["state"] != "validated":
             # Never reopen, re-approve or re-dispatch an existing idempotency key.
+            approval_id = ""
+            if row["state"] == "approval_pending":
+                existing = self.approval_gate._db.get_approval_request(str(uuid5(
+                    NAMESPACE_URL,
+                    f"oleg-openclaw-delegation:{request.idempotency_key}:{request.fingerprint}",
+                )))
+                if existing is not None and existing.get("status") == "pending":
+                    approval_id = str(existing["id"])
             return DelegationPreparation(
-                request.idempotency_key, row["state"], False,
+                request.idempotency_key, row["state"], False, approval_id,
             )
 
         if request.risk == DelegationRisk.READ_ONLY:
