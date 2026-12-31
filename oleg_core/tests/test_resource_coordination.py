@@ -150,7 +150,7 @@ async def test_shared_lease_heartbeat_runs_while_local_capacity_is_pending(tmp_p
     observer = make_manager(database, ttl=1.0)
     local_hold = await local.acquire(ResourceRequest(ram_mb=100))
     waiting = asyncio.create_task(
-        manager.acquire(ResourceRequest(ram_mb=50), timeout_seconds=1)
+        manager.acquire(ResourceRequest(ram_mb=50), timeout_seconds=4)
     )
     await asyncio.sleep(2.25)
 
