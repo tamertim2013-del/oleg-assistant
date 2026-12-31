@@ -190,10 +190,16 @@ class HardwareMonitor:
         )
 
     def budget_for(self, snapshot: HardwareSnapshot) -> ResourceBudget:
+        cpu_slots = max(1, snapshot.cpu_count - self.cpu_reserve)
+        if snapshot.cpu_usage_percent is not None:
+            if snapshot.cpu_usage_percent >= 95.0:
+                cpu_slots = 1
+            elif snapshot.cpu_usage_percent >= 85.0:
+                cpu_slots = max(1, cpu_slots // 2)
         return ResourceBudget(
             ram_mb=max(0, snapshot.ram.available_mb - self.ram_reserve_mb),
             vram_mb=max(0, snapshot.vram.available_mb - self.vram_reserve_mb),
-            cpu_slots=max(1, snapshot.cpu_count - self.cpu_reserve),
+            cpu_slots=cpu_slots,
         )
 
     async def refresh(self) -> HardwareSnapshot:
