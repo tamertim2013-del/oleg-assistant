@@ -1121,7 +1121,7 @@
           "include_image": {
             "type": "boolean",
             "default": false,
-            "description": "false by default: Oleg currently consumes semantic UI data; screenshot-to-vision forwarding is a separate integration gate."
+            "description": "false by default: Oleg currently consumes semantic UI data; screenshot-to-vision forwarding is a separate integration gate. (vision forwarding remains separately gated)"
           },
           "monitor_id": {
             "type": "string"
