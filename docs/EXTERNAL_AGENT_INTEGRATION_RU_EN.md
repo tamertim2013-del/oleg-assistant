@@ -202,7 +202,7 @@ The worker boundary is accepted only after default-deny capability tests, Securi
 - Added Windows DPAPI-protected persistent Ed25519 device identity. The Gateway token is read from `OPENCLAW_GATEWAY_TOKEN` at runtime and is not written to source or logs.
 - Added optional `openclaw` dependencies and test/build dependencies for WebSockets and cryptography.
 - Added unit/contract tests for loopback-only URL validation, signed handshake, scope escalation rejection, protocol mismatch, token-not-configured behavior, read-only capability allow-list and ToolRegistry → SecurityManager → WorkerGateway dispatch.
-- Updated canonical tool schema fixture from 72 to 73 entries.
+- Updated the canonical tool schema fixture from 72 to 88 entries, synchronizing all four existing schema-extension blocks plus the new OpenClaw status tool.
 
 ### Not yet accepted / Пока не принято
 
