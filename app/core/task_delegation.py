@@ -28,7 +28,8 @@ CAPABILITY_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{1,127}$")
 MAX_REQUEST_BYTES = 256 * 1024
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
-    "validated": frozenset({"policy_denied", "approval_pending", "approved"}),
+    "validated": frozenset({"policy_denied", "approval_pending", "policy_allowed"}),
+    "policy_allowed": frozenset({"dispatching", "failed", "expired"}),
     "approval_pending": frozenset({"approved", "rejected", "expired"}),
     "approved": frozenset({"dispatching", "rejected", "expired"}),
     "dispatching": frozenset({"acknowledged", "failed", "outcome_unknown"}),
@@ -176,23 +177,16 @@ class DelegationLedger:
         """Create a validated reservation or return an existing identical request."""
         now = self._now()
         with self._db.connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM openclaw_delegations WHERE idempotency_key=?",
-                (request.idempotency_key,),
-            ).fetchone()
-            if row is not None:
-                existing = dict(row)
-                if existing["request_fingerprint"] != request.fingerprint:
-                    raise IdempotencyConflict(
-                        "Idempotency key is already bound to a different request fingerprint."
-                    )
-                return existing, False
-            conn.execute(
+            # INSERT-first makes reservation race-safe across independent SQLite
+            # connections/processes. The primary key arbitrates concurrent callers;
+            # the winner's fingerprint is checked below before any dispatch decision.
+            cursor = conn.execute(
                 """
                 INSERT INTO openclaw_delegations (
                     idempotency_key, request_id, correlation_id, request_fingerprint,
                     capability, target_fingerprint, risk, state, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'validated', ?, ?)
+                ON CONFLICT(idempotency_key) DO NOTHING
                 """,
                 (
                     request.idempotency_key, request.request_id, request.correlation_id,
@@ -204,7 +198,14 @@ class DelegationLedger:
                 "SELECT * FROM openclaw_delegations WHERE idempotency_key=?",
                 (request.idempotency_key,),
             ).fetchone()
-            return dict(row), True
+            if row is None:
+                raise DelegationError("Delegation reservation could not be read after insert.")
+            existing = dict(row)
+            if existing["request_fingerprint"] != request.fingerprint:
+                raise IdempotencyConflict(
+                    "Idempotency key is already bound to a different request fingerprint."
+                )
+            return existing, cursor.rowcount == 1
 
     def transition(
         self,
