@@ -339,7 +339,7 @@ class OpenClawGatewayClient:
         return value
 
     def _recv_response(self, request_id: str) -> dict[str, Any]:
-        while True:
+        for _ in range(64):
             frame = self._recv_json()
             if frame.get("type") == "event":
                 continue
@@ -350,6 +350,7 @@ class OpenClawGatewayClient:
                 code = error.get("code", "unknown") if isinstance(error, dict) else "unknown"
                 raise OpenClawGatewayError(f"Gateway rejected request ({str(code)[:80]}).")
             return frame
+        raise OpenClawGatewayError("Gateway sent too many unrelated events/responses before the matching reply.")
 
     def _send_json(self, value: dict[str, Any]) -> None:
         payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
