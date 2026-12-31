@@ -47,8 +47,8 @@ def test_output_settings_reject_unsupported_fps():
 def test_style_preview_uses_same_representative_storyboard_scenes():
     boards = build_all_style_preview_boards(storyboard())
     assert len(boards) == len(DEFAULT_VISUAL_STYLES)
-    assert [frame.scene_index for frame in boards[0].frames] == [1, 4, 6]
-    assert [frame.scene_index for frame in boards[1].frames] == [1, 4, 6]
+    assert [frame.scene_index for frame in boards[0].frames] == [1, 3, 6]
+    assert [frame.scene_index for frame in boards[1].frames] == [1, 3, 6]
     assert boards[0].frames[0].visual_description == boards[1].frames[0].visual_description
     assert boards[0].frames[0].generation_prompt != boards[1].frames[0].generation_prompt
     assert "same characters" in boards[0].frames[0].generation_prompt
