@@ -520,7 +520,7 @@ def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeyp
         registry.set_available_tools({"sample_run"})
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
-        target_manifest = skills / "sample" / "manifest.json"
+        target_manifest = registry.user_skills_dir / "sample" / "manifest.json"
         update = lambda: registry.update_skill("sample", manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
