@@ -213,5 +213,7 @@ def test_continuous_session_has_a_dedicated_modal_and_explicit_bridge_action():
     assert "def startContinuousSession" in bridge
     assert "start_continuous_session_from_ui" in window
     assert "engine.start_session(" in window
+    assert "waiting_resource: 'Ожидает модель или ресурсы'" in js
+    assert "'waiting_resource','pause_requested'" in js
     assert ".section-intro-buttons" in css
     assert ".reminder-form textarea,.reminder-form select" in css
