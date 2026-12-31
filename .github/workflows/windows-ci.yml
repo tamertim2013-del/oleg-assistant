@@ -62,7 +62,7 @@ jobs:
           tests/test_runtime_bootstrap.py
 
       - name: Run Oleg Core regression suite
-        run: python -m pytest -q
+        run: python -m pytest -vv -x
         working-directory: oleg_core
 
   test-windows:
