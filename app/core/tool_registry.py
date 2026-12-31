@@ -816,7 +816,7 @@ class ToolRegistry:
             }},
             {"type": "function", "function": {
                 "name": "pause_continuous_session",
-                "description": "Pause an autonomous session at the next safe plan boundary; an already-running bounded child plan is allowed to reach its safe checkpoint.",
+                "description": "Pause an autonomous session now. Freeze queued child work immediately or request cooperative pause of the active child plan at the next safe step boundary; the current tool invocation is allowed to finish.",
                 "parameters": {"type": "object", "properties": {"session_id": {"type": "string"}},
                     "required": ["session_id"], "additionalProperties": False},
             }},

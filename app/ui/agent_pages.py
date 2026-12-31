@@ -255,6 +255,22 @@ class AgentTasksPage(QWidget):
         self.list.clear()
         for task in self.db.list_agent_tasks():
             status = self.STATUS_LABELS.get(task["status"], task["status"])
+            task_payload = self.db.get_agent_task_payload(task["id"])
+            continuous_session = task_payload.get("continuous_session_v1")
+            if isinstance(continuous_session, dict):
+                session_state = str(continuous_session.get("state", ""))
+                session_labels = {
+                    "queued": "Автономная сессия · в очереди",
+                    "running": "Автономная сессия · работает",
+                    "pause_requested": "Автономная сессия · пауза запрошена",
+                    "paused": "Автономная сессия · на паузе",
+                    "blocked": "Автономная сессия · заблокирована",
+                    "completed": "Автономная сессия · завершена",
+                    "failed": "Автономная сессия · ошибка",
+                    "cancel_requested": "Автономная сессия · отменяется",
+                    "cancelled": "Автономная сессия · отменена",
+                }
+                status = session_labels.get(session_state, status)
             priority = {"high": "Высокий", "normal": "Обычный", "low": "Низкий"}.get(task["priority"], task["priority"])
             label = f"{status}  ·  {task['title']}  ·  приоритет: {priority}"
             if task["next_retry_at"]:
