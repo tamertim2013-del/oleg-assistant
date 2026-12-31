@@ -6,7 +6,7 @@ import json
 import os
 import platform
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -60,6 +60,47 @@ class DpapiIdentityStore:
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser().resolve()
+
+    @property
+    def token_path(self) -> Path:
+        return self.path.with_name("openclaw-device-token.dpapi")
+
+    def load_device_token(self) -> str | None:
+        if os.name != "nt":
+            raise OpenClawGatewayError("Persistent OpenClaw device token requires Windows DPAPI.")
+        path = self.token_path
+        if path.is_symlink():
+            raise OpenClawGatewayError("OpenClaw device-token path must not be a symlink.")
+        if not path.exists():
+            return None
+        try:
+            token = self._unprotect(path.read_bytes()).decode("utf-8")
+        except Exception as exc:
+            raise OpenClawGatewayError("Stored OpenClaw device token could not be decrypted.") from exc
+        if not token or len(token) > 4096:
+            raise OpenClawGatewayError("Stored OpenClaw device token is invalid.")
+        return token
+
+    def save_device_token(self, token: str) -> None:
+        if os.name != "nt":
+            raise OpenClawGatewayError("Persistent OpenClaw device token requires Windows DPAPI.")
+        if not token or len(token) > 4096:
+            raise ValueError("OpenClaw device token is invalid.")
+        path = self.token_path
+        if path.is_symlink():
+            raise OpenClawGatewayError("OpenClaw device-token path must not be a symlink.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        protected = self._protect(token.encode("utf-8"))
+        fd, temporary = tempfile.mkstemp(prefix="openclaw-token-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(protected)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
     def load_or_create(self) -> bytes:
         if os.name != "nt":
@@ -164,6 +205,7 @@ class GatewayHello:
     connection_id: str
     scopes: tuple[str, ...]
     methods: tuple[str, ...]
+    device_token: str | None = field(default=None, repr=False)
 
 
 class OpenClawGatewayClient:
@@ -252,12 +294,18 @@ class OpenClawGatewayClient:
             server = payload.get("server") if isinstance(payload.get("server"), dict) else {}
             features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
             methods = features.get("methods", [])
+            device_token = auth.get("deviceToken")
+            if device_token is not None and (
+                not isinstance(device_token, str) or not device_token or len(device_token) > 4096
+            ):
+                raise OpenClawGatewayError("Gateway returned a malformed device token.")
             self.hello = GatewayHello(
                 protocol=protocol,
                 server_version=str(server.get("version", ""))[:80],
                 connection_id=str(server.get("connId", ""))[:120],
                 scopes=tuple(granted),
                 methods=tuple(x for x in methods if isinstance(x, str)) if isinstance(methods, list) else (),
+                device_token=device_token,
             )
             return self.hello
         except Exception:
@@ -384,14 +432,19 @@ class OpenClawGatewayEngine:
         *,
         token_provider: Callable[[], str | None] | None = None,
         identity_provider: Callable[[], bytes] | None = None,
+        device_token_provider: Callable[[], str | None] | None = None,
+        device_token_saver: Callable[[str], None] | None = None,
         websocket_factory: Callable[..., Any] | None = None,
         gateway_url: str | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self._token_provider = token_provider or (lambda: os.environ.get("OPENCLAW_GATEWAY_TOKEN"))
-        self._identity_provider = identity_provider or DpapiIdentityStore(
+        self._identity_store = DpapiIdentityStore(
             self.data_dir / "secure" / "openclaw-device.dpapi"
-        ).load_or_create
+        )
+        self._identity_provider = identity_provider or self._identity_store.load_or_create
+        self._device_token_provider = device_token_provider or self._identity_store.load_device_token
+        self._device_token_saver = device_token_saver or self._identity_store.save_device_token
         self._websocket_factory = websocket_factory
         self._gateway_url = gateway_url or os.environ.get(
             "OPENCLAW_GATEWAY_URL", "ws://127.0.0.1:18789"
@@ -409,14 +462,17 @@ class OpenClawGatewayEngine:
 
     def start(self) -> None:
         url = validate_loopback_gateway_url(self._gateway_url)
-        token = self._token_provider()
+        shared_token = self._token_provider()
+        token = self._device_token_provider() or shared_token
         if not token:
-            raise OpenClawGatewayError("OPENCLAW_GATEWAY_TOKEN is not configured; adapter remains disabled.")
+            raise OpenClawGatewayError("OPENCLAW_GATEWAY_TOKEN is not configured and no paired device token is stored; adapter remains disabled.")
         private_key = self._identity_provider()
         client = OpenClawGatewayClient(
             url, token, private_key, websocket_factory=self._websocket_factory
         )
-        client.connect()
+        hello = client.connect()
+        if hello.device_token:
+            self._device_token_saver(hello.device_token)
         self._client = client
 
     def stop(self) -> None:
