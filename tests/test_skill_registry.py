@@ -674,12 +674,15 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     skills = tmp_path / "skills"
     skills.mkdir()
     plugins = tmp_path / "plugins"
+    user_skills = tmp_path / "user_skills"
     settings = Settings()
-    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry = SkillRegistry(
+        skills, settings, plugins_dir=plugins, user_skills_dir=user_skills,
+    )
     if extension_kind == "skill":
         registry.set_available_tools({"sample_run"})
         name = "sample"
-        root = skills
+        root = user_skills
         install = lambda: registry.install_skill(manifest(name))
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -709,8 +712,12 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     assert settings.get_setting(f"extension_enabled:{name}") == "0"
     assert not (root / name).exists()
     assert registry.list_extensions()["count"] == 0
-    quarantined = list(tmp_path.glob(f".oleg-install-failed-{root.name}-{name}-*"))
-    assert len(quarantined) == 1
+    quarantine_prefix = f".oleg-install-failed-{root.name}-{name}-"
+    quarantined = [
+        path for path in root.parent.iterdir()
+        if path.name.startswith(quarantine_prefix) and path.is_dir()
+    ]
+    assert len(quarantined) == 1, [path.name for path in root.parent.iterdir()]
     assert (quarantined[0] / "manifest.json").is_file()
 
 
