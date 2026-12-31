@@ -80,10 +80,14 @@ class HardwareMonitorHost:
         with self._lock:
             run_loop = not self._stop_requested.is_set()
             self._loop_active = run_loop
-        self._ready.set()
         try:
             if run_loop:
+                # Signal readiness from inside the running loop to avoid a
+                # start()/stop() race between the event and run_forever().
+                loop.call_soon(self._ready.set)
                 loop.run_forever()
+            else:
+                self._ready.set()
         finally:
             try:
                 loop.run_until_complete(self.service.stop())
