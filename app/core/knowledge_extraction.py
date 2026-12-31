@@ -34,6 +34,9 @@ class KnowledgeRelationExtractor:
 
     @staticmethod
     def _cue_between(text: str) -> tuple[str, str] | None:
+        # Do not infer an edge across sentence or clause boundaries.
+        if re.search(r"[.!?;\\n]", text):
+            return None
         for relation, pattern in _RELATION_CUES:
             match = re.search(r"(?<!\w)(?:" + pattern + r")(?!\w)", text, re.IGNORECASE)
             if match:
