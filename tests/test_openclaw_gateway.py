@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
+
+from app.core.openclaw_gateway import (
+    HEALTH_CAPABILITY,
+    OpenClawGatewayClient,
+    OpenClawGatewayEngine,
+    OpenClawGatewayError,
+    validate_loopback_gateway_url,
+)
+
+
+class FakeSocket:
+    def __init__(self, *, protocol: int = 4, scopes: list[str] | None = None) -> None:
+        self.protocol = protocol
+        self.scopes = scopes if scopes is not None else ["operator.read"]
+        self.incoming = [json.dumps({
+            "type": "event",
+            "event": "connect.challenge",
+            "payload": {"nonce": "test-nonce", "ts": 1777777777000},
+        })]
+        self.sent: list[dict[str, Any]] = []
+        self.closed = False
+
+    def send(self, raw: str) -> None:
+        frame = json.loads(raw)
+        self.sent.append(frame)
+        if frame.get("method") == "connect":
+            self.incoming.append(json.dumps({
+                "type": "res",
+                "id": frame["id"],
+                "ok": True,
+                "payload": {
+                    "type": "hello-ok",
+                    "protocol": self.protocol,
+                    "server": {"version": "test-gateway", "connId": "conn-test"},
+                    "features": {"methods": ["health"], "events": []},
+                    "auth": {"role": "operator", "scopes": self.scopes},
+                    "policy": {},
+                },
+            }))
+        elif frame.get("method") == "health":
+            self.incoming.append(json.dumps({
+                "type": "res", "id": frame["id"], "ok": True,
+                "payload": {"ok": True, "uptimeMs": 1234},
+            }))
+
+    def recv(self, timeout: float | None = None) -> str:
+        if not self.incoming:
+            raise TimeoutError("no queued frame")
+        return self.incoming.pop(0)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _private_key() -> bytes:
+    key = Ed25519PrivateKey.generate()
+    return key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+
+
+def _factory(socket: FakeSocket):
+    def create(url: str, **kwargs: Any) -> FakeSocket:
+        assert url == "ws://127.0.0.1:18789"
+        assert kwargs["max_size"] == 64 * 1024
+        return socket
+    return create
+
+
+def test_gateway_url_is_loopback_only() -> None:
+    assert validate_loopback_gateway_url("ws://127.0.0.1:18789") == "ws://127.0.0.1:18789"
+    assert validate_loopback_gateway_url("ws://localhost") == "ws://localhost"
+    with pytest.raises(ValueError, match="loopback"):
+        validate_loopback_gateway_url("ws://192.168.1.20:18789")
+    with pytest.raises(ValueError):
+        validate_loopback_gateway_url("wss://127.0.0.1:18789")
+    with pytest.raises(ValueError):
+        validate_loopback_gateway_url("ws://127.0.0.1:18789/tools/invoke")
+
+
+def test_client_uses_signed_read_only_handshake_and_health_rpc() -> None:
+    socket = FakeSocket()
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(socket),
+    )
+    hello = client.connect()
+    assert hello.protocol == 4
+    assert hello.scopes == ("operator.read",)
+    connect_frame = socket.sent[0]
+    assert connect_frame["method"] == "connect"
+    params = connect_frame["params"]
+    assert params["role"] == "operator"
+    assert params["scopes"] == ["operator.read"]
+    assert params["device"]["nonce"] == "test-nonce"
+    assert len(params["device"]["signature"]) > 40
+    assert client.health() == {"ok": True, "uptimeMs": 1234}
+    assert socket.sent[1]["method"] == "health"
+    client.close()
+    assert socket.closed
+
+
+def test_client_rejects_protocol_mismatch_and_extra_scopes() -> None:
+    mismatch = FakeSocket(protocol=99)
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(mismatch),
+    )
+    with pytest.raises(OpenClawGatewayError, match="Unsupported"):
+        client.connect()
+    assert mismatch.closed
+
+    escalated = FakeSocket(scopes=["operator.read", "operator.write"])
+    client = OpenClawGatewayClient(
+        "ws://127.0.0.1:18789", "test-token", _private_key(),
+        websocket_factory=_factory(escalated),
+    )
+    with pytest.raises(OpenClawGatewayError, match="beyond"):
+        client.connect()
+    assert escalated.closed
+
+
+def test_engine_is_optional_and_requires_explicit_token(tmp_path: Path) -> None:
+    engine = OpenClawGatewayEngine(
+        tmp_path, token_provider=lambda: None, identity_provider=_private_key,
+    )
+    with pytest.raises(OpenClawGatewayError, match="not configured"):
+        engine.start()
+    assert engine.health().state.value == "degraded"
+
+
+def test_engine_exposes_only_read_only_health_capability(tmp_path: Path) -> None:
+    socket = FakeSocket()
+    engine = OpenClawGatewayEngine(
+        tmp_path,
+        token_provider=lambda: "test-token",
+        identity_provider=_private_key,
+        websocket_factory=_factory(socket),
+    )
+    engine.start()
+    assert engine.health().state.value == "running"
+    result = engine.invoke(
+        HEALTH_CAPABILITY, {}, request_id="req-1", correlation_id="run-1",
+    )
+    assert result["success"] is True
+    assert result["health"]["ok"] is True
+    with pytest.raises(OpenClawGatewayError, match="Only the declared"):
+        engine.invoke("openclaw.exec", {"command": "whoami"}, request_id="req-2", correlation_id="run-1")
+    engine.stop()
+    assert engine.health().state.value == "degraded"
