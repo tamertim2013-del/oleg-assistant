@@ -255,9 +255,36 @@ class KnowledgeGraphManager:
                     created += 1
         return created
 
+    def review_first_party_suggestion(self, suggestion_id: str, accept: bool) -> bool:
+        """Review a pending relation in Oleg's canonical Knowledge Core."""
+        if self.knowledge_core is None:
+            return False
+        pending = self.knowledge_core.graph_snapshot(limit=2000).get("suggestions", [])
+        if not any(str(item.get("id")) == str(suggestion_id) for item in pending):
+            return False
+        self.knowledge_core.review_relation_suggestion(suggestion_id, accept=bool(accept))
+        self.sync_first_party_core()
+        return True
+
     def snapshot(self) -> dict[str, Any]:
+        suggestions = self.db.list_knowledge_edge_suggestions()
+        if self.knowledge_core is not None:
+            core_suggestions = self.knowledge_core.graph_snapshot(limit=2000).get("suggestions", [])
+            for item in core_suggestions:
+                suggestions.append({
+                    "id": str(item["id"]),
+                    "source_id": str(item["source_entity_id"]),
+                    "target_id": str(item["target_entity_id"]),
+                    "relation_type": str(item["relation_type"]),
+                    "evidence_text": str(item.get("evidence_text") or ""),
+                    "evidence_source_type": "oleg_knowledge_document",
+                    "evidence_source_id": str(item.get("evidence_document_id") or ""),
+                    "confidence": float(item.get("confidence") or 0.0),
+                    "status": "pending",
+                    "first_party_core": True,
+                })
         return {
             "knowledge_nodes": self.db.list_knowledge_nodes(),
             "knowledge_edges": self.db.list_knowledge_edges(),
-            "knowledge_suggestions": self.db.list_knowledge_edge_suggestions(),
+            "knowledge_suggestions": suggestions,
         }
