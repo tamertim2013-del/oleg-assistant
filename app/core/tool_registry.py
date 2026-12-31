@@ -857,7 +857,7 @@ class ToolRegistry:
             for item in snapshot.get("blocked_plans", [])[-8:]
         ]
         planner_context = {
-            "long_term_goal": snapshot.get("goal", ""),
+            "long_term_goal": str(snapshot.get("goal", ""))[:9000],
             "recently_completed_packages": completed,
             "recently_blocked_packages": blocked,
             "instruction": (

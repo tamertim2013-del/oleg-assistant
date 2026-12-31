@@ -21,7 +21,7 @@
 
 ### Следующий этап
 
-Подключить движок к RuntimeServices и интерфейсу Олега, добавить локальный session-planner, resource-aware backoff, метрики и Windows soak-тесты. До этой интеграции модуль является исполняемым ядром с внедряемым планировщиком, а не готовой пользовательской функцией.
+Подключить движок к RuntimeServices и интерфейсу Олега, добавить локальный session-planner, resource-aware backoff, метрики и Windows soak-тесты. Движок подключён к RuntimeServices и ToolRegistry: доступны инструменты запуска, просмотра, паузы, продолжения и отмены сессии. Локальный планировщик использует выбранную модель Ollama; если модель не может безопасно определить следующий пакет, сессия блокируется, а не объявляет ложное завершение. UI-панель, resource-aware backoff и длительные Windows soak-тесты остаются следующим этапом.
 
 ## EN — Continuous autonomous execution
 
@@ -44,4 +44,4 @@ The session does not bypass ToolRegistry, permissions, argument validation, or a
 
 ### Next stage
 
-Wire the engine into RuntimeServices and Oleg's UI, add the local session planner, resource-aware backoff, telemetry, and Windows soak tests. Until that integration, this is an executable engine with an injected planner, not yet a user-facing feature.
+Wire the engine into RuntimeServices and Oleg's UI, add the local session planner, resource-aware backoff, telemetry, and Windows soak tests. The engine is wired into RuntimeServices and ToolRegistry: start, inspect, pause, resume, and cancel operations are available. The local planner uses the configured Ollama model; if it cannot safely determine the next package, the session becomes blocked rather than reporting false completion. A dedicated UI panel, resource-aware backoff, and long Windows soak tests remain future work.
