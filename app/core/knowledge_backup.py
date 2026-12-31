@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 import sqlite3
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -27,9 +27,14 @@ class KnowledgeBackupError(ValueError):
     """Raised when a backup is invalid, incompatible, or cannot be restored."""
 
 
-def _readonly_connection(path: Path) -> sqlite3.Connection:
+@contextmanager
+def _readonly_connection(path: Path):
     uri = path.resolve().as_uri() + "?mode=ro"
-    return sqlite3.connect(uri, uri=True)
+    connection = sqlite3.connect(uri, uri=True)
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 def _sha256(path: Path) -> str:
