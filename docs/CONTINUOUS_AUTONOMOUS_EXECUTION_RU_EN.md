@@ -21,7 +21,7 @@
 
 ### Интеграция и оставшаяся работа
 
-Движок подключён к RuntimeServices и ToolRegistry: доступны инструменты запуска, просмотра, паузы, продолжения и отмены сессии. Локальный планировщик использует выбранную модель Ollama; если модель не может безопасно определить следующий пакет, сессия блокируется, а не объявляет ложное завершение. Следующий этап — UI-панель, resource-aware backoff, телеметрия и длительные Windows soak-тесты.
+Движок подключён к RuntimeServices и ToolRegistry: доступны инструменты запуска, просмотра, паузы, продолжения и отмены сессии. Локальный планировщик использует выбранную модель Ollama; если модель не может безопасно определить следующий пакет, сессия блокируется, а не объявляет ложное завершение. В RuntimeServices подключён отдельный HardwareMonitorHost: он выполняет первичный замер до запуска диспетчера, затем обновляет бюджет каждые 5 секунд. При ошибке телеметрии сохраняется последний достоверный бюджет, а повторные попытки используют экспоненциальную задержку до 60 секунд. Высокая загрузка CPU снижает доступные scheduler slots; при критической загрузке остаётся один слот. Неизвестная VRAM-телеметрия не трактуется как нулевой объём памяти. Сервис останавливается до закрытия диспетчера и общих ресурсов. Остаются длительные Windows soak-тесты, проверка после сна/пробуждения и верификация адаптивного поведения на реальном ПК.
 
 ## EN — Continuous autonomous execution
 
@@ -44,4 +44,4 @@ The session does not bypass ToolRegistry, permissions, argument validation, or a
 
 ### Integration and remaining work
 
-The engine is wired into RuntimeServices and ToolRegistry: start, inspect, pause, resume, and cancel operations are available. The local planner uses the configured Ollama model; if it cannot safely determine the next package, the session becomes blocked rather than reporting false completion. Remaining work: a dedicated UI panel, resource-aware backoff, telemetry, and long Windows soak tests.
+The engine is wired into RuntimeServices and ToolRegistry: start, inspect, pause, resume, and cancel operations are available. The local planner uses the configured Ollama model; if it cannot safely determine the next package, the session becomes blocked rather than reporting false completion. RuntimeServices now owns a dedicated HardwareMonitorHost. It primes the resource budget before dispatcher startup, then refreshes telemetry every five seconds. Failed probes preserve the last known budget and retry with exponential backoff up to 60 seconds. High CPU utilization reduces scheduler slots; critical utilization leaves one slot. Missing VRAM telemetry is treated as unknown rather than zero. Shutdown stops the monitor before closing the dispatcher and shared resources. Remaining work: long Windows soak tests, sleep/resume validation, and verification of adaptive behavior on the target PC.
