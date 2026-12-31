@@ -67,3 +67,55 @@ def test_memory_manager_can_opt_in_to_cached_local_embeddings(tmp_path):
 
     assert "Settlement plan" in context
     assert "settlement-plan" in context
+
+
+def test_document_indexing_is_idempotent_and_prunes_stale_index_entries(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    database = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(database)
+    first = core.upsert_document(
+        "First document", "Initial content", source_type="manual", source_ref="first"
+    )
+    second = core.upsert_document(
+        "Second document", "Other content", source_type="manual", source_ref="second"
+    )
+    client = FakeEmbeddingClient()
+    client.embed = lambda model, text: [1.0, 0.0]
+    provider = LocalOllamaEmbeddingProvider(database, "nomic-embed-text", client)
+
+    first_run = provider.index_documents(core, batch_size=1)
+    assert first_run["documents"] == 2
+    assert first_run["embedded"] == 2
+    assert provider.index_status(core) == {
+        "documents": 2, "indexed": 2, "missing": 0, "stale": 0,
+    }
+
+    second_run = provider.index_documents(core)
+    assert second_run["embedded"] == 0
+    assert second_run["cached"] == 2
+
+    core.upsert_document(
+        "First document", "Revised content", source_type="manual", source_ref="first"
+    )
+    core.set_document_status(second["id"], status="archived")
+    third_run = provider.index_documents(core)
+
+    assert third_run["documents"] == 1
+    assert third_run["embedded"] == 1
+    assert third_run["stale_removed"] == 2
+    assert provider.index_status(core) == {
+        "documents": 1, "indexed": 1, "missing": 0, "stale": 0,
+    }
+    # Query/cache vectors are separate from the active-document index and are retained.
+    with database.connection() as connection:
+        vector_count = connection.execute(
+            "SELECT COUNT(*) n FROM oleg_knowledge_embeddings WHERE model=?",
+            ("nomic-embed-text",),
+        ).fetchone()["n"]
+        index_count = connection.execute(
+            "SELECT COUNT(*) n FROM oleg_knowledge_embedding_index WHERE model=?",
+            ("nomic-embed-text",),
+        ).fetchone()["n"]
+    assert vector_count == 3
+    assert index_count == 1
