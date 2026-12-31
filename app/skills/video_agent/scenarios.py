@@ -56,7 +56,7 @@ class VideoScenarioManager:
         for index, raw in enumerate(options, start=1):
             if not isinstance(raw, dict):
                 raise VideoScenarioError(f"Scenario option {index} must be an object.")
-            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "scenes"}
+            allowed = {"id", "title", "hook", "summary", "audience", "narration", "visual_direction", "scenes", "duration_seconds"}
             if set(raw) - allowed:
                 raise VideoScenarioError(f"Scenario option {index} contains unsupported fields.")
             scenario_id = self._text(raw.get("id"), f"options[{index}].id", 48)
@@ -94,6 +94,13 @@ class VideoScenarioManager:
                 })
             if total_duration > 180:
                 raise VideoScenarioError(f"Scenario {scenario_id} exceeds the 180-second renderer limit.")
+            persisted_duration = raw.get("duration_seconds")
+            if persisted_duration is not None and (
+                isinstance(persisted_duration, bool)
+                or not isinstance(persisted_duration, int)
+                or persisted_duration != total_duration
+            ):
+                raise VideoScenarioError(f"Scenario {scenario_id} duration_seconds does not match its scenes.")
             narration = self._text(raw.get("narration", ""), "scenario.narration", 8000, required=False)
             narration_lines = [line.strip() for line in narration.splitlines() if line.strip()]
             scene_narration_lines = [
