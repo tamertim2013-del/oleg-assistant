@@ -663,7 +663,7 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
     _db, tools = make_tools(tmp_path)
     tools.execute("set_skill_enabled", {"name": "photoshop", "enabled": False},
                   correlation_id="skills-disable", call_index=1)
-    with pytest.raises(ToolExecutionError, match="отключён"):
+    with pytest.raises(ToolExecutionError, match="отключено"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
 
 
@@ -739,7 +739,7 @@ def test_disabled_skill_is_denied_before_tool_dispatch(tmp_path):
             return False
 
     tools.skill_registry = DisabledSkillRegistry()
-    with pytest.raises(ToolExecutionError, match="отключён"):
+    with pytest.raises(ToolExecutionError, match="отключено"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-disabled-skill", call_index=1,
@@ -759,7 +759,7 @@ def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monke
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
     monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
 
-    with pytest.raises(ToolExecutionError, match="политике безопасности"):
+    with pytest.raises(ToolExecutionError, match="политики безопасности"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-default-deny", call_index=1,
