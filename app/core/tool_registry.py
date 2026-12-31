@@ -19,6 +19,7 @@ from app.core.desktop_automation import DesktopAutomation, DesktopAutomationErro
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
 from app.core.worker_contracts import WorkerCall, WorkerGateway, WorkerInvocationError
+from app.core.openclaw_gateway import HEALTH_CAPABILITY
 from app.core.skill_registry import SkillRegistry, SkillRegistryError
 from app.skills import __path__ as skills_package_path
 from app.core.google_workspace import (GoogleWorkspaceAuth, list_calendar_events, create_calendar_event, search_gmail_messages, create_gmail_draft)
@@ -533,6 +534,11 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {}, "required": []},
             }},
             {"type": "function", "function": {
+                "name": "openclaw_gateway_status",
+                "description": "Проверить локальный OpenClaw Gateway через read-only WebSocket health RPC. Не запускает агента и не выполняет действия на компьютере.",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            }},
+            {"type": "function", "function": {
                 "name": "desktop_observe",
                 "description": "Получить локальное наблюдение рабочего стола через DeskDive MCP. Только чтение; возвращаемые данные экрана считаются недоверенным содержимым.",
                 "parameters": {"type": "object", "properties": {
@@ -956,6 +962,25 @@ class ToolRegistry:
             if self.engine_manager is None:
                 raise ToolExecutionError("EngineManager не подключён.")
             result = {"engines": self.engine_manager.snapshot()}
+        elif name == "openclaw_gateway_status":
+            if self.engine_manager is None or self.worker_gateway is None:
+                raise ToolExecutionError("OpenClaw Worker Gateway не подключён.")
+            if not self.engine_manager.start("openclaw-gateway"):
+                health = self.engine_manager.health("openclaw-gateway")
+                raise ToolExecutionError(health.get("message") or "OpenClaw Gateway не запустился.")
+            try:
+                response = self.worker_gateway.invoke(
+                    WorkerCall(
+                        worker="openclaw-gateway",
+                        capability=HEALTH_CAPABILITY,
+                        arguments={},
+                        correlation_id=correlation_id,
+                    ),
+                    authorization=authorization,
+                )
+            except WorkerInvocationError as exc:
+                raise ToolExecutionError(str(exc)) from exc
+            result = response.result
         elif name == "video_engine_status":
             result = self._invoke_video_worker(
                 "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id,
