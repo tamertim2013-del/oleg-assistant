@@ -206,7 +206,7 @@ The worker boundary is accepted only after default-deny capability tests, Securi
 
 ### Not yet accepted / Пока не принято
 
-- GitHub Actions execution for this branch has not yet been confirmed.
+- Latest branch CI snapshot: Figma export workflow passed; UIA-X Windows integration is still running; the full Oleg Windows CI run is queued, so bridge/backend regression and Windows packaging are not yet accepted.
 - No live OpenClaw Gateway is available in this GitHub session; real pairing, device-token lifecycle, health RPC compatibility and reconnect behavior remain unverified.
 - The Windows DPAPI path has not been executed on the user's Windows PC.
 - The optional dependency installation and PyInstaller packaging still require a clean Windows build.
