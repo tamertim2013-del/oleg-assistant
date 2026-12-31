@@ -572,7 +572,7 @@ class ToolRegistry:
             {"type": "function", "function": {
                 "name": "uiax_process_list",
                 "description": "Перечислить видимые процессы и окна через UIA-X. Только чтение.",
-                "parameters": {"type": "object", "properties": {"visible_only": {"type": "boolean", "default": true}}, "required": [], "additionalProperties": false},
+                "parameters": {"type": "object", "properties": {"visible_only": {"type": "boolean", "default": True}}, "required": [], "additionalProperties": false},
             }},
             {"type": "function", "function": {
                 "name": "uiax_select_window",
