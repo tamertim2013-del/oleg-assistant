@@ -29,7 +29,8 @@ class ModelActivityRegistry:
             raise ValueError("lease_ttl_seconds must be positive")
         self.max_parallel_per_model = max_parallel_per_model
         self.coordination_store = coordination_store
-        self.lease_ttl_seconds = lease_ttl_seconds
+        # Keep short requests safe from scheduler jitter and slow SQLite renewals.
+        self.lease_ttl_seconds = max(float(lease_ttl_seconds), 1.0)
         self._owner_id = str(uuid4())
         self._counts: dict[str, int] = {}
         self._condition = asyncio.Condition()
@@ -83,7 +84,7 @@ class ModelActivityRegistry:
         self, lease_id: str, parent: asyncio.Task[object] | None
     ) -> None:
         failures = 0
-        interval = max(0.001, self.lease_ttl_seconds / 3)
+        interval = max(0.005, self.lease_ttl_seconds / 4)
         while True:
             await asyncio.sleep(interval)
             try:

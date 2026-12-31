@@ -48,6 +48,7 @@ async def test_lease_heartbeat_prevents_expiry_during_long_request(tmp_path):
         coordination_store=ModelCoordinationStore(database),
         lease_ttl_seconds=0.3,
     )
+    assert first.lease_ttl_seconds == 1.0
     entered = asyncio.Event()
     release = asyncio.Event()
 

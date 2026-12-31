@@ -212,3 +212,12 @@ A local background scheduler checks the persisted schedule immediately after app
 Manual creation, verification, and restore from the UI run in a dedicated QThread. Restore additionally requires a native confirmation dialog and creates a pre-restore backup. The new Backups page exposes manual backup, listing, verification, restore, interval, and retention controls. A shared manager lock serializes scheduler and UI operations.
 
 The scheduler runs only while Oleg is running; pre-login Windows service scheduling and backups while the PC is off are outside this slice. Archives are not encrypted yet. The list shows metadata and integrity is checked explicitly via Verify. SHA-256 detects accidental corruption but is not an adversarial cryptographic signature.
+
+
+## K9F — Model activity lease heartbeat stability / Стабильность heartbeat аренды модели
+
+### RU
+Устранён выявленный Linux CI race в межпроцессной аренде активной Ollama-модели. Короткие TTL (например, 300 мс) теперь нормализуются до 1 секунды, а heartbeat продлевает аренду через четверть эффективного TTL. Это даёт запас на event-loop scheduling и задержки SQLite worker thread. Добавлена проверка минимального TTL в регрессионном тесте.
+
+### EN
+Fixed the Linux CI race in cross-process Ollama model activity leases. Very short TTL values (for example, 300 ms) are normalized to a one-second minimum, and heartbeat renewal runs at one quarter of the effective TTL. This adds scheduling margin for event-loop jitter and SQLite worker-thread latency. The regression test now asserts the minimum effective TTL.
