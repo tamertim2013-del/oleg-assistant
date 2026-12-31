@@ -258,7 +258,10 @@ class KnowledgeBackupManager:
 
     def restore(self, backup_path: str | Path, approved: bool = False) -> dict[str, Any]:
         with self._operation_lock:
-            return self._restore_locked(backup_path, approved)
+            maintenance = getattr(self.database, "maintenance", None)
+            maintenance_context = maintenance() if callable(maintenance) else nullcontext()
+            with maintenance_context:
+                return self._restore_locked(backup_path, approved)
 
     def _restore_locked(self, backup_path: str | Path, approved: bool) -> dict[str, Any]:
         if approved is not True:
