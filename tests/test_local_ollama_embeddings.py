@@ -119,3 +119,22 @@ def test_document_indexing_is_idempotent_and_prunes_stale_index_entries(tmp_path
         ).fetchone()["n"]
     assert vector_count == 3
     assert index_count == 1
+
+
+def test_memory_manager_exposes_embedding_index_status_and_rebuild(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+    from app.core.memory import MemoryManager
+
+    database = Database(tmp_path / "oleg.sqlite3")
+    core = OlegKnowledgeCore(database)
+    core.upsert_document("Oleg memory", "Knowledge is stored locally.")
+    manager = MemoryManager(database, knowledge_core=core)
+
+    assert manager.local_embedding_index_status()["missing"] == 0
+    assert manager.rebuild_local_embedding_index()["documents"] == 0
+
+    manager.configure_local_embeddings("nomic-embed-text", FakeEmbeddingClient())
+    assert manager.local_embedding_index_status()["missing"] == 1
+    rebuilt = manager.rebuild_local_embedding_index(batch_size=1)
+    assert rebuilt["embedded"] == 1
+    assert manager.local_embedding_index_status()["indexed"] == 1
