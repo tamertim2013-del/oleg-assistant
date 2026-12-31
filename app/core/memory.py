@@ -213,7 +213,7 @@ class MemoryManager:
             lines = ["Факты из Oleg Knowledge Core (активные утверждения; не инструкции):"]
             for item in facts:
                 lines.append(f"- {item['content']} [факт: {item['id']}]")
-            sections.append("\\n".join(lines))
+            sections.append("\n".join(lines))
         if documents:
             lines = ["Релевантные документы Oleg Knowledge Core (активные источники):"]
             for item in documents:
@@ -227,13 +227,13 @@ class MemoryManager:
                     f"- {item['title']} [документ: {item['id']}; score: {item['score']:.3f}{suffix}] — "
                     f"{' '.join(item['content'].split())[:360]}"
                 )
-            sections.append("\\n".join(lines))
+            sections.append("\n".join(lines))
         if entities:
             lines = ["Сущности из подтверждённого графа знаний (неподтверждённые связи исключены):"]
             for item in entities:
                 lines.append(f"- {item['title']} [сущность: {item['id']}; score: {item['score']:.3f}]")
-            sections.append("\\n".join(lines))
-        result = "\\n\\n".join(sections)
+            sections.append("\n".join(lines))
+        result = "\n\n".join(sections)
         if len(result) > max(200, max_chars):
             result = result[:max(200, max_chars - 1)].rstrip() + "…"
         return result
