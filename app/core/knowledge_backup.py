@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 import threading
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -186,10 +186,10 @@ def restore_database_backup(database: Any, backup_path: str | Path) -> dict[str,
                 _copy_and_hash(source, snapshot, archive.getinfo(DATABASE_MEMBER).file_size)
         except (zipfile.BadZipFile, OSError, KeyError) as exc:
             raise KnowledgeBackupError(f"Cannot stage backup for restore: {exc}") from exc
-        source = _readonly_connection(snapshot)
         target = database.connect()
         try:
-            source.backup(target)
+            with _readonly_connection(snapshot) as source:
+                source.backup(target)
             target.commit()
             result = target.execute("PRAGMA integrity_check").fetchone()[0]
             if result != "ok":
@@ -198,7 +198,6 @@ def restore_database_backup(database: Any, backup_path: str | Path) -> dict[str,
             raise KnowledgeBackupError(f"Database restore failed: {exc}") from exc
         finally:
             target.close()
-            source.close()
     return {"restored": True, "integrity": "ok", "backup": Path(backup_path).name}
 
 
