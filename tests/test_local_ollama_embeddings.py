@@ -133,7 +133,11 @@ def test_memory_manager_exposes_embedding_index_status_and_rebuild(tmp_path):
     assert manager.local_embedding_index_status()["missing"] == 0
     assert manager.rebuild_local_embedding_index()["documents"] == 0
 
-    manager.configure_local_embeddings("nomic-embed-text", FakeEmbeddingClient())
+    class AnyTextClient:
+        def embed(self, model, input_text):
+            return [1.0, 0.0]
+
+    manager.configure_local_embeddings("nomic-embed-text", AnyTextClient())
     assert manager.local_embedding_index_status()["missing"] == 1
     rebuilt = manager.rebuild_local_embedding_index(batch_size=1)
     assert rebuilt["embedded"] == 1
