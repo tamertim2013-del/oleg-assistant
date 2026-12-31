@@ -1,14 +1,14 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
-**Master architecture / Главная архитектура:** [MASTER_SYSTEM_ARCHITECTURE_RU_EN.md](MASTER_SYSTEM_ARCHITECTURE_RU_EN.md) · [Machine-readable module catalog](architecture/oleg-module-catalog.yaml)  
-**Last updated / Обновлено:** 2026-12-29  
-**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).  
-**Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.  
-**Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.  
-**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Registry v2 now describes 15 component entries across PyInstaller, runtime bundle, Python package, in-process and Android Gradle kinds. Runtime provisioning is registry-dispatched; Windows components are dependency-validated and topologically ordered; build assets are produced in a commit-keyed isolated Git worktree. Android Gradle execution, safe worktree cleanup and install/update/rollback remain open.  
-**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — latest Windows CI run `52470038832` and related Core/Video/UIA-X/Figma runs failed before step 1 with empty step arrays and 404 logs; no new migration tests or Windows acceptance are claimed.  
-**Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.  
-**Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.  
+**Master architecture / Главная архитектура:** [MASTER_SYSTEM_ARCHITECTURE_RU_EN.md](MASTER_SYSTEM_ARCHITECTURE_RU_EN.md) · [Machine-readable module catalog](architecture/oleg-module-catalog.yaml)
+**Last updated / Обновлено:** 2026-12-29
+**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).
+**Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.
+**Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.
+**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Registry v2 now describes 15 component entries across PyInstaller, runtime bundle, Python package, in-process and Android Gradle kinds. Runtime provisioning is registry-dispatched; Windows components are dependency-validated and topologically ordered; build assets are produced in a commit-keyed isolated Git worktree. Android Gradle execution, safe worktree cleanup and install/update/rollback remain open.
+**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — latest Windows CI run `52470038832` and related Core/Video/UIA-X/Figma runs failed before step 1 with empty step arrays and 404 logs; no new migration tests or Windows acceptance are claimed.
+**Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.
+**Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
 
 
@@ -61,8 +61,8 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 
 ## Current master roadmap / Актуальная сводная дорожная карта
 
-**As of / По состоянию на:** 2026-12-28  
-**Scope / Объём:** Oleg 4.3.0 MVP — Windows Core, Android Companion and external integrations.  
+**As of / По состоянию на:** 2026-12-28
+**Scope / Объём:** Oleg 4.3.0 MVP — Windows Core, Android Companion and external integrations.
 **How to read / Как читать:** this is the current executive view; detailed evidence, historical CI records and implementation notes remain in the sections below.
 
 | Направление / Workstream | Статус | Примечания / Notes |
@@ -552,8 +552,8 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 ## 2026-12-29 — Cumulative Windows build and update orchestrator / Единый накопительный сборщик и обновлятор Windows
 
-**Active implementation branch / Активная ветка:** feat/oleg-cumulative-build-orchestrator  
-**Backup / Резервная точка:** backup/pre-oleg-build-orchestrator (snapshot of Video Agent PR #54 HEAD before this work).  
+**Active implementation branch / Активная ветка:** feat/oleg-cumulative-build-orchestrator
+**Backup / Резервная точка:** backup/pre-oleg-build-orchestrator (snapshot of Video Agent PR #54 HEAD before this work).
 **Pull requests preserved / Существующие PR сохранены:** #47 and #54 remain Draft and unmerged; no rebase, retarget or merge was performed.
 
 ### Architecture decision / Архитектурное решение
