@@ -12,6 +12,7 @@ from typing import Any, TYPE_CHECKING
 
 from app.core.database import Database
 from app.core.event_bus import AppEvent, EventBus
+from app.core.continuous_execution import ContinuousExecutionBlocked
 from app.core.security import SecurityManager
 from app.core.developer_tools import DeveloperTools
 from app.core.windows_control import WindowsControl, WindowsControlError
@@ -882,7 +883,7 @@ class ToolRegistry:
                 raise ToolExecutionError("Планировщик вернул одновременно шаги и session_complete=true.")
             return None
         if not draft.get("executable"):
-            raise ToolExecutionError(
+            raise ContinuousExecutionBlocked(
                 str(draft.get("goal") or "Локальный планировщик не смог определить следующий безопасный пакет.")
             )
         return {

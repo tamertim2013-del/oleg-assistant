@@ -13,6 +13,9 @@ PlanNext = Callable[[dict[str, Any]], dict[str, Any] | None]
 class ContinuousExecutionError(RuntimeError):
     """A continuous session violates its durable execution contract."""
 
+class ContinuousExecutionBlocked(ContinuousExecutionError):
+    """The goal cannot progress without a user decision or new capability."""
+
 
 class ContinuousExecutionEngine:
     """Unbounded-lifetime supervisor for a stream of bounded, verified agent plans.
@@ -278,6 +281,14 @@ class ContinuousExecutionEngine:
             snapshot = dict(session)
             try:
                 pending = self.plan_next(snapshot)
+            except ContinuousExecutionBlocked as exc:
+                # Missing capabilities or user input are durable blockers, not outages.
+                session["state"] = "blocked"
+                session["last_error"] = str(exc)
+                session["planner_retry_at"] = None
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
             except Exception as exc:
                 # A local model or provider can be temporarily unavailable during a
                 # long unattended run. Preserve the session and retry with bounded

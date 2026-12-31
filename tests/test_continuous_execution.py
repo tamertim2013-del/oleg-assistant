@@ -322,3 +322,31 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
     assert recovered["planner_retry_count"] == 0
     assert recovered["planner_retry_at"] is None
     assert recovered["pending_plan"]["title"] == "Recovered package"
+
+    
+def test_planner_reports_capability_blocker_without_retrying_forever():
+    from app.core.continuous_execution import ContinuousExecutionBlocked
+
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    attempts = []
+
+    def blocked_planner(_snapshot):
+        attempts.append(1)
+        raise ContinuousExecutionBlocked("Не найден безопасный инструмент для продолжения.")
+
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator, blocked_planner, autostart=False,
+    )
+    session_id = engine.start_session(
+        "Continue only when a required capability exists",
+        idempotency_key="session-capability-blocked",
+    )
+
+    result = engine.tick(session_id)
+
+    assert result["state"] == "blocked"
+    assert result["planner_retry_at"] is None
+    assert "Не найден безопасный инструмент" in result["last_error"]
+    engine.tick(session_id)
+    assert len(attempts) == 1
