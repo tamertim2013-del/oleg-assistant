@@ -138,3 +138,28 @@ Re-running semantic extraction no longer reopens an accepted or rejected relatio
 Runtime now injects Oleg Knowledge Core into MemoryManager. Chat context can retrieve a bounded set of active first-party facts and relevant active documents, including canonical document IDs for provenance. Superseded facts are excluded by the Knowledge Core search contract; archived/stale documents are excluded by active-document listing. The existing explicit-save memory flow and accepted graph-neighbor context remain separate sections. This is a lexical retrieval bridge, not yet hybrid/vector RAG or a learned relevance ranker.
 
 Runtime теперь передаёт Oleg Knowledge Core в MemoryManager. Контекст диалога может получать ограниченный набор активных first-party фактов и релевантных активных документов с каноническими ID документов для проверки происхождения. Вытесненные факты исключаются контрактом поиска Knowledge Core; архивные и устаревшие документы исключаются списком активных документов. Существующая память, сохраняемая по явной команде, и контекст подтверждённых соседей графа остаются отдельными секциями. Это лексическая интеграция поиска, а не завершённый гибридный/векторный RAG и не обученный ранжировщик релевантности.
+
+
+## K6B — Hybrid first-party retrieval / Гибридный поиск собственной базы знаний
+
+### RU
+Добавлен `HybridKnowledgeRetriever`, который формирует единый ранжированный список документов, активных фактов и сущностей Knowledge Core:
+- лексическая релевантность рассчитывается BM25-подобной формулой с нормализацией длины и частоты терминов;
+- подтверждённые рёбра графа дают небольшой дополнительный вес соседним сущностям;
+- ожидающие проверки предложения связей не используются как подтверждённые рёбра;
+- каждый результат сохраняет тип, Oleg ID, оценку и provenance (источник, revision, документ, confidence);
+- предусмотрен необязательный callback сходства embeddings. Его можно связать с локальной моделью; сетевых/облачных вызовов нет. Ошибка embedding-провайдера безопасно деградирует до lexical + graph;
+- MemoryManager использует единый ранжированный retrieval для сборки ограниченного контекста фактов, документов и сущностей.
+
+Это первый гибридный ранжировщик, а не полноценный vector database. Индекс embeddings, выбор локальной embedding-модели, кэширование векторов и измерение качества на тестовом корпусе остаются следующими задачами.
+
+### EN
+Added `HybridKnowledgeRetriever`, producing one ranked result set across first-party documents, active facts and Knowledge Core entities:
+- lexical relevance uses a BM25-style score with term-frequency and document-length normalization;
+- confirmed graph edges provide a small relevance boost to neighboring entities;
+- pending relation suggestions are never treated as confirmed graph edges;
+- every result preserves its kind, Oleg ID, score and provenance (source, revision, document and confidence);
+- an optional embedding-similarity callback can be connected to a local model. No network or cloud calls are made. Provider errors safely fall back to lexical + graph retrieval;
+- MemoryManager now uses the shared ranked retrieval path to assemble bounded fact, document and entity context.
+
+This is an initial hybrid ranker, not a complete vector database. Embedding indexing, selection of a local embedding model, vector caching and benchmark evaluation remain follow-up work.
