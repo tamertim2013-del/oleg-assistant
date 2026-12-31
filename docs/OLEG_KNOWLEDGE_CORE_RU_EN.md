@@ -73,3 +73,7 @@ Extractor сопоставляет только сущности, уже сущ�
 
 ### EN
 Added `KnowledgeRelationExtractor`, a bounded deterministic extractor for explicit English/Russian relation cues. It matches only entities already present in the Knowledge Core, stores a source excerpt as evidence, and creates pending suggestions. It does not create entities or activate edges. Ambiguous phrasing is ignored. This is a conservative baseline, not a full NLP/LLM semantic parser; coverage is limited to explicit patterns.
+
+
+### Extraction safety refinement / Уточнение безопасности извлечения
+Extractor не создаёт кандидаты связей через границы предложений или разделители `.?!;`. Это предотвращает случайную связь двух сущностей, которые просто упомянуты в соседних предложениях. A relation candidate is rejected when the evidence gap crosses a sentence boundary.
