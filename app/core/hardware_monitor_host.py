@@ -50,6 +50,9 @@ class HardwareMonitorHost:
         asyncio.set_event_loop(loop)
         self._loop = loop
         try:
+            # Establish the first usable budget before the dispatcher can schedule
+            # model work; if telemetry fails, the service preserves the last budget.
+            loop.run_until_complete(self.service.run_once())
             loop.run_until_complete(self.service.start())
         except BaseException as exc:
             self._startup_error = exc
