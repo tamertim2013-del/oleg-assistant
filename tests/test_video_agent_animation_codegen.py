@@ -82,6 +82,9 @@ def test_generator_creates_scenario_bound_canvas_animation(tmp_path):
     assert "От идеи к действию" in film
     assert "k.caption(tGlobal)" in film
     assert "createRadialGradient" in film
+    assert 'k.font("libre-franklin", "libre-franklin/libre-franklin-latin-800-normal.woff2")' in film
+    assert "px libre-franklin" in film
+    assert "px Arial" not in film
     assert "fetch(" not in film
     assert "process." not in film
     assert "sound_design" in result
