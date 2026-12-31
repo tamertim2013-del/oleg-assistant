@@ -30,12 +30,10 @@ class FakeDatabase:
         self.rows = [row for row in self.rows if row["id"] != task_id]
 
 
-def _app():
-    return QApplication.instance() or QApplication([])
+_APP = QApplication.instance() or QApplication([])
 
 
 def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
-    _app()
     db = FakeDatabase()
     page = TasksPage(db)
 
