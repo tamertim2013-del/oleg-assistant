@@ -33,21 +33,32 @@ class HardwareMonitorHost:
         with self._lock:
             if self.running:
                 return
-            self._ready = threading.Event()
-            self._startup_error = None
-            self._stop_requested.clear()
-            self._loop_active = False
-            self._thread = threading.Thread(
-                target=self._thread_main,
-                name="oleg-hardware-monitor-host",
-                daemon=True,
-            )
-            self._thread.start()
-        if not self._ready.wait(self.startup_timeout):
-            self.stop(timeout=self.startup_timeout)
+            thread = self._thread
+            if thread is not None and thread.is_alive():
+                ready = self._ready
+                created = False
+            else:
+                self._ready = threading.Event()
+                self._startup_error = None
+                self._stop_requested.clear()
+                self._loop_active = False
+                self._thread = threading.Thread(
+                    target=self._thread_main,
+                    name="oleg-hardware-monitor-host",
+                    daemon=True,
+                )
+                thread = self._thread
+                ready = self._ready
+                created = True
+                thread.start()
+        if not ready.wait(self.startup_timeout):
+            if created:
+                self.stop(timeout=self.startup_timeout)
             raise TimeoutError("Hardware monitor host did not start in time")
         if self._startup_error is not None:
             raise RuntimeError("Hardware monitor host failed to start") from self._startup_error
+        if not self.running:
+            raise RuntimeError("Hardware monitor host stopped during startup")
 
     def _thread_main(self) -> None:
         loop = asyncio.new_event_loop()
