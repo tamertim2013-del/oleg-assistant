@@ -105,7 +105,7 @@ class ObsidianVaultAdapter:
         except (OSError, UnicodeError) as exc:
             raise KnowledgeProviderError("Не удалось прочитать Markdown-файл Obsidian.") from exc
         title = path.stem
-        match = re.search(r"(?m)^#\\s+(.+?)\\s*$", content)
+        match = re.search(r"(?m)^#\s+(.+?)\s*$", content)
         if match:
             title = match.group(1).strip()
         stat = path.stat()
