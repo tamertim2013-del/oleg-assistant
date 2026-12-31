@@ -30,7 +30,7 @@
 | Проект | Полезная роль | Решение для Олега | Ограничение |
 |---|---|---|---|
 | OpenClaw | Постоянный gateway, heartbeat, расписания, каналы и отдельный browser profile | **Pilot — первый внешний кандидат** | Его инструменты нельзя оставлять независимыми от Oleg SecurityManager |
-| Hermes Agent | Память, процедурные навыки, learning loop, subagents | **Hold как полноценный runtime; изучать отдельные механизмы** | Официальный quickstart указывает минимум 64K context для agent/tool workflows; это тяжело для 16 GB RAM / RTX 2060 6 GB |
+| Hermes Agent | Память, процедурные навыки, learning loop, subagents | **Hold как полноценный runtime; изучать отдельные механизмы** | Официальный quickstart указывает минимум 64K context для agent/tool workflows; текущий Oleg OllamaClient задаёт num_ctx=4096, поэтому Hermes нельзя подключить к существующему профилю без отдельного resource/context теста. Это тяжело для 16 GB RAM / RTX 2060 6 GB |
 | Agent Zero | Изолированная Linux/Docker рабочая среда и экспериментальный исполнитель | **Pilot позже, только sandbox** | Docker overhead; Host access выключен по умолчанию и должен оставаться выключенным на первом этапе |
 | OpenHands | Специализированный coding worker / SDK / Agent Server | **Hold до отдельного ресурсного теста** | Coding agent требует большого контекста и отдельной sandbox/runtime; не должен становиться главным агентом |
 
@@ -167,7 +167,7 @@ The integration must preserve one trusted Core. External runtimes are optional w
 ### Candidate decisions
 
 - **OpenClaw — first pilot:** best fit for a persistent local gateway, scheduled work and managed browser profile. Start loopback-only, with status/task submission/read-only observation. All privileged actions must be proxied through Oleg capabilities and SecurityManager.
-- **Hermes Agent — hold as a full runtime:** its memory, skill-learning and procedural-memory ideas are valuable. However, its official agent quickstart specifies a 64K context requirement for tool workflows, which is a poor default fit for this 16 GB RAM / 6 GB VRAM machine. Study its skill format and learning loop separately; import skills as disabled review drafts only.
+- **Hermes Agent — hold as a full runtime:** its memory, skill-learning and procedural-memory ideas are valuable. However, its official agent quickstart specifies a 64K context requirement for tool workflows, while Oleg's current Ollama chat path explicitly uses num_ctx=4096. Hermes is therefore not compatible with the existing model profile without a separate resource/context test, and is a poor default fit for this 16 GB RAM / 6 GB VRAM machine. Study its skill format and learning loop separately; import skills as disabled review drafts only.
 - **Agent Zero — later sandbox pilot:** use only in a Docker workspace with host access off, no host mounts by default and task-scoped workspace access.
 - **OpenHands — later coding specialist:** use the maintained SDK/Agent Server behind a dedicated worktree and sandbox. Do not make it Oleg's primary agent.
 
