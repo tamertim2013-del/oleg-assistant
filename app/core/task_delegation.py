@@ -305,18 +305,32 @@ class DelegationCoordinator:
                 return DelegationPreparation(
                     request.idempotency_key, denied["state"], True,
                 )
-            allowed = self.ledger.allow_by_policy(request.idempotency_key, policy_proof)
+            try:
+                allowed = self.ledger.allow_by_policy(request.idempotency_key, policy_proof)
+                state = allowed["state"]
+            except DelegationError:
+                latest = self.ledger.get(request.idempotency_key)
+                if latest is None or latest["state"] not in {"policy_allowed", "dispatching"}:
+                    raise
+                state = latest["state"]
             return DelegationPreparation(
-                request.idempotency_key, allowed["state"], True,
+                request.idempotency_key, state, created,
             )
 
         approval_id, _approval_created = self.approval_gate.request(request)
-        pending = self.ledger.transition(
-            request.idempotency_key, "approval_pending",
-            expected_state="validated",
-        )
+        try:
+            pending = self.ledger.transition(
+                request.idempotency_key, "approval_pending",
+                expected_state="validated",
+            )
+            state = pending["state"]
+        except DelegationError:
+            latest = self.ledger.get(request.idempotency_key)
+            if latest is None or latest["state"] not in {"approval_pending", "approved"}:
+                raise
+            state = latest["state"]
         return DelegationPreparation(
-            request.idempotency_key, pending["state"], True, approval_id,
+            request.idempotency_key, state, created, approval_id,
         )
 
     def approve(self, request: DelegationRequest, approval_id: str) -> dict[str, Any]:
