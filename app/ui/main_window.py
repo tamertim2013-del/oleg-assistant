@@ -353,6 +353,7 @@ class MainWindow(QMainWindow):
         data_dir = foundation.data_dir
         self.db = foundation.db
         self.knowledge_graph = foundation.knowledge_graph
+        self.knowledge_core = foundation.knowledge_core
         self.bus = foundation.bus
         self.engine_manager = foundation.engine_manager
         self.deskdive_engine = foundation.deskdive_engine
@@ -2101,7 +2102,9 @@ class MainWindow(QMainWindow):
             self.knowledge_graph_ai_worker = None
 
     def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
-        changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
+        changed = self.knowledge_graph.review_first_party_suggestion(suggestion_id, bool(accept))
+        if not changed:
+            changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
         if changed:
             self._refresh_workspace_data()
 
