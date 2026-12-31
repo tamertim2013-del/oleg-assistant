@@ -163,7 +163,6 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
     from app.core.engine_manager import EngineManager
     from app.core.event_bus import EventBus
     from app.core.security import SecurityManager
-    from app.core.task_engine import TaskEngine
     from app.core.tool_registry import ToolRegistry
 
     app_data = tmp_path / "app_data"
@@ -174,7 +173,7 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
     security = SecurityManager(db, bus, workspace_dir=tmp_path / "workspace")
 
     class FakeOpenClawWorker:
-        manifest = __import__("app.core.engine_contracts", fromlist=["EngineManifest"]).EngineManifest(
+        manifest = EngineManifest(
             name="openclaw-gateway", version="test", capabilities=(HEALTH_CAPABILITY,),
         )
 
@@ -194,8 +193,11 @@ def test_tool_registry_routes_openclaw_status_through_core_worker_gateway(tmp_pa
 
     manager = EngineManager(bus)
     manager.register(FakeOpenClawWorker())
+    class FakeTaskEngine:
+        pass
+
     tools = ToolRegistry(
-        db, TaskEngine(db, bus), bus, security, engine_manager=manager,
+        db, FakeTaskEngine(), bus, security, engine_manager=manager,
     )
     result = tools.execute(
         "openclaw_gateway_status", {}, correlation_id="openclaw-test", call_index=1,
