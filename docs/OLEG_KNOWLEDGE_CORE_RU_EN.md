@@ -176,7 +176,7 @@ This is an initial hybrid ranker, not a complete vector database. Embedding inde
 - cosine similarity ограничивается диапазоном [0, 1], несовпадающие размерности дают 0;
 - `HybridKnowledgeRetriever.with_local_ollama(...)` подключает провайдер к ранжировщику.
 
-Провайдер пока opt-in: автоматический выбор и скачивание модели не выполняются. Пользователь/настройки Олега должны указать уже доступную локальную embedding-модель. Полный lifecycle индекса (переиндексация, удаление устаревших векторов, пакетное embedding) ещё предстоит реализовать.
+Провайдер пока opt-in: автоматический выбор и скачивание модели не выполняются. `MemoryManager.configure_local_embeddings(model, client=None)` включает его явно; без вызова этого метода Memory Engine остаётся на lexical + graph retrieval. Пользователь/настройки Олега должны указать уже доступную локальную embedding-модель. Полный lifecycle индекса (переиндексация, удаление устаревших векторов, пакетное embedding) ещё предстоит реализовать.
 
 ### EN
 Added `LocalOllamaEmbeddingProvider`:
@@ -187,4 +187,4 @@ Added `LocalOllamaEmbeddingProvider`:
 - computes cosine similarity, clamped to [0, 1], returning zero for dimension mismatch;
 - `HybridKnowledgeRetriever.with_local_ollama(...)` wires the provider into the ranker.
 
-The provider is opt-in: it does not auto-select or download a model. Oleg settings must point to an already available local embedding model. Full index lifecycle (re-indexing, stale-vector cleanup and batch embedding) remains future work.
+The provider is opt-in: it does not auto-select or download a model. `MemoryManager.configure_local_embeddings(model, client=None)` enables it explicitly; without that call, Memory Engine stays on lexical + graph retrieval. Oleg settings must point to an already available local embedding model. Full index lifecycle (re-indexing, stale-vector cleanup and batch embedding) remains future work.
