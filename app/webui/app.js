@@ -610,6 +610,29 @@
       ? `Тип: ${selected.node_type} · Источник: ${selected.source_type}`
         + (selectedStale ? ` · СТАТУС: УСТАРЕЛ${staleDate ? ' · обнаружено: ' + staleDate : ''}` : '')
       : '';
+    const sourceDetails = $('knowledgeNodeSourceDetails');
+    if (sourceDetails) {
+      sourceDetails.replaceChildren();
+      if (selected) {
+        const metadata = selected.metadata || {};
+        const details = [
+          ['ID источника', selected.source_id || '—'],
+          ['Группа', metadata.group_key || metadata.category || '—'],
+          ['Путь', metadata.path || metadata.source_uri || '—'],
+          ['Обновлено', metadata.updated_at || metadata.indexed_at || '—'],
+          ['SHA-256', metadata.sha256 || metadata.content_hash || '—'],
+          ['Владение', metadata.first_party ? 'База знаний Олега' : 'Внешний / системный источник']
+        ].filter(([, value]) => value && value !== '—');
+        details.forEach(([label, value]) => {
+          const row = el('div', 'knowledge-source-detail');
+          row.appendChild(el('span', '', label));
+          const content = el('strong', '', String(value));
+          content.title = String(value);
+          row.appendChild(content);
+          sourceDetails.appendChild(row);
+        });
+      }
+    }
     $('deleteKnowledgeNodeBtn').hidden = !selected || selected.source_type !== 'manual';
     const relationList = $('knowledgeNodeRelations');
     relationList.replaceChildren();
@@ -618,7 +641,9 @@
         const otherId = edge.source_id === selected.id ? edge.target_id : edge.source_id;
         const other = allNodes.find(node => node.id === otherId);
         const row = el('div', 'knowledge-relation-row');
-        row.appendChild(el('span', '', `${edge.relation_type}: ${other?.title || 'узел'}`));
+        const relationLabel = el('span', '', `${edge.relation_type}: ${other?.title || 'узел'}`);
+        if (edge.description) relationLabel.title = edge.description;
+        row.appendChild(relationLabel);
         const remove = el('button', 'mini-action danger', '×');
         remove.title = 'Удалить связь';
         remove.addEventListener('click', () => state.bridge?.deleteKnowledgeEdge(edge.id));
