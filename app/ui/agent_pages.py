@@ -266,6 +266,7 @@ class AgentTasksPage(QWidget):
                 session_labels = {
                     "queued": "Автономная сессия · в очереди",
                     "running": "Автономная сессия · работает",
+                    "waiting_resource": "Автономная сессия · ожидает восстановления модели/ресурсов",
                     "pause_requested": "Автономная сессия · пауза запрошена",
                     "paused": "Автономная сессия · на паузе",
                     "blocked": "Автономная сессия · заблокирована",
@@ -275,6 +276,11 @@ class AgentTasksPage(QWidget):
                     "cancelled": "Автономная сессия · отменена",
                 }
                 status = session_labels.get(session_state, status)
+                if session_state == "waiting_resource":
+                    retry_at = continuous_session.get("planner_retry_at")
+                    if retry_at:
+                        label_retry = format_local_datetime(str(retry_at))
+                        # The label is appended after the common task title below.
             priority = {"high": "Высокий", "normal": "Обычный", "low": "Низкий"}.get(task["priority"], task["priority"])
             label = f"{status}  ·  {task['title']}  ·  приоритет: {priority}"
             if task["next_retry_at"]:
