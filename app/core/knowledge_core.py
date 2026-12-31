@@ -290,3 +290,56 @@ class OlegKnowledgeCore:
         pending = [dict(x) for x in suggestions if x["source_entity_id"] in ids and x["target_entity_id"] in ids]
         return {"entities": entities, "relations": relations, "suggestions": pending,
                 "groups": sorted({x["group_key"] for x in entities if x["group_key"]})}
+
+
+    def set_document_status(self, document_id: str, *, status: str) -> bool:
+        """Explicitly change a document lifecycle state without deleting its content or history."""
+        if status not in {"active", "stale", "archived"}:
+            raise KnowledgeCoreError("status must be active, stale, or archived")
+        with self.db.connection() as c:
+            cursor = c.execute(
+                "UPDATE oleg_knowledge_documents SET status=?,updated_at=? WHERE id=?",
+                (status, _now(), _clean(document_id, 100, "document_id", True)),
+            )
+            return cursor.rowcount == 1
+
+    def list_documents_by_status(self, status: str = "all", *, limit: int = 100) -> list[dict[str, Any]]:
+        """List lifecycle states explicitly; archived material is never silently discarded."""
+        if status not in {"active", "stale", "archived", "all"}:
+            raise KnowledgeCoreError("invalid document status")
+        sql = "SELECT * FROM oleg_knowledge_documents"
+        params: tuple[Any, ...] = ()
+        if status != "all":
+            sql += " WHERE status=?"
+            params = (status,)
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        params += (max(1, min(int(limit), 500)),)
+        with self.db.connection() as c:
+            rows = c.execute(sql, params).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+            result.append(item)
+        return result
+
+    def search_facts(self, query: str, *, limit: int = 20, include_superseded: bool = False) -> list[dict[str, Any]]:
+        """Bounded lexical lookup over canonical facts, excluding superseded claims by default."""
+        terms = [term.casefold() for term in re.findall(r"[\\w-]{2,}", str(query or ""))]
+        if not terms:
+            return []
+        clauses = " AND ".join(
+            "(lower(subject) LIKE ? OR lower(predicate) LIKE ? OR lower(object_value) LIKE ?)"
+            for _ in terms
+        )
+        params: list[Any] = []
+        for term in terms:
+            pattern = f"%{term}%"
+            params.extend((pattern, pattern, pattern))
+        sql = "SELECT * FROM oleg_knowledge_facts WHERE " + clauses
+        if not include_superseded:
+            sql += " AND status='active'"
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 200)))
+        with self.db.connection() as c:
+            return [dict(row) for row in c.execute(sql, tuple(params)).fetchall()]
