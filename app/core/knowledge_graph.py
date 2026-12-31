@@ -268,13 +268,23 @@ class KnowledgeGraphManager:
 
     def snapshot(self) -> dict[str, Any]:
         suggestions = self.db.list_knowledge_edge_suggestions()
+        nodes = self.db.list_knowledge_nodes()
         if self.knowledge_core is not None:
             core_suggestions = self.knowledge_core.graph_snapshot(limit=2000).get("suggestions", [])
+            projected = {
+                (str(node.get("source_type")), str(node.get("source_id"))): str(node["id"])
+                for node in nodes
+                if node.get("source_type") in {"oleg_knowledge_entity", "oleg_knowledge_document"}
+            }
             for item in core_suggestions:
+                source = projected.get(("oleg_knowledge_entity", str(item["source_entity_id"])))
+                target = projected.get(("oleg_knowledge_entity", str(item["target_entity_id"])))
+                if not source or not target:
+                    continue
                 suggestions.append({
                     "id": str(item["id"]),
-                    "source_id": str(item["source_entity_id"]),
-                    "target_id": str(item["target_entity_id"]),
+                    "source_id": source,
+                    "target_id": target,
                     "relation_type": str(item["relation_type"]),
                     "evidence_text": str(item.get("evidence_text") or ""),
                     "evidence_source_type": "oleg_knowledge_document",
@@ -284,7 +294,7 @@ class KnowledgeGraphManager:
                     "first_party_core": True,
                 })
         return {
-            "knowledge_nodes": self.db.list_knowledge_nodes(),
+            "knowledge_nodes": nodes,
             "knowledge_edges": self.db.list_knowledge_edges(),
             "knowledge_suggestions": suggestions,
         }
