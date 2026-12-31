@@ -278,3 +278,47 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
     assert result["active_plan_id"] == active_id
     assert orchestrator.dispatcher.results[active_id]["status"] == "running"
     assert "сверк" in result["last_error"]
+
+
+def test_temporary_planner_outage_is_durably_retried_with_backoff():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    attempts = []
+
+    def flaky_planner(_snapshot):
+        attempts.append(len(attempts) + 1)
+        if len(attempts) == 1:
+            raise ConnectionError("Ollama is temporarily unavailable")
+        return {
+            "title": "Recovered package",
+            "goal": "Continue after local model returns",
+            "steps": [{"tool": "write_file"}],
+        }
+
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator, flaky_planner, autostart=False,
+    )
+    session_id = engine.start_session(
+        "Continue through temporary Ollama outages",
+        idempotency_key="session-planner-retry",
+    )
+
+    waiting = engine.tick(session_id)
+    assert waiting["state"] == "waiting_resource"
+    assert waiting["planner_retry_count"] == 1
+    assert waiting["planner_retry_at"]
+    assert "Ollama is temporarily unavailable" in waiting["last_error"]
+
+    engine.tick(session_id)
+    assert len(attempts) == 1  # retry is not attempted before its persisted deadline
+
+    session = engine._get_session(session_id)
+    session["planner_retry_at"] = "2000-01-01T00:00:00+00:00"
+    engine._save_session(session_id, session)
+    recovered = engine.tick(session_id)
+
+    assert len(attempts) == 2
+    assert recovered["state"] == "running"
+    assert recovered["planner_retry_count"] == 0
+    assert recovered["planner_retry_at"] is None
+    assert recovered["pending_plan"]["title"] == "Recovered package"
