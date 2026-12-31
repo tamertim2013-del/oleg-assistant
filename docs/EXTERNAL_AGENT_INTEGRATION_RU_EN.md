@@ -190,3 +190,29 @@ The worker boundary is accepted only after default-deny capability tests, Securi
 - OpenClaw managed browser: https://docs.openclaw.ai/browser
 - Agent Zero Windows/Docker installation and Host access defaults: https://www.agent-zero.ai/p/docs/get-started/
 - OpenHands SDK / Agent Server architecture: https://docs.openhands.dev/overview/introduction
+
+
+## Implementation update / Обновление реализации (2026-12-31)
+
+### Implemented in this branch / Реализовано в этой ветке
+
+- Added `app/core/openclaw_gateway.py`: local-only WebSocket client for protocol v4, signed Ed25519 v3 device handshake, exact read-only `operator.read` scope request, strict rejection of protocol mismatch and any scope escalation, 64 KiB frame bounds, and a single allow-listed `health` RPC.
+- Added `OpenClawGatewayEngine` as an optional engine registered in the existing `EngineManager`; the engine is not auto-started and its absence does not block Oleg Core.
+- Added `openclaw_gateway_status` to the existing `ToolRegistry` and `SecurityManager`. Calls flow through the standard Core authorization decision and `WorkerGateway`; there is no direct HTTP `/tools/invoke` path.
+- Added Windows DPAPI-protected persistent Ed25519 device identity. The Gateway token is read from `OPENCLAW_GATEWAY_TOKEN` at runtime and is not written to source or logs.
+- Added optional `openclaw` dependencies and test/build dependencies for WebSockets and cryptography.
+- Added unit/contract tests for loopback-only URL validation, signed handshake, scope escalation rejection, protocol mismatch, token-not-configured behavior, read-only capability allow-list and ToolRegistry → SecurityManager → WorkerGateway dispatch.
+- Updated canonical tool schema fixture from 72 to 73 entries.
+
+### Not yet accepted / Пока не принято
+
+- GitHub Actions execution for this branch has not yet been confirmed.
+- No live OpenClaw Gateway is available in this GitHub session; real pairing, device-token lifecycle, health RPC compatibility and reconnect behavior remain unverified.
+- The Windows DPAPI path has not been executed on the user's Windows PC.
+- The optional dependency installation and PyInstaller packaging still require a clean Windows build.
+- This first slice is intentionally read-only. Agent task submission, browser/computer control, filesystem writes, terminal, messages and external side effects remain disabled.
+- The identity key is stored with DPAPI; the shared Gateway token must currently be supplied through the process environment. A dedicated Oleg credential-settings UI is a later task.
+
+### Acceptance status
+
+Implementation source and tests are committed; **runtime acceptance is not claimed**. Keep the engine disabled unless a local loopback Gateway and explicit token are configured. Continue with CI, Windows build, live health handshake and reconnection tests before enabling any broader capabilities.
