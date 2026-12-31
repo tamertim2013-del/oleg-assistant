@@ -178,7 +178,7 @@ def test_project_file_reader_is_allowlisted_and_confined(tmp_path):
         link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("Symlink creation is not supported on this platform.")
-    with pytest.raises(VideoEngineError, match="symbolic links"):
+    with pytest.raises(VideoEngineError, match="symbolic links|символическим ссылкам"):
         engine.read_project_file(created["project_id"], "sources.md")
 
 
