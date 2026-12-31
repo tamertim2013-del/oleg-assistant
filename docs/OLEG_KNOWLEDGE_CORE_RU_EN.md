@@ -138,3 +138,21 @@ Re-running semantic extraction no longer reopens an accepted or rejected relatio
 Runtime now injects Oleg Knowledge Core into MemoryManager. Chat context can retrieve a bounded set of active first-party facts and relevant active documents, including canonical document IDs for provenance. Superseded facts are excluded by the Knowledge Core search contract; archived/stale documents are excluded by active-document listing. The existing explicit-save memory flow and accepted graph-neighbor context remain separate sections. This is a lexical retrieval bridge, not yet hybrid/vector RAG or a learned relevance ranker.
 
 Runtime теперь передаёт Oleg Knowledge Core в MemoryManager. Контекст диалога может получать ограниченный набор активных first-party фактов и релевантных активных документов с каноническими ID документов для проверки происхождения. Вытесненные факты исключаются контрактом поиска Knowledge Core; архивные и устаревшие документы исключаются списком активных документов. Существующая память, сохраняемая по явной команде, и контекст подтверждённых соседей графа остаются отдельными секциями. Это лексическая интеграция поиска, а не завершённый гибридный/векторный RAG и не обученный ранжировщик релевантности.
+
+
+## K9A — Integrity-checked local backup and restore / Резервное копирование и восстановление
+
+### RU
+Добавлен отдельный сервис резервного копирования SQLite:
+- создаёт согласованный snapshot через SQLite Online Backup API, включая WAL-содержимое;
+- упаковывает базу в ZIP с manifest (формат/версия, время, размер, SHA-256, версия SQLite schema и число таблиц);
+- перед восстановлением проверяет точную структуру архива, лимит размера, SHA-256, метаданные и `PRAGMA integrity_check`;
+- восстанавливает снимок через SQLite Backup API, не распаковывая произвольные пути из архива;
+- запись backup сначала идёт во временный файл и затем атомарно заменяет целевой архив.
+
+Это локальный backup всего файла БД Олега, а не только Knowledge Core. Шифрование архива, автоматическое расписание, retention, UI и проверка восстановления на Windows остаются отдельными задачами. Восстановление заменяет содержимое целевой БД данными снимка; перед использованием в пользовательском интерфейсе необходимы явное подтверждение и автоматический pre-restore backup.
+
+### EN
+Added a dedicated SQLite backup service. It creates a consistent snapshot through SQLite's Online Backup API, packages it with a manifest containing format/version, timestamp, size, SHA-256, SQLite schema version and table count, then verifies archive layout, size limits, digest, metadata and SQLite integrity before restore. Restore uses SQLite's backup API and never extracts untrusted archive paths. The backup file is written to a temporary path before atomic replacement.
+
+This backs up the entire Oleg SQLite database, not only Knowledge Core. Archive encryption, scheduling, retention, UI, and Windows restore acceptance remain separate. Restore replaces the target database contents with the snapshot; user-facing restore must require explicit confirmation and an automatic pre-restore backup.
