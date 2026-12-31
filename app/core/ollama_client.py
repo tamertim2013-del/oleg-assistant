@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.request
 from typing import Any
@@ -44,7 +45,7 @@ class OllamaClient:
             vector = [float(value) for value in vectors[0]]
         except (TypeError, ValueError) as exc:
             raise OllamaError("Ollama returned non-numeric embedding values.") from exc
-        if not vector or any(not __import__("math").isfinite(value) for value in vector):
+        if not vector or any(not math.isfinite(value) for value in vector):
             raise OllamaError("Ollama returned an empty or non-finite embedding.")
         return vector
 
