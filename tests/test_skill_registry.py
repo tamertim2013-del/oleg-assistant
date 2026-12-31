@@ -551,14 +551,17 @@ def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_pat
     skills = tmp_path / "skills"
     skills.mkdir()
     plugins = tmp_path / "plugins"
+    user_skills = tmp_path / "user_skills"
     settings = Settings()
-    registry = SkillRegistry(skills, settings, plugins_dir=plugins)
+    registry = SkillRegistry(
+        skills, settings, plugins_dir=plugins, user_skills_dir=user_skills,
+    )
 
     if extension_kind == "skill":
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        root = skills
+        root = user_skills
         tool = "sample_run"
     else:
         registry.set_available_tools({"sample_plugin_run"})
