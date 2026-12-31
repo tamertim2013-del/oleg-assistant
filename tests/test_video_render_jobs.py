@@ -1,6 +1,16 @@
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
 from pathlib import Path
+
 import pytest
+
 from app.agents.video.render_jobs import RenderJobStore
+from app.skills.video_agent.engine import VideoEngine, VideoRenderCancelled
+from app.skills.video_agent.jobs import VideoRenderJobManager
 
 
 def make_store(tmp_path):
@@ -68,18 +78,6 @@ def test_queue_rejects_invalid_ids_and_frame_counts(tmp_path):
                       duration_frames=0, fps=30, width=640, height=360)
 
 # Additional worker lifecycle coverage from the Video Agent process-worker stream.
-from __future__ import annotations
-
-import json
-import threading
-import time
-import sys
-from pathlib import Path
-
-import pytest
-
-from app.skills.video_agent.engine import VideoEngine, VideoRenderCancelled
-from app.skills.video_agent.jobs import VideoRenderJobManager
 
 
 class _FakeRenderer:
