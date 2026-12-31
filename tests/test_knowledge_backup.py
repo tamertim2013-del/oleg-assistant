@@ -84,7 +84,7 @@ def test_manager_requires_approval_and_creates_pre_restore_copy(tmp_path):
     assert result["pre_restore_backup"]
     assert len(core.list_documents()) == 1
     assert manager.list_backups(verify=True)
-    
+
 
 def test_manager_retention_prunes_only_verified_old_backups(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
