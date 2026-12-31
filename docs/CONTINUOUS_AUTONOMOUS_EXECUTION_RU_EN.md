@@ -19,9 +19,9 @@
 
 Сессия не обходит ToolRegistry, разрешения, проверки аргументов и подтверждения. Она не расширяет allow-list инструментов. Время не ограничивает длительность, но доступность ПК, питания, сети, локальной модели и дискового пространства остаётся физическим условием. Этот модуль не отключает сон Windows и не меняет системную политику питания.
 
-### Следующий этап
+### Интеграция и оставшаяся работа
 
-Подключить движок к RuntimeServices и интерфейсу Олега, добавить локальный session-planner, resource-aware backoff, метрики и Windows soak-тесты. Движок подключён к RuntimeServices и ToolRegistry: доступны инструменты запуска, просмотра, паузы, продолжения и отмены сессии. Локальный планировщик использует выбранную модель Ollama; если модель не может безопасно определить следующий пакет, сессия блокируется, а не объявляет ложное завершение. UI-панель, resource-aware backoff и длительные Windows soak-тесты остаются следующим этапом.
+Движок подключён к RuntimeServices и ToolRegistry: доступны инструменты запуска, просмотра, паузы, продолжения и отмены сессии. Локальный планировщик использует выбранную модель Ollama; если модель не может безопасно определить следующий пакет, сессия блокируется, а не объявляет ложное завершение. Следующий этап — UI-панель, resource-aware backoff, телеметрия и длительные Windows soak-тесты.
 
 ## EN — Continuous autonomous execution
 
@@ -42,6 +42,6 @@ Oleg accepts a long-running goal and advances it as a continuous sequence of sma
 
 The session does not bypass ToolRegistry, permissions, argument validation, or approval gates, and it cannot expand the tool allow-list. Unlimited duration does not remove physical dependencies on PC power, network, local models, or disk capacity. This module does not disable Windows sleep or change system power policy.
 
-### Next stage
+### Integration and remaining work
 
-Wire the engine into RuntimeServices and Oleg's UI, add the local session planner, resource-aware backoff, telemetry, and Windows soak tests. The engine is wired into RuntimeServices and ToolRegistry: start, inspect, pause, resume, and cancel operations are available. The local planner uses the configured Ollama model; if it cannot safely determine the next package, the session becomes blocked rather than reporting false completion. A dedicated UI panel, resource-aware backoff, and long Windows soak tests remain future work.
+The engine is wired into RuntimeServices and ToolRegistry: start, inspect, pause, resume, and cancel operations are available. The local planner uses the configured Ollama model; if it cannot safely determine the next package, the session becomes blocked rather than reporting false completion. Remaining work: a dedicated UI panel, resource-aware backoff, telemetry, and long Windows soak tests.
