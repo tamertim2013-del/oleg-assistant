@@ -35,7 +35,7 @@ def _app():
 
 
 def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
-    _app()
+    app = _app()  # Keep the QApplication wrapper alive for the full widget test.
     db = FakeDatabase()
     page = TasksPage(db)
 
@@ -57,4 +57,6 @@ def test_reminder_page_exposes_stable_ids_and_supports_crud(monkeypatch):
     page.delete_task()
     assert db.rows == []
     assert page.list.count() == 0
-    page.close()
+    # Keep widget teardown to Python/Qt ownership cleanup; avoid close-time
+    # deferred events in the Windows offscreen test process.
+    assert app is QApplication.instance()
