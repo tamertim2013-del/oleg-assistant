@@ -101,6 +101,8 @@ class VideoAnimationCodeGenerator:
 const SCENES = {payload};
 const TOTAL = {total};
 const TITLE = {title};
+const FONT = "Oleg Sans";
+k.font(FONT, "ibm-plex-sans/ibm-plex-sans-latin-700-normal.woff2");
 const PALETTES = [
   ["#101827", "#1d3557", "#f4b942", "#f5f1e8"],
   ["#102a2a", "#1f6f68", "#e7c46a", "#f4f0e6"],
@@ -202,14 +204,14 @@ const drawScene = (g, k, scene, local, index) => {{
   const headline=scene.text || scene.id;
   const fade=ease(Math.min(1,local/0.18));
   g.globalAlpha=fade; g.fillStyle=palette[3]; g.textAlign="left";
-  g.font="800 "+Math.round(W*0.075)+"px Arial";
+  g.font="800 "+Math.round(W*0.075)+"px 'Oleg Sans'";
   wrap(g,headline,W*0.08,H*0.70,W*0.82,Math.round(W*0.075),2);
-  g.globalAlpha=0.82; g.font="500 "+Math.round(W*0.031)+"px Arial";
+  g.globalAlpha=0.82; g.font="500 "+Math.round(W*0.031)+"px 'Oleg Sans'";
   wrap(g,scene.visual,W*0.08,H*0.76,W*0.82,Math.round(W*0.028),2);
   g.globalAlpha=1;
   g.fillStyle=palette[2]; g.fillRect(W*0.08,H*0.965,W*0.84,Math.max(3,H*0.004));
   g.fillRect(W*0.08,H*0.965,W*0.84*clamp(local),Math.max(3,H*0.004));
-  g.fillStyle=palette[3]; g.textAlign="left"; g.font="600 "+Math.round(W*0.024)+"px Arial";
+  g.fillStyle=palette[3]; g.textAlign="left"; g.font="600 "+Math.round(W*0.024)+"px 'Oleg Sans'";
   g.fillText(TITLE,W*0.08,H*0.075);
   g.textAlign="right";
   g.fillText(String(index+1).padStart(2,"0")+" / "+String(SCENES.length).padStart(2,"0"),W*0.92,H*0.075);
@@ -219,7 +221,7 @@ const drawScene = (g, k, scene, local, index) => {{
     const active=caption.words.filter(w=>w.state==="now" || w.state==="next").slice(0,7);
     if(active.length) {{
       const text=active.map(w=>w.w).join(" ");
-      g.font="700 "+Math.round(W*0.036)+"px Arial";
+      g.font="700 "+Math.round(W*0.036)+"px 'Oleg Sans'";
       const tw=Math.min(W*0.84,g.measureText(text).width+W*0.08);
       g.fillStyle="rgba(0,0,0,0.58)"; g.fillRect((W-tw)/2,H*0.62,tw,H*0.06);
       g.fillStyle=palette[3]; g.textAlign="center"; g.fillText(text,W/2,H*0.66); g.textAlign="left";
