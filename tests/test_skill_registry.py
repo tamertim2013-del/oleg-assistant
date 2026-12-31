@@ -523,6 +523,7 @@ def test_update_disables_extension_before_manifest_replacement(tmp_path, monkeyp
         registry.set_available_tools({"sample_run"})
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
+        # User-defined skills live in the separate user_skills root, not built-in skills_dir.
         target_manifest = user_skills / "sample" / "manifest.json"
         update = lambda: registry.update_skill("sample", manifest(version="2.0.0"))
     else:
