@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import json
 import shutil
 import urllib.error
@@ -13,7 +14,7 @@ from urllib.parse import urlparse
 @dataclass(frozen=True, slots=True)
 class DependencyCheck:
     name: str
-    available: bool
+    available: bool | None
     required: bool
     details: str
     remediation: str = ""
@@ -33,7 +34,7 @@ class DependencyReport:
 
     @property
     def missing_required(self) -> tuple[DependencyCheck, ...]:
-        return tuple(check for check in self.checks if check.required and not check.available)
+        return tuple(check for check in self.checks if check.required and check.available is False)
 
 
 class DependencyManager:
@@ -49,6 +50,23 @@ class DependencyManager:
         timeout_seconds: float = 2.5,
         opener: Callable = urllib.request.urlopen,
     ) -> None:
+        parsed = urlparse(ollama_url)
+        hostname = (parsed.hostname or "").lower()
+        is_loopback_name = hostname == "localhost"
+        try:
+            is_loopback_ip = ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            is_loopback_ip = False
+        if (
+            parsed.scheme != "http"
+            or not (is_loopback_name or is_loopback_ip)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Ollama dependency discovery is restricted to a loopback HTTP endpoint")
         self.ollama_url = ollama_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self._opener = opener
@@ -76,6 +94,7 @@ class DependencyManager:
         checks: list[DependencyCheck] = []
         version: str | None = None
         models: tuple[str, ...] = ()
+        ollama_available = False
         selected_model = selected_model.strip()
 
         try:
@@ -90,6 +109,7 @@ class DependencyManager:
                 for item in raw_models
                 if isinstance(item, dict) and str(item.get("name", "")).strip()
             )
+            ollama_available = True
             checks.append(DependencyCheck(
                 name="Ollama",
                 available=True,
@@ -108,15 +128,19 @@ class DependencyManager:
         model_ready = any(self._model_matches(selected_model, name) for name in models)
         checks.append(DependencyCheck(
             name="Модель",
-            available=model_ready,
+            available=model_ready if ollama_available else None,
             required=True,
             details=(
                 f"Модель {selected_model} найдена."
                 if model_ready
-                else f"Модель {selected_model or '(не выбрана)'} не найдена в локальной Ollama."
+                else (
+                    f"Модель {selected_model or '(не выбрана)'} не найдена в локальной Ollama."
+                    if ollama_available
+                    else "Проверка модели невозможна, пока локальная Ollama недоступна."
+                )
             ),
             remediation=(
-                "" if model_ready else
+                "" if model_ready or not ollama_available else
                 "Проверьте выбранное имя модели. Загрузка модели должна запускаться только после явного подтверждения."
             ),
         ))
