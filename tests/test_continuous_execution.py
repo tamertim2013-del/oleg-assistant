@@ -156,6 +156,46 @@ def test_only_one_process_can_drive_a_session_at_a_time(tmp_path):
     assert second_planner_calls == []
 
 
+def test_one_engine_cannot_run_two_transitions_for_same_session_concurrently(tmp_path):
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    entered = threading.Event()
+    release = threading.Event()
+    planner_calls = []
+
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: planner_calls.append(True) or {
+            "title": "Single transition", "goal": "Plan exactly once",
+            "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "One plan is persisted"}],
+        },
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    session_id = engine.start_session("Same-process lease test", idempotency_key="same-process-lease")
+    original_tick = engine._tick_unlocked
+
+    def slow_tick(target):
+        entered.set()
+        assert release.wait(5)
+        return original_tick(target)
+
+    engine._tick_unlocked = slow_tick
+    worker = threading.Thread(target=lambda: engine.tick(session_id))
+    worker.start()
+    assert entered.wait(5)
+
+    competing = engine.tick(session_id)
+    assert competing["session_id"] == session_id
+    assert planner_calls == []
+
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert len(planner_calls) == 1
+    assert engine.inspect_session(session_id)["pending_plan"]["title"] == "Single transition"
+
+
 def test_session_lease_is_released_after_transition(tmp_path):
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
