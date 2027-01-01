@@ -650,10 +650,12 @@ class ContinuousExecutionEngine:
                 inspected = self.orchestrator.inspect_plan(task_id)
             except Exception:
                 continue
-            inspected_steps = inspected.get("steps") if isinstance(inspected, dict) else None
+            if not isinstance(inspected, dict):
+                continue
+            inspected_steps = inspected.get("steps")
             if inspected.get("status") != "completed" or not isinstance(inspected_steps, list) or not inspected_steps:
                 continue
-            if any(step.get("status") != "completed" for step in inspected_steps if isinstance(step, dict)):
+            if any(not isinstance(step, dict) or step.get("status") != "completed" for step in inspected_steps):
                 continue
             steps_by_index = {
                 step.get("index"): step for step in inspected_steps
