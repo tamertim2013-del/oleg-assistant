@@ -4,13 +4,13 @@ on:
   push:
     branches:
       - main
-      - main
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
       - 'feat/**'
   pull_request:
     branches:
+      - main
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
