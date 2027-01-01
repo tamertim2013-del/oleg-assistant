@@ -151,6 +151,14 @@ def test_fact_search_is_bounded_and_excludes_superseded_by_default(tmp_path):
     assert k.search_facts("   ") == []
 
 
+def test_fact_search_supports_unicode_casefolding(tmp_path):
+    k = make(tmp_path)
+    fact = k.add_fact("Олег", "использует модель", "Qwen3.5:4B")
+
+    assert [item["id"] for item in k.search_facts("олег")] == [fact["id"]]
+    assert [item["id"] for item in k.search_facts("QWEN3.5:4B")] == [fact["id"]]
+
+
 def test_replayed_relation_suggestion_does_not_reopen_reviewed_decision(tmp_path):
     k = make(tmp_path)
     a = k.upsert_entity("Source")
