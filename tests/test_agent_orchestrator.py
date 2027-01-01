@@ -334,3 +334,49 @@ def test_interrupted_step_resolution_tool_is_exposed_and_requires_approval(tmp_p
     )
     assert decision.status == "approval_required"
     assert decision.risk_level == "dangerous"
+
+
+def test_real_task_engine_recovery_requires_step_resolution_then_resumes(tmp_path):
+    db, task_engine, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Восстановление с подтверждением")
+    task_engine.start_agent_task(task_id)
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "running", "tool": "calculate", "attempt_id": "interrupted-attempt",
+    })
+
+    # Reopening TaskEngine performs the real crash-recovery transition to
+    # scheduled + recovery_required, just as application startup does.
+    restarted_tasks = TaskEngine(db, EventBus())
+    restarted = AgentOrchestrator(restarted_tasks, tools, EventBus())
+    interrupted = restarted.execute_plan(task_id)
+
+    assert interrupted["status"] == "interrupted"
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    assert db.get_agent_task_payload(task_id)["recovery_required"] is True
+    assert tools.calls == []
+
+    resolved = restarted.resolve_interrupted_step(task_id, 1, "retry")
+    assert resolved["status"] == "resolved"
+    assert "recovery_required" not in db.get_agent_task_payload(task_id)
+
+    result = restarted.execute_plan(task_id)
+    assert result["status"] == "completed"
+    assert len(tools.calls) == 1
+
+
+def test_real_task_engine_recovery_before_first_step_is_safe_to_resume(tmp_path):
+    db, task_engine, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой до первого шага")
+    task_engine.start_agent_task(task_id)
+
+    # No step checkpoint means the dispatcher never crossed the durable
+    # pre-side-effect boundary; the task can be resumed without user review.
+    restarted_tasks = TaskEngine(db, EventBus())
+    restarted = AgentOrchestrator(restarted_tasks, tools, EventBus())
+
+    result = restarted.execute_plan(task_id)
+
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert "recovery_required" not in db.get_agent_task_payload(task_id)
+    assert len(tools.calls) == 1
