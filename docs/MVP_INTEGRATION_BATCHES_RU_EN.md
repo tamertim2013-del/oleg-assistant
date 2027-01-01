@@ -181,7 +181,7 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
 | Windows setup.exe | PR #89 Windows full suite and Linux source validation passed; candidate packaging job is running and includes Inno Setup compilation plus SHA256 verification. Clean-VM install/upgrade/uninstall acceptance remains open. | 🟡 |
-| Resource lease heartbeat | PR #88 Windows full suite, Linux source validation and Oleg Core regression passed; Windows feature candidate built and uploaded (artifact `18384135084`). This baseline predates PR #89 installer changes, so it contains no setup.exe. | 🟢 |
+| Resource lease heartbeat | PR #88 merged as `5f8ae3d023d41abad56572881655168de3cd853e` after Oleg Core, full Windows/Linux suites and Windows feature-candidate packaging passed. Installer remains separate in PR #89. | 🟢 |
 | Installer upgrade safety | PR #89 includes `CloseApplications=yes` and a regression contract; full Windows and Linux test suites passed. Installer compilation and artifact upload are still pending in the Windows packaging job. | 🟡 |
 | Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
