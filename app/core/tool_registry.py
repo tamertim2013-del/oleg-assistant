@@ -898,8 +898,11 @@ class ToolRegistry:
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
         from app.core.continuous_execution import ContinuousExecutionEngine
+        runtime_dir = get_data_dir() / "runtime"
+        runtime_dir.mkdir(parents=True, exist_ok=True)
         self.continuous_engine = ContinuousExecutionEngine(
             task_engine, self.orchestrator, self._plan_next_continuous_package,
+            lease_database_path=str(runtime_dir / "coordination.sqlite3"),
         )
 
     def definitions(self) -> list[dict[str, Any]]:
