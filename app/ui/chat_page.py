@@ -35,12 +35,12 @@ class OllamaWorker(QThread):
         self.coordination_services = coordination_services
 
     def run(self) -> None:
-        client = (
-            CoordinatedOllamaClient(self.coordination_services.model_router, self.model)
-            if self.action == "agent" and self.coordination_services is not None
-            else OllamaClient()
-        )
         try:
+            client = (
+                CoordinatedOllamaClient(self.coordination_services.model_router, self.model)
+                if self.action == "agent" and self.coordination_services is not None
+                else OllamaClient()
+            )
             if self.action == "models":
                 self.models_loaded.emit(client.list_models())
             elif self.action == "agent" and self.agent_runtime is not None:
