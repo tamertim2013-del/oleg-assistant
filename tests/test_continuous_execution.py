@@ -6,7 +6,8 @@ import threading
 import time
 from types import SimpleNamespace
 
-from app.core.continuous_execution import ContinuousExecutionEngine, ContinuousExecutionError
+from app.core.continuous_execution import ContinuousExecutionEngine, ContinuousExecutionError, _SessionLeaseStore
+from app.core.database import Database
 
 
 class FakeDatabase:
@@ -672,3 +673,43 @@ def test_atomic_session_payload_write_rejects_replaced_lease(tmp_path):
     assert json.loads(row[0])["continuous_session_v1"]["state"] == "queued"
     assert row[1] == "before"
     engine._lease_store.release("session-1", replacement_owner)
+
+
+
+def test_atomic_session_payload_write_with_production_wal_database(tmp_path):
+    task_database_path = tmp_path / "oleg.sqlite3"
+    database = Database(task_database_path)
+    task_id = database.create_agent_task(
+        "WAL lease fencing", "Verify production SQLite integration",
+        idempotency_key="wal-lease-fencing", max_retries=0,
+    )
+    database.save_agent_task_payload(task_id, "continuous_session_v1", {"state": "queued"})
+
+    # Database.connect() configures WAL; verify this test exercises that production mode.
+    with database.connect() as db:
+        journal_mode = db.execute("PRAGMA journal_mode").fetchone()[0]
+    assert str(journal_mode).lower() == "wal"
+
+    lease_store = _SessionLeaseStore(str(tmp_path / "coordination.sqlite3"), ttl_seconds=30)
+    stale_owner = "stale-owner"
+    replacement_owner = "replacement-owner"
+    assert lease_store.acquire(task_id, stale_owner)
+    lease_store.release(task_id, stale_owner)
+    assert lease_store.acquire(task_id, replacement_owner)
+    lease_store.save_session_payload_if_owner(
+        task_id, replacement_owner, str(database.db_path), task_id,
+        "continuous_session_v1", {"state": "running"}, "current",
+    )
+
+    try:
+        lease_store.save_session_payload_if_owner(
+            task_id, stale_owner, str(database.db_path), task_id,
+            "continuous_session_v1", {"state": "completed"}, "after",
+        )
+        raise AssertionError("A replaced lease owner must not persist a WAL task payload.")
+    except ContinuousExecutionError as exc:
+        assert "блокировка потеряна" in str(exc)
+
+    saved = database.get_agent_task_payload(task_id)["continuous_session_v1"]
+    assert saved == {"state": "running"}
+    lease_store.release(task_id, replacement_owner)
