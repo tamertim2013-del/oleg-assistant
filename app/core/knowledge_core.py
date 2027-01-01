@@ -164,6 +164,40 @@ class OlegKnowledgeCore:
                 result.append(item)
         return result
 
+    def search_documents(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Search active first-party documents by all query terms.
+
+        Search is deliberately local and bounded. Results retain document IDs,
+        type, metadata and source provenance so callers can cite the stored item.
+        """
+        query = _clean(query, 300, "query", required=True)
+        terms = [term.casefold() for term in query.split() if len(term) > 1]
+        if not terms:
+            return []
+        limit = max(1, min(int(limit), 100))
+        with self.db.connection() as c:
+            rows = c.execute(
+                "SELECT * FROM oleg_knowledge_documents WHERE status='active' ORDER BY updated_at DESC LIMIT ?",
+                (500,),
+            ).fetchall()
+            results = []
+            for row in rows:
+                item = dict(row)
+                searchable = f"{item.get('title', '')} {item.get('content', '')}".casefold()
+                if not all(term in searchable for term in terms):
+                    continue
+                item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+                item["sources"] = [
+                    dict(source) for source in c.execute(
+                        "SELECT source_type,source_ref,source_uri,source_revision,observed_at FROM oleg_knowledge_sources WHERE document_id=? ORDER BY observed_at DESC",
+                        (item["id"],),
+                    ).fetchall()
+                ]
+                results.append(item)
+                if len(results) >= limit:
+                    break
+        return results
+
     def add_fact(self, subject: str, predicate: str, object_value: str, *, confidence: float = 1.0,
                  document_id: str | None = None, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         subject = _clean(subject, 500, "subject", True)
