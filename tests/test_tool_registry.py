@@ -1220,6 +1220,35 @@ def test_unresolved_tool_execution_listing_is_read_only_and_redacts_payload(tmp_
 
 
 
+def test_unresolved_tool_execution_listing_hides_human_reconciled_pending_rows(tmp_path):
+    db, tools = make_tools(tmp_path)
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES ('reconciled-op', 'create_note', 'pending', NULL, ?, ?)""",
+            (now, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES ('still-ambiguous', 'create_note', 'pending', NULL, ?, ?)""",
+            (now, now),
+        )
+
+    tools.tool_execution_recovery.reconciliation_store.resolve(
+        "reconciled-op",
+        tool_name="create_note",
+        resolution="confirmed_not_executed",
+        confirmed_by="user",
+        evidence_note="Проверено в целевой системе: действие не выполнено.",
+    )
+
+    unresolved = tools.list_unresolved_tool_executions()
+    assert [row["operation_id"] for row in unresolved] == ["still-ambiguous"]
+
+
 def test_unresolved_tool_execution_listing_clamps_limit_and_orders_oldest_first(tmp_path):
     db, tools = make_tools(tmp_path)
     now = db.now()

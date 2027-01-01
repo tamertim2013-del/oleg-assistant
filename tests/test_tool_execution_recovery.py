@@ -75,6 +75,21 @@ def test_repeated_recovery_request_preserves_approved_receipt(tmp_path):
     assert second["approval_id"] == first["approval_id"]
 
 
+def test_approved_recovery_can_be_applied_after_controller_restart(tmp_path):
+    db, security, controller = _setup(tmp_path)
+    request = _request(controller)
+    assert security.resolve_approval(request["approval_id"], True) is True
+
+    restarted = ToolExecutionRecoveryController(db, security)
+    result = restarted.apply_approved_request(request["approval_id"])
+    assert result["journal_completed"] is True
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal WHERE operation_id='op-recovery'"
+        ).fetchone()
+    assert row["state"] == "completed"
+
+
 def test_recovery_rejects_approval_for_changed_arguments_and_replay(tmp_path):
     db, security, controller = _setup(tmp_path)
     request = _request(controller)

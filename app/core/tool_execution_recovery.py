@@ -30,6 +30,17 @@ class ToolExecutionRecoveryController:
         self.db = db
         self.security = security
         self.reconciliation_store = ToolExecutionReconciliationStore(db)
+        with self.db.connection() as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS tool_recovery_requests (
+                    approval_id TEXT PRIMARY KEY,
+                    operation_id TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    resolution TEXT NOT NULL,
+                    evidence_note TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )"""
+            )
 
     @staticmethod
     def _canonical_hash(arguments: dict[str, Any]) -> str:
@@ -82,6 +93,15 @@ class ToolExecutionRecoveryController:
                     "resolution": args["resolution"],
                 }
         decision = self.security.authorize_tool(self.TOOL_NAME, args, correlation_id)
+        if decision.approval_id:
+            with self.db.connection() as conn:
+                conn.execute(
+                    """INSERT OR IGNORE INTO tool_recovery_requests(
+                        approval_id, operation_id, tool_name, resolution, evidence_note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)""",
+                    (decision.approval_id, args["operation_id"], args["tool_name"],
+                     args["resolution"], args["evidence_note"], datetime.now(timezone.utc).isoformat()),
+                )
         return {
             "status": decision.status,
             "approval_id": decision.approval_id,
@@ -89,6 +109,24 @@ class ToolExecutionRecoveryController:
             "operation_id": args["operation_id"],
             "resolution": args["resolution"],
         }
+
+    def apply_approved_request(self, approval_id: str) -> dict[str, Any]:
+        """Apply the exact durable request bound to a one-time approved receipt."""
+        with self.db.connection() as conn:
+            row = conn.execute(
+                """SELECT operation_id, tool_name, resolution, evidence_note
+                   FROM tool_recovery_requests WHERE approval_id=?""",
+                (str(approval_id),),
+            ).fetchone()
+        if row is None:
+            raise ToolExecutionRecoveryError("Не найдено сохранённое разрешение операции.")
+        return self.apply_approved_resolution(
+            approval_id=str(approval_id),
+            operation_id=row["operation_id"],
+            tool_name=row["tool_name"],
+            resolution=row["resolution"],
+            evidence_note=row["evidence_note"],
+        )
 
     def apply_approved_resolution(
         self,

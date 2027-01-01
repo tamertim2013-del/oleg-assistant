@@ -1772,18 +1772,8 @@ class ToolRegistry:
                 )
 
     def list_unresolved_tool_executions(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return ambiguous tool operations for explicit user reconciliation."""
-        bounded_limit = max(1, min(int(limit), 500))
-        with self.db.connection() as conn:
-            rows = conn.execute(
-                """SELECT operation_id, tool_name, state, created_at, updated_at
-                   FROM tool_execution_journal
-                   WHERE state='pending'
-                   ORDER BY updated_at ASC
-                   LIMIT ?""",
-                (bounded_limit,),
-            ).fetchall()
-        return [dict(row) for row in rows]
+        """Return only pending operations without a durable human resolution."""
+        return self.tool_execution_recovery.reconciliation_store.list_unresolved(limit)
 
     def shutdown(self) -> None:
         """Stop the managed browser worker during normal application exit."""
