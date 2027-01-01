@@ -946,7 +946,10 @@ class ToolRegistry:
         if draft.get("session_complete") is True:
             if draft.get("steps"):
                 raise ToolExecutionError("Планировщик вернул одновременно шаги и session_complete=true.")
-            return None
+            return {
+                "session_complete": True,
+                "completion_evidence": draft.get("completion_evidence"),
+            }
         if not draft.get("executable"):
             raise ContinuousExecutionBlocked(
                 str(draft.get("goal") or "Локальный планировщик не смог определить следующий безопасный пакет.")
@@ -956,6 +959,8 @@ class ToolRegistry:
             "goal": draft["goal"],
             "steps": draft["steps"],
             "priority": snapshot.get("priority", "normal"),
+            "acceptance_criteria": draft.get("acceptance_criteria"),
+            "completion_evidence": draft.get("completion_evidence"),
         }
 
 
