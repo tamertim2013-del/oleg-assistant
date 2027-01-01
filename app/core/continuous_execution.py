@@ -321,6 +321,12 @@ class ContinuousExecutionEngine:
                 session["updated_at"] = self._now()
                 self._save_session(session_id, session)
                 return self.inspect_session(session_id)
+            if not isinstance(pending, dict):
+                session["state"] = "blocked"
+                session["last_error"] = "Планировщик вернул некорректный объект следующего шага."
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
             if pending.get("session_complete") is True:
                 try:
                     verification = self._verify_completion(session, pending)
@@ -458,6 +464,13 @@ class ContinuousExecutionEngine:
             raise ContinuousExecutionBlocked(
                 "Нельзя завершить сессию: отсутствует сохранённый контракт критериев приёмки."
             )
+        candidate_criteria = candidate.get("acceptance_criteria")
+        if candidate_criteria is not None:
+            normalized = self._validate_acceptance_criteria(candidate_criteria)
+            if normalized != criteria:
+                raise ContinuousExecutionBlocked(
+                    "Планировщик изменил критерии в итоговом отчёте о завершении."
+                )
         evidence = candidate.get("completion_evidence")
         if not isinstance(evidence, list):
             raise ContinuousExecutionBlocked("Планировщик не приложил доказательства выполнения критериев.")
