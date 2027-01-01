@@ -156,10 +156,22 @@ class FirstRunSetupCoordinator:
                         error="Ollama executable exists but the local API is unavailable",
                     )
                 if not install_ollama_approved:
+                    previous = self.load_checkpoint()
+                    ambiguous_launch = bool(
+                        previous
+                        and previous.get("stage") == SetupStage.INSTALLER_LAUNCHING.value
+                    )
+                    message = (
+                        "Предыдущий запуск установщика завершился неоднозначно. "
+                        "Сначала проверьте процессы Windows и наличие Ollama; "
+                        "повторный запуск требует отдельного подтверждения."
+                        if ambiguous_launch
+                        else "Ollama не обнаружена. Требуется подтверждение загрузки официального установщика."
+                    )
                     return self._snapshot(
                         SetupStage.NEEDS_OLLAMA_APPROVAL,
                         model,
-                        "Ollama не обнаружена. Требуется подтверждение загрузки официального установщика.",
+                        message,
                         report=report,
                     )
                 if self._installer is None:
@@ -167,16 +179,6 @@ class FirstRunSetupCoordinator:
                         SetupStage.FAILED, model,
                         "Установка Ollama недоступна на этой платформе.",
                         report=report, error="installer is not configured",
-                    )
-                previous = self.load_checkpoint()
-                if previous and previous.get("stage") == SetupStage.INSTALLER_LAUNCHING.value:
-                    # A prior launch may have succeeded immediately before a crash.
-                    # Never silently repeat the external side effect.
-                    return self._snapshot(
-                        SetupStage.NEEDS_OLLAMA_APPROVAL,
-                        model,
-                        "Предыдущий запуск установщика завершился неоднозначно. Проверьте, не работает ли OllamaSetup.exe. Повторный запуск требует нового подтверждения.",
-                        report=report,
                     )
                 artifact = self._installer.download(approved=True)
                 self._snapshot(
