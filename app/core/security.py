@@ -54,6 +54,7 @@ class SecurityManager:
         "openclaw_gateway_status": {"risk": "safe", "decision": "Read-only health check локального OpenClaw Gateway; запрашивается только operator.read"},
         "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
         "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
+        "knowledge_search": {"risk": "safe", "decision": "Read-only поиск по фактам и документам first-party Knowledge Core; результат ограничен и журналируется"},
         "list_agent_tasks": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "calculate": {"risk": "safe", "decision": "Разрешена только арифметика"},
         "create_note": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
