@@ -1304,3 +1304,118 @@ def test_tool_result_is_not_cached_when_durable_completion_write_fails(tmp_path,
     with pytest.raises(ToolExecutionError, match="pending"):
         tools.execute("create_note", arguments, correlation_id="journal-write-failure", call_index=1)
     assert len(db.list_notes()) == 1
+
+
+def test_tool_execution_retries_with_new_id_after_approved_not_executed_reconciliation(tmp_path):
+    import hashlib
+    import json
+    from uuid import uuid4
+
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Recovered retry", "content": "Must execute once"}
+    correlation_id = "reconciled-retry"
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    original_operation_id = hashlib.sha256(
+        f"{correlation_id}:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    new_operation_id = str(uuid4())
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (original_operation_id, now, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_reconciliations(
+                   operation_id, tool_name, resolution, confirmed_by, evidence_note,
+                   confirmation_reference, new_operation_id, created_at
+               ) VALUES (?, 'create_note', 'confirmed_not_executed', 'user',
+                         'Проверено: действие не выполнялось.', 'approval-retry',
+                         ?, ?)""",
+            (original_operation_id, new_operation_id, now),
+        )
+
+    result = tools.execute(
+        "create_note", arguments, correlation_id=correlation_id, call_index=1,
+    )
+
+    assert result["success"] is True
+    assert len(db.list_notes()) == 1
+    with db.connection() as conn:
+        original = conn.execute(
+            "SELECT state FROM tool_execution_journal WHERE operation_id=?",
+            (original_operation_id,),
+        ).fetchone()
+        retried = conn.execute(
+            "SELECT state, result_json FROM tool_execution_journal WHERE operation_id=?",
+            (new_operation_id,),
+        ).fetchone()
+    assert original["state"] == "pending"
+    assert retried["state"] == "completed"
+    assert json.loads(retried["result_json"]) == result
+
+    # Repeated delivery resolves to the same fresh operation and reuses its result.
+    again = tools.execute(
+        "create_note", arguments, correlation_id=correlation_id, call_index=1,
+    )
+    assert again == result
+    assert len(db.list_notes()) == 1
+
+
+def test_tool_execution_follows_chained_reconciliation_ids_after_second_ambiguous_retry(tmp_path):
+    import hashlib
+    import json
+    from uuid import uuid4
+
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Recovered twice", "content": "Still exactly once"}
+    correlation_id = "reconciled-retry-chain"
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    first_id = hashlib.sha256(
+        f"{correlation_id}:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    second_id, third_id = str(uuid4()), str(uuid4())
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (first_id, now, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_reconciliations(
+                   operation_id, tool_name, resolution, confirmed_by, evidence_note,
+                   confirmation_reference, new_operation_id, created_at
+               ) VALUES (?, 'create_note', 'confirmed_not_executed', 'user',
+                         'First retry was not executed.', 'approval-1', ?, ?)""",
+            (first_id, second_id, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (second_id, now, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_reconciliations(
+                   operation_id, tool_name, resolution, confirmed_by, evidence_note,
+                   confirmation_reference, new_operation_id, created_at
+               ) VALUES (?, 'create_note', 'confirmed_not_executed', 'user',
+                         'Second retry was not executed.', 'approval-2', ?, ?)""",
+            (second_id, third_id, now),
+        )
+
+    result = tools.execute(
+        "create_note", arguments, correlation_id=correlation_id, call_index=1,
+    )
+    assert result["success"] is True
+    with db.connection() as conn:
+        third = conn.execute(
+            "SELECT state FROM tool_execution_journal WHERE operation_id=?",
+            (third_id,),
+        ).fetchone()
+    assert third["state"] == "completed"
+    assert len(db.list_notes()) == 1
