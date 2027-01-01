@@ -55,6 +55,8 @@ class SecurityManager:
         "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
         "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "knowledge_search": {"risk": "safe", "decision": "Read-only поиск по фактам и документам first-party Knowledge Core; результат ограничен и журналируется"},
+        "knowledge_graph_search": {"risk": "safe", "decision": "Read-only поиск сущностей и уже сохранённых связей Knowledge Core; новые связи не создаются"},
+        "knowledge_conflicts_list": {"risk": "safe", "decision": "Read-only просмотр открытых конфликтов фактов Knowledge Core; разрешение конфликтов не выполняется"},
         "list_agent_tasks": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "calculate": {"risk": "safe", "decision": "Разрешена только арифметика"},
         "create_note": {"risk": "sensitive", "decision": "Разрешено, запись в аудит"},
