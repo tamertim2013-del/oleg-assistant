@@ -21,6 +21,7 @@ from app.core.desktop_automation import DesktopAutomation, DesktopAutomationErro
 from app.core.paths import get_data_dir
 from app.core.engine_manager import EngineManager
 from app.core.worker_contracts import WorkerCall, WorkerGateway, WorkerInvocationError
+from app.core.external_idempotency import stable_external_idempotency_key
 from app.core.openclaw_gateway import HEALTH_CAPABILITY
 from app.core.skill_registry import SkillRegistry, SkillRegistryError
 from app.skills import __path__ as skills_package_path
@@ -1088,9 +1089,16 @@ class ToolRegistry:
         *,
         authorization: Any,
         correlation_id: str,
+        operation_id: str | None = None,
     ) -> dict[str, Any]:
         if self.worker_gateway is None or self.video_engine is None:
             raise ToolExecutionError("Video Agent Worker Gateway не подключён.")
+        idempotency_key = (
+            stable_external_idempotency_key(
+                operation_id, namespace=f"worker-video-agent-{capability.replace('.', '-')}"
+            )
+            if operation_id else None
+        )
         try:
             response = self.worker_gateway.invoke(
                 WorkerCall(
@@ -1098,6 +1106,7 @@ class ToolRegistry:
                     capability=capability,
                     arguments=arguments,
                     correlation_id=correlation_id,
+                    idempotency_key=idempotency_key,
                 ),
                 authorization=authorization,
             )
@@ -1209,11 +1218,11 @@ class ToolRegistry:
             result = response.result
         elif name == "video_engine_status":
             result = self._invoke_video_worker(
-                "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id,
+                "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "get_explainer_video_guide":
             result = self._invoke_video_worker(
-                "video.guide", {}, authorization=authorization, correlation_id=correlation_id,
+                "video.guide", {}, authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "create_explainer_video_project":
             title = self._require_text(arguments.get("title"), "title", 160)
@@ -1229,7 +1238,7 @@ class ToolRegistry:
                     "target_duration": arguments.get("target_duration", 30),
                     "style": arguments.get("style", "modern editorial"),
                 },
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "save_explainer_video_scenarios":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
@@ -1238,39 +1247,39 @@ class ToolRegistry:
                 raise ToolExecutionError("package должен быть JSON-объектом.")
             result = self._invoke_video_worker(
                 "video.scenario.save", {"project_id": project_id, "package": package},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "inspect_explainer_video_scenarios":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.scenario.inspect", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "select_explainer_video_scenario":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             scenario_id = self._require_text(arguments.get("scenario_id"), "scenario_id", 48)
             result = self._invoke_video_worker(
                 "video.scenario.select", {"project_id": project_id, "scenario_id": scenario_id},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "validate_explainer_video_storyboard":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.scenario.validate", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "read_explainer_video_project_file":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             file_name = self._require_text(arguments.get("file_name"), "file_name", 40)
             result = self._invoke_video_worker(
                 "video.project.read", {"project_id": project_id, "file_name": file_name},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "generate_explainer_video_animation_code":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.animation.generate", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "write_explainer_video_project_file":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
@@ -1281,7 +1290,7 @@ class ToolRegistry:
             result = self._invoke_video_worker(
                 "video.project.write",
                 {"project_id": project_id, "file_name": file_name, "content": content},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "render_explainer_video":
             if self.video_engine is None or self.engine_manager is None:
@@ -1297,18 +1306,18 @@ class ToolRegistry:
             result = self._invoke_video_worker(
                 "video.render",
                 {"project_id": project_id, "quality": quality, "generate_voice": generate_voice},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "inspect_explainer_video_project":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.project.inspect", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "list_explainer_video_projects":
             result = self._invoke_video_worker(
                 "video.project.list", {"limit": arguments.get("limit", 30)},
-                authorization=authorization, correlation_id=correlation_id,
+                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
             )
         elif name == "desktop_observe":
             if self.engine_manager is None or self.deskdive_engine is None:
