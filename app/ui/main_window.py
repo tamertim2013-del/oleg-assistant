@@ -20,6 +20,9 @@ from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
 from app.core.dependency_manager import DependencyManager
+from app.core.first_run_setup import FirstRunSetupCoordinator
+from app.core.ollama_provisioner import OllamaModelProvisioner
+from app.core.ollama_windows_installer import OllamaWindowsInstaller
 from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
@@ -350,6 +353,69 @@ class DependencyCheckWorker(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class FirstRunSetupWorker(QThread):
+    progress = Signal(str)
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, action: str, selected_model: str, state_path: Path) -> None:
+        super().__init__()
+        self.action = action
+        self.selected_model = selected_model
+        self.state_path = state_path
+
+    def run(self) -> None:
+        try:
+            import os
+            installer = OllamaWindowsInstaller() if os.name == "nt" else None
+            coordinator = FirstRunSetupCoordinator(
+                dependency_manager=DependencyManager(),
+                installer=installer,
+                provisioner=OllamaModelProvisioner(),
+                state_path=self.state_path,
+            )
+
+            def emit_progress(progress) -> None:
+                self.progress.emit(json.dumps({
+                    "status": progress.status,
+                    "completed": progress.completed,
+                    "total": progress.total,
+                    "fraction": progress.fraction,
+                }, ensure_ascii=False))
+
+            snapshot = coordinator.run(
+                self.selected_model,
+                install_ollama_approved=self.action == "install_ollama",
+                model_download_approved=self.action == "download_model",
+                on_progress=emit_progress,
+            )
+            report = snapshot.report
+            report_payload = None
+            if report is not None:
+                report_payload = {
+                    "status": "ready" if report.ready_for_chat else "needs_setup",
+                    "ready_for_chat": report.ready_for_chat,
+                    "ollama_url": report.ollama_url,
+                    "ollama_version": report.ollama_version,
+                    "selected_model": report.selected_model,
+                    "installed_models": list(report.installed_models),
+                    "checks": [
+                        {"name": item.name, "available": item.available, "required": item.required,
+                         "details": item.details, "remediation": item.remediation}
+                        for item in report.checks
+                    ],
+                    "required_missing": [item.name for item in report.missing_required],
+                }
+            self.completed.emit(json.dumps({
+                "stage": snapshot.stage.value,
+                "message": snapshot.message,
+                "error": snapshot.error,
+                "report": report_payload,
+            }, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class FigmaAnalysisWorker(QThread):
     completed = Signal(object, object)
     failed = Signal(str)
@@ -400,6 +466,8 @@ class MainWindow(QMainWindow):
         self.dependency_report = {"status": "checking", "ready_for_chat": False, "checks": []}
         self.dependency_check_worker: DependencyCheckWorker | None = None
         self._dependency_check_pending = False
+        self.setup_status = {"stage": "idle", "message": ""}
+        self.first_run_setup_worker: FirstRunSetupWorker | None = None
 
         self.worker: OllamaWorker | None = None
         self.figma_analysis_worker: FigmaAnalysisWorker | None = None
@@ -1129,6 +1197,63 @@ class MainWindow(QMainWindow):
             self._dependency_check_pending = False
             QTimer.singleShot(0, self._start_dependency_check)
 
+    def start_first_run_setup(self, action: str) -> None:
+        if action not in {"install_ollama", "download_model"}:
+            self.web_bridge.toastRequested.emit("Неизвестное действие", "Выбери доступное действие настройки.")
+            return
+        worker = self.first_run_setup_worker
+        if worker is not None and worker.isRunning():
+            self.web_bridge.toastRequested.emit("Настройка уже выполняется", "Дождись завершения текущего шага.")
+            return
+        self.setup_status = {"stage": "starting", "message": "Запускаю настройку локальной среды…"}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        worker = FirstRunSetupWorker(action, self.model_name, get_data_dir() / "first_run_setup.json")
+        self.first_run_setup_worker = worker
+        worker.progress.connect(self._first_run_setup_progress)
+        worker.completed.connect(self._first_run_setup_completed)
+        worker.failed.connect(self._first_run_setup_failed)
+        worker.finished.connect(self._first_run_setup_finished)
+        worker.start()
+
+    def recheck_first_run_setup(self) -> None:
+        self.setup_status = {"stage": "checking", "message": "Повторная проверка локальной среды…"}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self._start_dependency_check()
+
+    def _first_run_setup_progress(self, raw_progress: str) -> None:
+        try:
+            progress = json.loads(raw_progress)
+        except (TypeError, ValueError):
+            progress = {"status": "Загрузка модели…"}
+        self.setup_status = {"stage": "downloading_model", "message": progress.get("status", "Загрузка модели…"), "progress": progress}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _first_run_setup_completed(self, raw_result: str) -> None:
+        try:
+            result = json.loads(raw_result)
+        except (TypeError, ValueError):
+            result = {"stage": "failed", "message": "Не удалось прочитать результат настройки."}
+        self.setup_status = {"stage": result.get("stage", "failed"), "message": result.get("message", "Настройка завершена."), "error": result.get("error")}
+        if isinstance(result.get("report"), dict):
+            self.dependency_report = result["report"]
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        if result.get("stage") == "installer_launched":
+            self.statusBar().showMessage("Заверши установку Ollama, затем нажми «Проверить снова».", 12000)
+        elif result.get("stage") == "ready":
+            self.statusBar().showMessage("Локальная среда готова.", 7000)
+        elif result.get("error"):
+            self.web_bridge.toastRequested.emit("Настройка не завершена", str(result["error"])[:500])
+
+    def _first_run_setup_failed(self, error: str) -> None:
+        self.setup_status = {"stage": "failed", "message": "Настройка не завершена.", "error": error[:500]}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self.web_bridge.toastRequested.emit("Ошибка настройки", error[:500])
+
+    def _first_run_setup_finished(self) -> None:
+        worker = self.first_run_setup_worker
+        if worker is not None and not worker.isRunning():
+            self.first_run_setup_worker = None
+
     def set_model(self, value: str) -> None:
         self.model_name = value.strip()
         if self.model_name:
@@ -1707,6 +1832,7 @@ class MainWindow(QMainWindow):
             "voice_model": self.voice_model_name,
             "connection": self._connection_label,
             "dependency_report": self.dependency_report,
+            "setup_status": self.setup_status,
             "page": self.current_page_name,
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
@@ -2233,6 +2359,10 @@ class MainWindow(QMainWindow):
             self.voice_page.status_label.setText(
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
+            return
+        if self.first_run_setup_worker and self.first_run_setup_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Настройка локальной среды ещё выполняется. Дождись завершения шага и закрой Олега снова.", 8000)
             return
         if self.dependency_check_worker and self.dependency_check_worker.isRunning():
             self.dependency_check_worker.wait(6000)
