@@ -128,15 +128,19 @@ Integration rule: UI reflects persisted backend state; it must not simulate succ
 ## Batch 5 — Release candidate / Кандидат релиза
 
 - Run the full Windows and Linux test suites.
-- Build the single `Олег.exe` distribution from the consolidated branch.
+- Build the single `Олег.exe` application payload and the per-user `Oleg-Setup-<version>-x64.exe` installer from the same consolidated commit.
 - Verify clean-profile startup, packaged tools, model connection, task execution, pause/resume, restart recovery and shutdown.
-- Generate archive and SHA256; record exact commit and artifacts.
+- Verify installer compilation, Windows x64 / Windows 10 22H2+ gating, per-user installation, shortcuts, version alignment and SHA256.
+- Run clean-VM install → upgrade → uninstall acceptance; confirm user data under `%LOCALAPPDATA%\\OlegAssistant` survives upgrades and uninstall.
+- Generate portable archive, installer and SHA256 files; record exact commit and artifacts.
 - Keep Android, live OAuth and physical-device acceptance explicitly open until tested.
 
 - Запустить полный Windows/Linux CI.
-- Собрать единый дистрибутив с `Олег.exe`.
+- Собрать payload приложения с `Олег.exe` и установщик `Oleg-Setup-<версия>-x64.exe` из одного consolidated commit.
 - Проверить чистый профиль, упакованные инструменты, подключение модели, выполнение задач, паузу/продолжение, восстановление после перезапуска и завершение.
-- Создать архив и SHA256; зафиксировать commit и артефакты.
+- Проверить компиляцию установщика, ограничения Windows x64 / Windows 10 22H2+, установку для пользователя, ярлыки, совпадение версий и SHA256.
+- На чистой VM проверить установку → обновление → удаление; убедиться, что пользовательские данные в `%LOCALAPPDATA%\\OlegAssistant` сохраняются после обновления и удаления.
+- Создать portable-архив, установщик и SHA256-файлы; зафиксировать commit и артефакты.
 - Не объявлять Android, OAuth и физическую приёмку готовыми до фактической проверки.
 
 **Final exit gate:** one consolidated commit has green mandatory CI, successful Windows packaging and recorded end-to-end acceptance. A CI artifact is still a candidate, not a production release.
@@ -176,6 +180,8 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | PR #81 Knowledge Core | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
+| Windows setup.exe | PR #89 adds version-aligned Inno Setup packaging and CI build; clean-VM install/upgrade/uninstall acceptance remains open | 🟡 |
+| Resource lease heartbeat | PR #88 Windows full suite and Core regression passed; Windows workflow packaging job still running at last check | 🟡 |
 | Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
 ## Working rules / Правила работы
@@ -186,3 +192,4 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 4. After each batch, run focused tests first, then the full platform matrix.
 5. Update percentages only from code and test evidence on the consolidated branch.
 6. No merge bypass, no force push, no claim of completion from authored tests or unverified artifacts.
+7. Treat `setup.exe` as a required Windows MVP artifact; a successful compile is not a substitute for clean-machine install/upgrade/uninstall acceptance.
