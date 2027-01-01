@@ -12,6 +12,7 @@ from typing import Callable, Protocol
 class SetupStage(StrEnum):
     CHECKING = "checking"
     NEEDS_OLLAMA_APPROVAL = "needs_ollama_approval"
+    INSTALLER_LAUNCHING = "installer_launching"
     INSTALLER_LAUNCHED = "installer_launched"
     NEEDS_MODEL_APPROVAL = "needs_model_approval"
     DOWNLOADING_MODEL = "downloading_model"
@@ -95,7 +96,19 @@ class FirstRunSetupCoordinator:
             return None
         except (OSError, json.JSONDecodeError):
             return None
-        return payload if isinstance(payload, dict) else None
+        if not isinstance(payload, dict):
+            return None
+        try:
+            SetupStage(payload["stage"])
+        except (KeyError, ValueError, TypeError):
+            return None
+        if not isinstance(payload.get("selected_model"), str):
+            return None
+        if not isinstance(payload.get("message"), str):
+            return None
+        if payload.get("error") is not None and not isinstance(payload["error"], str):
+            return None
+        return payload
 
     def _snapshot(
         self,
@@ -155,8 +168,35 @@ class FirstRunSetupCoordinator:
                         "Установка Ollama недоступна на этой платформе.",
                         report=report, error="installer is not configured",
                     )
+                previous = self.load_checkpoint()
+                if previous and previous.get("stage") == SetupStage.INSTALLER_LAUNCHING.value:
+                    # A prior launch may have succeeded immediately before a crash.
+                    # Never silently repeat the external side effect.
+                    return self._snapshot(
+                        SetupStage.NEEDS_OLLAMA_APPROVAL,
+                        model,
+                        "Предыдущий запуск установщика завершился неоднозначно. Проверьте, не работает ли OllamaSetup.exe. Повторный запуск требует нового подтверждения.",
+                        report=report,
+                    )
                 artifact = self._installer.download(approved=True)
-                self._installer.launch(artifact, approved=True)
+                self._snapshot(
+                    SetupStage.INSTALLER_LAUNCHING,
+                    model,
+                    "Подготовлен запуск установщика Ollama. Проверяется результат запуска.",
+                    report=report,
+                )
+                try:
+                    self._installer.launch(artifact, approved=True)
+                except Exception as launch_error:
+                    # Keep INSTALLER_LAUNCHING on disk: the process may have
+                    # started even if the caller did not receive confirmation.
+                    return SetupSnapshot(
+                        SetupStage.INSTALLER_LAUNCHING,
+                        model,
+                        "Не удалось подтвердить запуск установщика. Проверьте процессы Windows и установку Ollama перед повторной попыткой.",
+                        report=report,
+                        error=f"{type(launch_error).__name__}: {launch_error}",
+                    )
                 return self._snapshot(
                     SetupStage.INSTALLER_LAUNCHED,
                     model,
