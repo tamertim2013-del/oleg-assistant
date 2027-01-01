@@ -52,7 +52,7 @@ def make_tools(tmp_path):
 def test_tool_recovery_controller_is_application_only_not_model_callable(tmp_path):
     db, tools = make_tools(tmp_path)
     assert tools.tool_execution_recovery is not None
-    names = {item["function"]["name"] for item in tools.get_tool_schemas()}
+    names = {item["function"]["name"] for item in tools.definitions()}
     assert "tool_execution_reconciliation" not in names
 
 
