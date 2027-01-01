@@ -68,10 +68,21 @@ def test_recheck_clears_transient_checking_state_after_diagnostics():
     assert 'self.setup_status = {"stage": "idle", "message": ""}' in source
 
 
+def test_dependency_failure_does_not_hide_restored_setup_recovery_warning():
+    source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    handler = source.split("def _dependency_check_failed", 1)[1].split("def _dependency_check_finished", 1)[0]
+
+    assert 'if self.setup_status.get("stage") == "checking":' in handler
+    assert '"Повторная проверка не удалась."' in handler
+
+
 def test_first_run_checkpoint_is_restored_without_replaying_actions():
     source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    setup_source = (ROOT / "app" / "core" / "first_run_setup.py").read_text(encoding="utf-8")
+    ui_source = (ROOT / "app" / "webui" / "app.js").read_text(encoding="utf-8")
 
     assert "def _restore_first_run_checkpoint" in source
-    assert 'stage == "downloading_model"' in source
-    assert "повторная загрузка не запускается автоматически" in source
+    assert "status = setup_recovery_status(checkpoint)" in source
+    assert "повторная загрузка не запускается автоматически" in setup_source
     assert "self._restore_first_run_checkpoint(data_dir / " in source
+    assert "setup.stage !== 'installer_launching'" in ui_source

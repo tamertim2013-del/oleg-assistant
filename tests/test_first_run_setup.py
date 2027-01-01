@@ -181,3 +181,34 @@ def test_checkpoint_rejects_unknown_stage_and_invalid_fields(tmp_path):
         encoding="utf-8",
     )
     assert setup.load_checkpoint() is None
+
+
+
+def test_recovery_status_explains_ambiguous_installer_launch_without_retry():
+    from app.core.first_run_setup import setup_recovery_status
+
+    status = setup_recovery_status({
+        "stage": "installer_launching",
+        "selected_model": "qwen3.5:4b",
+        "message": "launch uncertain",
+    })
+
+    assert status["stage"] == SetupStage.INSTALLER_LAUNCHING.value
+    assert "не удалось подтвердить" in status["message"]
+    assert "автоматически" in status["message"]
+
+
+def test_recovery_status_preserves_known_installer_handoff():
+    from app.core.first_run_setup import setup_recovery_status
+
+    status = setup_recovery_status({"stage": "installer_launched"})
+
+    assert status["stage"] == SetupStage.INSTALLER_LAUNCHED.value
+    assert "Заверши установку" in status["message"]
+
+
+def test_recovery_status_ignores_unknown_or_invalid_checkpoint():
+    from app.core.first_run_setup import setup_recovery_status
+
+    assert setup_recovery_status(None) is None
+    assert setup_recovery_status({"stage": "unknown"}) is None

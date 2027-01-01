@@ -831,7 +831,7 @@
     if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !installedButStopped);
     if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
     if (recheckButton) {
-      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'failed';
+      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'installer_launching' && setup.stage !== 'failed';
       recheckButton.textContent = installedButStopped ? 'Проверить Ollama снова' : 'Проверить снова';
     }
     if (progressLine) {

@@ -43,6 +43,44 @@ class _Provisioner(Protocol):
     def pull(self, model: str, *, approved: bool, on_progress=None): ...
 
 
+def setup_recovery_status(checkpoint: dict | None) -> dict | None:
+    """Return a safe, user-facing status for an interrupted first-run setup."""
+    if not isinstance(checkpoint, dict):
+        return None
+    stage = checkpoint.get("stage")
+    if stage == SetupStage.INSTALLER_LAUNCHING.value:
+        return {
+            "stage": SetupStage.INSTALLER_LAUNCHING.value,
+            "message": (
+                "Предыдущий запуск установщика не удалось подтвердить. "
+                "Проверь процессы Windows и наличие Ollama перед повторной попыткой. "
+                "Олег не будет запускать установщик автоматически."
+            ),
+        }
+    if stage == SetupStage.INSTALLER_LAUNCHED.value:
+        return {
+            "stage": SetupStage.INSTALLER_LAUNCHED.value,
+            "message": (
+                "Предыдущий запуск установщика Ollama завершён передачей управления. "
+                "Заверши установку и проверь среду снова."
+            ),
+        }
+    if stage == SetupStage.DOWNLOADING_MODEL.value:
+        return {
+            "stage": SetupStage.FAILED.value,
+            "message": (
+                "Предыдущая загрузка модели была прервана перезапуском. "
+                "Сначала проверь наличие модели; повторная загрузка не запускается автоматически."
+            ),
+        }
+    if stage == SetupStage.READY.value:
+        return {
+            "stage": SetupStage.READY.value,
+            "message": "Предыдущая проверка подтвердила готовность локальной среды. Выполняется новая диагностика.",
+        }
+    return None
+
+
 class FirstRunSetupCoordinator:
     """Resumable first-run orchestration; UI owns confirmation and threading.
 
