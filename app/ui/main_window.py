@@ -19,6 +19,7 @@ from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
+from app.core.dependency_manager import DependencyManager
 from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
@@ -312,6 +313,43 @@ class KnowledgeGraphAIWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+class DependencyCheckWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, selected_model: str) -> None:
+        super().__init__()
+        self.selected_model = selected_model
+
+    def run(self) -> None:
+        try:
+            report = DependencyManager().inspect(self.selected_model)
+            payload = {
+                "status": "ready" if report.ready_for_chat else "needs_setup",
+                "ready_for_chat": report.ready_for_chat,
+                "ollama_url": report.ollama_url,
+                "ollama_version": report.ollama_version,
+                "selected_model": report.selected_model,
+                "installed_models": list(report.installed_models),
+                "checks": [
+                    {
+                        "name": item.name,
+                        "available": item.available,
+                        "required": item.required,
+                        "details": item.details,
+                        "remediation": item.remediation,
+                    }
+                    for item in report.checks
+                ],
+                "required_missing": [
+                    item.name for item in report.missing_required
+                ],
+            }
+            self.completed.emit(json.dumps(payload, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class FigmaAnalysisWorker(QThread):
     completed = Signal(object, object)
     failed = Signal(str)
@@ -359,6 +397,8 @@ class MainWindow(QMainWindow):
         self.video_agent_engine = foundation.video_agent_engine
         self.conversation_id = foundation.conversation_id
         self.model_name = foundation.model_name
+        self.dependency_report = {"status": "checking", "ready_for_chat": False, "checks": []}
+        self.dependency_check_worker: DependencyCheckWorker | None = None
 
         self.worker: OllamaWorker | None = None
         self.figma_analysis_worker: FigmaAnalysisWorker | None = None
@@ -491,6 +531,7 @@ class MainWindow(QMainWindow):
         self._shortcut_voice.activated.connect(self.open_voice_mode)
         # Start only after the notification receiver, tray and window shortcuts are ready.
         self.task_engine.start()
+        QTimer.singleShot(900, self._start_dependency_check)
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
@@ -1045,6 +1086,43 @@ class MainWindow(QMainWindow):
         self.web_bridge.audioLevelChanged.emit(0.0)
         self.web_bridge.voiceStateChanged.emit("idle", "Голосовой режим завершён")
         self.show_page(0, "chat")
+
+    def _start_dependency_check(self) -> None:
+        worker = self.dependency_check_worker
+        if worker is not None and worker.isRunning():
+            return
+        self.dependency_report = {**self.dependency_report, "status": "checking"}
+        self.dependency_check_worker = DependencyCheckWorker(self.model_name)
+        self.dependency_check_worker.completed.connect(self._dependency_check_completed)
+        self.dependency_check_worker.failed.connect(self._dependency_check_failed)
+        self.dependency_check_worker.finished.connect(self._dependency_check_finished)
+        self.dependency_check_worker.start()
+
+    def _dependency_check_completed(self, raw_report: str) -> None:
+        try:
+            self.dependency_report = json.loads(raw_report)
+        except (TypeError, ValueError):
+            self.dependency_report = {
+                "status": "error",
+                "ready_for_chat": False,
+                "checks": [],
+                "error": "Не удалось прочитать отчёт диагностики.",
+            }
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _dependency_check_failed(self, error: str) -> None:
+        self.dependency_report = {
+            "status": "error",
+            "ready_for_chat": False,
+            "checks": [],
+            "error": error[:500],
+        }
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _dependency_check_finished(self) -> None:
+        worker = self.dependency_check_worker
+        if worker is not None and not worker.isRunning():
+            self.dependency_check_worker = None
 
     def set_model(self, value: str) -> None:
         self.model_name = value.strip()
@@ -1622,6 +1700,7 @@ class MainWindow(QMainWindow):
             "models": self._model_list,
             "voice_model": self.voice_model_name,
             "connection": self._connection_label,
+            "dependency_report": self.dependency_report,
             "page": self.current_page_name,
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
