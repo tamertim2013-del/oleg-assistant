@@ -99,8 +99,8 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
     remaining = iter([
         {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}],
          "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
-        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}]},
-        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}]},
+        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
+        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         {"session_complete": True,
          "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3",
                                   "evidence": "Part 3 completed; all package records are complete"}]},
@@ -159,7 +159,7 @@ def test_session_persists_pending_plan_before_dispatch_for_restart_recovery():
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Long-running goal", idempotency_key="session-restart")
@@ -181,7 +181,7 @@ def test_pause_and_resume_are_durable_session_controls():
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause")
@@ -246,7 +246,7 @@ def test_pause_session_requests_cooperative_pause_of_active_child():
     orchestrator.dispatcher = PauseAwareDispatcher(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause-child")
@@ -272,6 +272,7 @@ def test_new_supervisor_instance_recovers_persisted_pending_plan():
         "title": "Restart-safe package",
         "goal": "Continue from durable plan",
         "steps": [{"tool": "write_file"}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
     }
     first = ContinuousExecutionEngine(
         task_engine, orchestrator, planner, autostart=False,
@@ -301,6 +302,7 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
             "title": "External operation",
             "goal": "Perform one external operation",
             "steps": [{"tool": "send_message"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         },
         autostart=False,
     )
@@ -337,6 +339,7 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
             "title": "Recovered package",
             "goal": "Continue after local model returns",
             "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         }
 
     engine = ContinuousExecutionEngine(
@@ -405,6 +408,7 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
         "title": "Same package",
         "goal": "Perform the same bounded work",
         "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
     }
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator, lambda _snapshot: repeated,
