@@ -479,6 +479,20 @@ class Database:
         with self.connection() as conn:
             conn.execute("DELETE FROM notes WHERE id=?", (note_id,))
 
+    def list_unresolved_tool_executions(self, limit: int = 100) -> list[dict[str, Any]]:
+        """List ambiguous journal entries without exposing arguments or result payloads."""
+        bounded_limit = max(1, min(int(limit), 500))
+        with self.connection() as conn:
+            rows = conn.execute(
+                """SELECT operation_id, tool_name, state, created_at, updated_at
+                   FROM tool_execution_journal
+                   WHERE state='pending'
+                   ORDER BY updated_at ASC
+                   LIMIT ?""",
+                (bounded_limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def list_notes(self) -> list[dict[str, Any]]:
         with self.connection() as conn:
             rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC").fetchall()
