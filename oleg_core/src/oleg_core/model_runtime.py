@@ -76,7 +76,7 @@ class GenerationRequest:
     required_context_tokens: int | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
     tools: tuple[Mapping[str, Any], ...] = ()
-    think: bool | str | None = False
+    think: bool | str | None = None
 
     def __post_init__(self) -> None:
         if not self.capability.strip() or not self.messages:
