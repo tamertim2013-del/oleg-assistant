@@ -696,6 +696,10 @@ def test_atomic_session_payload_write_with_production_wal_database(tmp_path):
     assert lease_store.acquire(task_id, stale_owner)
     lease_store.release(task_id, stale_owner)
     assert lease_store.acquire(task_id, replacement_owner)
+    lease_store.save_session_payload_if_owner(
+        task_id, replacement_owner, str(database.db_path), task_id,
+        "continuous_session_v1", {"state": "running"}, "current",
+    )
 
     try:
         lease_store.save_session_payload_if_owner(
@@ -707,5 +711,5 @@ def test_atomic_session_payload_write_with_production_wal_database(tmp_path):
         assert "блокировка потеряна" in str(exc)
 
     saved = database.get_agent_task_payload(task_id)["continuous_session_v1"]
-    assert saved == {"state": "queued"}
+    assert saved == {"state": "running"}
     lease_store.release(task_id, replacement_owner)
