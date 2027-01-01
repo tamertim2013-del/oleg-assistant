@@ -158,7 +158,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         engine_manager=foundation.engine_manager,
         deskdive_engine=foundation.deskdive_engine,
         video_engine=foundation.video_agent_engine,
-        knowledge_core=foundation.knowledge_core,
+        knowledge_core=getattr(foundation, "knowledge_core", None),
     )
     agent_orchestrator = tool_registry.orchestrator
     continuous_execution_engine = getattr(tool_registry, "continuous_engine", None)
