@@ -313,6 +313,15 @@ class OlegWebBridge(QObject):
     def resolveToolApproval(self, approval_id: str, approved: bool) -> None:
         self.main_window.resolve_tool_approval_from_ui(str(approval_id or ""), bool(approved))
 
+    @Slot(str, str, str, str)
+    def requestToolRecovery(
+        self, operation_id: str, tool_name: str, resolution: str, evidence_note: str,
+    ) -> None:
+        self.main_window.request_tool_recovery_from_ui(
+            str(operation_id or ""), str(tool_name or ""),
+            str(resolution or ""), str(evidence_note or ""),
+        )
+
     @Slot()
     def refreshDeveloperGit(self) -> None:
         self.main_window.refresh_developer_git()
