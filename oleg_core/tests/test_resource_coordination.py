@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 
 import pytest
 
@@ -63,9 +64,23 @@ async def test_shared_waiters_preserve_priority_and_fifo(tmp_path):
             order.append(label)
 
     low_task = asyncio.create_task(wait(low, "low", 0))
-    await asyncio.sleep(0.08)
     high_task = asyncio.create_task(wait(high, "high", 50))
-    await asyncio.sleep(0.08)
+
+    # Synchronize on durable waiter registration, not scheduler-dependent sleeps.
+    # Otherwise a loaded CI runner may release the holder before the high-priority
+    # waiter has committed its ticket, making the test nondeterministic.
+    deadline = asyncio.get_running_loop().time() + 3.0
+    while True:
+        with sqlite3.connect(database, timeout=2) as connection:
+            waiter_count = connection.execute(
+                "SELECT COUNT(*) FROM shared_resource_waiters"
+            ).fetchone()[0]
+        if waiter_count == 2:
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            pytest.fail("both priority waiters did not register before releasing the holder")
+        await asyncio.sleep(0.01)
+
     await held.release()
     await asyncio.gather(low_task, high_task)
     assert order == ["high", "low"]
