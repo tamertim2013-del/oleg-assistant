@@ -8,6 +8,7 @@ from app.core.database import Database
 from app.core.event_bus import EventBus
 from app.core.security import SecurityManager
 from app.core.tool_registry import ToolRegistry
+from app.core.task_engine import TaskEngine
 
 
 class FakeTools:
