@@ -99,8 +99,8 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
     remaining = iter([
         {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}],
          "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
-        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
-        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
+        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
         {"session_complete": True,
          "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3",
                                   "evidence": "Part 3 completed; all package records are complete"}]},
