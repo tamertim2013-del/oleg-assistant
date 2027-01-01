@@ -4,7 +4,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from app.core.continuous_execution import ContinuousExecutionEngine
+from app.core.continuous_execution import ContinuousExecutionEngine, ContinuousExecutionError
 
 
 class FakeDatabase:
@@ -107,6 +107,37 @@ class FakeOrchestrator:
                 for index, step in enumerate(created["steps"], start=1)
             ] if status == "completed" else [],
         }
+
+
+
+
+def test_lost_session_lease_blocks_durable_session_write(tmp_path):
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator, lambda _snapshot: None,
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    session_id = engine.start_session("Fence stale owner", idempotency_key="fence-stale-owner")
+    stale_token = "stale-transition"
+    replacement_token = "replacement-transition"
+    assert engine._lease_store.acquire(session_id, stale_token) is True
+    engine._lease_store.release(session_id, stale_token)
+    assert engine._lease_store.acquire(session_id, replacement_token) is True
+
+    engine._lease_context.session_id = session_id
+    engine._lease_context.owner_id = stale_token
+    original = engine._get_session(session_id)
+    changed = dict(original)
+    changed["state"] = "completed"
+    try:
+        engine._save_session(session_id, changed)
+        raise AssertionError("A stale lease owner must not write session state.")
+    except ContinuousExecutionError as exc:
+        assert "блокировка потеряна" in str(exc)
+
+    assert engine._get_session(session_id)["state"] == "queued"
+    engine._lease_store.release(session_id, replacement_token)
 
 
 
