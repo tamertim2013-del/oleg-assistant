@@ -108,7 +108,7 @@ def test_model_pull_requires_approval_and_then_rechecks(tmp_path):
     provisioner = FakeProvisioner()
     setup = coordinator(
         tmp_path,
-        [report(True, False), report(True, True)],
+        [report(True, False), report(True, False), report(True, True)],
         provisioner=provisioner,
     )
 
