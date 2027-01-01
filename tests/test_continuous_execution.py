@@ -450,6 +450,7 @@ def test_reconciled_child_is_requeued_and_parent_session_resumes():
     orchestrator.dispatcher.results[active_id] = {
         "task_id": active_id, "status": "interrupted",
     }
+    task_engine.db.payloads[active_id]["dispatcher_state"] = "interrupted"
     task_engine.db.payloads[active_id]["recovery_required"] = True
 
     waiting = engine.tick(session_id)
