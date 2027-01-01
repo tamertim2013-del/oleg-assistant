@@ -2219,49 +2219,5 @@
         "additionalProperties": false
       }
     }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "knowledge_graph_search",
-      "description": "Search first-party Knowledge Core entities and their explicitly stored relations. Read-only; never infer or create links.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "description": "Entity name or words to search"
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "additionalProperties": false
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "knowledge_conflicts_list",
-      "description": "List unresolved conflicting facts from first-party Knowledge Core for review. Read-only; does not resolve or modify facts.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    }
   }
 ]
