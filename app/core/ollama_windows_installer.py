@@ -25,6 +25,21 @@ class OllamaInstallerArtifact:
     source_url: str
 
 
+class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    _ALLOWED_HOSTS = {
+        "ollama.com",
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in self._ALLOWED_HOSTS:
+            raise OllamaInstallerError("Installer download redirected to an untrusted host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class OllamaWindowsInstaller:
     """Download and verify the official per-user Ollama Windows installer.
 
@@ -35,18 +50,13 @@ class OllamaWindowsInstaller:
     """
 
     DOWNLOAD_URL = "https://ollama.com/download/OllamaSetup.exe"
-    _ALLOWED_HOSTS = {
-        "ollama.com",
-        "github.com",
-        "release-assets.githubusercontent.com",
-        "objects.githubusercontent.com",
-    }
+    _ALLOWED_HOSTS = _AllowlistedRedirectHandler._ALLOWED_HOSTS
     _MAX_BYTES = 2_500_000_000
 
     def __init__(
         self,
         *,
-        opener: Callable = urllib.request.urlopen,
+        opener: Callable | None = None,
         temp_dir: Path | None = None,
         signature_checker: Callable[[Path], tuple[str, str]] | None = None,
         launcher: Callable = subprocess.Popen,
@@ -63,6 +73,12 @@ class OllamaWindowsInstaller:
         parsed = urlparse(url)
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in cls._ALLOWED_HOSTS:
             raise OllamaInstallerError("Installer download redirected to an untrusted host")
+
+    def _open(self, request):
+        if self._opener is not None:
+            return self._opener(request, timeout=60)
+        opener = urllib.request.build_opener(_AllowlistedRedirectHandler())
+        return opener.open(request, timeout=60)
 
     @staticmethod
     def _check_authenticode(path: Path) -> tuple[str, str]:
@@ -105,7 +121,7 @@ class OllamaWindowsInstaller:
         size = 0
 
         try:
-            with self._opener(request, timeout=60) as response:
+            with self._open(request) as response:
                 final_url = response.geturl() if hasattr(response, "geturl") else self.DOWNLOAD_URL
                 self._validate_url(final_url)
                 with temporary.open("wb") as output:

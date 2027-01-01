@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+import urllib.request
 
 import pytest
 
@@ -9,6 +9,7 @@ from app.core.ollama_windows_installer import (
     OllamaInstallerArtifact,
     OllamaInstallerError,
     OllamaWindowsInstaller,
+    _AllowlistedRedirectHandler,
 )
 
 
@@ -61,7 +62,16 @@ def test_download_checks_official_host_and_authenticode(tmp_path):
     assert artifact.size_bytes == len(payload)
 
 
-def test_download_rejects_untrusted_redirect_host(tmp_path):
+def test_redirect_handler_blocks_untrusted_host_before_following():
+    handler = _AllowlistedRedirectHandler()
+    request = urllib.request.Request("https://ollama.com/download/OllamaSetup.exe")
+    with pytest.raises(OllamaInstallerError, match="untrusted host"):
+        handler.redirect_request(
+            request, None, 302, "Found", {}, "https://evil.example/OllamaSetup.exe"
+        )
+
+
+def test_download_rejects_untrusted_final_host(tmp_path):
     installer = OllamaWindowsInstaller(
         opener=lambda *_a, **_k: FakeResponse(b"data", "https://evil.example/OllamaSetup.exe"),
         temp_dir=tmp_path,
