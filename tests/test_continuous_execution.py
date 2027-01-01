@@ -92,15 +92,144 @@ class FakeOrchestrator:
         self.db.payloads[task_id] = {}
         return task_id
 
+    def inspect_plan(self, task_id):
+        created = next((item for item in self.created if item["task_id"] == task_id), None)
+        if created is None:
+            raise ValueError("Plan not found")
+        result = self.dispatcher.wait_for_task(task_id)
+        status = result.get("status")
+        return {
+            "task_id": task_id,
+            "status": status,
+            "steps": [
+                {"index": index, "tool": step["tool"], "status": "completed",
+                 "result": {"success": True, "fake_result": "verified"}}
+                for index, step in enumerate(created["steps"], start=1)
+            ] if status == "completed" else [],
+        }
+
+
+
+def test_only_one_process_can_drive_a_session_at_a_time(tmp_path):
+    task_engine = FakeTaskEngine()
+    first_orchestrator = FakeOrchestrator(task_engine.db)
+    second_orchestrator = FakeOrchestrator(task_engine.db)
+    entered = threading.Event()
+    release = threading.Event()
+    second_planner_calls = []
+
+    first = ContinuousExecutionEngine(
+        task_engine, first_orchestrator,
+        lambda _snapshot: {
+            "title": "Owned package", "goal": "Run once", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "Package is completed"}],
+        },
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    second = ContinuousExecutionEngine(
+        task_engine, second_orchestrator,
+        lambda _snapshot: second_planner_calls.append(True),
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    session_id = first.start_session("Single owner test", idempotency_key="single-owner-session")
+    original_tick = first._tick_unlocked
+
+    def slow_tick(target):
+        entered.set()
+        assert release.wait(5)
+        return original_tick(target)
+
+    first._tick_unlocked = slow_tick
+    worker = threading.Thread(target=lambda: first.tick(session_id))
+    worker.start()
+    assert entered.wait(5)
+
+    competing = second.tick(session_id)
+    assert competing["session_id"] == session_id
+    assert second_planner_calls == []
+    assert second_orchestrator.created == []
+
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert len(first_orchestrator.created) == 0  # first tick only persists the planned package
+    assert second_planner_calls == []
+
+
+def test_one_engine_cannot_run_two_transitions_for_same_session_concurrently(tmp_path):
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    entered = threading.Event()
+    release = threading.Event()
+    planner_calls = []
+
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: planner_calls.append(True) or {
+            "title": "Single transition", "goal": "Plan exactly once",
+            "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "One plan is persisted"}],
+        },
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    session_id = engine.start_session("Same-process lease test", idempotency_key="same-process-lease")
+    original_tick = engine._tick_unlocked
+
+    def slow_tick(target):
+        entered.set()
+        assert release.wait(5)
+        return original_tick(target)
+
+    engine._tick_unlocked = slow_tick
+    worker = threading.Thread(target=lambda: engine.tick(session_id))
+    worker.start()
+    assert entered.wait(5)
+
+    competing = engine.tick(session_id)
+    assert competing["session_id"] == session_id
+    assert planner_calls == []
+
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert len(planner_calls) == 1
+    assert engine.inspect_session(session_id)["pending_plan"]["title"] == "Single transition"
+
+
+def test_session_lease_is_released_after_transition(tmp_path):
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    lease_path = str(tmp_path / "coordination.sqlite3")
+    first = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {
+            "title": "Package", "goal": "Run", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "Package completes"}],
+        },
+        autostart=False, lease_database_path=lease_path,
+    )
+    second = ContinuousExecutionEngine(
+        task_engine, orchestrator, lambda _snapshot: None,
+        autostart=False, lease_database_path=lease_path,
+    )
+    session_id = first.start_session("Lease release test", idempotency_key="lease-release")
+    first.tick(session_id)
+    # A second owner can take over only after the first transition has released its lease.
+    acquired = second._lease_store.acquire(session_id, second._lease_owner_id)
+    assert acquired is True
+    second._lease_store.release(session_id, second._lease_owner_id)
 
 def test_session_runs_without_a_duration_limit_until_planner_finishes():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
     remaining = iter([
-        {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}]},
-        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}]},
-        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}]},
-        None,
+        {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3", "step_indexes": [1],
+                                  "evidence": "Part 3 completed; all package records are complete"}]},
     ])
     engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1, autostart=False)
     session_id = engine.start_session("Build a large project", idempotency_key="session-unbounded")
@@ -116,12 +245,95 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
     assert task_engine.db.tasks[session_id]["status"] == "completed"
 
 
+
+def test_completion_is_blocked_without_evidence_for_every_acceptance_criterion():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [
+             {"id": "C1", "description": "Artifact exists"},
+             {"id": "C2", "description": "Artifact is validated"},
+         ]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                                  "evidence": "Artifact was written"}]},
+    ])
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Create and validate an artifact", idempotency_key="session-evidence-gate")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C2" in result["last_error"]
+    assert task_engine.db.tasks[session_id]["status"] != "completed"
+
+
+
+def test_completion_is_blocked_when_planner_cites_a_nonexistent_step():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "Artifact exists"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                  "step_indexes": [99], "evidence": "Artifact exists"}]},
+    ])
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Require real step evidence", idempotency_key="session-step-evidence")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C1" in result["last_error"]
+
+
+def test_completion_is_blocked_when_step_result_has_no_success_proof():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "Artifact exists"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                  "step_indexes": [1], "evidence": "Artifact exists"}]},
+    ])
+    orchestrator.inspect_plan = lambda _task_id: {
+        "status": "completed",
+        "steps": [{"index": 1, "tool": "write_file", "status": "completed",
+                   "result": {"message": "no success flag"}}],
+    }
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Require explicit step success", idempotency_key="session-no-success-proof")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C1" in result["last_error"]
+
+
+def test_planner_none_is_not_treated_as_successful_completion():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: None, autostart=False)
+    session_id = engine.start_session("A goal without proof", idempotency_key="session-no-proof")
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert task_engine.db.tasks[session_id]["status"] != "completed"
+
 def test_session_persists_pending_plan_before_dispatch_for_restart_recovery():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Long-running goal", idempotency_key="session-restart")
@@ -143,7 +355,7 @@ def test_pause_and_resume_are_durable_session_controls():
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause")
@@ -170,8 +382,14 @@ def test_gracefully_paused_child_plan_is_requeued_after_restart():
     orchestrator.dispatcher = PausingDispatcher(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "Recover", "goal": "Resume safely", "steps": [{"tool": "write_file"}]}
-        if not orchestrator.created else None,
+        lambda _snapshot: {
+            "title": "Recover", "goal": "Resume safely", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The resumed plan is completed"}],
+        } if not orchestrator.created else {
+            "session_complete": True,
+            "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                                     "evidence": "The resumed plan completed"}],
+        },
         autostart=False,
     )
     session_id = engine.start_session("Recover a paused session", idempotency_key="session-safe-resume")
@@ -202,7 +420,7 @@ def test_pause_session_requests_cooperative_pause_of_active_child():
     orchestrator.dispatcher = PauseAwareDispatcher(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause-child")
@@ -228,6 +446,7 @@ def test_new_supervisor_instance_recovers_persisted_pending_plan():
         "title": "Restart-safe package",
         "goal": "Continue from durable plan",
         "steps": [{"tool": "write_file"}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
     }
     first = ContinuousExecutionEngine(
         task_engine, orchestrator, planner, autostart=False,
@@ -257,6 +476,7 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
             "title": "External operation",
             "goal": "Perform one external operation",
             "steps": [{"tool": "send_message"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         },
         autostart=False,
     )
@@ -293,6 +513,7 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
             "title": "Recovered package",
             "goal": "Continue after local model returns",
             "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         }
 
     engine = ContinuousExecutionEngine(
@@ -353,3 +574,31 @@ def test_planner_reports_capability_blocker_without_retrying_forever():
     assert "Не найден безопасный инструмент" in result["last_error"]
     engine.tick(session_id)
     assert len(attempts) == 1
+
+def test_session_blocks_an_identical_package_after_it_was_completed():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    repeated = {
+        "title": "Same package",
+        "goal": "Perform the same bounded work",
+        "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
+    }
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator, lambda _snapshot: repeated,
+        autostart=False,
+    )
+    session_id = engine.start_session(
+        "Do not repeat completed work",
+        idempotency_key="session-repeat-guard",
+    )
+
+    engine.tick(session_id)  # persist the first package
+    engine.tick(session_id)  # create and enqueue the child
+    engine.tick(session_id)  # record successful completion
+    result = engine.tick(session_id)  # planner returns the same package again
+
+    assert result["state"] == "blocked"
+    assert len(result["completed_plans"]) == 1
+    assert len(orchestrator.created) == 1
+    assert "повторил уже выполненный пакет" in result["last_error"]

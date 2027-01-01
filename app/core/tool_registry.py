@@ -898,8 +898,11 @@ class ToolRegistry:
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
         from app.core.continuous_execution import ContinuousExecutionEngine
+        runtime_dir = get_data_dir() / "runtime"
+        runtime_dir.mkdir(parents=True, exist_ok=True)
         self.continuous_engine = ContinuousExecutionEngine(
             task_engine, self.orchestrator, self._plan_next_continuous_package,
+            lease_database_path=str(runtime_dir / "coordination.sqlite3"),
         )
 
     def definitions(self) -> list[dict[str, Any]]:
@@ -922,10 +925,14 @@ class ToolRegistry:
             "long_term_goal": str(snapshot.get("goal", ""))[:9000],
             "recently_completed_packages": completed,
             "recently_blocked_packages": blocked,
+            "acceptance_criteria": snapshot.get("acceptance_criteria", []),
             "instruction": (
                 "Continue with the next useful, independent work package. Do not repeat completed packages. "
-                "You may work around blocked packages when dependencies allow. Set session_complete=true "
-                "only when the overall goal and its acceptance criteria are genuinely complete. "
+                "On the first package, define 1-12 stable, observable acceptance_criteria with unique IDs. "
+                "Keep those criteria unchanged in later packages. Set session_complete=true only when every "
+                "criterion is satisfied; then return completion_evidence for every criterion, each citing a "
+                "real completed plan_task_id, one or more exact completed step_indexes from that plan, and a "
+                "concise result observed in those steps. Never invent task IDs or step indexes. "
                 "If progress is impossible with available tools, return no steps and session_complete=false."
             ),
         }
@@ -939,7 +946,10 @@ class ToolRegistry:
         if draft.get("session_complete") is True:
             if draft.get("steps"):
                 raise ToolExecutionError("Планировщик вернул одновременно шаги и session_complete=true.")
-            return None
+            return {
+                "session_complete": True,
+                "completion_evidence": draft.get("completion_evidence"),
+            }
         if not draft.get("executable"):
             raise ContinuousExecutionBlocked(
                 str(draft.get("goal") or "Локальный планировщик не смог определить следующий безопасный пакет.")
@@ -949,6 +959,8 @@ class ToolRegistry:
             "goal": draft["goal"],
             "steps": draft["steps"],
             "priority": snapshot.get("priority", "normal"),
+            "acceptance_criteria": draft.get("acceptance_criteria"),
+            "completion_evidence": draft.get("completion_evidence"),
         }
 
 
