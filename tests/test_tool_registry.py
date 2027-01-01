@@ -112,7 +112,7 @@ def test_knowledge_graph_search_returns_only_explicit_relations(tmp_path):
     source = tools.knowledge_core.upsert_entity("Олег", entity_type="project", group_key="agent")
     target = tools.knowledge_core.upsert_entity("Knowledge Core", entity_type="concept", group_key="agent")
     suggestion = tools.knowledge_core.suggest_relation(
-        source, target, "uses", confidence=0.95, evidence_text="Oleg uses Knowledge Core",
+        source, target, "related_to", confidence=0.95, evidence_text="Oleg uses Knowledge Core",
     )
     tools.knowledge_core.review_relation_suggestion(suggestion, accept=True)
     result = tools.execute("knowledge_graph_search", {"query": "олег", "limit": 5},
