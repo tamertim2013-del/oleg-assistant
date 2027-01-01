@@ -86,21 +86,21 @@ def test_knowledge_search_reads_active_facts_and_documents(tmp_path):
 
     db, tools = make_tools(tmp_path)
     tools.knowledge_core = OlegKnowledgeCore(db)
-    tools.knowledge_core.add_fact("Олег", "использует модель", "qwen3.5:4b")
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
     tools.knowledge_core.upsert_document(
-        "Решение по агенту", "Олег должен проверять результат выполнения задач.",
+        "Agent decision", "The agent must verify qwen3.5:4b task results.",
         document_type="decision",
     )
 
     result = tools.execute(
-        "knowledge_search", {"query": "Олег"},
+        "knowledge_search", {"query": "qwen3.5:4b"},
         correlation_id="knowledge-search", call_index=1,
     )
 
     assert result["fact_count"] == 1
     assert result["facts"][0]["object_value"] == "qwen3.5:4b"
     assert result["document_count"] == 1
-    assert result["documents"][0]["title"] == "Решение по агенту"
+    assert result["documents"][0]["title"] == "Agent decision"
     assert len(result["documents"][0]["excerpt"]) <= 1200
 
 
