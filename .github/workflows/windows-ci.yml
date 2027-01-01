@@ -8,9 +8,9 @@ on:
       - 'integration/**'
       - 'feat/**'
       - 'fix/**'
-      - 'fix/**'
   pull_request:
     branches:
+      - 'fix/**'
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
