@@ -138,7 +138,9 @@ class AgentOrchestrator:
                 "Ты — планировщик локального агента Олег. Составь безопасный и минимальный план. "
                 "Верни только один JSON-объект без Markdown и пояснений: "
                 '{"title":"...","goal":"...","steps":[{"tool":"точное_имя_инструмента",'
-                '"arguments":{},"label":"краткое описание"}],"session_complete":false}. '
+                '"arguments":{},"label":"краткое описание"}],"session_complete":false,'
+                '"acceptance_criteria":[{"id":"C1","description":"наблюдаемый критерий"}],'
+                '"completion_evidence":[{"criterion_id":"C1","plan_task_id":"...","evidence":"результат"}]}. '
                 "Используй только инструменты из каталога. Не выдумывай инструменты или аргументы. "
                 "Семантика инструментов обязательна: create_agent_task только создаёт запись задачи в списке Олега; "
                 "create_note только сохраняет заметку во внутренней базе; open_path только открывает уже существующий путь. "
@@ -178,6 +180,8 @@ class AgentOrchestrator:
             "validated": True,
             "executable": bool(steps),
             "session_complete": draft.get("session_complete") is True,
+            "acceptance_criteria": draft.get("acceptance_criteria"),
+            "completion_evidence": draft.get("completion_evidence"),
         }
 
     def create_plan(

@@ -124,6 +124,8 @@ class ContinuousExecutionEngine:
                 "last_error": None,
                 "planner_retry_count": 0,
                 "planner_retry_at": None,
+                "acceptance_criteria": [],
+                "completion_verification": None,
             }
             self.db.merge_agent_task_payload(task_id, payload)
         elif existing.get("goal") != goal:
@@ -311,10 +313,46 @@ class ContinuousExecutionEngine:
                 self._save_session(session_id, session)
                 return self.inspect_session(session_id)
             if pending is None:
-                final_state = "blocked" if session["blocked_plans"] else "completed"
-                self._finalize(session_id, session, final_state)
+                session["state"] = "blocked"
+                session["last_error"] = (
+                    "Планировщик не предоставил проверяемое подтверждение завершения цели. "
+                    "Сессия не будет отмечена выполненной без критериев и доказательств."
+                )
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
+            if not isinstance(pending, dict):
+                session["state"] = "blocked"
+                session["last_error"] = "Планировщик вернул некорректный объект следующего шага."
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
+            if pending.get("session_complete") is True:
+                try:
+                    verification = self._verify_completion(session, pending)
+                except ContinuousExecutionBlocked as exc:
+                    session["state"] = "blocked"
+                    session["last_error"] = str(exc)
+                    session["completion_verification"] = {
+                        "verified": False, "checked_at": self._now(), "reason": str(exc),
+                    }
+                    session["updated_at"] = self._now()
+                    self._save_session(session_id, session)
+                    return self.inspect_session(session_id)
+                session["completion_verification"] = verification
+                session["last_error"] = None
+                self._finalize(session_id, session, "completed")
                 return self.inspect_session(session_id)
             self._validate_plan(pending)
+            criteria = pending.get("acceptance_criteria")
+            if not session.get("acceptance_criteria"):
+                session["acceptance_criteria"] = self._validate_acceptance_criteria(criteria)
+            elif criteria is not None:
+                normalized = self._validate_acceptance_criteria(criteria)
+                if normalized != session["acceptance_criteria"]:
+                    raise ContinuousExecutionBlocked(
+                        "Планировщик изменил критерии приёмки уже выполняемой сессии."
+                    )
             fingerprint = self._plan_fingerprint(pending)
             completed_fingerprints = {
                 item.get("fingerprint")
@@ -399,6 +437,74 @@ class ContinuousExecutionEngine:
             raise ContinuousExecutionError("План должен содержать хотя бы один исполняемый шаг.")
         if len(steps) > self.orchestrator.MAX_STEPS:
             raise ContinuousExecutionError("План превышает лимит шагов одного дочернего плана.")
+
+    @staticmethod
+    def _validate_acceptance_criteria(criteria: Any) -> list[dict[str, str]]:
+        if not isinstance(criteria, list) or not 1 <= len(criteria) <= 12:
+            raise ContinuousExecutionBlocked(
+                "Для автономной сессии не определены проверяемые критерии приёмки (от 1 до 12)."
+            )
+        normalized: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for item in criteria:
+            if not isinstance(item, dict):
+                raise ContinuousExecutionBlocked("Критерии приёмки имеют неверный формат.")
+            criterion_id = str(item.get("id") or "").strip()
+            description = str(item.get("description") or "").strip()
+            if (not criterion_id or len(criterion_id) > 48 or not description
+                    or len(description) > 500 or criterion_id in seen):
+                raise ContinuousExecutionBlocked("Критерии приёмки содержат пустые или повторяющиеся поля.")
+            seen.add(criterion_id)
+            normalized.append({"id": criterion_id, "description": description})
+        return normalized
+
+    def _verify_completion(self, session: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+        criteria = session.get("acceptance_criteria")
+        if not isinstance(criteria, list) or not criteria:
+            raise ContinuousExecutionBlocked(
+                "Нельзя завершить сессию: отсутствует сохранённый контракт критериев приёмки."
+            )
+        candidate_criteria = candidate.get("acceptance_criteria")
+        if candidate_criteria is not None:
+            normalized = self._validate_acceptance_criteria(candidate_criteria)
+            if normalized != criteria:
+                raise ContinuousExecutionBlocked(
+                    "Планировщик изменил критерии в итоговом отчёте о завершении."
+                )
+        evidence = candidate.get("completion_evidence")
+        if not isinstance(evidence, list):
+            raise ContinuousExecutionBlocked("Планировщик не приложил доказательства выполнения критериев.")
+        completed = {
+            str(item.get("task_id")): item for item in session.get("completed_plans", [])
+            if isinstance(item, dict) and item.get("status") == "completed"
+        }
+        criterion_ids = {item["id"] for item in criteria}
+        by_criterion: dict[str, dict[str, str]] = {}
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            criterion_id = str(item.get("criterion_id") or "").strip()
+            task_id = str(item.get("plan_task_id") or "").strip()
+            summary = str(item.get("evidence") or "").strip()
+            if criterion_id in by_criterion or criterion_id not in criterion_ids:
+                continue
+            record = completed.get(task_id)
+            result = record.get("result") if record else None
+            if (record and isinstance(result, dict) and result.get("status") == "completed"
+                    and summary):
+                by_criterion[criterion_id] = {
+                    "criterion_id": criterion_id, "plan_task_id": task_id, "evidence": summary[:1000],
+                }
+        missing = [item["id"] for item in criteria if item["id"] not in by_criterion]
+        if missing:
+            raise ContinuousExecutionBlocked(
+                "Завершение отклонено: нет подтверждённых результатов для критериев "
+                + ", ".join(missing) + ". Олег должен продолжить работу или запросить проверку."
+            )
+        return {
+            "verified": True, "checked_at": self._now(), "criteria_count": len(criteria),
+            "evidence": [by_criterion[item["id"]] for item in criteria],
+        }
 
     def _get_session(self, session_id: str) -> dict[str, Any]:
         task = self.db.get_agent_task(session_id)
