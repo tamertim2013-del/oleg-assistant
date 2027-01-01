@@ -41,3 +41,10 @@ def test_dependency_worker_lifetime_is_safe_on_shutdown_and_model_change():
     assert "QTimer.singleShot(100, self._start_dependency_check)" in source
     assert "self._dependency_check_pending = True" in source
     assert "self.dependency_check_worker.wait(6000)" in source
+
+
+
+def test_ui_distinguishes_unavailable_dependency_from_unverified_dependency():
+    ui = (ROOT / "app" / "webui" / "app.js").read_text(encoding="utf-8")
+
+    assert "item.available === true ? '✓' : item.available === false ? '○' : '?'" in ui
