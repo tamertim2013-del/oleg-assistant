@@ -356,7 +356,7 @@ class OlegKnowledgeCore:
         if not terms:
             return []
         clauses = " AND ".join(
-            "(lower(subject) LIKE ? OR lower(predicate) LIKE ? OR lower(object_value) LIKE ?)"
+            "(casefold(subject) LIKE ? OR casefold(predicate) LIKE ? OR casefold(object_value) LIKE ?)"
             for _ in terms
         )
         params: list[Any] = []
@@ -369,4 +369,6 @@ class OlegKnowledgeCore:
         sql += " ORDER BY updated_at DESC LIMIT ?"
         params.append(max(1, min(int(limit), 200)))
         with self.db.connection() as c:
+            # SQLite lower()/NOCASE are ASCII-only; register Unicode casefold so Russian and other scripts search correctly.
+            c.create_function("casefold", 1, lambda value: str(value or "").casefold(), deterministic=True)
             return [dict(row) for row in c.execute(sql, tuple(params)).fetchall()]
