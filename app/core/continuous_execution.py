@@ -550,11 +550,22 @@ class ContinuousExecutionEngine:
                 try:
                     self.tick(task["id"])
                 except Exception as exc:
-                    current = self._get_session(task["id"])
-                    current["state"] = "blocked"
-                    current["last_error"] = str(exc)
-                    current["updated_at"] = self._now()
-                    self._save_session(task["id"], current)
+                    def mark_blocked() -> dict[str, Any]:
+                        current = self._get_session(task["id"])
+                        current["state"] = "blocked"
+                        current["last_error"] = str(exc)
+                        current["updated_at"] = self._now()
+                        self._save_session(task["id"], current)
+                        return self.inspect_session(task["id"])
+
+                    try:
+                        self._with_session_lease(
+                            task["id"], mark_blocked, busy_returns_snapshot=True,
+                        )
+                    except Exception:
+                        # If ownership cannot be reacquired, leave durable state untouched.
+                        # The next supervisor tick can recover after the lease/database returns.
+                        continue
             self._wake.wait(self.poll_interval if found else max(self.poll_interval, 2.0))
             self._wake.clear()
 
