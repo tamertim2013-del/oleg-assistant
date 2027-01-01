@@ -1155,7 +1155,7 @@ def test_continuous_planner_preserves_final_completion_evidence(tmp_path, monkey
 
     planned = tools._plan_next_continuous_package({"goal": "Verify the artifact"})
 
-    assert planned == {"session_complete": True, "completion_evidence": evidence}
+    assert planned == {"session_complete": True, "acceptance_criteria": [{"id": "C1", "description": "Artifact is verified"}], "completion_evidence": evidence}
 
 
 def test_tool_execution_journal_reuses_completed_result_after_registry_restart(tmp_path):
