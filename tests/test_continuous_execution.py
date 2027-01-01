@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import sqlite3
 import threading
 import time
 from types import SimpleNamespace
@@ -633,3 +635,40 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
     assert len(result["completed_plans"]) == 1
     assert len(orchestrator.created) == 1
     assert "повторил уже выполненный пакет" in result["last_error"]
+
+def test_atomic_session_payload_write_rejects_replaced_lease(tmp_path):
+    task_database_path = tmp_path / "tasks.sqlite3"
+    with sqlite3.connect(task_database_path) as db:
+        db.execute(
+            "CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO agent_tasks(id,payload_json,updated_at) VALUES(?,?,?)",
+            ("session-1", json.dumps({"continuous_session_v1": {"state": "queued"}}), "before"),
+        )
+
+    task_engine = FakeTaskEngine()
+    engine = ContinuousExecutionEngine(
+        task_engine, FakeOrchestrator(task_engine.db), lambda _snapshot: None,
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    stale_owner = "stale-owner"
+    replacement_owner = "replacement-owner"
+    assert engine._lease_store.acquire("session-1", stale_owner)
+    engine._lease_store.release("session-1", stale_owner)
+    assert engine._lease_store.acquire("session-1", replacement_owner)
+
+    try:
+        engine._lease_store.save_session_payload_if_owner(
+            "session-1", stale_owner, str(task_database_path), "session-1",
+            "continuous_session_v1", {"state": "completed"}, "after",
+        )
+        raise AssertionError("A replaced lease owner must not persist a task payload.")
+    except ContinuousExecutionError as exc:
+        assert "блокировка потеряна" in str(exc)
+
+    with sqlite3.connect(task_database_path) as db:
+        row = db.execute("SELECT payload_json,updated_at FROM agent_tasks WHERE id=?", ("session-1",)).fetchone()
+    assert json.loads(row[0])["continuous_session_v1"]["state"] == "queued"
+    assert row[1] == "before"
+    engine._lease_store.release("session-1", replacement_owner)
