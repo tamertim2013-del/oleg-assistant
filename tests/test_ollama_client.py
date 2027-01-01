@@ -147,3 +147,32 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
     assert payload["options"]["temperature"] == 0.15
     assert payload["think"] is False
     assert timeout == 180.0
+
+
+def test_generation_request_inherits_profile_thinking_mode_by_default():
+    import asyncio
+
+    from oleg_core import ChatMessage, GenerationRequest, ModelProfile, OllamaProvider
+
+    captured = {}
+
+    async def transport(url, payload, timeout):
+        captured.update(payload)
+        return {"message": {"content": "ok"}}
+
+    provider = OllamaProvider(transport=transport)
+    profile = ModelProfile(
+        name="thinking-default",
+        model="qwen3.5:4b",
+        capabilities=frozenset({"chat"}),
+        think=True,
+    )
+    request = GenerationRequest(
+        capability="chat",
+        messages=(ChatMessage(role="user", content="Проверь задачу"),),
+    )
+
+    asyncio.run(provider.generate(profile.model, request, profile))
+
+    assert request.think is None
+    assert captured["think"] is True
