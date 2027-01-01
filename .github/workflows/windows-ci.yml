@@ -260,25 +260,6 @@ jobs:
             }
           }
 
-      - name: Install Inno Setup compiler
-        shell: pwsh
-        run: |
-          choco install innosetup --no-progress -y
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
-          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
-          if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe was not installed at the expected path: $compiler" }
-          Write-Host "Inno Setup compiler ready: $compiler"
-
-      - name: Build Windows setup.exe and SHA256
-        shell: pwsh
-        run: |
-          .\scripts\windows\Build-Oleg.Installer.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $setup = "dist/installer/Oleg-Setup-$version-x64.exe"
-          if (!(Test-Path -LiteralPath $setup)) { throw "Setup executable was not created: $setup" }
-          Write-Host "Verified Windows installer: $setup"
-
       - name: Verify executable and create archive with SHA256
         shell: pwsh
         run: |
@@ -299,7 +280,5 @@ jobs:
           path: |
             Oleg-*-windows-x64-feature-candidate.zip
             Oleg-*-windows-x64-feature-candidate.zip.sha256
-            dist/installer/Oleg-Setup-*-x64.exe
-            dist/installer/Oleg-Setup-*-x64.exe.sha256
           if-no-files-found: error
           retention-days: 7
