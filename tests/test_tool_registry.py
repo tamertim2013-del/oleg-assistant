@@ -81,6 +81,38 @@ def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, mo
     assert db.list_notes()[0]["title"] == "Allowed"
 
 
+def test_knowledge_search_reads_active_facts_and_documents(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Олег", "использует модель", "qwen3.5:4b")
+    tools.knowledge_core.upsert_document(
+        "Решение по агенту", "Олег должен проверять результат выполнения задач.",
+        document_type="decision",
+    )
+
+    result = tools.execute(
+        "knowledge_search", {"query": "Олег"},
+        correlation_id="knowledge-search", call_index=1,
+    )
+
+    assert result["fact_count"] == 1
+    assert result["facts"][0]["object_value"] == "qwen3.5:4b"
+    assert result["document_count"] == 1
+    assert result["documents"][0]["title"] == "Решение по агенту"
+    assert len(result["documents"][0]["excerpt"]) <= 1200
+
+
+def test_knowledge_search_fails_closed_when_core_is_not_injected(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute(
+            "knowledge_search", {"query": "Олег"},
+            correlation_id="knowledge-search-no-core", call_index=1,
+        )
+
+
 def test_create_and_search_note(tmp_path):
     db, tools = make_tools(tmp_path)
     created = tools.execute("create_note", {"title": "План", "content": "Подготовить тест Олега"},
