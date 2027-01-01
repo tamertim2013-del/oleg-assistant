@@ -19,9 +19,11 @@
     knowledgeNodes: [],
     knowledgeEdges: [],
     knowledgeSuggestions: [],
+    knowledgeConflicts: [],
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
+    unresolvedToolExecutions: [],
     customTools: [],
     customExtensions: [],
     models: [],
@@ -37,7 +39,7 @@
   };
 
   const PAGE_TITLES = {
-    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
+    chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека', backups: 'Резервные копии',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
     security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
   };
@@ -252,49 +254,86 @@
   function renderTaskList() {
     const board = $('tasksList'); board.replaceChildren();
     const groups = [
-      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed']],
+      ['planned', 'К выполнению', ['created','scheduled','waiting_dependency','waiting_resource','waiting_approval','failed','queued','blocked','pause_requested','paused']],
       ['running', 'В работе', ['running']],
       ['done', 'Завершено', ['completed','cancelled']],
     ];
+    const boardStatus = task => task.is_continuous_session ? (task.continuous_state || 'queued') : task.status;
     groups.forEach(([key, title, statuses]) => {
       const column = el('section', 'kanban-column');
       const head = el('div', 'kanban-column-head'); head.appendChild(el('strong', '', title));
-      const count = (state.agentTasks || []).filter(t => statuses.includes(t.status)).length;
+      const count = (state.agentTasks || []).filter(t => statuses.includes(boardStatus(t))).length;
       head.appendChild(el('span', 'kanban-count', count)); column.appendChild(head);
       const stack = el('div', 'kanban-cards');
-      (state.agentTasks || []).filter(t => statuses.includes(t.status)).forEach(task => {
+      (state.agentTasks || []).filter(t => statuses.includes(boardStatus(t))).forEach(task => {
         const card = el('article', 'kanban-card');
         card.appendChild(el('strong', 'kanban-card-title', task.title));
         if (task.description) card.appendChild(el('p', 'kanban-card-description', task.description));
         card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
+        if (task.is_continuous_session) {
+          const sessionLabels = {
+            queued: 'В очереди', running: 'Работает', waiting_resource: 'Ожидает модель или ресурсы',
+            pause_requested: 'Пауза запрошена', paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
+            failed: 'Ошибка', cancel_requested: 'Отменяется', cancelled: 'Отменена'
+          };
+          card.appendChild(el('div', 'kanban-card-meta',
+            'Автономная сессия · ' + (sessionLabels[task.continuous_state] || task.continuous_state)));
+          card.appendChild(el('div', 'kanban-card-meta',
+            'Пакеты выполнены: ' + (task.continuous_completed_packages || 0) +
+            ' · заблокировано: ' + (task.continuous_blocked_packages || 0)));
+          if (task.continuous_last_error) card.appendChild(el('small', 'kanban-card-meta', 'Причина блокировки: ' + task.continuous_last_error));
+          const sessionActions = el('div', 'card-actions');
+          if (['queued','running','waiting_resource','pause_requested','blocked'].includes(task.continuous_state)) {
+            const pause = el('button', 'mini-action', 'Пауза');
+            pause.disabled = ['paused','pause_requested'].includes(task.continuous_state);
+            pause.addEventListener('click', () => state.bridge.pauseContinuousSession(task.id));
+            sessionActions.appendChild(pause);
+          }
+          if (['paused','blocked'].includes(task.continuous_state)) {
+            const resume = el('button', 'mini-action', 'Продолжить');
+            resume.addEventListener('click', () => state.bridge.resumeContinuousSession(task.id));
+            sessionActions.appendChild(resume);
+          }
+          if (!['completed','failed','cancelled','cancel_requested'].includes(task.continuous_state)) {
+            const cancel = el('button', 'mini-action danger', 'Отменить сессию');
+            cancel.addEventListener('click', () => {
+              if (confirm('Отменить автономную сессию? Уже завершённые действия сохранятся.')) state.bridge.cancelContinuousSession(task.id);
+            });
+            sessionActions.appendChild(cancel);
+          }
+          card.appendChild(sessionActions);
+        }
         if (task.is_agent_plan) {
           const labels = {not_queued:'Не запущен',queued:'В очереди',running:'Исполняется',paused:'Приостановлен',waiting_approval:'Ждёт подтверждения',waiting_resource:'Ждёт ресурс',completed:'Готово',failed:'Ошибка',cancelled:'Отменён',interrupted:'Нужна проверка'};
           card.appendChild(el('div', 'kanban-card-meta', 'Шаги: ' + (task.completed_steps || 0) + '/' + (task.step_count || 0) + ' · ' + (labels[task.dispatcher_state] || task.dispatcher_state)));
           if (task.current_step) card.appendChild(el('small', 'kanban-card-meta', 'Текущий шаг: ' + task.current_step));
         }
-        const actions = el('div', 'card-actions');
-        if (task.is_agent_plan && ['not_queued','paused','waiting_resource','waiting_approval'].includes(task.dispatcher_state)) {
-          const queue = el('button','mini-action','В очередь');
-          queue.addEventListener('click', () => state.bridge.queueAgentPlan(task.id));
-          actions.appendChild(queue);
+        if (!task.is_continuous_session) {
+          const actions = el('div', 'card-actions');
+          if (task.is_agent_plan && ['not_queued','paused','waiting_resource','waiting_approval'].includes(task.dispatcher_state)) {
+            const queue = el('button','mini-action','В очередь');
+            queue.addEventListener('click', () => state.bridge.queueAgentPlan(task.id));
+            actions.appendChild(queue);
+          }
+          if (task.is_agent_plan && ['queued','running'].includes(task.dispatcher_state)) {
+            const stop = el('button','mini-action danger','Отменить выполнение');
+            stop.addEventListener('click', () => {
+              if (confirm('Отменить выполнение плана? Активный шаг завершится до безопасной точки.')) state.bridge.cancelAgentPlan(task.id);
+            });
+            actions.appendChild(stop);
+          }
+          if (['created','scheduled','failed','waiting_resource','waiting_approval','waiting_dependency'].includes(task.status)) {
+            const run = el('button','mini-action','Начать'); run.addEventListener('click', () => state.bridge.startAgentTask(task.id)); actions.appendChild(run);
+          } else if (task.status === 'running') {
+            const done = el('button','mini-action','Завершить'); done.addEventListener('click', () => state.bridge.completeAgentTask(task.id)); actions.appendChild(done);
+          }
+          if (!['running','completed'].includes(task.status)) {
+            const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => editAgentTask(task)); actions.appendChild(edit);
+            const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить задачу «${task.title}»?`)) state.bridge.deleteAgentTask(task.id); }); actions.appendChild(del);
+          }
+          card.appendChild(actions);
         }
-        if (task.is_agent_plan && ['queued','running'].includes(task.dispatcher_state)) {
-          const stop = el('button','mini-action danger','Отменить выполнение');
-          stop.addEventListener('click', () => {
-            if (confirm('Отменить выполнение плана? Активный шаг завершится до безопасной точки.')) state.bridge.cancelAgentPlan(task.id);
-          });
-          actions.appendChild(stop);
-        }
-        if (['created','scheduled','failed','waiting_resource','waiting_approval','waiting_dependency'].includes(task.status)) {
-          const run = el('button','mini-action','Начать'); run.addEventListener('click', () => state.bridge.startAgentTask(task.id)); actions.appendChild(run);
-        } else if (task.status === 'running') {
-          const done = el('button','mini-action','Завершить'); done.addEventListener('click', () => state.bridge.completeAgentTask(task.id)); actions.appendChild(done);
-        }
-        if (!['running','completed'].includes(task.status)) {
-          const edit = el('button','mini-action','Изменить'); edit.addEventListener('click', () => editAgentTask(task)); actions.appendChild(edit);
-          const del = el('button','mini-action danger','Удалить'); del.addEventListener('click', () => { if (confirm(`Удалить задачу «${task.title}»?`)) state.bridge.deleteAgentTask(task.id); }); actions.appendChild(del);
-        }
-        card.appendChild(actions); stack.appendChild(card);
+        stack.appendChild(card);
       });
       if (!stack.childElementCount) stack.appendChild(el('div','kanban-empty','Нет задач'));
       column.appendChild(stack); board.appendChild(column);
@@ -306,6 +345,19 @@
     const description = prompt('Описание (необязательно):') || '';
     const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
     state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+  }
+
+  function openContinuousSessionDialog() {
+    const dialog = $('continuousSessionDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      showToast('Автономная сессия', 'Форма запуска недоступна в этой версии интерфейса.');
+      return;
+    }
+    $('continuousSessionTitle').value = '';
+    $('continuousSessionGoal').value = '';
+    $('continuousSessionPriority').value = 'normal';
+    dialog.showModal();
+    $('continuousSessionTitle').focus();
   }
   function editAgentTask(task) {
     const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
@@ -525,6 +577,7 @@
       });
     }
     renderKnowledgeSuggestions();
+    renderKnowledgeConflicts();
   }
 
   function renderKnowledgeSuggestions() {
@@ -552,6 +605,38 @@
     });
   }
 
+  function renderKnowledgeConflicts() {
+    const list = $('knowledgeConflictsList');
+    if (!list) return;
+    const conflicts = state.knowledgeConflicts || [];
+    const count = $('knowledgeConflictCount');
+    if (count) count.textContent = `${conflicts.length} открытых`;
+    list.replaceChildren();
+    if (!conflicts.length) {
+      list.appendChild(el('div', 'knowledge-suggestions-empty', 'Неразрешённых противоречий в базе фактов нет.'));
+      return;
+    }
+    conflicts.forEach(item => {
+      const card = el('article', 'knowledge-conflict-card');
+      const heading = el('div', 'knowledge-suggestion-title', `${item.subject} · ${item.predicate}`);
+      const explanation = el('p', 'knowledge-conflict-explanation', 'Олег обнаружил разные значения одного утверждения. Выбери, какое значение оставить активным. Второе не удаляется — оно сохранится в истории как superseded.');
+      const compare = el('div', 'knowledge-conflict-compare');
+      const existing = el('div', 'knowledge-conflict-value');
+      existing.append(el('small', '', 'ТЕКУЩЕЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.existing_object_value || 'Недоступно'));
+      const proposed = el('div', 'knowledge-conflict-value proposed');
+      proposed.append(el('small', '', 'НОВОЕ УТВЕРЖДЕНИЕ'), el('strong', '', item.proposed_object_value || 'Недоступно'));
+      compare.append(existing, proposed);
+      const actions = el('div', 'knowledge-suggestion-actions');
+      const keepExisting = el('button', 'mini-action', 'Оставить текущее');
+      keepExisting.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_existing'));
+      const keepProposed = el('button', 'mini-action', 'Принять новое');
+      keepProposed.addEventListener('click', () => state.bridge?.resolveKnowledgeConflict(item.id, 'keep_proposed'));
+      actions.append(keepExisting, keepProposed);
+      const meta = el('small', 'knowledge-conflict-meta', `Создано: ${safeDate(item.created_at)} · ID: ${item.id}`);
+      card.append(heading, explanation, compare, actions, meta);
+      list.appendChild(card);
+    });
+  }
   function renderActivity() {
     const list = $('activityList');
     list.replaceChildren();
@@ -567,18 +652,36 @@
     const list = $('securityList');
     list.replaceChildren();
     const pending = state.pendingApprovals || [];
+    const unresolved = state.unresolvedToolExecutions || [];
     $('securitySummary').replaceChildren();
-    [['Ожидают подтверждения', pending.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
+    [['Ожидают подтверждения', pending.length], ['Требуют сверки', unresolved.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
       const chip = el('div', 'summary-chip'); chip.appendChild(el('strong', '', value)); chip.appendChild(el('small', '', label)); $('securitySummary').appendChild(chip);
     });
-    if (!state.security.length && !pending.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    if (!state.security.length && !pending.length && !unresolved.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    (state.unresolvedToolExecutions || []).forEach(item => {
+      const card = makeDataCard(item.tool_name, 'Операция осталась в неопределённом состоянии после прерывания. Олег не будет повторять её автоматически.', `ID: ${item.operation_id} · обновлено: ${safeDate(item.updated_at)}`, 'Требуется сверка', 'warning');
+      const actions = el('div', 'card-actions');
+      const executed = el('button', 'mini-action', 'Подтвердить выполнение');
+      executed.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено фактическое выполнение операции:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_executed', evidence.trim());
+      });
+      const notExecuted = el('button', 'mini-action danger', 'Подтвердить, что не выполнено');
+      notExecuted.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено, что операция не была выполнена:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_not_executed', evidence.trim());
+      });
+      actions.append(executed, notExecuted);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
     pending.forEach(item => {
       const preview = JSON.stringify(item.arguments_preview || {}, null, 2);
-      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `\u0421\u043e\u0437\u0434\u0430\u043d\u043e: ${safeDate(item.created_at)} \u00b7 \u0438\u0441\u0442\u0435\u043a\u0430\u0435\u0442: ${safeDate(item.expires_at)}`, '\u041e\u0436\u0438\u0434\u0430\u0435\u0442 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f', 'warning');
+      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `Создано: ${safeDate(item.created_at)} · истекает: ${safeDate(item.expires_at)}`, 'Ожидает подтверждения', 'warning');
       const actions = el('div', 'card-actions');
-      const approve = el('button', 'mini-action', '\u041E\u0434\u043E\u0431\u0440\u0438\u0442\u044C \u043D\u0430 \u043E\u0434\u0438\u043D \u0432\u044B\u0437\u043E\u0432');
+      const approve = el('button', 'mini-action', 'Одобрить на один вызов');
       approve.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, true));
-      const reject = el('button', 'mini-action danger', '\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C');
+      const reject = el('button', 'mini-action danger', 'Отклонить');
       reject.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, false));
       actions.append(approve, reject);
       card.appendChild(actions);
@@ -787,8 +890,63 @@
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=url;a.download='oleg-finances.csv';a.click();URL.revokeObjectURL(url);
   }
 
+
+  function refreshBackups() {
+    if (!state.bridge || !$('backupList')) return;
+    state.bridge.getBackupState(raw => {
+      try {
+        const data = JSON.parse(raw || '{}');
+        const schedule = data.schedule || {};
+        $('backupScheduleStatus').textContent = schedule.enabled ? 'Включено' : 'Выключено';
+        $('backupLastSuccess').textContent = schedule.last_success ? safeDate(schedule.last_success) : 'Ещё не создавалась';
+        $('backupRetention').textContent = String(schedule.retention_count || 20) + ' копий · интервал ' + String(schedule.interval_hours || 24) + ' ч';
+        $('backupEnabled').checked = Boolean(schedule.enabled);
+        $('backupInterval').value = String(schedule.interval_hours || 24);
+        $('backupRetentionInput').value = String(schedule.retention_count || 20);
+        const error = $('backupLastError');
+        error.hidden = !schedule.last_error;
+        error.textContent = schedule.last_error || '';
+        const list = $('backupList');
+        list.replaceChildren();
+        const items = Array.isArray(data.backups) ? data.backups : [];
+        if (!items.length) {
+          list.appendChild(el('div', 'empty-state', 'Резервных копий пока нет. Олег создаст первую копию автоматически согласно расписанию.'));
+          return;
+        }
+        items.forEach(item => {
+          const row = el('article', 'data-row backup-row');
+          const details = el('div', 'backup-row-main');
+          details.appendChild(el('strong', '', item.name || 'Резервная копия'));
+          details.appendChild(el('small', '', safeDate(item.modified_at) + ' · ' + formatBytes(item.size || 0)));
+          row.appendChild(details);
+          const actions = el('div', 'backup-row-actions');
+          const verify = el('button', 'secondary-action', 'Проверить');
+          verify.type = 'button';
+          verify.addEventListener('click', () => state.bridge?.verifyBackup(item.path));
+          const restore = el('button', 'secondary-action', 'Восстановить');
+          restore.type = 'button';
+          restore.addEventListener('click', () => state.bridge?.restoreBackup(item.path));
+          actions.append(verify, restore);
+          row.appendChild(actions);
+          list.appendChild(row);
+        });
+      } catch (error) {
+        showToast('Не удалось загрузить резервные копии', error.message);
+      }
+    });
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) return value + ' Б';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' КБ';
+    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' МБ';
+    return (value / (1024 * 1024 * 1024)).toFixed(2) + ' ГБ';
+  }
+
   function renderPageData() {
     renderTaskList(); renderReminders(); renderFinance(); renderNotes(); renderMemory(); renderKnowledgeGraph(); renderActivity(); renderSecurity(); renderTools(); renderRightPanel();
+    if (state.page === 'backups') refreshBackups();
   }
 
   function applyState(next) {
@@ -805,8 +963,10 @@
     state.knowledgeNodes = next.knowledge_nodes || [];
     state.knowledgeEdges = next.knowledge_edges || [];
     state.knowledgeSuggestions = next.knowledge_suggestions || [];
+    state.knowledgeConflicts = next.knowledge_conflicts || [];
     state.events = next.events || [];
     state.security = next.security || [];
+    state.unresolvedToolExecutions = next.unresolved_tool_executions || [];
     state.customTools = next.custom_tools || [];
     state.customExtensions = next.custom_extensions || [];
     state.pendingApprovals = next.pending_approvals || [];
@@ -1457,6 +1617,38 @@
     });
     $('recheckDependenciesBtn')?.addEventListener('click', () => state.bridge?.recheckDependencies());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createContinuousSessionBtn')?.addEventListener('click', openContinuousSessionDialog);
+    $('continuousSessionCloseBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionCancelBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const title = $('continuousSessionTitle').value.trim();
+      const goal = $('continuousSessionGoal').value.trim();
+      const priority = $('continuousSessionPriority').value;
+      if (!title) {
+        showToast('Автономная сессия', 'Укажи название сессии.');
+        $('continuousSessionTitle').focus();
+        return;
+      }
+      if (!goal) {
+        showToast('Автономная сессия', 'Укажи цель и ожидаемый результат.');
+        $('continuousSessionGoal').focus();
+        return;
+      }
+      if (!state.bridge || typeof state.bridge.startContinuousSession !== 'function') {
+        showToast('Автономная сессия', 'Движок автономного исполнения не подключён.');
+        return;
+      }
+      state.bridge.startContinuousSession(title, goal, ['high','normal','low'].includes(priority) ? priority : 'normal');
+      $('continuousSessionDialog').close();
+    });
+    $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
+    $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
+    $('backupScheduleForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      state.bridge?.setBackupSchedule($('backupEnabled').checked, Number($('backupInterval').value), Number($('backupRetentionInput').value));
+      window.setTimeout(refreshBackups, 250);
+    });
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
     $('reminderCancelBtnSecondary')?.addEventListener('click', () => $('reminderDialog')?.close());

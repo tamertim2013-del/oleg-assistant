@@ -24,6 +24,7 @@ class WorkerCall:
     arguments: dict[str, Any] = field(default_factory=dict)
     request_id: str = field(default_factory=lambda: str(uuid4()))
     correlation_id: str = ""
+    idempotency_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.worker or len(self.worker) > 96:
@@ -34,6 +35,10 @@ class WorkerCall:
             raise ValueError("Request ID must contain 1..128 characters.")
         if len(self.correlation_id) > 128:
             raise ValueError("Correlation ID must not exceed 128 characters.")
+        if self.idempotency_key is not None and (
+            not self.idempotency_key or len(self.idempotency_key) > 255
+        ):
+            raise ValueError("Idempotency key must contain 1..255 characters.")
         if not isinstance(self.arguments, dict):
             raise TypeError("Worker arguments must be a JSON object.")
         try:
@@ -100,12 +105,18 @@ class WorkerGateway:
             raise WorkerInvocationError(f"Worker '{call.worker}' does not implement the invocation contract.")
 
         try:
-            result = invoke(
-                call.capability,
-                dict(call.arguments),
-                request_id=call.request_id,
-                correlation_id=call.correlation_id,
-            )
+            invoke_kwargs = {
+                "request_id": call.request_id,
+                "correlation_id": call.correlation_id,
+            }
+            declared_idempotency = manifest.metadata.get("idempotency_capabilities", ())
+            if (
+                call.idempotency_key is not None
+                and isinstance(declared_idempotency, (list, tuple, set))
+                and call.capability in declared_idempotency
+            ):
+                invoke_kwargs["idempotency_key"] = call.idempotency_key
+            result = invoke(call.capability, dict(call.arguments), **invoke_kwargs)
         except Exception as exc:
             raise WorkerInvocationError(f"{type(exc).__name__}: {str(exc)[:500]}") from exc
 

@@ -10,13 +10,35 @@ class ShutdownCoordinator:
     existing dispatcher, EngineManager and ToolRegistry during application exit.
     """
 
-    def __init__(self, dispatcher: Any, engine_manager: Any, tool_registry: Any) -> None:
+    def __init__(self, dispatcher: Any, engine_manager: Any, tool_registry: Any, *, supervisors: tuple[Any, ...] = ()) -> None:
         self.dispatcher = dispatcher
         self.engine_manager = engine_manager
         self.tool_registry = tool_registry
+        self.supervisors = tuple(item for item in supervisors if item is not None)
 
     def shutdown(self, timeout: float = 2.0) -> dict[str, Any]:
         timeout = max(0.0, min(float(timeout), 60.0))
+        # Stop schedulers/monitors before the dispatcher so no supervisor can
+        # enqueue new work while worker shutdown is in progress.
+        for index, supervisor in enumerate(self.supervisors):
+            try:
+                stop = getattr(supervisor, "stop", None)
+                stopped = True if not callable(stop) else bool(stop(timeout=timeout))
+            except Exception as exc:
+                return {
+                    "ready": False,
+                    "stage": "supervisor",
+                    "supervisor_index": index,
+                    "error": f"{type(exc).__name__}: {exc}"[:500],
+                }
+            if not stopped:
+                return {
+                    "ready": False,
+                    "stage": "supervisor",
+                    "supervisor_index": index,
+                    "message": "A runtime supervisor is still active; dependent resources were not closed.",
+                }
+
         try:
             dispatcher_stopped = bool(self.dispatcher.stop(timeout=timeout))
         except Exception as exc:

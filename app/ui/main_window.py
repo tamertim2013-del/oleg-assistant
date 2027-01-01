@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.core.event_bus import AppEvent
 from app.core.knowledge_graph import KnowledgeGraphManager
+from app.core.knowledge_backup import inspect_database_backup
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
@@ -299,19 +300,23 @@ class KnowledgeGraphAIWorker(QThread):
     completed = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, db, model: str) -> None:
+    def __init__(self, db, model: str, knowledge_core=None) -> None:
         super().__init__()
         self.db = db
         self.model = model
+        self.knowledge_core = knowledge_core
 
     def run(self) -> None:
         try:
             from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
             from app.core.knowledge_graph import KnowledgeGraphManager
 
-            graph = KnowledgeGraphManager(self.db)
+            graph = KnowledgeGraphManager(self.db, knowledge_core=self.knowledge_core)
             graph.sync_sources()
-            result = SemanticKnowledgeExtractor(self.db).propose(self.model)
+            if self.knowledge_core is not None:
+                result = graph.propose_first_party_semantic_relations(self.model)
+            else:
+                result = SemanticKnowledgeExtractor(self.db).propose(self.model)
             self.completed.emit(json.dumps(result, ensure_ascii=False))
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -434,6 +439,31 @@ class FigmaAnalysisWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class KnowledgeBackupWorker(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str, str)
+
+    def __init__(self, manager, operation: str, backup_path: str = "") -> None:
+        super().__init__()
+        self.manager = manager
+        self.operation = operation
+        self.backup_path = backup_path
+
+    def run(self) -> None:
+        try:
+            if self.operation == "create":
+                result = self.manager.create_backup("manual")
+            elif self.operation == "verify":
+                result = inspect_database_backup(self.backup_path)
+            elif self.operation == "restore":
+                result = self.manager.restore(self.backup_path, approved=True)
+            else:
+                raise ValueError("Неизвестная операция с резервной копией.")
+            self.completed.emit(self.operation, json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(self.operation, f"{type(exc).__name__}: {exc}")
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -457,6 +487,10 @@ class MainWindow(QMainWindow):
         data_dir = foundation.data_dir
         self.db = foundation.db
         self.knowledge_graph = foundation.knowledge_graph
+        self.knowledge_core = foundation.knowledge_core
+        self.knowledge_backup_manager = foundation.knowledge_backup_manager
+        self.knowledge_backup_scheduler = foundation.knowledge_backup_scheduler
+        self.knowledge_backup_worker: KnowledgeBackupWorker | None = None
         self.bus = foundation.bus
         self.engine_manager = foundation.engine_manager
         self.deskdive_engine = foundation.deskdive_engine
@@ -547,7 +581,9 @@ class MainWindow(QMainWindow):
         self.chat_page = ChatPage()
         self.tasks_page = TasksPage(self.db)
         self.notes_page = NotesPage(self.db)
-        self.agent_tasks_page = AgentTasksPage(self.db, self.task_engine)
+        self.agent_tasks_page = AgentTasksPage(
+            self.db, self.task_engine, getattr(self.runtime_services, "continuous_execution_engine", None),
+        )
         self.memory_page = MemoryPage(self.db)
         self.activity_page = ActivityLogPage(self.db)
         self.security_page = SecurityPage(self.security_manager)
@@ -592,6 +628,7 @@ class MainWindow(QMainWindow):
         self.task_engine.reminder_due.connect(self.show_reminder)
         self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
         self._setup_tray()
+        self.knowledge_backup_scheduler.start()
 
         self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
         self._shortcut_new_chat.activated.connect(self.new_chat)
@@ -674,6 +711,35 @@ class MainWindow(QMainWindow):
     def open_settings_menu(self) -> None:
         self.navigate_page("security")
 
+    def request_tool_recovery_from_ui(
+        self, operation_id: str, tool_name: str, resolution: str, evidence_note: str,
+    ) -> None:
+        try:
+            result = self.tool_registry.tool_execution_recovery.request_resolution(
+                operation_id=operation_id,
+                tool_name=tool_name,
+                resolution=resolution,
+                evidence_note=evidence_note,
+                correlation_id="security-ui-recovery",
+            )
+            if result.get("status") == "approval_required":
+                self.web_bridge.toastRequested.emit(
+                    "Требуется подтверждение",
+                    "Открой раздел «Безопасность» и подтверди точное решение по операции.",
+                )
+            elif result.get("status") == "approved":
+                self.tool_registry.tool_execution_recovery.apply_approved_request(
+                    str(result.get("approval_id") or "")
+                )
+                self.web_bridge.toastRequested.emit("Сверка операции завершена", "Решение применено.")
+            else:
+                self.web_bridge.toastRequested.emit(
+                    "Сверка не запущена", str(result.get("message") or result.get("status") or "Нет разрешения.")
+                )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Ошибка сверки операции", str(exc))
+        self.web_bridge.refreshState()
+
     def resolve_tool_approval_from_ui(self, approval_id: str, approved: bool) -> None:
         """Resolve one exact pending tool approval from the visible Security page."""
         approval_id = str(approval_id or "").strip()
@@ -706,6 +772,18 @@ class MainWindow(QMainWindow):
             return
 
         changed = self.security_manager.resolve_approval(approval_id, approved)
+        if changed and approved and request.get("tool_name") == "tool_execution_reconciliation":
+            try:
+                result = self.tool_registry.tool_execution_recovery.apply_approved_request(approval_id)
+                self.web_bridge.toastRequested.emit(
+                    "Сверка операции завершена",
+                    "Журнал обновлён. " + (
+                        "Операция отмечена как выполненная." if result["journal_completed"]
+                        else "Создано разрешение на новую попытку с новым ID."
+                    ),
+                )
+            except Exception as exc:
+                self.web_bridge.toastRequested.emit("Не удалось применить сверку", str(exc))
         self.web_bridge.refreshState()
         if not changed:
             self.web_bridge.toastRequested.emit(
@@ -1854,6 +1932,7 @@ class MainWindow(QMainWindow):
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
             "knowledge_suggestions": graph_state["knowledge_suggestions"],
+            "knowledge_conflicts": self.knowledge_core.list_fact_conflicts() if self.knowledge_core is not None else [],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -1866,6 +1945,7 @@ class MainWindow(QMainWindow):
             "events": self.db.list_events(100),
             "security": self.db.list_security_audit(100),
             "pending_approvals": self.security_manager.list_pending_approvals(),
+            "unresolved_tool_executions": self.tool_registry.list_unresolved_tool_executions(100),
             "model": self.model_name,
             "models": self._model_list,
             "voice_model": self.voice_model_name,
@@ -1899,8 +1979,25 @@ class MainWindow(QMainWindow):
                 plan = self.agent_orchestrator.inspect_plan(task["id"])
             except (ValueError, KeyError, TypeError):
                 plan = None
+            payload = self.db.get_agent_task_payload(task["id"])
+            continuous_session = payload.get("continuous_session_v1")
+            if isinstance(continuous_session, dict):
+                row["is_continuous_session"] = True
+                row["continuous_state"] = continuous_session.get("state", "queued")
+                row["continuous_pause_phase"] = continuous_session.get("pause_phase")
+                row["continuous_completed_packages"] = len(continuous_session.get("completed_plans", []))
+                row["continuous_blocked_packages"] = len(continuous_session.get("blocked_plans", []))
+                row["continuous_active_plan_id"] = continuous_session.get("active_plan_id")
+                row["continuous_last_error"] = continuous_session.get("last_error")
+            else:
+                row["is_continuous_session"] = False
+                row["continuous_state"] = ""
+                row["continuous_pause_phase"] = None
+                row["continuous_completed_packages"] = 0
+                row["continuous_blocked_packages"] = 0
+                row["continuous_active_plan_id"] = None
+                row["continuous_last_error"] = None
             if plan:
-                payload = self.db.get_agent_task_payload(task["id"])
                 steps = plan.get("steps", [])
                 row["is_agent_plan"] = True
                 row["dispatcher_state"] = payload.get("dispatcher_state", "not_queued")
@@ -1926,6 +2023,49 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Отмена плана", str(result.get("status", "unknown")))
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
+        self._refresh_workspace_data()
+
+    def start_continuous_session_from_ui(self, title: str, goal: str, priority: str) -> None:
+        engine = getattr(self.runtime_services, "continuous_execution_engine", None)
+        if engine is None:
+            self.web_bridge.toastRequested.emit("Автономный режим недоступен", "Движок автономного исполнения не подключён.")
+            return
+        try:
+            session_id = engine.start_session(
+                str(goal or "").strip(),
+                title=(str(title or "").strip() or "Автономная сессия"),
+                priority=priority if priority in {"low", "normal", "high"} else "normal",
+            )
+            self.web_bridge.toastRequested.emit("Автономная сессия запущена", f"ID: {session_id}")
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить автономную сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def pause_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.pause_session(session_id)
+            self.web_bridge.toastRequested.emit(
+                "Пауза автономной сессии",
+                "Текущая операция завершится на безопасной границе." if result.get("state") == "pause_requested" else "Сессия приостановлена.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось приостановить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def resume_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.resume_session(session_id)
+            self.web_bridge.toastRequested.emit("Автономная сессия продолжена", str(result.get("state", "queued")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось продолжить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def cancel_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.cancel_session(session_id)
+            self.web_bridge.toastRequested.emit("Отмена автономной сессии", str(result.get("state", "cancel_requested")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось отменить сессию", str(exc))
         self._refresh_workspace_data()
 
     def _on_agent_task_recovered(self, event) -> None:
@@ -2140,6 +2280,63 @@ class MainWindow(QMainWindow):
         self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
+
+    def get_backup_state_from_ui(self) -> str:
+        state = {
+            "schedule": self.knowledge_backup_scheduler.status(),
+            "backups": self.knowledge_backup_manager.list_backups(verify=False),
+        }
+        return json.dumps(state, ensure_ascii=False, default=str)
+
+    def _start_backup_worker(self, operation: str, backup_path: str = "") -> None:
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            self.web_bridge.toastRequested.emit("Резервная операция уже выполняется", "Дождись завершения текущей операции.")
+            return
+        worker = KnowledgeBackupWorker(self.knowledge_backup_manager, operation, backup_path)
+        self.knowledge_backup_worker = worker
+        worker.completed.connect(self._backup_worker_completed)
+        worker.failed.connect(self._backup_worker_failed)
+        worker.start()
+
+    def create_backup_from_ui(self) -> None:
+        self._start_backup_worker("create")
+
+    def verify_backup_from_ui(self, backup_path: str) -> None:
+        if backup_path:
+            self._start_backup_worker("verify", backup_path)
+
+    def restore_backup_from_ui(self, backup_path: str) -> None:
+        if not backup_path:
+            return
+        answer = QMessageBox.question(
+            self, "Восстановление базы Олега",
+            "Текущая база данных будет заменена выбранной резервной копией.\n"
+            "Перед заменой Олег создаст контрольную копию текущей базы. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_backup_worker("restore", backup_path)
+
+    def set_backup_schedule_from_ui(self, enabled: bool, interval_hours: int, retention_count: int) -> None:
+        try:
+            self.knowledge_backup_scheduler.configure(
+                enabled=enabled, interval_hours=interval_hours, retention_count=retention_count
+            )
+            self.web_bridge.toastRequested.emit("Настройки резервирования сохранены", "Параметры действуют локально.")
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось сохранить расписание", str(exc))
+
+    def _backup_worker_completed(self, operation: str, result_json: str) -> None:
+        labels = {"create": "Резервная копия создана", "verify": "Резервная копия проверена", "restore": "База Олега восстановлена"}
+        self.web_bridge.toastRequested.emit(labels.get(operation, "Операция завершена"), "Операция завершена.")
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _backup_worker_failed(self, operation: str, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Ошибка резервной операции", message[:500])
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
     def _refresh_workspace_data(self) -> None:
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
@@ -2321,7 +2518,9 @@ class MainWindow(QMainWindow):
         if not model:
             self.web_bridge.toastRequested.emit("Knowledge Graph", "Сначала выбери локальную модель Ollama.")
             return
-        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(self.db, model)
+        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(
+            self.db, model, knowledge_core=self.knowledge_core
+        )
         self.knowledge_graph_ai_worker.completed.connect(self._semantic_knowledge_links_completed)
         self.knowledge_graph_ai_worker.failed.connect(self._semantic_knowledge_links_failed)
         self.knowledge_graph_ai_worker.finished.connect(self._clear_semantic_knowledge_worker)
@@ -2351,9 +2550,23 @@ class MainWindow(QMainWindow):
             self.knowledge_graph_ai_worker = None
 
     def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
-        changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
+        changed = self.knowledge_graph.review_first_party_suggestion(suggestion_id, bool(accept))
+        if not changed:
+            changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
         if changed:
             self._refresh_workspace_data()
+
+    def resolve_knowledge_conflict_from_ui(self, conflict_id: str, resolution: str) -> None:
+        if self.knowledge_core is None:
+            self.web_bridge.toastRequested.emit("Knowledge Core недоступен", "Разрешение конфликтов сейчас недоступно.")
+            return
+        try:
+            self.knowledge_core.resolve_fact_conflict(str(conflict_id or ""), resolution=str(resolution or ""))
+            label = "Сохранено исходное утверждение" if resolution == "keep_existing" else "Принято новое утверждение"
+            self.web_bridge.toastRequested.emit(label, "Конфликт разрешён. Отклонённый факт сохранён в истории со статусом superseded.")
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось разрешить конфликт", str(exc)[:400])
 
     def _show_web_toast(self, title: str, message: str) -> None:
         if getattr(self, "tray", None) and self.tray.isVisible():
@@ -2418,6 +2631,14 @@ class MainWindow(QMainWindow):
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Резервная операция ещё выполняется. Дождись её завершения и закрой Олега снова.", 8000)
+            return
+        if not self.knowledge_backup_scheduler.stop(timeout=5.0):
+            event.ignore()
+            self.statusBar().showMessage("Олег завершает резервное копирование. Повтори закрытие через несколько секунд.", 8000)
+            return
         coordinator = getattr(self, "shutdown_coordinator", None)
         if coordinator is not None:
             result = coordinator.shutdown(timeout=5.0)
