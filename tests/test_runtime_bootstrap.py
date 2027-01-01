@@ -65,8 +65,9 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
             self.args = (db, agent_runtime, model_name)
 
     class FakeShutdownCoordinator:
-        def __init__(self, dispatcher, engine_manager, tool_registry):
+        def __init__(self, dispatcher, engine_manager, tool_registry, *, supervisors=()):
             self.args = (dispatcher, engine_manager, tool_registry)
+            self.supervisors = tuple(supervisors)
 
     monkeypatch.setattr(runtime, "Database", FakeDatabase)
     monkeypatch.setattr(runtime, "KnowledgeGraphManager", lambda db: ("knowledge", db))
@@ -165,7 +166,7 @@ def test_runtime_factory_preserves_existing_model_and_migration(monkeypatch, tmp
     monkeypatch.setattr(runtime, "TaskEngine", lambda db, bus: object())
     monkeypatch.setattr(runtime, "SecurityManager", lambda db, bus: object())
     monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
-    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args: object())
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args, **kwargs: object())
     monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
     monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
 
