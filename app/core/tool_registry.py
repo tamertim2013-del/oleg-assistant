@@ -1203,6 +1203,8 @@ class ToolRegistry:
             journal_db.commit()
         if journal is None:
             raise ToolExecutionError("Не удалось создать запись журнала выполнения инструмента.")
+        if journal["tool_name"] != name:
+            raise ToolExecutionError("Идентификатор сверки связан с другим инструментом; повтор заблокирован.")
         if journal["state"] == "completed":
             try:
                 cached_result = json.loads(journal["result_json"] or "{}")
