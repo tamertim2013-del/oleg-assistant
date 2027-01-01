@@ -93,6 +93,76 @@ class FakeOrchestrator:
         return task_id
 
 
+
+def test_only_one_process_can_drive_a_session_at_a_time(tmp_path):
+    task_engine = FakeTaskEngine()
+    first_orchestrator = FakeOrchestrator(task_engine.db)
+    second_orchestrator = FakeOrchestrator(task_engine.db)
+    entered = threading.Event()
+    release = threading.Event()
+    second_planner_calls = []
+
+    first = ContinuousExecutionEngine(
+        task_engine, first_orchestrator,
+        lambda _snapshot: {
+            "title": "Owned package", "goal": "Run once", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "Package is completed"}],
+        },
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    second = ContinuousExecutionEngine(
+        task_engine, second_orchestrator,
+        lambda _snapshot: second_planner_calls.append(True),
+        autostart=False, lease_database_path=str(tmp_path / "coordination.sqlite3"),
+    )
+    session_id = first.start_session("Single owner test", idempotency_key="single-owner-session")
+    original_tick = first._tick_unlocked
+
+    def slow_tick(target):
+        entered.set()
+        assert release.wait(5)
+        return original_tick(target)
+
+    first._tick_unlocked = slow_tick
+    worker = threading.Thread(target=lambda: first.tick(session_id))
+    worker.start()
+    assert entered.wait(5)
+
+    competing = second.tick(session_id)
+    assert competing["session_id"] == session_id
+    assert second_planner_calls == []
+    assert second_orchestrator.created == []
+
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert len(first_orchestrator.created) == 0  # first tick only persists the planned package
+    assert second_planner_calls == []
+
+
+def test_session_lease_is_released_after_transition(tmp_path):
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    lease_path = str(tmp_path / "coordination.sqlite3")
+    first = ContinuousExecutionEngine(
+        task_engine, orchestrator,
+        lambda _snapshot: {
+            "title": "Package", "goal": "Run", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "Package completes"}],
+        },
+        autostart=False, lease_database_path=lease_path,
+    )
+    second = ContinuousExecutionEngine(
+        task_engine, orchestrator, lambda _snapshot: None,
+        autostart=False, lease_database_path=lease_path,
+    )
+    session_id = first.start_session("Lease release test", idempotency_key="lease-release")
+    first.tick(session_id)
+    # A second owner can take over only after the first transition has released its lease.
+    acquired = second._lease_store.acquire(session_id, second._lease_owner_id)
+    assert acquired is True
+    second._lease_store.release(session_id, second._lease_owner_id)
+
 def test_session_runs_without_a_duration_limit_until_planner_finishes():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
