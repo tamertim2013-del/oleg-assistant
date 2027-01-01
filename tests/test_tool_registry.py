@@ -1105,7 +1105,7 @@ def test_tool_execution_journal_reuses_completed_result_after_registry_restart(t
             "SELECT state, result_json FROM tool_execution_journal"
         ).fetchone()
     assert row["state"] == "completed"
-    assert '"note_id"' in row["result_json"] or '"id"' in row["result_json"]
+    assert '"title": "Exactly once"' in row["result_json"]
 
 
 def test_tool_execution_journal_blocks_ambiguous_pending_operation(tmp_path):
