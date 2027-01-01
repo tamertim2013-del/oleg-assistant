@@ -69,6 +69,17 @@ class _SessionLeaseStore:
             )
             return cursor.rowcount == 1
 
+    def is_owner(self, session_id: str, owner_id: str) -> bool:
+        now = time.time()
+        with sqlite3.connect(self.database_path, timeout=10) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            row = db.execute(
+                """SELECT 1 FROM continuous_session_leases
+                   WHERE session_id=? AND owner_id=? AND expires_at > ?""",
+                (session_id, owner_id, now),
+            ).fetchone()
+            return row is not None
+
     def release(self, session_id: str, owner_id: str) -> None:
         with sqlite3.connect(self.database_path, timeout=10) as db:
             db.execute("PRAGMA busy_timeout=10000")
@@ -123,6 +134,7 @@ class ContinuousExecutionEngine:
             if lease_database_path else None
         )
         self._lease_owner_id = str(uuid4())
+        self._lease_context = threading.local()
 
     @staticmethod
     def _now() -> str:
@@ -215,6 +227,7 @@ class ContinuousExecutionEngine:
         session["updated_at"] = self._now()
         self._save_session(session_id, session)
         if active_id:
+            self._assert_current_lease(session_id)
             child_pause = self.dispatcher.pause(active_id)
             session["pause_phase"] = child_pause.get("status", "pause_requested")
             self._save_session(session_id, session)
@@ -262,6 +275,7 @@ class ContinuousExecutionEngine:
         self._save_session(session_id, session)
         active_id = session.get("active_plan_id")
         if active_id:
+            self._assert_current_lease(session_id)
             self.dispatcher.cancel(active_id)
         self._wake.set()
         return self.inspect_session(session_id)
@@ -331,6 +345,7 @@ class ContinuousExecutionEngine:
                 # A graceful application shutdown pauses the child at a safe
                 # checkpoint. Re-queue it after restart/resume; never replay an
                 # ambiguous running/interrupted step (checked above).
+                self._assert_current_lease(session_id)
                 self.dispatcher.enqueue(active_id)
                 return self.inspect_session(session_id)
             child_task = self.db.get_agent_task(active_id) or {}
@@ -470,6 +485,7 @@ class ContinuousExecutionEngine:
         sequence = session["plan_sequence"]
         plan_id = str(uuid5(NAMESPACE_URL, f"oleg-continuous-plan:{session_id}:{sequence}"))
         pending = session["pending_plan"]
+        self._assert_current_lease(session_id)
         child_id = self.orchestrator.create_plan(
             title=pending["title"],
             goal=pending["goal"],
@@ -483,6 +499,7 @@ class ContinuousExecutionEngine:
         session["state"] = "running"
         session["updated_at"] = self._now()
         self._save_session(session_id, session)
+        self._assert_current_lease(session_id)
         self.dispatcher.enqueue(child_id)
         return self.inspect_session(session_id)
 
@@ -503,6 +520,8 @@ class ContinuousExecutionEngine:
                 "Этой автономной сессией уже управляет другой переход Олега. "
                 "Изменение состояния отклонено; повторите действие после освобождения блокировки."
             )
+        self._lease_context.session_id = session_id
+        self._lease_context.owner_id = lease_token
         heartbeat_stop = threading.Event()
         lease_lost = threading.Event()
 
@@ -539,7 +558,30 @@ class ContinuousExecutionEngine:
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2.0)
+            self._lease_context.session_id = None
+            self._lease_context.owner_id = None
             self._lease_store.release(session_id, lease_token)
+
+    def _assert_current_lease(self, session_id: str) -> None:
+        """Fail closed before durable writes or dispatch when this transition lost ownership."""
+        if self._lease_store is None:
+            return
+        context_session = getattr(self._lease_context, "session_id", None)
+        owner_id = getattr(self._lease_context, "owner_id", None)
+        if context_session != session_id or not owner_id:
+            raise ContinuousExecutionError(
+                "Изменение автономной сессии отклонено: отсутствует токен владения блокировкой."
+            )
+        try:
+            owned = self._lease_store.is_owner(session_id, owner_id)
+        except sqlite3.Error as exc:
+            raise ContinuousExecutionError(
+                f"Не удалось подтвердить владение автономной сессией перед действием: {exc}"
+            ) from exc
+        if not owned:
+            raise ContinuousExecutionError(
+                "Изменение автономной сессии остановлено: блокировка потеряна или истекла."
+            )
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -712,6 +754,7 @@ class ContinuousExecutionEngine:
         return session
 
     def _save_session(self, session_id: str, session: dict[str, Any]) -> None:
+        self._assert_current_lease(session_id)
         session["updated_at"] = self._now()
         self.db.save_agent_task_payload(session_id, self.SESSION_KEY, session)
 
