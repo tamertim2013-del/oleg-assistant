@@ -4,9 +4,10 @@ import asyncio
 import json
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from oleg_core import ChatMessage, GenerationRequest, ModelRouter
+if TYPE_CHECKING:
+    from oleg_core import ModelRouter
 
 
 class OllamaError(RuntimeError):
@@ -81,6 +82,8 @@ class CoordinatedOllamaClient(OllamaClient):
     """Synchronous AgentRuntime adapter backed by Oleg's shared ModelRouter."""
 
     def __init__(self, router: ModelRouter, model: str, timeout: int = 180) -> None:
+        from oleg_core import ModelRouter
+
         super().__init__(timeout=timeout)
         from dataclasses import replace
 
@@ -107,6 +110,8 @@ class CoordinatedOllamaClient(OllamaClient):
         options: dict[str, Any] | None = None,
         think: bool | str | None = False,
     ) -> dict[str, Any]:
+        from oleg_core import ChatMessage, GenerationRequest
+
         request_options = dict(options or {})
         max_output = request_options.pop("num_predict", None)
         temperature = request_options.pop("temperature", None)
