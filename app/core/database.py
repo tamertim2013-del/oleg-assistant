@@ -1159,7 +1159,7 @@ class Database:
             payload["recovery_acknowledged_at"] = now
             payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
             cursor = conn.execute(
-                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status IN ('scheduled','waiting_resource')",
                 (json.dumps(payload, ensure_ascii=False), now, task_id),
             )
             return cursor.rowcount == 1
