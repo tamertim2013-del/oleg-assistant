@@ -480,6 +480,8 @@ class MainWindow(QMainWindow):
         self.task_engine = foundation.task_engine
         self.security_manager = foundation.security_manager
         self.voice_service = VoiceService(data_dir)
+        # Model-download consent is session-scoped and is never persisted.
+        self._voice_model_download_consent = False
         self.speech_output = SpeechOutput(data_dir / "models" / "piper")
         self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
         self.speech_worker: SpeechOutputWorker | None = None
@@ -1510,6 +1512,27 @@ class MainWindow(QMainWindow):
             self.voice_page.status_label.setText(labels[model_name])
             self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
+    def _confirm_voice_model_downloads(self) -> bool:
+        if self._voice_model_download_consent:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Загрузка моделей распознавания",
+            "Для первого голосового ввода Олег может загрузить модели GigaAM v4 "
+            "и Whisper Small, если их ещё нет на компьютере. Загрузка требует "
+            "интернета и может занять время. После загрузки распознавание "
+            "выполняется локально. Разрешить загрузку моделей в этом сеансе?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.voice_page.status_label.setText(
+                "Загрузка моделей не разрешена. Голосовой ввод не запущен."
+            )
+            return False
+        self._voice_model_download_consent = True
+        return True
+
     def toggle_voice_recording(self) -> None:
         if self.voice_worker and self.voice_worker.isRunning():
             message = "Дождись завершения текущей голосовой операции."
@@ -1523,6 +1546,8 @@ class MainWindow(QMainWindow):
             return
 
         if not self.microphone_recorder.is_recording:
+            if not self._confirm_voice_model_downloads():
+                return
             try:
                 self.microphone_recorder.start()
             except VoiceError as exc:
