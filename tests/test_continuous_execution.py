@@ -92,6 +92,22 @@ class FakeOrchestrator:
         self.db.payloads[task_id] = {}
         return task_id
 
+    def inspect_plan(self, task_id):
+        created = next((item for item in self.created if item["task_id"] == task_id), None)
+        if created is None:
+            raise ValueError("Plan not found")
+        result = self.dispatcher.wait_for_task(task_id)
+        status = result.get("status")
+        return {
+            "task_id": task_id,
+            "status": status,
+            "steps": [
+                {"index": index, "tool": step["tool"], "status": "completed",
+                 "result": {"success": True, "fake_result": "verified"}}
+                for index, step in enumerate(created["steps"], start=1)
+            ] if status == "completed" else [],
+        }
+
 
 
 def test_only_one_process_can_drive_a_session_at_a_time(tmp_path):
@@ -162,22 +178,6 @@ def test_session_lease_is_released_after_transition(tmp_path):
     acquired = second._lease_store.acquire(session_id, second._lease_owner_id)
     assert acquired is True
     second._lease_store.release(session_id, second._lease_owner_id)
-
-    def inspect_plan(self, task_id):
-        created = next((item for item in self.created if item["task_id"] == task_id), None)
-        if created is None:
-            raise ValueError("Plan not found")
-        result = self.dispatcher.wait_for_task(task_id)
-        status = result.get("status")
-        return {
-            "task_id": task_id,
-            "status": status,
-            "steps": [
-                {"index": index, "tool": step["tool"], "status": "completed",
-                 "result": {"success": True, "fake_result": "verified"}}
-                for index, step in enumerate(created["steps"], start=1)
-            ] if status == "completed" else [],
-        }
 
 def test_session_runs_without_a_duration_limit_until_planner_finishes():
     task_engine = FakeTaskEngine()
