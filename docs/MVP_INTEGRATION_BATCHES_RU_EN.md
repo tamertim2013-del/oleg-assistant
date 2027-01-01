@@ -180,9 +180,9 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | PR #81 Knowledge Core | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
-| Windows setup.exe | PR #89 adds version-aligned Inno Setup packaging and CI build; clean-VM install/upgrade/uninstall acceptance remains open | 🟡 |
-| Resource lease heartbeat | PR #88 Windows full suite, Linux source validation and Oleg Core regression all passed; Windows packaging job remains in progress | 🟡 |
-| Installer upgrade safety | PR #89 closes the running Oleg process before replacing files; the regression contract was added, latest Windows CI is still running | 🟡 |
+| Windows setup.exe | PR #89 Windows full suite and Linux source validation passed; candidate packaging job is running and includes Inno Setup compilation plus SHA256 verification. Clean-VM install/upgrade/uninstall acceptance remains open. | 🟡 |
+| Resource lease heartbeat | PR #88 Windows full suite, Linux source validation and Oleg Core regression passed; Windows feature candidate built and uploaded (artifact `18384135084`). This baseline predates PR #89 installer changes, so it contains no setup.exe. | 🟢 |
+| Installer upgrade safety | PR #89 includes `CloseApplications=yes` and a regression contract; full Windows and Linux test suites passed. Installer compilation and artifact upload are still pending in the Windows packaging job. | 🟡 |
 | Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
 ## Working rules / Правила работы
