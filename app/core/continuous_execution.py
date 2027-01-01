@@ -310,15 +310,31 @@ class ContinuousExecutionEngine:
         if active_id:
             child_payload = self.db.get_agent_task_payload(active_id)
             if child_payload.get("recovery_required"):
-                session["state"] = "blocked"
+                # Keep the parent session recoverable. A permanent "blocked"
+                # state would require a second manual resume after the child
+                # plan has already been explicitly reconciled.
+                session["state"] = "waiting_resource"
                 session["last_error"] = (
-                    "Дочерний план прерван во время работы; требуется сверка возможных внешних эффектов."
+                    "Дочерний план прерван; ожидается явная сверка возможных внешних эффектов."
                 )
                 session["updated_at"] = self._now()
                 self._save_session(session_id, session)
                 return self.inspect_session(session_id)
+
             result = self.dispatcher.wait_for_task(active_id, timeout=0)
             child_state = str(result.get("status", "unknown"))
+            child_dispatch_state = str(child_payload.get("dispatcher_state", ""))
+            if child_dispatch_state == "interrupted":
+                # The child orchestrator has removed recovery_required only
+                # after an explicit operator resolution (retry/mark completed).
+                # Re-enqueue is then safe: enqueue validates that no ambiguous
+                # running/interrupted step checkpoint remains.
+                self.dispatcher.enqueue(active_id)
+                session["state"] = "running"
+                session["last_error"] = None
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
             if child_state in {"running", "queued", "not_queued"}:
                 return self.inspect_session(session_id)
             if child_state == "paused":
