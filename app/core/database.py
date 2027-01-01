@@ -1122,7 +1122,7 @@ class Database:
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
-            if not row or row["status"] != "scheduled":
+            if not row or row["status"] not in {"scheduled", "waiting_resource"}:
                 return False
             try:
                 payload = json.loads(row["payload_json"] or "{}")
