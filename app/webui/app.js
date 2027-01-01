@@ -822,11 +822,12 @@
     const checks = (dependency && Array.isArray(dependency.checks)) ? dependency.checks : [];
     const ollamaCheck = checks.find(item => item.name === 'Ollama');
     const modelCheck = checks.find(item => item.name === 'Модель');
+    const installedCheck = checks.find(item => item.name === 'Ollama installation');
     const installButton = $('installOllamaBtn');
     const modelButton = $('downloadModelBtn');
     const recheckButton = $('recheckDependenciesBtn');
     const progressLine = $('dependencyProgress');
-    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false);
+    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !(installedCheck && installedCheck.available === true));
     if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
     if (recheckButton) recheckButton.hidden = setup.stage !== 'installer_launched' && setup.stage !== 'failed';
     if (progressLine) {

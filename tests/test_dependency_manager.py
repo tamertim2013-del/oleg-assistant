@@ -90,3 +90,17 @@ def test_dependency_manager_accepts_ipv6_loopback():
     manager = DependencyManager("http://[::1]:11434/")
 
     assert manager.ollama_url == "http://[::1]:11434"
+
+
+def test_dependency_manager_detects_installed_ollama_when_api_is_offline(monkeypatch):
+    monkeypatch.setattr("app.core.dependency_manager.shutil.which", lambda name: "/opt/ollama")
+
+    def opener(_request, timeout):
+        raise OSError("connection refused")
+
+    report = DependencyManager(opener=opener).inspect("qwen3.5:4b")
+    installed = next(item for item in report.checks if item.name == "Ollama installation")
+
+    assert installed.available is True
+    assert "Запустите установленную Ollama" in installed.remediation
+    assert report.ready_for_chat is False

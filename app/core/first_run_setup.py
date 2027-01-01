@@ -133,6 +133,15 @@ class FirstRunSetupCoordinator:
             model_check = checks.get("Модель")
 
             if ollama_check is None or ollama_check.available is not True:
+                installed_check = checks.get("Ollama installation")
+                if installed_check is not None and installed_check.available is True:
+                    return self._snapshot(
+                        SetupStage.FAILED,
+                        model,
+                        "Ollama уже установлена, но локальный сервис недоступен. Запустите Ollama из меню «Пуск» и повторите проверку.",
+                        report=report,
+                        error="Ollama executable exists but the local API is unavailable",
+                    )
                 if not install_ollama_approved:
                     return self._snapshot(
                         SetupStage.NEEDS_OLLAMA_APPROVAL,

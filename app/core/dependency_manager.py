@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import ipaddress
+import os
+from pathlib import Path
 import json
 import shutil
 import urllib.error
@@ -124,6 +126,24 @@ class DependencyManager:
                 details=f"Локальный API недоступен: {exc}",
                 remediation="Запустите установленную Ollama или выберите установку Ollama в мастере настройки.",
             ))
+
+        executable = shutil.which("ollama")
+        if executable is None and os.name == "nt":
+            local_app_data = os.environ.get("LOCALAPPDATA")
+            program_files = os.environ.get("ProgramFiles")
+            candidates = []
+            if local_app_data:
+                candidates.append(Path(local_app_data) / "Programs" / "Ollama" / "ollama.exe")
+            if program_files:
+                candidates.append(Path(program_files) / "Ollama" / "ollama.exe")
+            executable = next((str(path) for path in candidates if path.is_file()), None)
+        checks.append(DependencyCheck(
+            name="Ollama installation",
+            available=executable is not None,
+            required=False,
+            details=f"Исполняемый файл найден: {executable}." if executable else "Исполняемый файл Ollama не найден.",
+            remediation="Запустите установленную Ollama и повторите проверку." if executable and not ollama_available else "",
+        ))
 
         model_ready = any(self._model_matches(selected_model, name) for name in models)
         checks.append(DependencyCheck(
