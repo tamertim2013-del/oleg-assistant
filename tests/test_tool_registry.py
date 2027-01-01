@@ -880,8 +880,8 @@ def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
     assert db.list_approval_requests("pending", 10)
 
 
-def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
-    _db, tools = make_tools(tmp_path)
+def test_dispatch_exception_leaves_ambiguous_operation_pending_and_blocks_retry(tmp_path):
+    db, tools = make_tools(tmp_path)
     arguments = {"expression": "6 * 7"}
     attempts = []
 
@@ -896,14 +896,21 @@ def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path)
             correlation_id="gateway-dispatch-retry", call_index=1,
         )
 
+    # A generic dispatch exception cannot prove that no external side effect
+    # occurred. Keep the durable operation ambiguous and require reconciliation.
     tools._safe_calculate = lambda expression: attempts.append(expression) or 42
-    retried = tools.execute(
-        "calculate", arguments,
-        correlation_id="gateway-dispatch-retry", call_index=1,
-    )
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
 
-    assert retried["result"] == 42
-    assert attempts == ["6 * 7", "6 * 7"]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal"
+        ).fetchone()
+    assert row["state"] == "pending"
+    assert attempts == ["6 * 7"]
 
 
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
