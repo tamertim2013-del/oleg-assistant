@@ -1107,6 +1107,11 @@ class ToolRegistry:
         call_fingerprint = hashlib.sha256(
             f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
+        # Preserve the live completed-result cache for this registry instance.
+        # Durable SQLite remains the source of truth across restarts.
+        if call_fingerprint in self._completed_calls:
+            return dict(self._completed_calls[call_fingerprint])
+
         # Durable at-most-once guard. A stale pending row is ambiguous after a
         # crash, so it is never replayed automatically.
         now = self.db.now()
