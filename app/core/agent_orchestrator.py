@@ -140,7 +140,8 @@ class AgentOrchestrator:
                 '{"title":"...","goal":"...","steps":[{"tool":"точное_имя_инструмента",'
                 '"arguments":{},"label":"краткое описание"}],"session_complete":false,'
                 '"acceptance_criteria":[{"id":"C1","description":"наблюдаемый критерий"}],'
-                '"completion_evidence":[{"criterion_id":"C1","plan_task_id":"...","evidence":"результат"}]}. '
+                '"completion_evidence":[{"criterion_id":"C1","plan_task_id":"...","step_indexes":[1],'
+                '"evidence":"результат"}]}. '
                 "Используй только инструменты из каталога. Не выдумывай инструменты или аргументы. "
                 "Семантика инструментов обязательна: create_agent_task только создаёт запись задачи в списке Олега; "
                 "create_note только сохраняет заметку во внутренней базе; open_path только открывает уже существующий путь. "
