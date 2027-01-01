@@ -26,6 +26,7 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert 'Source: "dist\\Олег\\*"' in installer
     assert "recursesubdirs createallsubdirs" in installer
     assert "UninstallDelete" not in installer
+    assert "CloseApplications=yes" in installer
 
 
 def test_installer_build_script_checks_inputs_and_emits_sha256():
