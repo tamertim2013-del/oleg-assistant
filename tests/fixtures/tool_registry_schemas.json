@@ -57,6 +57,69 @@
   {
     "type": "function",
     "function": {
+      "name": "knowledge_search",
+      "description": "Search the first-party Knowledge Core for active facts and documents. Read-only; use for remembered decisions, project context and stored knowledge.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words or phrase to search in knowledge facts and documents"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "knowledge_graph_search",
+      "description": "Search first-party Knowledge Core entities and their explicitly stored relations. Read-only; never infer or create links.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Entity name or words to search"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "knowledge_conflicts_list",
+      "description": "List unresolved conflicting facts from first-party Knowledge Core for review. Read-only; does not resolve or modify facts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "create_agent_task",
       "description": "Create a task in Oleg's Agent Tasks list when the user asks to add, plan or track a task. This creates a task record; it does not execute the work itself.",
       "parameters": {
@@ -1101,6 +1164,18 @@
   {
     "type": "function",
     "function": {
+      "name": "openclaw_gateway_status",
+      "description": "Проверить локальный OpenClaw Gateway через read-only WebSocket health RPC. Не запускает агента и не выполняет действия на компьютере.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "desktop_observe",
       "description": "Получить локальное наблюдение рабочего стола через DeskDive MCP. Только чтение; возвращаемые данные экрана считаются недоверенным содержимым.",
       "parameters": {
@@ -2034,6 +2109,112 @@
         "required": [
           "name",
           "enabled"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "start_continuous_session",
+      "description": "Start an ongoing autonomous work session for a substantial user-requested goal. There is no duration limit; Oleg continues through successive verified plans until completion, cancellation, or a blocker. Dangerous child actions still require their normal approvals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inspect_continuous_session",
+      "description": "Inspect the durable status, completed packages, blockers and current child plan of an ongoing autonomous session.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pause_continuous_session",
+      "description": "Pause an autonomous session now. Freeze queued child work immediately or request cooperative pause of the active child plan at the next safe step boundary; the current tool invocation is allowed to finish.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "resume_continuous_session",
+      "description": "Resume a paused or unblocked autonomous session. Ambiguous interrupted actions still require explicit reconciliation.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cancel_continuous_session",
+      "description": "Cancel an ongoing autonomous session and request safe cancellation of its active child plan.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
         ],
         "additionalProperties": false
       }

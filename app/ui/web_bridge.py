@@ -83,18 +83,6 @@ class OlegWebBridge(QObject):
         self.main_window.set_model(str(model_name or ""))
 
     @Slot()
-    def installOllama(self) -> None:
-        self.main_window.start_first_run_setup("install_ollama")
-
-    @Slot()
-    def downloadSelectedModel(self) -> None:
-        self.main_window.start_first_run_setup("download_model")
-
-    @Slot()
-    def recheckDependencies(self) -> None:
-        self.main_window.recheck_first_run_setup()
-
-    @Slot()
     def refreshModels(self) -> None:
         self.main_window.refresh_models()
 
@@ -141,6 +129,10 @@ class OlegWebBridge(QObject):
     @Slot(str)
     def cancelAgentPlan(self, task_id: str) -> None:
         self.main_window.cancel_agent_plan_from_ui(str(task_id or ""))
+
+    @Slot(str, str, str)
+    def startContinuousSession(self, title: str, goal: str, priority: str) -> None:
+        self.main_window.start_continuous_session_from_ui(title, goal, priority)
 
     @Slot(str)
     def pauseContinuousSession(self, session_id: str) -> None:
@@ -320,6 +312,15 @@ class OlegWebBridge(QObject):
     @Slot(str, bool)
     def resolveToolApproval(self, approval_id: str, approved: bool) -> None:
         self.main_window.resolve_tool_approval_from_ui(str(approval_id or ""), bool(approved))
+
+    @Slot(str, str, str, str)
+    def requestToolRecovery(
+        self, operation_id: str, tool_name: str, resolution: str, evidence_note: str,
+    ) -> None:
+        self.main_window.request_tool_recovery_from_ui(
+            str(operation_id or ""), str(tool_name or ""),
+            str(resolution or ""), str(evidence_note or ""),
+        )
 
     @Slot()
     def refreshDeveloperGit(self) -> None:

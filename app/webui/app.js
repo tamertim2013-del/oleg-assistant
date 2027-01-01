@@ -23,6 +23,7 @@
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
+    unresolvedToolExecutions: [],
     customTools: [],
     customExtensions: [],
     models: [],
@@ -271,8 +272,8 @@
         card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
         if (task.is_continuous_session) {
           const sessionLabels = {
-            queued: 'В очереди', running: 'Работает', pause_requested: 'Пауза запрошена',
-            paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
+            queued: 'В очереди', running: 'Работает', waiting_resource: 'Ожидает модель или ресурсы',
+            pause_requested: 'Пауза запрошена', paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
             failed: 'Ошибка', cancel_requested: 'Отменяется', cancelled: 'Отменена'
           };
           card.appendChild(el('div', 'kanban-card-meta',
@@ -282,7 +283,7 @@
             ' · заблокировано: ' + (task.continuous_blocked_packages || 0)));
           if (task.continuous_last_error) card.appendChild(el('small', 'kanban-card-meta', 'Причина блокировки: ' + task.continuous_last_error));
           const sessionActions = el('div', 'card-actions');
-          if (['queued','running','pause_requested','blocked'].includes(task.continuous_state)) {
+          if (['queued','running','waiting_resource','pause_requested','blocked'].includes(task.continuous_state)) {
             const pause = el('button', 'mini-action', 'Пауза');
             pause.disabled = ['paused','pause_requested'].includes(task.continuous_state);
             pause.addEventListener('click', () => state.bridge.pauseContinuousSession(task.id));
@@ -344,6 +345,19 @@
     const description = prompt('Описание (необязательно):') || '';
     const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
     state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+  }
+
+  function openContinuousSessionDialog() {
+    const dialog = $('continuousSessionDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      showToast('Автономная сессия', 'Форма запуска недоступна в этой версии интерфейса.');
+      return;
+    }
+    $('continuousSessionTitle').value = '';
+    $('continuousSessionGoal').value = '';
+    $('continuousSessionPriority').value = 'normal';
+    dialog.showModal();
+    $('continuousSessionTitle').focus();
   }
   function editAgentTask(task) {
     const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
@@ -638,18 +652,36 @@
     const list = $('securityList');
     list.replaceChildren();
     const pending = state.pendingApprovals || [];
+    const unresolved = state.unresolvedToolExecutions || [];
     $('securitySummary').replaceChildren();
-    [['Ожидают подтверждения', pending.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
+    [['Ожидают подтверждения', pending.length], ['Требуют сверки', unresolved.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
       const chip = el('div', 'summary-chip'); chip.appendChild(el('strong', '', value)); chip.appendChild(el('small', '', label)); $('securitySummary').appendChild(chip);
     });
-    if (!state.security.length && !pending.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    if (!state.security.length && !pending.length && !unresolved.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    (state.unresolvedToolExecutions || []).forEach(item => {
+      const card = makeDataCard(item.tool_name, 'Операция осталась в неопределённом состоянии после прерывания. Олег не будет повторять её автоматически.', `ID: ${item.operation_id} · обновлено: ${safeDate(item.updated_at)}`, 'Требуется сверка', 'warning');
+      const actions = el('div', 'card-actions');
+      const executed = el('button', 'mini-action', 'Подтвердить выполнение');
+      executed.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено фактическое выполнение операции:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_executed', evidence.trim());
+      });
+      const notExecuted = el('button', 'mini-action danger', 'Подтвердить, что не выполнено');
+      notExecuted.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено, что операция не была выполнена:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_not_executed', evidence.trim());
+      });
+      actions.append(executed, notExecuted);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
     pending.forEach(item => {
       const preview = JSON.stringify(item.arguments_preview || {}, null, 2);
-      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `\u0421\u043e\u0437\u0434\u0430\u043d\u043e: ${safeDate(item.created_at)} \u00b7 \u0438\u0441\u0442\u0435\u043a\u0430\u0435\u0442: ${safeDate(item.expires_at)}`, '\u041e\u0436\u0438\u0434\u0430\u0435\u0442 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f', 'warning');
+      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `Создано: ${safeDate(item.created_at)} · истекает: ${safeDate(item.expires_at)}`, 'Ожидает подтверждения', 'warning');
       const actions = el('div', 'card-actions');
-      const approve = el('button', 'mini-action', '\u041E\u0434\u043E\u0431\u0440\u0438\u0442\u044C \u043D\u0430 \u043E\u0434\u0438\u043D \u0432\u044B\u0437\u043E\u0432');
+      const approve = el('button', 'mini-action', 'Одобрить на один вызов');
       approve.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, true));
-      const reject = el('button', 'mini-action danger', '\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C');
+      const reject = el('button', 'mini-action danger', 'Отклонить');
       reject.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, false));
       actions.append(approve, reject);
       card.appendChild(actions);
@@ -934,6 +966,7 @@
     state.knowledgeConflicts = next.knowledge_conflicts || [];
     state.events = next.events || [];
     state.security = next.security || [];
+    state.unresolvedToolExecutions = next.unresolved_tool_executions || [];
     state.customTools = next.custom_tools || [];
     state.customExtensions = next.custom_extensions || [];
     state.pendingApprovals = next.pending_approvals || [];
@@ -942,51 +975,6 @@
     state.speechOutputEnabled = Boolean(next.voice_output_enabled);
     updateSpeechControls();
     state.connection = next.connection || state.connection || 'Локально';
-    state.dependencyReport = next.dependency_report || state.dependencyReport || null;
-    state.setupStatus = next.setup_status || state.setupStatus || { stage: 'idle', message: '' };
-    const dependency = state.dependencyReport;
-    const setup = state.setupStatus || {};
-    const checks = (dependency && Array.isArray(dependency.checks)) ? dependency.checks : [];
-    const ollamaCheck = checks.find(item => item.name === 'Ollama');
-    const modelCheck = checks.find(item => item.name === 'Модель');
-    const installedCheck = checks.find(item => item.name === 'Ollama installation');
-    const installButton = $('installOllamaBtn');
-    const modelButton = $('downloadModelBtn');
-    const recheckButton = $('recheckDependenciesBtn');
-    const progressLine = $('dependencyProgress');
-    const installedButStopped = Boolean(ollamaCheck && ollamaCheck.available === false && installedCheck && installedCheck.available === true);
-    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !installedButStopped);
-    if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
-    if (recheckButton) {
-      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'installer_launching' && setup.stage !== 'failed';
-      recheckButton.textContent = installedButStopped ? 'Проверить Ollama снова' : 'Проверить снова';
-    }
-    if (progressLine) {
-      progressLine.hidden = !setup.message && !installedButStopped;
-      progressLine.textContent = setup.message || (installedButStopped ? 'Ollama установлена. Запусти её из меню «Пуск», затем повтори проверку.' : '');
-      const progress = setup.progress;
-      if (progress && progress.total > 0) progressLine.textContent += ' · ' + Math.round((progress.completed / progress.total) * 100) + '%';
-    }
-    const dependencyStatus = $('sidebarStatus');
-    if (dependencyStatus && dependency) {
-      const missing = Array.isArray(dependency.required_missing) ? dependency.required_missing : [];
-      if (dependency.status === 'checking') {
-        dependencyStatus.textContent = 'Проверка локальных зависимостей…';
-      } else if (dependency.ready_for_chat) {
-        dependencyStatus.textContent = dependency.ollama_version
-          ? `Ollama ${dependency.ollama_version} · модель готова`
-          : 'Локальная модель готова';
-      } else if (dependency.status === 'error') {
-        dependencyStatus.textContent = 'Не удалось проверить зависимости';
-      } else {
-        dependencyStatus.textContent = missing.length
-          ? `Требуется настройка: ${missing.join(', ')}`
-          : 'Локальная среда требует проверки';
-      }
-      dependencyStatus.title = (Array.isArray(dependency.checks) ? dependency.checks : [])
-        .map(item => `${item.available === true ? '✓' : item.available === false ? '○' : '?'} ${item.name}: ${item.details}${item.remediation ? '\n' + item.remediation : ''}`)
-        .join('\n');
-    }
     renderConversations();
     hydrateMessages(state.messages);
     renderPageData();
@@ -1575,15 +1563,32 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
-    $('installOllamaBtn')?.addEventListener('click', () => {
-      if (confirm('Олег загрузит официальный установщик Ollama. После загрузки будет запущен обычный интерактивный установщик. Продолжить?')) state.bridge?.installOllama();
-    });
-    $('downloadModelBtn')?.addEventListener('click', () => {
-      const model = state.model || 'выбранная модель';
-      if (confirm('Загрузить модель ' + model + ' с сервера Ollama? Загрузка может занять значительное место на диске.')) state.bridge?.downloadSelectedModel();
-    });
-    $('recheckDependenciesBtn')?.addEventListener('click', () => state.bridge?.recheckDependencies());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createContinuousSessionBtn')?.addEventListener('click', openContinuousSessionDialog);
+    $('continuousSessionCloseBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionCancelBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const title = $('continuousSessionTitle').value.trim();
+      const goal = $('continuousSessionGoal').value.trim();
+      const priority = $('continuousSessionPriority').value;
+      if (!title) {
+        showToast('Автономная сессия', 'Укажи название сессии.');
+        $('continuousSessionTitle').focus();
+        return;
+      }
+      if (!goal) {
+        showToast('Автономная сессия', 'Укажи цель и ожидаемый результат.');
+        $('continuousSessionGoal').focus();
+        return;
+      }
+      if (!state.bridge || typeof state.bridge.startContinuousSession !== 'function') {
+        showToast('Автономная сессия', 'Движок автономного исполнения не подключён.');
+        return;
+      }
+      state.bridge.startContinuousSession(title, goal, ['high','normal','low'].includes(priority) ? priority : 'normal');
+      $('continuousSessionDialog').close();
+    });
     $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
     $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
     $('backupScheduleForm')?.addEventListener('submit', event => {
