@@ -107,6 +107,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     assert services.tool_registry.kwargs["engine_manager"] is services.engine_manager
     assert services.tool_registry.kwargs["deskdive_engine"] is services.deskdive_engine
     assert services.tool_registry.kwargs["video_engine"] is services.video_agent_engine
+    assert services.tool_registry.kwargs["knowledge_core"] is None
     assert services.openclaw_engine is services.engine_manager.engines[2]
     assert services.agent_orchestrator.dispatcher.started is True
     assert services.shutdown_coordinator.args == (
