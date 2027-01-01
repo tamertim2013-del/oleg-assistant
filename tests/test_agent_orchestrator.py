@@ -337,6 +337,22 @@ def test_interrupted_step_resolution_tool_is_exposed_and_requires_approval(tmp_p
     assert decision.risk_level == "dangerous"
 
 
+
+def make_stack(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    bus = EventBus()
+    task_engine = TaskEngine(db, bus)
+    tools = FakeTools()
+    orchestrator = AgentOrchestrator(task_engine, tools, bus)
+    return db, task_engine, tools, orchestrator
+
+
+def make_plan(orchestrator, title):
+    return orchestrator.create_plan(title, "Проверка восстановления плана", [
+        {"tool": "calculate", "arguments": {"expression": "2+2"}},
+    ])
+
+
 def test_real_task_engine_recovery_requires_step_resolution_then_resumes(tmp_path):
     db, task_engine, tools, orchestrator = make_stack(tmp_path)
     task_id = make_plan(orchestrator, "Восстановление с подтверждением")
