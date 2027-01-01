@@ -652,11 +652,12 @@
     const list = $('securityList');
     list.replaceChildren();
     const pending = state.pendingApprovals || [];
+    const unresolved = state.unresolvedToolExecutions || [];
     $('securitySummary').replaceChildren();
-    [['Ожидают подтверждения', pending.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
+    [['Ожидают подтверждения', pending.length], ['Требуют сверки', unresolved.length], ['Записей аудита', state.security.length]].forEach(([label, value]) => {
       const chip = el('div', 'summary-chip'); chip.appendChild(el('strong', '', value)); chip.appendChild(el('small', '', label)); $('securitySummary').appendChild(chip);
     });
-    if (!state.security.length && !pending.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    if (!state.security.length && !pending.length && !unresolved.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
     (state.unresolvedToolExecutions || []).forEach(item => {
       const card = makeDataCard(item.tool_name, 'Операция осталась в неопределённом состоянии после прерывания. Олег не будет повторять её автоматически.', `ID: ${item.operation_id} · обновлено: ${safeDate(item.updated_at)}`, 'Требуется сверка', 'warning');
       const actions = el('div', 'card-actions');
