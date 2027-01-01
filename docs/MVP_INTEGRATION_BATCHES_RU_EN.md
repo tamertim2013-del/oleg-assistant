@@ -185,6 +185,43 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | Installer upgrade safety | PR #89 includes `CloseApplications=yes`, stable AppId upgrade behavior and a regression contract; CI build and artifact upload passed. Clean-VM upgrade/data-preservation acceptance is still open. | 🟡 |
 | Local dependency diagnostics | PR #90 read-only discovery: Linux and Windows full test suites passed; Windows candidate packaging is running. PR #91 first-run UI integration is open with Linux/Windows CI running. Neither is merged yet. | 🟡 |\n| Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
+## 2027-01-01 independent integration audit / Независимый интеграционный аудит
+
+**Finding / Вывод:** feature-branch CI success is not equivalent to product integration. The current PR graph contains two materially divergent foundations and a later linear stack of dependent changes.
+
+| PR | Base vs head comparison | Current gate |
+|---|---|---|
+| #81 Knowledge Core | 125 commits ahead, 53 behind; compare status: diverged | Open, Draft, GitHub mergeable=false |
+| #85 Continuous execution | 116 ahead, 50 behind; compare status: diverged | Open, Draft, GitHub mergeable=false |
+| #112 Reconciliation | 4 ahead, 0 behind | Windows tests, Linux validation and candidate packaging passed |
+| #113 Security approval | 9 ahead, 0 behind | Windows tests, Linux validation, UIA-X and Figma passed |
+| #115 Planner context | 2 ahead, 0 behind | Windows tests, Linux validation, UIA-X and Figma passed; candidate packaging was still running at audit time |
+| #116 Recovery UI | 9 ahead, 0 behind | Windows tests, Linux validation, UIA-X and Figma passed; candidate packaging was still running at audit time |
+| #117 Worker idempotency | 3 ahead, 0 behind | Windows tests, Linux validation, UIA-X and Figma passed; candidate packaging was still running at audit time |
+
+The #112–#117 stack is internally linear, but it does not resolve the #81/#85 divergence. Do not treat the number of green feature-branch workflows as an integrated MVP score.
+
+Цепочка #112–#117 линейна внутри себя, но не устраняет расхождение #81/#85. Нельзя считать количество успешных CI на отдельных feature-ветках показателем интегрированной готовности MVP.
+
+### Corrective delivery policy / Корректирующая политика поставки
+
+1. **Freeze feature expansion:** do not open additional feature PRs until the current integration blockers have an explicit resolution plan.
+2. **Reconcile the foundations:** compare the 53-commit and 50-commit divergence against the pinned Phase 6H baseline; integrate by functional batches, never by blindly merging the whole divergent branch.
+3. **Promote one integration line:** security/external execution → Knowledge Core → continuous execution/resource enforcement → session UI → recovery/idempotency.
+4. **Build vertical acceptance tests:** one real goal must be planned, executed through tools, grounded in Knowledge Core, paused/resumed, recovered after restart, and reported with evidence. A second scenario must cover an ambiguous external side effect and require explicit user reconciliation before any retry.
+5. **Use one release-candidate commit:** full Windows/Linux tests, UIA-X, Figma export, Windows packaging, installer acceptance and end-to-end scenarios must run against the same consolidated commit.
+6. **Measure product outcomes:** report both implementation and verification only on the consolidated line. Keep isolated branch work visible as pending integration, not as MVP completion.
+7. **Preserve all existing PRs and source branches** until the consolidated replacement is tested; no force-push, history rewrite, or merge bypass.
+
+### Audit exit criteria / Критерии выхода из аудита
+
+- [ ] #81 and #85 divergence resolved through reviewed functional integration.
+- [ ] No unresolved merge conflicts in the consolidated runtime, security, tool registry, Knowledge Core or UI bridge.
+- [ ] #112–#117 capabilities integrated without duplicate or contradictory recovery/idempotency paths.
+- [ ] End-to-end goal execution and restart-recovery tests pass on the same commit.
+- [ ] Windows candidate and setup installer built from that exact commit.
+- [ ] Roadmap percentages recalculated from consolidated-branch evidence.
+
 ## Working rules / Правила работы
 
 1. Preserve all source branches and PRs until the consolidated replacement is reviewed and verified.
