@@ -23,6 +23,7 @@
     selectedKnowledgeNodeId: '',
     events: [],
     security: [],
+    unresolvedToolExecutions: [],
     customTools: [],
     customExtensions: [],
     models: [],
@@ -656,13 +657,30 @@
       const chip = el('div', 'summary-chip'); chip.appendChild(el('strong', '', value)); chip.appendChild(el('small', '', label)); $('securitySummary').appendChild(chip);
     });
     if (!state.security.length && !pending.length) { list.appendChild(emptyCard('Журнал пока пуст', 'Решения и запросы разрешений будут отображаться здесь.')); return; }
+    (state.unresolvedToolExecutions || []).forEach(item => {
+      const card = makeDataCard(item.tool_name, 'Операция осталась в неопределённом состоянии после прерывания. Олег не будет повторять её автоматически.', `ID: ${item.operation_id} · обновлено: ${safeDate(item.updated_at)}`, 'Требуется сверка', 'warning');
+      const actions = el('div', 'card-actions');
+      const executed = el('button', 'mini-action', 'Подтвердить выполнение');
+      executed.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено фактическое выполнение операции:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_executed', evidence.trim());
+      });
+      const notExecuted = el('button', 'mini-action danger', 'Подтвердить, что не выполнено');
+      notExecuted.addEventListener('click', () => {
+        const evidence = window.prompt('Укажи, как проверено, что операция не была выполнена:');
+        if (evidence && evidence.trim()) state.bridge.requestToolRecovery(item.operation_id, item.tool_name, 'confirmed_not_executed', evidence.trim());
+      });
+      actions.append(executed, notExecuted);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
     pending.forEach(item => {
       const preview = JSON.stringify(item.arguments_preview || {}, null, 2);
-      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `\u0421\u043e\u0437\u0434\u0430\u043d\u043e: ${safeDate(item.created_at)} \u00b7 \u0438\u0441\u0442\u0435\u043a\u0430\u0435\u0442: ${safeDate(item.expires_at)}`, '\u041e\u0436\u0438\u0434\u0430\u0435\u0442 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f', 'warning');
+      const card = makeDataCard(item.tool_name, `${item.reason}\n${preview}`, `Создано: ${safeDate(item.created_at)} · истекает: ${safeDate(item.expires_at)}`, 'Ожидает подтверждения', 'warning');
       const actions = el('div', 'card-actions');
-      const approve = el('button', 'mini-action', '\u041E\u0434\u043E\u0431\u0440\u0438\u0442\u044C \u043D\u0430 \u043E\u0434\u0438\u043D \u0432\u044B\u0437\u043E\u0432');
+      const approve = el('button', 'mini-action', 'Одобрить на один вызов');
       approve.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, true));
-      const reject = el('button', 'mini-action danger', '\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C');
+      const reject = el('button', 'mini-action danger', 'Отклонить');
       reject.addEventListener('click', () => state.bridge.resolveToolApproval(item.id, false));
       actions.append(approve, reject);
       card.appendChild(actions);
@@ -947,6 +965,7 @@
     state.knowledgeConflicts = next.knowledge_conflicts || [];
     state.events = next.events || [];
     state.security = next.security || [];
+    state.unresolvedToolExecutions = next.unresolved_tool_executions || [];
     state.customTools = next.custom_tools || [];
     state.customExtensions = next.custom_extensions || [];
     state.pendingApprovals = next.pending_approvals || [];
