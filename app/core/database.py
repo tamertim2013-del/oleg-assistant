@@ -141,6 +141,16 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_agent_tasks_status
                     ON agent_tasks(status, priority, created_at);
+                CREATE TABLE IF NOT EXISTS tool_execution_journal (
+                    operation_id TEXT PRIMARY KEY,
+                    tool_name TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('pending', 'completed')),
+                    result_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_journal_state
+                    ON tool_execution_journal(state, updated_at);
                 CREATE TABLE IF NOT EXISTS task_dependencies (
                     task_id TEXT NOT NULL,
                     depends_on_task_id TEXT NOT NULL,

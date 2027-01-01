@@ -1107,9 +1107,39 @@ class ToolRegistry:
         call_fingerprint = hashlib.sha256(
             f"{correlation_id}:{name}:{canonical_args}".encode("utf-8")
         ).hexdigest()
-        # Avoid duplicate side effects if a model repeats the same call within one agent run.
+        # Preserve the live completed-result cache for this registry instance.
+        # Durable SQLite remains the source of truth across restarts.
         if call_fingerprint in self._completed_calls:
             return dict(self._completed_calls[call_fingerprint])
+
+        # Durable at-most-once guard. A stale pending row is ambiguous after a
+        # crash, so it is never replayed automatically.
+        now = self.db.now()
+        with self.db.connection() as journal_db:
+            inserted = journal_db.execute(
+                """INSERT OR IGNORE INTO tool_execution_journal
+                   (operation_id, tool_name, state, result_json, created_at, updated_at)
+                   VALUES (?, ?, 'pending', NULL, ?, ?)""",
+                (call_fingerprint, name, now, now),
+            ).rowcount == 1
+            journal = journal_db.execute(
+                "SELECT state, result_json FROM tool_execution_journal WHERE operation_id=?",
+                (call_fingerprint,),
+            ).fetchone()
+        if journal is None:
+            raise ToolExecutionError("Не удалось создать запись журнала выполнения инструмента.")
+        if journal["state"] == "completed":
+            try:
+                cached_result = json.loads(journal["result_json"] or "{}")
+            except (TypeError, ValueError) as exc:
+                raise ToolExecutionError("Повреждённый результат операции; повтор заблокирован.") from exc
+            self._completed_calls[call_fingerprint] = dict(cached_result)
+            return dict(cached_result)
+        if not inserted:
+            raise ToolExecutionError(
+                "Результат предыдущего запуска неоднозначен: операция осталась в журнале pending. "
+                "Повтор заблокирован до сверки, чтобы не выполнить действие дважды."
+            )
 
         if name == "get_current_datetime":
             result: dict[str, Any] = {"local_datetime": datetime.now().astimezone().isoformat(),
@@ -1676,6 +1706,14 @@ class ToolRegistry:
         if len(self._completed_calls) >= 256:
             self._completed_calls.pop(next(iter(self._completed_calls)))
         self._completed_calls[call_fingerprint] = dict(result)
+        with self.db.connection() as journal_db:
+            journal_db.execute(
+                """UPDATE tool_execution_journal
+                   SET state='completed', result_json=?, updated_at=?
+                   WHERE operation_id=? AND tool_name=? AND state='pending'""",
+                (json.dumps(result, ensure_ascii=False, sort_keys=True), self.db.now(),
+                 call_fingerprint, name),
+            )
         return result
 
     def shutdown(self) -> None:

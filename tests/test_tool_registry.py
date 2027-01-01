@@ -880,8 +880,8 @@ def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
     assert db.list_approval_requests("pending", 10)
 
 
-def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
-    _db, tools = make_tools(tmp_path)
+def test_dispatch_exception_leaves_ambiguous_operation_pending_and_blocks_retry(tmp_path):
+    db, tools = make_tools(tmp_path)
     arguments = {"expression": "6 * 7"}
     attempts = []
 
@@ -896,14 +896,21 @@ def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path)
             correlation_id="gateway-dispatch-retry", call_index=1,
         )
 
+    # A generic dispatch exception cannot prove that no external side effect
+    # occurred. Keep the durable operation ambiguous and require reconciliation.
     tools._safe_calculate = lambda expression: attempts.append(expression) or 42
-    retried = tools.execute(
-        "calculate", arguments,
-        correlation_id="gateway-dispatch-retry", call_index=1,
-    )
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
 
-    assert retried["result"] == 42
-    assert attempts == ["6 * 7", "6 * 7"]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal"
+        ).fetchone()
+    assert row["state"] == "pending"
+    assert attempts == ["6 * 7"]
 
 
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
@@ -1089,3 +1096,44 @@ def test_continuous_planner_preserves_final_completion_evidence(tmp_path, monkey
     planned = tools._plan_next_continuous_package({"goal": "Verify the artifact"})
 
     assert planned == {"session_complete": True, "completion_evidence": evidence}
+
+
+def test_tool_execution_journal_reuses_completed_result_after_registry_restart(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Exactly once", "content": "Persisted result"}
+    first = tools.execute("create_note", arguments, correlation_id="durable-note", call_index=1)
+    restarted_tools = ToolRegistry(db, FakeTaskEngine(db), tools.event_bus, tools.security)
+    second = restarted_tools.execute("create_note", arguments, correlation_id="durable-note", call_index=1)
+
+    assert second == first
+    assert len(db.list_notes()) == 1
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state, result_json FROM tool_execution_journal"
+        ).fetchone()
+    assert row["state"] == "completed"
+    assert '"title": "Exactly once"' in row["result_json"]
+
+
+def test_tool_execution_journal_blocks_ambiguous_pending_operation(tmp_path):
+    import hashlib
+    import json
+
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Must not duplicate", "content": "Unknown prior outcome"}
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    operation_id = hashlib.sha256(
+        f"crashed-note:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (operation_id, now, now),
+        )
+
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute("create_note", arguments, correlation_id="crashed-note", call_index=1)
+    assert db.list_notes() == []
