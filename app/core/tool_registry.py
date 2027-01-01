@@ -49,8 +49,10 @@ class ToolRegistry:
         deskdive_engine: DeskDiveEngine | None = None,
         video_engine: VideoAgentEngine | None = None,
         uiax_engine: UIAXEngine | None = None,
+        knowledge_core: Any | None = None,
     ) -> None:
         self.db = db
+        self.knowledge_core = knowledge_core
         self.task_engine = task_engine
         self.event_bus = event_bus
         self.security = security or SecurityManager(db, event_bus)
@@ -105,6 +107,18 @@ class ToolRegistry:
                     "parameters": {
                         "type": "object",
                         "properties": {"query": {"type": "string", "description": "Words to search for"}},
+                        "required": ["query"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "knowledge_search",
+                    "description": "Search the first-party Knowledge Core for active facts and documents. Read-only; use for remembered decisions, project context and stored knowledge.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string", "description": "Words or phrase to search in knowledge facts and documents"}},
                         "required": ["query"],
                     },
                 },
@@ -1225,6 +1239,32 @@ class ToolRegistry:
                 if len(found) >= 8:
                     break
             result = {"count": len(found), "notes": found}
+        elif name == "knowledge_search":
+            if self.knowledge_core is None:
+                raise ToolExecutionError("Knowledge Core не подключён к каталогу инструментов.")
+            query = self._require_text(arguments.get("query"), "query", 300)
+            facts = self.knowledge_core.search_facts(query, limit=8)
+            terms = [term.casefold() for term in query.split() if len(term) > 1]
+            documents = []
+            for document in self.knowledge_core.list_documents(limit=100):
+                searchable = (str(document.get("title", "")) + " " + str(document.get("content", ""))).casefold()
+                if all(term in searchable for term in terms):
+                    documents.append({
+                        "document_id": document.get("id"),
+                        "title": document.get("title", ""),
+                        "document_type": document.get("document_type", ""),
+                        "updated_at": document.get("updated_at", ""),
+                        "excerpt": str(document.get("content", ""))[:1200],
+                    })
+                if len(documents) >= 8:
+                    break
+            result = {
+                "query": query,
+                "fact_count": len(facts),
+                "facts": [{key: fact.get(key) for key in ("id", "subject", "predicate", "object_value", "confidence", "document_id", "updated_at")} for fact in facts],
+                "document_count": len(documents),
+                "documents": documents,
+            }
         elif name == "create_agent_task":
             title = self._require_text(arguments.get("title"), "title", 200)
             description = arguments.get("description", "")
