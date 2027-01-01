@@ -1,5 +1,5 @@
 #define MyAppName "Олег"
-#define MyAppVersion "4.3.0-dev12"
+#define MyAppVersion "4.3.0.dev12"
 #define MyAppPublisher "Oleg Assistant"
 #define MyAppExeName "Олег.exe"
 
