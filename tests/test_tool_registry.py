@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 
 import pytest
 
@@ -38,13 +40,71 @@ class FakeTaskEngine:
         self.db.update_agent_task(task_id, "failed", error_message=error)
 
 
-def make_tools(tmp_path):
+def make_tools(tmp_path, knowledge_core=None):
     db = Database(tmp_path / "oleg.sqlite3")
     bus = EventBus()
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
     security = SecurityManager(db, bus, workspace_dir=workspace)
-    return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
+    return db, ToolRegistry(db, FakeTaskEngine(db), bus, security, knowledge_core=knowledge_core)
+
+
+def test_continuous_planner_receives_bounded_first_party_knowledge_context(tmp_path):
+    class FakeKnowledgeCore:
+        def search_facts(self, query, limit=20):
+            assert "settlement" in query
+            assert limit == 8
+            return [{
+                "id": "fact-1", "subject": "Settlement", "predicate": "has_stage",
+                "object_value": "Village", "confidence": 0.9,
+                "document_id": "doc-1", "metadata_json": "ignored",
+            }]
+
+        def search_documents(self, query, limit=20):
+            assert limit == 3
+            return [{
+                "id": "doc-1", "title": "Settlement rules",
+                "document_type": "specification", "content": "Village upgrade requirements",
+            }]
+
+    _, tools = make_tools(tmp_path, knowledge_core=FakeKnowledgeCore())
+    context = tools._continuous_knowledge_context("settlement progression")
+    assert context["available"] is True
+    assert context["facts"][0]["object_value"] == "Village"
+    assert context["documents"][0]["title"] == "Settlement rules"
+    assert "metadata_json" not in context["facts"][0]
+
+
+def test_continuous_planner_knowledge_failure_is_non_fatal(tmp_path):
+    class BrokenKnowledgeCore:
+        def search_facts(self, query, limit=20):
+            raise RuntimeError("database unavailable")
+
+        def search_documents(self, query, limit=20):
+            raise RuntimeError("database unavailable")
+
+    _, tools = make_tools(tmp_path, knowledge_core=BrokenKnowledgeCore())
+    assert tools._continuous_knowledge_context("goal") == {
+        "available": False, "facts": [], "documents": []
+    }
+
+
+def test_tool_recovery_controller_is_application_only_not_model_callable(tmp_path):
+    db, tools = make_tools(tmp_path)
+    assert tools.tool_execution_recovery is not None
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert "tool_execution_reconciliation" not in names
+
+
+def test_continuous_engine_uses_persistent_runtime_lease_database(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+
+    expected_path = app_data / "runtime" / "coordination.sqlite3"
+    assert tools.continuous_engine._lease_store is not None
+    assert tools.continuous_engine._lease_store.database_path == str(expected_path)
+    assert expected_path.is_file()
 
 
 def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, monkeypatch):
@@ -79,6 +139,82 @@ def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, mo
     )
     assert created["success"] is True
     assert db.list_notes()[0]["title"] == "Allowed"
+
+
+def test_knowledge_search_reads_active_facts_and_documents(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
+    tools.knowledge_core.upsert_document(
+        "Agent decision", "The agent must verify qwen3.5:4b task results.",
+        document_type="decision",
+    )
+
+    result = tools.execute(
+        "knowledge_search", {"query": "qwen3.5:4b"},
+        correlation_id="knowledge-search", call_index=1,
+    )
+
+    assert result["fact_count"] == 1
+    assert result["facts"][0]["object_value"] == "qwen3.5:4b"
+    assert result["document_count"] == 1
+    assert result["documents"][0]["title"] == "Agent decision"
+    assert len(result["documents"][0]["excerpt"]) <= 1200
+
+
+def test_knowledge_graph_search_returns_only_explicit_relations(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    source = tools.knowledge_core.upsert_entity("Олег", entity_type="project", group_key="agent")
+    target = tools.knowledge_core.upsert_entity("Knowledge Core", entity_type="concept", group_key="agent")
+    suggestion = tools.knowledge_core.suggest_relation(
+        source, target, "related_to", confidence=0.95, evidence_text="Oleg uses Knowledge Core",
+    )
+    tools.knowledge_core.review_relation_suggestion(suggestion, accept=True)
+    result = tools.execute("knowledge_graph_search", {"query": "олег", "limit": 5},
+        correlation_id="knowledge-graph-search", call_index=1)
+    assert result["entity_count"] == 1
+    assert result["entities"][0]["name"] == "Олег"
+    assert result["relation_count"] == 1
+    assert result["relations"][0]["target_name"] == "Knowledge Core"
+
+
+def test_knowledge_conflicts_list_is_read_only_and_bounded(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:8b")
+    result = tools.execute("knowledge_conflicts_list", {"limit": 5},
+        correlation_id="knowledge-conflicts-list", call_index=1)
+    assert result["count"] == 1
+    assert result["conflicts"][0]["existing_object_value"] == "qwen3.5:4b"
+    assert result["conflicts"][0]["proposed_object_value"] == "qwen3.5:8b"
+    assert tools.knowledge_core.list_fact_conflicts(status="open", limit=5)[0]["status"] == "open"
+
+
+def test_knowledge_graph_tools_fail_closed_without_core(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_graph_search", {"query": "Олег"},
+            correlation_id="knowledge-graph-no-core", call_index=1)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_conflicts_list", {},
+            correlation_id="knowledge-conflicts-no-core", call_index=2)
+
+
+def test_knowledge_search_fails_closed_when_core_is_not_injected(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute(
+            "knowledge_search", {"query": "Олег"},
+            correlation_id="knowledge-search-no-core", call_index=1,
+        )
 
 
 def test_create_and_search_note(tmp_path):
@@ -679,8 +815,8 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
 
     actual_names = [item["function"]["name"] for item in actual]
     expected_names = [item["function"]["name"] for item in expected]
-    assert len(actual) == 87
-    assert len(actual_names) == len(set(actual_names)) == 87
+    assert len(actual) == 96
+    assert len(actual_names) == len(set(actual_names)) == 96
     assert actual_names == expected_names
     assert actual == expected
 
@@ -759,7 +895,7 @@ def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monke
     tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
     monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
 
-    with pytest.raises(ToolExecutionError, match="политик.*безопасности"):
+    with pytest.raises(ToolExecutionError, match="политики безопасности"):
         tools.execute(
             "calculate", {"expression": "6 * 7"},
             correlation_id="gateway-default-deny", call_index=1,
@@ -793,8 +929,8 @@ def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
     assert db.list_approval_requests("pending", 10)
 
 
-def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
-    _db, tools = make_tools(tmp_path)
+def test_dispatch_exception_leaves_ambiguous_operation_pending_and_blocks_retry(tmp_path):
+    db, tools = make_tools(tmp_path)
     arguments = {"expression": "6 * 7"}
     attempts = []
 
@@ -809,14 +945,21 @@ def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path)
             correlation_id="gateway-dispatch-retry", call_index=1,
         )
 
+    # A generic dispatch exception cannot prove that no external side effect
+    # occurred. Keep the durable operation ambiguous and require reconciliation.
     tools._safe_calculate = lambda expression: attempts.append(expression) or 42
-    retried = tools.execute(
-        "calculate", arguments,
-        correlation_id="gateway-dispatch-retry", call_index=1,
-    )
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
 
-    assert retried["result"] == 42
-    assert attempts == ["6 * 7", "6 * 7"]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal"
+        ).fetchone()
+    assert row["state"] == "pending"
+    assert attempts == ["6 * 7"]
 
 
 def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
@@ -955,3 +1098,198 @@ def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp
     assert SecurityManager.TOOL_POLICIES["read_explainer_video_project_file"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"
+
+
+
+def test_continuous_planner_preserves_acceptance_criteria_and_evidence(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    criteria = [{"id": "C1", "description": "Artifact is created"}]
+    evidence = [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                 "evidence": "Artifact creation step succeeded"}]
+    tools.orchestrator.draft_plan = lambda _goal, _model: {
+        "title": "Create artifact",
+        "goal": "Create and verify artifact",
+        "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+        "validated": True,
+        "executable": True,
+        "session_complete": False,
+        "acceptance_criteria": criteria,
+        "completion_evidence": evidence,
+    }
+
+    planned = tools._plan_next_continuous_package({"goal": "Create an artifact", "priority": "normal"})
+
+    assert planned["acceptance_criteria"] == criteria
+    assert planned["completion_evidence"] == evidence
+
+
+def test_continuous_planner_preserves_final_completion_evidence(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    evidence = [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                 "evidence": "The artifact was verified"}]
+    tools.orchestrator.draft_plan = lambda _goal, _model: {
+        "title": "Completed",
+        "goal": "The goal is complete",
+        "steps": [],
+        "validated": True,
+        "executable": False,
+        "session_complete": True,
+        "acceptance_criteria": [{"id": "C1", "description": "Artifact is verified"}],
+        "completion_evidence": evidence,
+    }
+
+    planned = tools._plan_next_continuous_package({"goal": "Verify the artifact"})
+
+    assert planned == {"session_complete": True, "completion_evidence": evidence}
+
+
+def test_tool_execution_journal_reuses_completed_result_after_registry_restart(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Exactly once", "content": "Persisted result"}
+    first = tools.execute("create_note", arguments, correlation_id="durable-note", call_index=1)
+    restarted_tools = ToolRegistry(db, FakeTaskEngine(db), tools.event_bus, tools.security)
+    second = restarted_tools.execute("create_note", arguments, correlation_id="durable-note", call_index=1)
+
+    assert second == first
+    assert len(db.list_notes()) == 1
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state, result_json FROM tool_execution_journal"
+        ).fetchone()
+    assert row["state"] == "completed"
+    assert '"title": "Exactly once"' in row["result_json"]
+
+
+def test_tool_execution_journal_blocks_ambiguous_pending_operation(tmp_path):
+    import hashlib
+    import json
+
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Must not duplicate", "content": "Unknown prior outcome"}
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    operation_id = hashlib.sha256(
+        f"crashed-note:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (operation_id, now, now),
+        )
+
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute("create_note", arguments, correlation_id="crashed-note", call_index=1)
+    assert db.list_notes() == []
+
+
+def test_unresolved_tool_execution_listing_is_read_only_and_redacts_payload(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Private payload", "content": "Do not expose this"}
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    operation_id = hashlib.sha256(
+        f"reconcile-note:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (operation_id, now, now),
+        )
+
+    unresolved = tools.list_unresolved_tool_executions()
+
+    assert len(unresolved) == 1
+    assert unresolved[0]["operation_id"] == operation_id
+    assert unresolved[0]["state"] == "pending"
+    assert "result_json" not in unresolved[0]
+    assert "arguments" not in unresolved[0]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal WHERE operation_id=?",
+            (operation_id,),
+        ).fetchone()
+    assert row["state"] == "pending"
+
+
+
+def test_unresolved_tool_execution_listing_hides_human_reconciled_pending_rows(tmp_path):
+    db, tools = make_tools(tmp_path)
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES ('reconciled-op', 'create_note', 'pending', NULL, ?, ?)""",
+            (now, now),
+        )
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES ('still-ambiguous', 'create_note', 'pending', NULL, ?, ?)""",
+            (now, now),
+        )
+
+    tools.tool_execution_recovery.reconciliation_store.resolve(
+        "reconciled-op",
+        tool_name="create_note",
+        resolution="confirmed_not_executed",
+        confirmed_by="user",
+        evidence_note="Проверено в целевой системе: действие не выполнено.",
+    )
+
+    unresolved = tools.list_unresolved_tool_executions()
+    assert [row["operation_id"] for row in unresolved] == ["still-ambiguous"]
+
+
+def test_unresolved_tool_execution_listing_clamps_limit_and_orders_oldest_first(tmp_path):
+    db, tools = make_tools(tmp_path)
+    now = db.now()
+    with db.connection() as conn:
+        for index in range(3):
+            conn.execute(
+                """INSERT INTO tool_execution_journal
+                   (operation_id, tool_name, state, result_json, created_at, updated_at)
+                   VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+                (f"pending-{index}", now, f"2027-01-01T00:00:0{index}+00:00"),
+            )
+
+    limited = tools.list_unresolved_tool_executions(limit=2)
+    clamped = tools.list_unresolved_tool_executions(limit=0)
+
+    assert [row["operation_id"] for row in limited] == ["pending-0", "pending-1"]
+    assert [row["operation_id"] for row in clamped] == ["pending-0"]
+
+
+def test_unresolved_tool_execution_listing_returns_empty_when_all_operations_resolved(tmp_path):
+    _db, tools = make_tools(tmp_path)
+
+    assert tools.list_unresolved_tool_executions() == []
+
+
+
+def test_tool_result_is_not_cached_when_durable_completion_write_fails(tmp_path, monkeypatch):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Journal failure", "content": "Must remain ambiguous"}
+    original = tools._persist_tool_execution_result
+
+    def fail_completion_write(operation_id, tool_name, result):
+        raise ToolExecutionError("simulated journal write failure")
+
+    monkeypatch.setattr(tools, "_persist_tool_execution_result", fail_completion_write)
+    with pytest.raises(ToolExecutionError, match="simulated journal write failure"):
+        tools.execute("create_note", arguments, correlation_id="journal-write-failure", call_index=1)
+
+    assert len(db.list_notes()) == 1
+    assert tools._completed_calls == {}
+    monkeypatch.setattr(tools, "_persist_tool_execution_result", original)
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute("create_note", arguments, correlation_id="journal-write-failure", call_index=1)
+    assert len(db.list_notes()) == 1

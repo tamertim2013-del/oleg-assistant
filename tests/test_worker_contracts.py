@@ -16,14 +16,19 @@ from app.skills.video_agent.runtime import VideoAgentEngine
 
 
 class _FakeWorker:
-    def __init__(self, result: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, result: dict[str, Any] | None = None,
+        idempotency_capabilities: tuple[str, ...] = (),
+    ) -> None:
         self.manifest = EngineManifest(
             name="fake-worker",
             version="1.0.0",
             capabilities=("demo.echo",),
+            metadata={"idempotency_capabilities": idempotency_capabilities},
         )
         self.result = result if result is not None else {"echo": True}
         self.calls: list[tuple[str, dict[str, Any], str, str]] = []
+        self.idempotency_keys: list[str | None] = []
 
     def invoke(
         self,
@@ -32,8 +37,10 @@ class _FakeWorker:
         *,
         request_id: str,
         correlation_id: str,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         self.calls.append((capability, arguments, request_id, correlation_id))
+        self.idempotency_keys.append(idempotency_key)
         return self.result
 
 
@@ -79,6 +86,35 @@ def test_worker_gateway_dispatches_declared_capability_and_trace_ids() -> None:
     assert response.request_id == "request-123"
     assert response.worker == "fake-worker"
     assert worker.calls == [("demo.echo", {"value": "hello"}, "request-123", "run-456")]
+
+
+def test_worker_gateway_forwards_idempotency_only_for_explicitly_declared_capability() -> None:
+    supported = _FakeWorker(idempotency_capabilities=("demo.echo",))
+    gateway = WorkerGateway(_FakeEngineManager(supported))
+    gateway.invoke(
+        WorkerCall(
+            "fake-worker", "demo.echo", {"value": "write"},
+            idempotency_key="provider-key-123456789",
+        ),
+        authorization=_allowed(),
+    )
+    assert supported.idempotency_keys == ["provider-key-123456789"]
+
+    unsupported = _FakeWorker()
+    gateway = WorkerGateway(_FakeEngineManager(unsupported))
+    gateway.invoke(
+        WorkerCall(
+            "fake-worker", "demo.echo", {"value": "write"},
+            idempotency_key="provider-key-123456789",
+        ),
+        authorization=_allowed(),
+    )
+    assert unsupported.idempotency_keys == [None]
+
+
+def test_worker_call_rejects_invalid_idempotency_key() -> None:
+    with pytest.raises(ValueError, match="Idempotency key"):
+        WorkerCall("fake-worker", "demo.echo", {}, idempotency_key="x" * 256)
 
 
 def test_worker_gateway_rejects_undeclared_capability() -> None:

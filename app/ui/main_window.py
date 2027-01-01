@@ -598,6 +598,35 @@ class MainWindow(QMainWindow):
     def open_settings_menu(self) -> None:
         self.navigate_page("security")
 
+    def request_tool_recovery_from_ui(
+        self, operation_id: str, tool_name: str, resolution: str, evidence_note: str,
+    ) -> None:
+        try:
+            result = self.tool_registry.tool_execution_recovery.request_resolution(
+                operation_id=operation_id,
+                tool_name=tool_name,
+                resolution=resolution,
+                evidence_note=evidence_note,
+                correlation_id="security-ui-recovery",
+            )
+            if result.get("status") == "approval_required":
+                self.web_bridge.toastRequested.emit(
+                    "Требуется подтверждение",
+                    "Открой раздел «Безопасность» и подтверди точное решение по операции.",
+                )
+            elif result.get("status") == "approved":
+                self.tool_registry.tool_execution_recovery.apply_approved_request(
+                    str(result.get("approval_id") or "")
+                )
+                self.web_bridge.toastRequested.emit("Сверка операции завершена", "Решение применено.")
+            else:
+                self.web_bridge.toastRequested.emit(
+                    "Сверка не запущена", str(result.get("message") or result.get("status") or "Нет разрешения.")
+                )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Ошибка сверки операции", str(exc))
+        self.web_bridge.refreshState()
+
     def resolve_tool_approval_from_ui(self, approval_id: str, approved: bool) -> None:
         """Resolve one exact pending tool approval from the visible Security page."""
         approval_id = str(approval_id or "").strip()
@@ -630,6 +659,18 @@ class MainWindow(QMainWindow):
             return
 
         changed = self.security_manager.resolve_approval(approval_id, approved)
+        if changed and approved and request.get("tool_name") == "tool_execution_reconciliation":
+            try:
+                result = self.tool_registry.tool_execution_recovery.apply_approved_request(approval_id)
+                self.web_bridge.toastRequested.emit(
+                    "Сверка операции завершена",
+                    "Журнал обновлён. " + (
+                        "Операция отмечена как выполненная." if result["journal_completed"]
+                        else "Создано разрешение на новую попытку с новым ID."
+                    ),
+                )
+            except Exception as exc:
+                self.web_bridge.toastRequested.emit("Не удалось применить сверку", str(exc))
         self.web_bridge.refreshState()
         if not changed:
             self.web_bridge.toastRequested.emit(
@@ -1656,6 +1697,7 @@ class MainWindow(QMainWindow):
             "events": self.db.list_events(100),
             "security": self.db.list_security_audit(100),
             "pending_approvals": self.security_manager.list_pending_approvals(),
+            "unresolved_tool_executions": self.tool_registry.list_unresolved_tool_executions(100),
             "model": self.model_name,
             "models": self._model_list,
             "voice_model": self.voice_model_name,
@@ -1731,6 +1773,22 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Отмена плана", str(result.get("status", "unknown")))
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
+        self._refresh_workspace_data()
+
+    def start_continuous_session_from_ui(self, title: str, goal: str, priority: str) -> None:
+        engine = getattr(self.runtime_services, "continuous_execution_engine", None)
+        if engine is None:
+            self.web_bridge.toastRequested.emit("Автономный режим недоступен", "Движок автономного исполнения не подключён.")
+            return
+        try:
+            session_id = engine.start_session(
+                str(goal or "").strip(),
+                title=(str(title or "").strip() or "Автономная сессия"),
+                priority=priority if priority in {"low", "normal", "high"} else "normal",
+            )
+            self.web_bridge.toastRequested.emit("Автономная сессия запущена", f"ID: {session_id}")
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить автономную сессию", str(exc))
         self._refresh_workspace_data()
 
     def pause_continuous_session_from_ui(self, session_id: str) -> None:

@@ -141,6 +141,16 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_agent_tasks_status
                     ON agent_tasks(status, priority, created_at);
+                CREATE TABLE IF NOT EXISTS tool_execution_journal (
+                    operation_id TEXT PRIMARY KEY,
+                    tool_name TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('pending', 'completed')),
+                    result_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_journal_state
+                    ON tool_execution_journal(state, updated_at);
                 CREATE TABLE IF NOT EXISTS task_dependencies (
                     task_id TEXT NOT NULL,
                     depends_on_task_id TEXT NOT NULL,
@@ -468,6 +478,20 @@ class Database:
     def delete_note(self, note_id: str) -> None:
         with self.connection() as conn:
             conn.execute("DELETE FROM notes WHERE id=?", (note_id,))
+
+    def list_unresolved_tool_executions(self, limit: int = 100) -> list[dict[str, Any]]:
+        """List ambiguous journal entries without exposing arguments or result payloads."""
+        bounded_limit = max(1, min(int(limit), 500))
+        with self.connection() as conn:
+            rows = conn.execute(
+                """SELECT operation_id, tool_name, state, created_at, updated_at
+                   FROM tool_execution_journal
+                   WHERE state='pending'
+                   ORDER BY updated_at ASC
+                   LIMIT ?""",
+                (bounded_limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_notes(self) -> list[dict[str, Any]]:
         with self.connection() as conn:
@@ -1227,6 +1251,25 @@ class Database:
                  reason, correlation_id),
             )
 
+    def create_delegation_approval_request(
+        self, *, request_id: str, created_at: str, expires_at: str,
+        arguments_hash: str, arguments_preview: dict[str, Any],
+        risk_level: str, reason: str, correlation_id: str,
+    ) -> bool:
+        """Idempotently create one approval row for a deterministic delegation ID."""
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """INSERT INTO approval_requests
+                   (id,created_at,expires_at,tool_name,arguments_hash,arguments_preview_json,
+                    risk_level,status,requested_by,reason,correlation_id)
+                   VALUES(?,?,?,'openclaw_delegate',?,?,?,'pending','agent',?,?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (request_id, created_at, expires_at, arguments_hash,
+                 json.dumps(arguments_preview, ensure_ascii=False), risk_level,
+                 reason, correlation_id),
+            )
+            return cursor.rowcount == 1
+
     def get_approval_request(self, request_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
             row = conn.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
@@ -1295,6 +1338,22 @@ class Database:
             cursor = conn.execute(
                 "UPDATE approval_requests SET status=?,resolved_at=? WHERE id=? AND status=?",
                 (status, self.now(), request_id, expected_status),
+            )
+            return cursor.rowcount == 1
+
+    def consume_approval_request(
+        self, request_id: str, *, tool_name: str, arguments_hash: str,
+        now: str | None = None,
+    ) -> bool:
+        """Atomically consume one approved, unexpired approval bound to an exact request."""
+        current = now or self.now()
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """UPDATE approval_requests
+                      SET status='consumed', resolved_at=?
+                    WHERE id=? AND tool_name=? AND arguments_hash=?
+                      AND status='approved' AND expires_at>?""",
+                (current, request_id, tool_name, arguments_hash, current),
             )
             return cursor.rowcount == 1
 
