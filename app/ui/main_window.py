@@ -2149,14 +2149,6 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_data()
 
     def find_semantic_knowledge_links_from_ui(self) -> None:
-        if self.dependency_check_worker and self.dependency_check_worker.isRunning():
-            self.dependency_check_worker.wait(6000)
-            if self.dependency_check_worker.isRunning():
-                event.ignore()
-                self.statusBar().showMessage(
-                    "Проверка локальных зависимостей ещё выполняется. Закрой Олега после её завершения.", 8000
-                )
-                return
         if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
             self.web_bridge.toastRequested.emit("Knowledge Graph", "AI-анализ уже выполняется.")
             return
@@ -2242,6 +2234,14 @@ class MainWindow(QMainWindow):
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
             return
+        if self.dependency_check_worker and self.dependency_check_worker.isRunning():
+            self.dependency_check_worker.wait(6000)
+            if self.dependency_check_worker.isRunning():
+                event.ignore()
+                self.statusBar().showMessage(
+                    "Проверка локальных зависимостей ещё выполняется. Закрой Олега после её завершения.", 8000
+                )
+                return
         if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
             event.ignore()
             self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)
