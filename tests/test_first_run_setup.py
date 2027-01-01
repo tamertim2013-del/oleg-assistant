@@ -149,3 +149,35 @@ def test_checkpoint_is_recoverable_and_contains_no_approval_flags(tmp_path):
     assert checkpoint["stage"] == "installer_launched"
     assert "install_ollama_approved" not in checkpoint
     assert "model_download_approved" not in checkpoint
+
+def test_ambiguous_installer_launch_is_checkpointed_before_side_effect(tmp_path):
+    class AmbiguousInstaller(FakeInstaller):
+        def launch(self, artifact, *, approved):
+            self.launched += 1
+            raise OSError("process start result unavailable")
+
+    installer = AmbiguousInstaller()
+    setup = coordinator(tmp_path, [report(False, False)], installer=installer)
+
+    result = setup.run("qwen3.5:4b", install_ollama_approved=True)
+
+    assert result.stage == SetupStage.INSTALLER_LAUNCHING
+    assert setup.load_checkpoint()["stage"] == "installer_launching"
+    assert installer.launched == 1
+
+
+def test_checkpoint_rejects_unknown_stage_and_invalid_fields(tmp_path):
+    setup = coordinator(tmp_path, [report()])
+    path = tmp_path / "setup-state.json"
+
+    path.write_text(
+        json.dumps({"stage": "unknown", "selected_model": "qwen3.5:4b", "message": "x"}),
+        encoding="utf-8",
+    )
+    assert setup.load_checkpoint() is None
+
+    path.write_text(
+        json.dumps({"stage": "ready", "selected_model": 42, "message": "x"}),
+        encoding="utf-8",
+    )
+    assert setup.load_checkpoint() is None
