@@ -289,3 +289,38 @@ def test_continuous_session_ui_reports_missing_engine_and_start_errors():
     window.runtime_services.continuous_execution_engine = BrokenEngine()
     MainWindow.start_continuous_session_from_ui(window, "Title", "Goal", "normal")
     assert toast.events[-1] == ("Не удалось запустить автономную сессию", "planner unavailable")
+
+
+
+def test_continuous_session_ui_uses_fallback_title_for_whitespace():
+    from types import SimpleNamespace
+
+    from app.ui.main_window import MainWindow
+
+    class Signal:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, *args):
+            self.events.append(args)
+
+    class Engine:
+        def __init__(self):
+            self.calls = []
+
+        def start_session(self, goal, **kwargs):
+            self.calls.append((goal, kwargs))
+            return "session-fallback"
+
+    class Window:
+        pass
+
+    engine = Engine()
+    window = Window()
+    window.runtime_services = SimpleNamespace(continuous_execution_engine=engine)
+    window.web_bridge = SimpleNamespace(toastRequested=Signal())
+    window._refresh_workspace_data = lambda: None
+
+    MainWindow.start_continuous_session_from_ui(window, "   ", "Goal", "high")
+
+    assert engine.calls == [("Goal", {"title": "Автономная сессия", "priority": "high"})]
