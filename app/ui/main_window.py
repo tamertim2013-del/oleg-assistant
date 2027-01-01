@@ -1741,7 +1741,7 @@ class MainWindow(QMainWindow):
         try:
             session_id = engine.start_session(
                 str(goal or "").strip(),
-                title=str(title or "Автономная сессия").strip(),
+                title=(str(title or "").strip() or "Автономная сессия"),
                 priority=priority if priority in {"low", "normal", "high"} else "normal",
             )
             self.web_bridge.toastRequested.emit("Автономная сессия запущена", f"ID: {session_id}")
