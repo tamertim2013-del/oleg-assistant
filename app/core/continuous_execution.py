@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 from datetime import datetime, timezone
@@ -114,6 +116,7 @@ class ContinuousExecutionEngine:
                 "plan_sequence": 0,
                 "pending_plan": None,
                 "active_plan_id": None,
+                "active_plan_fingerprint": None,
                 "completed_plans": [],
                 "blocked_plans": [],
                 "created_at": self._now(),
@@ -245,6 +248,7 @@ class ContinuousExecutionEngine:
                 "title": child_task.get("title", ""),
                 "goal": str(child_task.get("description", ""))[:600],
                 "status": child_state,
+                "fingerprint": session.get("active_plan_fingerprint"),
                 "result": result,
                 "finished_at": self._now(),
             }
@@ -253,6 +257,7 @@ class ContinuousExecutionEngine:
             else:
                 session["blocked_plans"].append(record)
             session["active_plan_id"] = None
+            session["active_plan_fingerprint"] = None
             session["updated_at"] = self._now()
             if state == "pause_requested":
                 session["state"] = "paused"
@@ -310,6 +315,21 @@ class ContinuousExecutionEngine:
                 self._finalize(session_id, session, final_state)
                 return self.inspect_session(session_id)
             self._validate_plan(pending)
+            fingerprint = self._plan_fingerprint(pending)
+            completed_fingerprints = {
+                item.get("fingerprint")
+                for item in session.get("completed_plans", [])
+                if item.get("fingerprint")
+            }
+            if fingerprint in completed_fingerprints:
+                session["state"] = "blocked"
+                session["last_error"] = (
+                    "Планировщик повторил уже выполненный пакет. Сессия остановлена, "
+                    "чтобы не расходовать ресурсы на повтор одной и той же работы."
+                )
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
             session["plan_sequence"] += 1
             session["pending_plan"] = pending
             session["planner_retry_count"] = 0
@@ -331,6 +351,7 @@ class ContinuousExecutionEngine:
             plan_id=plan_id,
         )
         session["active_plan_id"] = child_id
+        session["active_plan_fingerprint"] = self._plan_fingerprint(pending)
         session["pending_plan"] = None
         session["state"] = "running"
         session["updated_at"] = self._now()
@@ -357,6 +378,12 @@ class ContinuousExecutionEngine:
                     self._save_session(task["id"], current)
             self._wake.wait(self.poll_interval if found else max(self.poll_interval, 2.0))
             self._wake.clear()
+
+    @staticmethod
+    def _plan_fingerprint(plan: dict[str, Any]) -> str:
+        """Stable identity for a bounded package, independent of JSON key order."""
+        canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     def _validate_plan(self, plan: Any) -> None:
         if not isinstance(plan, dict):
