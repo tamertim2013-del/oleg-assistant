@@ -63,6 +63,24 @@ class ToolExecutionRecoveryController:
         if row is None or row["tool_name"] != args["tool_name"] or row["state"] != "pending":
             raise ToolExecutionRecoveryError("Операция отсутствует, уже завершена или не совпадает с инструментом.")
 
+        args_hash = self.security._arguments_hash(args)
+        existing = self.db.find_approval_by_hash(
+            args_hash, ("pending", "approved"), self.TOOL_NAME
+        )
+        if existing is not None:
+            try:
+                still_valid = datetime.fromisoformat(existing["expires_at"]) > self.security._utc_now()
+            except (TypeError, ValueError):
+                still_valid = False
+            if still_valid:
+                return {
+                    "status": "approval_required" if existing["status"] == "pending" else "approved",
+                    "approval_id": existing["id"],
+                    "message": "Ожидается подтверждение пользователя." if existing["status"] == "pending"
+                               else "Подтверждение пользователя получено; можно применить разрешение.",
+                    "operation_id": args["operation_id"],
+                    "resolution": args["resolution"],
+                }
         decision = self.security.authorize_tool(self.TOOL_NAME, args, correlation_id)
         return {
             "status": decision.status,
