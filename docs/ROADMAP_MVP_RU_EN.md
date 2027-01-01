@@ -42,6 +42,14 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 - A build artifact is a **candidate**, not a release, until the Windows runtime and acceptance gates pass.
 - Статусы меняются на 🟢 только при наличии подтверждения. Успешный unit-тест не заменяет ручную проверку приложения на целевом ПК.
 
+## Model Lab / Лаборатория локальных моделей
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟡 | Heretic Model Lab architecture and upstream/license/hardware risk record / Архитектура Heretic Model Lab и фиксация рисков upstream, лицензии и оборудования | Design record: [MODEL_LAB_HERETIC_RU_EN.md](MODEL_LAB_HERETIC_RU_EN.md). Original upstream is archived; community successor requires independent maintenance/security review. No installation or runtime integration performed. |
+| 🟡 | Isolated Heretic pilot on a supported small model / Изолированный пилот Heretic на совместимой небольшой модели | Deferred until after Windows MVP; requires RTX 2060 resource preflight, pinned environment, baseline/candidate evaluation and explicit approval for downloads/GPU execution. |
+| 🟡 | Ollama export/import and model-selection rollback / Экспорт/импорт в Ollama и откат выбора модели | Not implemented; GGUF/Transformers compatibility and target model support must be verified before implementation. |
+
 ## 1. Repository and CI foundation / Основа репозитория и CI
 
 | Status | Work item / Задача | Evidence / Подтверждение |
