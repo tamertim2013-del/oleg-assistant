@@ -20,7 +20,7 @@ from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
 from app.core.dependency_manager import DependencyManager
-from app.core.first_run_setup import FirstRunSetupCoordinator
+from app.core.first_run_setup import FirstRunSetupCoordinator, setup_recovery_status
 from app.core.ollama_provisioner import OllamaModelProvisioner
 from app.core.ollama_windows_installer import OllamaWindowsInstaller
 from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
@@ -1208,24 +1208,9 @@ class MainWindow(QMainWindow):
             checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if not isinstance(checkpoint, dict):
-            return
-        stage = str(checkpoint.get("stage", ""))
-        if stage == "installer_launched":
-            self.setup_status = {
-                "stage": "installer_launched",
-                "message": "Предыдущий запуск установщика Ollama завершён передачей управления. Заверши установку и проверь среду снова.",
-            }
-        elif stage == "downloading_model":
-            self.setup_status = {
-                "stage": "failed",
-                "message": "Предыдущая загрузка модели была прервана перезапуском. Сначала проверь наличие модели; повторная загрузка не запускается автоматически.",
-            }
-        elif stage == "ready":
-            self.setup_status = {
-                "stage": "ready",
-                "message": "Предыдущая проверка подтвердила готовность локальной среды. Выполняется новая диагностика.",
-            }
+        status = setup_recovery_status(checkpoint)
+        if status is not None:
+            self.setup_status = status
 
     def start_first_run_setup(self, action: str) -> None:
         if action not in {"install_ollama", "download_model"}:
