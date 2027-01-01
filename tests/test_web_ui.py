@@ -324,3 +324,14 @@ def test_continuous_session_ui_uses_fallback_title_for_whitespace():
     MainWindow.start_continuous_session_from_ui(window, "   ", "Goal", "high")
 
     assert engine.calls == [("Goal", {"title": "Автономная сессия", "priority": "high"})]
+
+
+
+def test_continuous_session_form_explains_blank_fields():
+    from pathlib import Path
+
+    source = Path("app/webui/app.js").read_text(encoding="utf-8")
+    assert "Укажи название сессии." in source
+    assert "Укажи цель и ожидаемый результат." in source
+    assert "$('continuousSessionTitle').focus()" in source
+    assert "$('continuousSessionGoal').focus()" in source
