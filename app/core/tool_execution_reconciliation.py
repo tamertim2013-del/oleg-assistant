@@ -129,12 +129,12 @@ class ToolExecutionReconciliationStore:
         bounded = max(1, min(500, int(limit)))
         with self.db.connection() as conn:
             rows = conn.execute(
-                """SELECT j.operation_id, j.tool_name, j.created_at, j.updated_at
+                """SELECT j.operation_id, j.tool_name, j.state, j.created_at, j.updated_at
                    FROM tool_execution_journal AS j
                    LEFT JOIN tool_execution_reconciliations AS r
                      ON r.operation_id=j.operation_id
                    WHERE j.state='pending' AND r.operation_id IS NULL
-                   ORDER BY j.created_at ASC LIMIT ?""",
+                   ORDER BY j.updated_at ASC LIMIT ?""",
                 (bounded,),
             ).fetchall()
         return [dict(row) for row in rows]
