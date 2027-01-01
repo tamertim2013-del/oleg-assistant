@@ -151,6 +151,17 @@ def test_fact_search_is_bounded_and_excludes_superseded_by_default(tmp_path):
     assert k.search_facts("   ") == []
 
 
+def test_document_search_supports_unicode_casefolding_and_old_documents(tmp_path):
+    k = make(tmp_path)
+    old = k.upsert_document("Архивное решение", "Олег использует локальную модель Qwen.")
+    for index in range(110):
+        k.upsert_document(f"Unrelated {index}", "No matching terms here.")
+
+    found = k.search_documents("ОЛЕГ qwen")
+    assert [item["id"] for item in found] == [old["id"]]
+    assert k.search_documents("   ") == []
+
+
 def test_fact_search_supports_unicode_casefolding(tmp_path):
     k = make(tmp_path)
     fact = k.add_fact("Олег", "использует модель", "Qwen3.5:4B")
