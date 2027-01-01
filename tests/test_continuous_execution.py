@@ -353,3 +353,31 @@ def test_planner_reports_capability_blocker_without_retrying_forever():
     assert "Не найден безопасный инструмент" in result["last_error"]
     engine.tick(session_id)
     assert len(attempts) == 1
+
+def test_session_blocks_an_identical_package_after_it_was_completed():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    repeated = {
+        "title": "Same package",
+        "goal": "Perform the same bounded work",
+        "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+    }
+    engine = ContinuousExecutionEngine(
+        task_engine, orchestrator, lambda _snapshot: repeated,
+        autostart=False,
+    )
+    session_id = engine.start_session(
+        "Do not repeat completed work",
+        idempotency_key="session-repeat-guard",
+    )
+
+    engine.tick(session_id)  # persist the first package
+    engine.tick(session_id)  # create and enqueue the child
+    engine.tick(session_id)  # record successful completion
+    result = engine.tick(session_id)  # planner returns the same package again
+
+    assert result["state"] == "blocked"
+    assert len(result["completed_plans"]) == 1
+    assert len(orchestrator.created) == 1
+    assert "повторил уже выполненный пакет" in result["last_error"]
+
