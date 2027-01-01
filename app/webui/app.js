@@ -827,12 +827,16 @@
     const modelButton = $('downloadModelBtn');
     const recheckButton = $('recheckDependenciesBtn');
     const progressLine = $('dependencyProgress');
-    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !(installedCheck && installedCheck.available === true));
+    const installedButStopped = Boolean(ollamaCheck && ollamaCheck.available === false && installedCheck && installedCheck.available === true);
+    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !installedButStopped);
     if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
-    if (recheckButton) recheckButton.hidden = setup.stage !== 'installer_launched' && setup.stage !== 'failed';
+    if (recheckButton) {
+      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'failed';
+      recheckButton.textContent = installedButStopped ? 'Проверить Ollama снова' : 'Проверить снова';
+    }
     if (progressLine) {
-      progressLine.hidden = !setup.message;
-      progressLine.textContent = setup.message || '';
+      progressLine.hidden = !setup.message && !installedButStopped;
+      progressLine.textContent = setup.message || (installedButStopped ? 'Ollama установлена. Запусти её из меню «Пуск», затем повтори проверку.' : '');
       const progress = setup.progress;
       if (progress && progress.total > 0) progressLine.textContent += ' · ' + Math.round((progress.completed / progress.total) * 100) + '%';
     }
