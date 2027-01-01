@@ -1,22 +1,37 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
-from app.core.dependency_manager import DependencyCheck, DependencyReport
 from app.core.first_run_setup import FirstRunSetupCoordinator, SetupStage
-from app.core.ollama_provisioner import ModelPullProgress
+
+
+@dataclass
+class Check:
+    name: str
+    available: bool | None
+
+
+@dataclass
+class Report:
+    checks: tuple[Check, ...]
+    ready_for_chat: bool
+
+
+@dataclass
+class Progress:
+    status: str
+    completed: int
+    total: int
 
 
 def report(ollama=True, model=True):
-    return DependencyReport(
-        ollama_url="http://127.0.0.1:11434",
-        ollama_version="0.5.0" if ollama else None,
-        installed_models=("qwen3.5:4b",) if model else (),
-        selected_model="qwen3.5:4b",
+    return Report(
         checks=(
-            DependencyCheck("Ollama", ollama, True, "ollama"),
-            DependencyCheck("Модель", model if ollama else None, True, "model"),
+            Check("Ollama", ollama),
+            Check("Модель", model if ollama else None),
         ),
+        ready_for_chat=ollama and model,
     )
 
 
@@ -53,8 +68,8 @@ class FakeProvisioner:
     def pull(self, model, *, approved, on_progress=None):
         self.calls.append((model, approved))
         if on_progress:
-            on_progress(ModelPullProgress("downloading", 50, 100))
-            on_progress(ModelPullProgress("success", 100, 100))
+            on_progress(Progress("downloading", 50, 100))
+            on_progress(Progress("success", 100, 100))
         return object()
 
 

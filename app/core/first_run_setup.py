@@ -3,14 +3,10 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Callable, Protocol
-
-from app.core.dependency_manager import DependencyManager, DependencyReport
-from app.core.ollama_provisioner import ModelPullProgress, OllamaModelProvisioner
-from app.core.ollama_windows_installer import OllamaWindowsInstaller
 
 
 class SetupStage(StrEnum):
@@ -28,9 +24,13 @@ class SetupSnapshot:
     stage: SetupStage
     selected_model: str
     message: str
-    report: DependencyReport | None = None
-    model_progress: ModelPullProgress | None = None
+    report: object | None = None
+    model_progress: object | None = None
     error: str | None = None
+
+
+class _DependencyManager(Protocol):
+    def inspect(self, selected_model: str): ...
 
 
 class _Installer(Protocol):
@@ -45,15 +45,17 @@ class _Provisioner(Protocol):
 class FirstRunSetupCoordinator:
     """Resumable first-run orchestration; UI owns confirmation and threading.
 
-    Each call performs one safe pass. An Ollama installer launch is a hand-off:
-    the caller should wait for the user to finish installation and call run()
-    again. Approval flags are never persisted. Checkpoints contain no secrets.
+    Dependencies are structural protocols so this module can be tested and
+    reviewed independently of the PRs that supply concrete implementations.
+    Each call performs one safe pass. An installer launch is a hand-off: the
+    caller should wait for installation to finish and call run() again.
+    Approval flags are never persisted; checkpoints contain no secrets.
     """
 
     def __init__(
         self,
         *,
-        dependency_manager: DependencyManager,
+        dependency_manager: _DependencyManager,
         installer: _Installer | None,
         provisioner: _Provisioner,
         state_path: Path,
@@ -93,9 +95,7 @@ class FirstRunSetupCoordinator:
             return None
         except (OSError, json.JSONDecodeError):
             return None
-        if not isinstance(payload, dict):
-            return None
-        return payload
+        return payload if isinstance(payload, dict) else None
 
     def _snapshot(
         self,
@@ -103,8 +103,8 @@ class FirstRunSetupCoordinator:
         model: str,
         message: str,
         *,
-        report: DependencyReport | None = None,
-        progress: ModelPullProgress | None = None,
+        report=None,
+        progress=None,
         error: str | None = None,
     ) -> SetupSnapshot:
         snapshot = SetupSnapshot(stage, model, message, report, progress, error)
@@ -117,7 +117,7 @@ class FirstRunSetupCoordinator:
         *,
         install_ollama_approved: bool = False,
         model_download_approved: bool = False,
-        on_progress: Callable[[ModelPullProgress], None] | None = None,
+        on_progress: Callable[[object], None] | None = None,
     ) -> SetupSnapshot:
         model = selected_model.strip() if isinstance(selected_model, str) else ""
         if not model:
@@ -128,8 +128,9 @@ class FirstRunSetupCoordinator:
 
         try:
             report = self._dependencies.inspect(model)
-            ollama_check = next((c for c in report.checks if c.name == "Ollama"), None)
-            model_check = next((c for c in report.checks if c.name == "Модель"), None)
+            checks = {check.name: check for check in report.checks}
+            ollama_check = checks.get("Ollama")
+            model_check = checks.get("Модель")
 
             if ollama_check is None or ollama_check.available is not True:
                 if not install_ollama_approved:
@@ -163,11 +164,11 @@ class FirstRunSetupCoordinator:
                         report=report,
                     )
 
-                def forward(progress: ModelPullProgress) -> None:
+                def forward(progress: object) -> None:
                     self._snapshot(
                         SetupStage.DOWNLOADING_MODEL,
                         model,
-                        progress.status,
+                        str(getattr(progress, "status", "Загрузка модели")),
                         report=report,
                         progress=progress,
                     )
