@@ -67,6 +67,7 @@ class FakeDispatcher:
         pass
 
     def enqueue(self, task_id):
+        self.db.payloads.setdefault(task_id, {})["dispatcher_state"] = "queued"
         self.results[task_id] = {"task_id": task_id, "status": "completed"}
 
     def wait_for_task(self, task_id, timeout=0):
