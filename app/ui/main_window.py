@@ -399,6 +399,7 @@ class MainWindow(QMainWindow):
         self.model_name = foundation.model_name
         self.dependency_report = {"status": "checking", "ready_for_chat": False, "checks": []}
         self.dependency_check_worker: DependencyCheckWorker | None = None
+        self._dependency_check_pending = False
 
         self.worker: OllamaWorker | None = None
         self.figma_analysis_worker: FigmaAnalysisWorker | None = None
@@ -1090,6 +1091,7 @@ class MainWindow(QMainWindow):
     def _start_dependency_check(self) -> None:
         worker = self.dependency_check_worker
         if worker is not None and worker.isRunning():
+            self._dependency_check_pending = True
             return
         self.dependency_report = {**self.dependency_report, "status": "checking"}
         self.dependency_check_worker = DependencyCheckWorker(self.model_name)
@@ -1123,6 +1125,9 @@ class MainWindow(QMainWindow):
         worker = self.dependency_check_worker
         if worker is not None and not worker.isRunning():
             self.dependency_check_worker = None
+        if self._dependency_check_pending:
+            self._dependency_check_pending = False
+            QTimer.singleShot(0, self._start_dependency_check)
 
     def set_model(self, value: str) -> None:
         self.model_name = value.strip()
@@ -1133,6 +1138,7 @@ class MainWindow(QMainWindow):
             if hasattr(self, "chat_page"):
                 self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        QTimer.singleShot(100, self._start_dependency_check)
 
     def refresh_models(self) -> None:
         if self.worker and self.worker.isRunning():
@@ -2143,6 +2149,14 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_data()
 
     def find_semantic_knowledge_links_from_ui(self) -> None:
+        if self.dependency_check_worker and self.dependency_check_worker.isRunning():
+            self.dependency_check_worker.wait(6000)
+            if self.dependency_check_worker.isRunning():
+                event.ignore()
+                self.statusBar().showMessage(
+                    "Проверка локальных зависимостей ещё выполняется. Закрой Олега после её завершения.", 8000
+                )
+                return
         if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
             self.web_bridge.toastRequested.emit("Knowledge Graph", "AI-анализ уже выполняется.")
             return
