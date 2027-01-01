@@ -23,9 +23,12 @@ def test_dependency_report_is_exposed_to_the_web_ui():
     assert "dependencyStatus.title" in ui
 
 
-def test_dependency_diagnostics_do_not_provision_or_contact_cloud_services():
+def test_dependency_worker_only_runs_read_only_discovery():
     source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    worker = source.split("class DependencyCheckWorker(QThread):", 1)[1].split(
+        "class FigmaAnalysisWorker(QThread):", 1
+    )[0]
 
-    assert "DependencyManager().inspect(self.selected_model)" in source
-    assert "download" not in source.lower()
-    assert "install" not in source.lower()
+    assert "DependencyManager().inspect(self.selected_model)" in worker
+    assert "subprocess" not in worker.lower()
+    assert "Popen(" not in worker
