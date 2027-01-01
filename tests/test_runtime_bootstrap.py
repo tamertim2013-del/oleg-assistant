@@ -261,3 +261,49 @@ def test_runtime_completion_rolls_back_started_dispatcher_when_gateway_fails(mon
     assert registries[0].orchestrator.dispatcher.started is True
     assert registries[0].orchestrator.dispatcher.stopped is True
     assert registries[0].shutdown_called is True
+
+
+def test_runtime_completion_injects_first_party_knowledge_core(monkeypatch, tmp_path):
+    knowledge_core = object()
+    captured = {}
+
+    class FakeDispatcher:
+        def start(self):
+            pass
+
+    class FakeToolRegistry:
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            self.orchestrator = SimpleNamespace(dispatcher=FakeDispatcher())
+            self.continuous_engine = None
+
+    foundation = SimpleNamespace(
+        data_dir=tmp_path / "data",
+        install_dir=tmp_path / "install",
+        db=object(),
+        knowledge_core=knowledge_core,
+        knowledge_graph=object(),
+        knowledge_backup_manager=object(),
+        knowledge_backup_scheduler=object(),
+        bus=object(),
+        engine_manager=object(),
+        deskdive_engine=object(),
+        video_agent_engine=object(),
+        openclaw_engine=object(),
+        conversation_id="knowledge-core-runtime",
+        model_name="qwen3.5:4b",
+        memory_manager=object(),
+        task_engine=object(),
+        security_manager=object(),
+        core_coordination=SimpleNamespace(hardware_monitor_service=None),
+    )
+
+    monkeypatch.setattr(runtime, "ToolRegistry", FakeToolRegistry)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", lambda *args, **kwargs: object())
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
+    monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
+
+    services = runtime.complete_runtime_services(foundation)
+
+    assert captured["knowledge_core"] is knowledge_core
+    assert services.knowledge_core is knowledge_core
