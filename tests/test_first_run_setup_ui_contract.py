@@ -66,3 +66,12 @@ def test_recheck_clears_transient_checking_state_after_diagnostics():
 
     assert 'if self.setup_status.get("stage") == "checking":' in source
     assert 'self.setup_status = {"stage": "idle", "message": ""}' in source
+
+
+def test_first_run_checkpoint_is_restored_without_replaying_actions():
+    source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+
+    assert "def _restore_first_run_checkpoint" in source
+    assert 'stage == "downloading_model"' in source
+    assert "повторная загрузка не запускается автоматически" in source
+    assert "self._restore_first_run_checkpoint(data_dir / " in source
