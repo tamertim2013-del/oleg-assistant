@@ -155,6 +155,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         foundation.task_engine,
         foundation.bus,
         foundation.security_manager,
+        knowledge_core=getattr(foundation, "knowledge_core", None),
         engine_manager=foundation.engine_manager,
         deskdive_engine=foundation.deskdive_engine,
         video_engine=foundation.video_agent_engine,
