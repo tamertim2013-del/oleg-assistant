@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 import urllib.error
 
@@ -59,7 +58,10 @@ def test_dependency_manager_reports_unavailable_ollama():
     report = DependencyManager(opener=opener).inspect("qwen3.5:4b")
 
     assert not report.ready_for_chat
-    assert [item.name for item in report.missing_required] == ["Ollama", "Модель"]
+    assert [item.name for item in report.missing_required] == ["Ollama"]
+    model_check = next(item for item in report.checks if item.name == "Модель")
+    assert model_check.available is None
+    assert "невозможна" in model_check.details
     assert report.ollama_version is None
 
 
@@ -67,3 +69,24 @@ def test_dependency_manager_normalizes_base_url():
     manager = DependencyManager("http://127.0.0.1:11434/")
 
     assert manager.ollama_url == "http://127.0.0.1:11434"
+
+
+
+def test_dependency_manager_rejects_non_loopback_endpoints():
+    import pytest
+
+    for url in (
+        "https://127.0.0.1:11434",
+        "http://192.168.1.20:11434",
+        "http://example.com:11434",
+        "http://user:pass@127.0.0.1:11434",
+        "http://127.0.0.1:11434/api",
+    ):
+        with pytest.raises(ValueError, match="loopback HTTP endpoint"):
+            DependencyManager(url)
+
+
+def test_dependency_manager_accepts_ipv6_loopback():
+    manager = DependencyManager("http://[::1]:11434/")
+
+    assert manager.ollama_url == "http://[::1]:11434"
