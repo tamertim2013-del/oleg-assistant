@@ -1163,21 +1163,48 @@ class ToolRegistry:
             return dict(self._completed_calls[call_fingerprint])
 
         # Durable at-most-once guard. A stale pending row is ambiguous after a
-        # crash, so it is never replayed automatically.
+        # crash, so it is never replayed automatically. A user-approved
+        # confirmed_not_executed reconciliation authorizes a fresh operation ID;
+        # follow that durable chain instead of retrying the original pending row.
         now = self.db.now()
+        journal_operation_id = call_fingerprint
         with self.db.connection() as journal_db:
+            journal_db.execute("BEGIN IMMEDIATE")
+            visited_operation_ids: set[str] = set()
+            for _ in range(32):
+                if journal_operation_id in visited_operation_ids:
+                    raise ToolExecutionError("Обнаружен цикл идентификаторов сверки; повтор заблокирован.")
+                visited_operation_ids.add(journal_operation_id)
+                retry = journal_db.execute(
+                    """SELECT resolution, new_operation_id
+                       FROM tool_execution_reconciliations WHERE operation_id=?""",
+                    (journal_operation_id,),
+                ).fetchone()
+                if (
+                    retry is None
+                    or retry["resolution"] != "confirmed_not_executed"
+                    or not retry["new_operation_id"]
+                ):
+                    break
+                journal_operation_id = str(retry["new_operation_id"])
+            else:
+                raise ToolExecutionError("Превышена глубина цепочки сверок; повтор заблокирован.")
+
             inserted = journal_db.execute(
                 """INSERT OR IGNORE INTO tool_execution_journal
                    (operation_id, tool_name, state, result_json, created_at, updated_at)
                    VALUES (?, ?, 'pending', NULL, ?, ?)""",
-                (call_fingerprint, name, now, now),
+                (journal_operation_id, name, now, now),
             ).rowcount == 1
             journal = journal_db.execute(
-                "SELECT state, result_json FROM tool_execution_journal WHERE operation_id=?",
-                (call_fingerprint,),
+                "SELECT tool_name, state, result_json FROM tool_execution_journal WHERE operation_id=?",
+                (journal_operation_id,),
             ).fetchone()
+            journal_db.commit()
         if journal is None:
             raise ToolExecutionError("Не удалось создать запись журнала выполнения инструмента.")
+        if journal["tool_name"] != name:
+            raise ToolExecutionError("Идентификатор сверки связан с другим инструментом; повтор заблокирован.")
         if journal["state"] == "completed":
             try:
                 cached_result = json.loads(journal["result_json"] or "{}")
@@ -1219,11 +1246,11 @@ class ToolRegistry:
             result = response.result
         elif name == "video_engine_status":
             result = self._invoke_video_worker(
-                "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                "video.runtime_preflight", {}, authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "get_explainer_video_guide":
             result = self._invoke_video_worker(
-                "video.guide", {}, authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                "video.guide", {}, authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "create_explainer_video_project":
             title = self._require_text(arguments.get("title"), "title", 160)
@@ -1239,7 +1266,7 @@ class ToolRegistry:
                     "target_duration": arguments.get("target_duration", 30),
                     "style": arguments.get("style", "modern editorial"),
                 },
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "save_explainer_video_scenarios":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
@@ -1248,39 +1275,39 @@ class ToolRegistry:
                 raise ToolExecutionError("package должен быть JSON-объектом.")
             result = self._invoke_video_worker(
                 "video.scenario.save", {"project_id": project_id, "package": package},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "inspect_explainer_video_scenarios":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.scenario.inspect", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "select_explainer_video_scenario":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             scenario_id = self._require_text(arguments.get("scenario_id"), "scenario_id", 48)
             result = self._invoke_video_worker(
                 "video.scenario.select", {"project_id": project_id, "scenario_id": scenario_id},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "validate_explainer_video_storyboard":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.scenario.validate", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "read_explainer_video_project_file":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             file_name = self._require_text(arguments.get("file_name"), "file_name", 40)
             result = self._invoke_video_worker(
                 "video.project.read", {"project_id": project_id, "file_name": file_name},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "generate_explainer_video_animation_code":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.animation.generate", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "write_explainer_video_project_file":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
@@ -1291,7 +1318,7 @@ class ToolRegistry:
             result = self._invoke_video_worker(
                 "video.project.write",
                 {"project_id": project_id, "file_name": file_name, "content": content},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "render_explainer_video":
             if self.video_engine is None or self.engine_manager is None:
@@ -1307,18 +1334,18 @@ class ToolRegistry:
             result = self._invoke_video_worker(
                 "video.render",
                 {"project_id": project_id, "quality": quality, "generate_voice": generate_voice},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "inspect_explainer_video_project":
             project_id = self._require_text(arguments.get("project_id"), "project_id", 200)
             result = self._invoke_video_worker(
                 "video.project.inspect", {"project_id": project_id},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "list_explainer_video_projects":
             result = self._invoke_video_worker(
                 "video.project.list", {"limit": arguments.get("limit", 30)},
-                authorization=authorization, correlation_id=correlation_id, operation_id=call_fingerprint,
+                authorization=authorization, correlation_id=correlation_id, operation_id=journal_operation_id,
             )
         elif name == "desktop_observe":
             if self.engine_manager is None or self.deskdive_engine is None:
@@ -1748,7 +1775,7 @@ class ToolRegistry:
         else:
             audit_decision = "completed" if result.get("success", True) is not False else "failed"
         audit_reason = "Инструмент завершился успешно." if audit_decision == "completed" else f"Инструмент завершился со статусом {audit_decision}."
-        self._persist_tool_execution_result(call_fingerprint, name, result)
+        self._persist_tool_execution_result(journal_operation_id, name, result)
         if len(self._completed_calls) >= 256:
             self._completed_calls.pop(next(iter(self._completed_calls)))
         self._completed_calls[call_fingerprint] = dict(result)
