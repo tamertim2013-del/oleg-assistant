@@ -428,4 +428,3 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
     assert len(result["completed_plans"]) == 1
     assert len(orchestrator.created) == 1
     assert "повторил уже выполненный пакет" in result["last_error"]
-
