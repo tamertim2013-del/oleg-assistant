@@ -70,8 +70,9 @@ def test_recheck_clears_transient_checking_state_after_diagnostics():
 
 def test_first_run_checkpoint_is_restored_without_replaying_actions():
     source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    setup_source = (ROOT / "app" / "core" / "first_run_setup.py").read_text(encoding="utf-8")
 
     assert "def _restore_first_run_checkpoint" in source
-    assert 'stage == "downloading_model"' in source
-    assert "повторная загрузка не запускается автоматически" in source
+    assert "status = setup_recovery_status(checkpoint)" in source
+    assert "повторная загрузка не запускается автоматически" in setup_source
     assert "self._restore_first_run_checkpoint(data_dir / " in source
