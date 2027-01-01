@@ -16,13 +16,10 @@ from PySide6.QtWidgets import (
 
 from app.core.event_bus import AppEvent
 from app.core.knowledge_graph import KnowledgeGraphManager
+from app.core.knowledge_backup import inspect_database_backup
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
-from app.core.dependency_manager import DependencyManager
-from app.core.first_run_setup import FirstRunSetupCoordinator, setup_recovery_status
-from app.core.ollama_provisioner import OllamaModelProvisioner
-from app.core.ollama_windows_installer import OllamaWindowsInstaller
 from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
@@ -299,122 +296,26 @@ class KnowledgeGraphAIWorker(QThread):
     completed = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, db, model: str) -> None:
+    def __init__(self, db, model: str, knowledge_core=None) -> None:
         super().__init__()
         self.db = db
         self.model = model
+        self.knowledge_core = knowledge_core
 
     def run(self) -> None:
         try:
             from app.core.semantic_knowledge_extractor import SemanticKnowledgeExtractor
             from app.core.knowledge_graph import KnowledgeGraphManager
 
-            graph = KnowledgeGraphManager(self.db)
+            graph = KnowledgeGraphManager(self.db, knowledge_core=self.knowledge_core)
             graph.sync_sources()
-            result = SemanticKnowledgeExtractor(self.db).propose(self.model)
+            if self.knowledge_core is not None:
+                result = graph.propose_first_party_semantic_relations(self.model)
+            else:
+                result = SemanticKnowledgeExtractor(self.db).propose(self.model)
             self.completed.emit(json.dumps(result, ensure_ascii=False))
         except Exception as exc:
             self.failed.emit(str(exc))
-
-class DependencyCheckWorker(QThread):
-    completed = Signal(str)
-    failed = Signal(str)
-
-    def __init__(self, selected_model: str) -> None:
-        super().__init__()
-        self.selected_model = selected_model
-
-    def run(self) -> None:
-        try:
-            report = DependencyManager().inspect(self.selected_model)
-            payload = {
-                "status": "ready" if report.ready_for_chat else "needs_setup",
-                "ready_for_chat": report.ready_for_chat,
-                "ollama_url": report.ollama_url,
-                "ollama_version": report.ollama_version,
-                "selected_model": report.selected_model,
-                "installed_models": list(report.installed_models),
-                "checks": [
-                    {
-                        "name": item.name,
-                        "available": item.available,
-                        "required": item.required,
-                        "details": item.details,
-                        "remediation": item.remediation,
-                    }
-                    for item in report.checks
-                ],
-                "required_missing": [
-                    item.name for item in report.missing_required
-                ],
-            }
-            self.completed.emit(json.dumps(payload, ensure_ascii=False))
-        except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-
-
-class FirstRunSetupWorker(QThread):
-    progress = Signal(str)
-    completed = Signal(str)
-    failed = Signal(str)
-
-    def __init__(self, action: str, selected_model: str, state_path: Path) -> None:
-        super().__init__()
-        self.action = action
-        self.selected_model = selected_model
-        self.state_path = state_path
-
-    def run(self) -> None:
-        try:
-            import os
-            installer = OllamaWindowsInstaller() if os.name == "nt" else None
-            coordinator = FirstRunSetupCoordinator(
-                dependency_manager=DependencyManager(),
-                installer=installer,
-                provisioner=OllamaModelProvisioner(),
-                state_path=self.state_path,
-            )
-
-            def emit_progress(progress) -> None:
-                self.progress.emit(json.dumps({
-                    "status": progress.status,
-                    "completed": progress.completed,
-                    "total": progress.total,
-                    "fraction": progress.fraction,
-                }, ensure_ascii=False))
-
-            snapshot = coordinator.run(
-                self.selected_model,
-                install_ollama_approved=self.action == "install_ollama",
-                model_download_approved=self.action == "download_model",
-                on_progress=emit_progress,
-            )
-            report = snapshot.report
-            report_payload = None
-            if report is not None:
-                report_payload = {
-                    "status": "ready" if report.ready_for_chat else "needs_setup",
-                    "ready_for_chat": report.ready_for_chat,
-                    "ollama_url": report.ollama_url,
-                    "ollama_version": report.ollama_version,
-                    "selected_model": report.selected_model,
-                    "installed_models": list(report.installed_models),
-                    "checks": [
-                        {"name": item.name, "available": item.available, "required": item.required,
-                         "details": item.details, "remediation": item.remediation}
-                        for item in report.checks
-                    ],
-                    "required_missing": [item.name for item in report.missing_required],
-                }
-            self.completed.emit(json.dumps({
-                "stage": snapshot.stage.value,
-                "message": snapshot.message,
-                "error": snapshot.error,
-                "report": report_payload,
-            }, ensure_ascii=False))
-        except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-
 
 class FigmaAnalysisWorker(QThread):
     completed = Signal(object, object)
@@ -432,6 +333,31 @@ class FigmaAnalysisWorker(QThread):
             self.completed.emit(analysis, spec)
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+class KnowledgeBackupWorker(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str, str)
+
+    def __init__(self, manager, operation: str, backup_path: str = "") -> None:
+        super().__init__()
+        self.manager = manager
+        self.operation = operation
+        self.backup_path = backup_path
+
+    def run(self) -> None:
+        try:
+            if self.operation == "create":
+                result = self.manager.create_backup("manual")
+            elif self.operation == "verify":
+                result = inspect_database_backup(self.backup_path)
+            elif self.operation == "restore":
+                result = self.manager.restore(self.backup_path, approved=True)
+            else:
+                raise ValueError("Неизвестная операция с резервной копией.")
+            self.completed.emit(self.operation, json.dumps(result, ensure_ascii=False, default=str))
+        except Exception as exc:
+            self.failed.emit(self.operation, f"{type(exc).__name__}: {exc}")
 
 
 class MainWindow(QMainWindow):
@@ -457,18 +383,16 @@ class MainWindow(QMainWindow):
         data_dir = foundation.data_dir
         self.db = foundation.db
         self.knowledge_graph = foundation.knowledge_graph
+        self.knowledge_core = foundation.knowledge_core
+        self.knowledge_backup_manager = foundation.knowledge_backup_manager
+        self.knowledge_backup_scheduler = foundation.knowledge_backup_scheduler
+        self.knowledge_backup_worker: KnowledgeBackupWorker | None = None
         self.bus = foundation.bus
         self.engine_manager = foundation.engine_manager
         self.deskdive_engine = foundation.deskdive_engine
         self.video_agent_engine = foundation.video_agent_engine
         self.conversation_id = foundation.conversation_id
         self.model_name = foundation.model_name
-        self.dependency_report = {"status": "checking", "ready_for_chat": False, "checks": []}
-        self.dependency_check_worker: DependencyCheckWorker | None = None
-        self._dependency_check_pending = False
-        self.setup_status = {"stage": "idle", "message": ""}
-        self.first_run_setup_worker: FirstRunSetupWorker | None = None
-        self._restore_first_run_checkpoint(data_dir / "first_run_setup.json")
 
         self.worker: OllamaWorker | None = None
         self.figma_analysis_worker: FigmaAnalysisWorker | None = None
@@ -480,8 +404,6 @@ class MainWindow(QMainWindow):
         self.task_engine = foundation.task_engine
         self.security_manager = foundation.security_manager
         self.voice_service = VoiceService(data_dir)
-        # Model-download consent is session-scoped and is never persisted.
-        self._voice_model_download_consent = False
         self.speech_output = SpeechOutput(data_dir / "models" / "piper")
         self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
         self.speech_worker: SpeechOutputWorker | None = None
@@ -547,7 +469,9 @@ class MainWindow(QMainWindow):
         self.chat_page = ChatPage()
         self.tasks_page = TasksPage(self.db)
         self.notes_page = NotesPage(self.db)
-        self.agent_tasks_page = AgentTasksPage(self.db, self.task_engine)
+        self.agent_tasks_page = AgentTasksPage(
+            self.db, self.task_engine, getattr(self.runtime_services, "continuous_execution_engine", None),
+        )
         self.memory_page = MemoryPage(self.db)
         self.activity_page = ActivityLogPage(self.db)
         self.security_page = SecurityPage(self.security_manager)
@@ -592,6 +516,7 @@ class MainWindow(QMainWindow):
         self.task_engine.reminder_due.connect(self.show_reminder)
         self.task_engine.agent_tasks_changed.connect(self._agent_tasks_changed)
         self._setup_tray()
+        self.knowledge_backup_scheduler.start()
 
         self._shortcut_new_chat = QShortcut(QKeySequence("Ctrl+N"), self)
         self._shortcut_new_chat.activated.connect(self.new_chat)
@@ -603,7 +528,6 @@ class MainWindow(QMainWindow):
         self._shortcut_voice.activated.connect(self.open_voice_mode)
         # Start only after the notification receiver, tray and window shortcuts are ready.
         self.task_engine.start()
-        QTimer.singleShot(900, self._start_dependency_check)
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
@@ -1159,117 +1083,6 @@ class MainWindow(QMainWindow):
         self.web_bridge.voiceStateChanged.emit("idle", "Голосовой режим завершён")
         self.show_page(0, "chat")
 
-    def _start_dependency_check(self) -> None:
-        worker = self.dependency_check_worker
-        if worker is not None and worker.isRunning():
-            self._dependency_check_pending = True
-            return
-        self.dependency_report = {**self.dependency_report, "status": "checking"}
-        self.dependency_check_worker = DependencyCheckWorker(self.model_name)
-        self.dependency_check_worker.completed.connect(self._dependency_check_completed)
-        self.dependency_check_worker.failed.connect(self._dependency_check_failed)
-        self.dependency_check_worker.finished.connect(self._dependency_check_finished)
-        self.dependency_check_worker.start()
-
-    def _dependency_check_completed(self, raw_report: str) -> None:
-        try:
-            self.dependency_report = json.loads(raw_report)
-        except (TypeError, ValueError):
-            self.dependency_report = {
-                "status": "error",
-                "ready_for_chat": False,
-                "checks": [],
-                "error": "Не удалось прочитать отчёт диагностики.",
-            }
-        if self.setup_status.get("stage") == "checking":
-            self.setup_status = {"stage": "idle", "message": ""}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-
-    def _dependency_check_failed(self, error: str) -> None:
-        self.dependency_report = {
-            "status": "error",
-            "ready_for_chat": False,
-            "checks": [],
-            "error": error[:500],
-        }
-        if self.setup_status.get("stage") == "checking":
-            self.setup_status = {"stage": "failed", "message": "Повторная проверка не удалась.", "error": error[:500]}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-
-    def _dependency_check_finished(self) -> None:
-        worker = self.dependency_check_worker
-        if worker is not None and not worker.isRunning():
-            self.dependency_check_worker = None
-        if self._dependency_check_pending:
-            self._dependency_check_pending = False
-            QTimer.singleShot(0, self._start_dependency_check)
-
-    def _restore_first_run_checkpoint(self, checkpoint_path: Path) -> None:
-        try:
-            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        status = setup_recovery_status(checkpoint)
-        if status is not None:
-            self.setup_status = status
-
-    def start_first_run_setup(self, action: str) -> None:
-        if action not in {"install_ollama", "download_model"}:
-            self.web_bridge.toastRequested.emit("Неизвестное действие", "Выбери доступное действие настройки.")
-            return
-        worker = self.first_run_setup_worker
-        if worker is not None and worker.isRunning():
-            self.web_bridge.toastRequested.emit("Настройка уже выполняется", "Дождись завершения текущего шага.")
-            return
-        self.setup_status = {"stage": "starting", "message": "Запускаю настройку локальной среды…"}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-        worker = FirstRunSetupWorker(action, self.model_name, get_data_dir() / "first_run_setup.json")
-        self.first_run_setup_worker = worker
-        worker.progress.connect(self._first_run_setup_progress)
-        worker.completed.connect(self._first_run_setup_completed)
-        worker.failed.connect(self._first_run_setup_failed)
-        worker.finished.connect(self._first_run_setup_finished)
-        worker.start()
-
-    def recheck_first_run_setup(self) -> None:
-        self.setup_status = {"stage": "checking", "message": "Повторная проверка локальной среды…"}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-        self._start_dependency_check()
-
-    def _first_run_setup_progress(self, raw_progress: str) -> None:
-        try:
-            progress = json.loads(raw_progress)
-        except (TypeError, ValueError):
-            progress = {"status": "Загрузка модели…"}
-        self.setup_status = {"stage": "downloading_model", "message": progress.get("status", "Загрузка модели…"), "progress": progress}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-
-    def _first_run_setup_completed(self, raw_result: str) -> None:
-        try:
-            result = json.loads(raw_result)
-        except (TypeError, ValueError):
-            result = {"stage": "failed", "message": "Не удалось прочитать результат настройки."}
-        self.setup_status = {"stage": result.get("stage", "failed"), "message": result.get("message", "Настройка завершена."), "error": result.get("error")}
-        if isinstance(result.get("report"), dict):
-            self.dependency_report = result["report"]
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-        if result.get("stage") == "installer_launched":
-            self.statusBar().showMessage("Заверши установку Ollama, затем нажми «Проверить снова».", 12000)
-        elif result.get("stage") == "ready":
-            self.statusBar().showMessage("Локальная среда готова.", 7000)
-        elif result.get("error"):
-            self.web_bridge.toastRequested.emit("Настройка не завершена", str(result["error"])[:500])
-
-    def _first_run_setup_failed(self, error: str) -> None:
-        self.setup_status = {"stage": "failed", "message": "Настройка не завершена.", "error": error[:500]}
-        self.web_bridge.stateUpdated.emit(self.export_ui_state())
-        self.web_bridge.toastRequested.emit("Ошибка настройки", error[:500])
-
-    def _first_run_setup_finished(self) -> None:
-        worker = self.first_run_setup_worker
-        if worker is not None and not worker.isRunning():
-            self.first_run_setup_worker = None
-
     def set_model(self, value: str) -> None:
         self.model_name = value.strip()
         if self.model_name:
@@ -1279,7 +1092,6 @@ class MainWindow(QMainWindow):
             if hasattr(self, "chat_page"):
                 self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
-        QTimer.singleShot(100, self._start_dependency_check)
 
     def refresh_models(self) -> None:
         if self.worker and self.worker.isRunning():
@@ -1498,27 +1310,6 @@ class MainWindow(QMainWindow):
             self.voice_page.status_label.setText(labels[model_name])
             self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
-    def _confirm_voice_model_downloads(self) -> bool:
-        if self._voice_model_download_consent:
-            return True
-        answer = QMessageBox.question(
-            self,
-            "Загрузка моделей распознавания",
-            "Для первого голосового ввода Олег может загрузить модели GigaAM v4 "
-            "и Whisper Small, если их ещё нет на компьютере. Загрузка требует "
-            "интернета и может занять время. После загрузки распознавание "
-            "выполняется локально. Разрешить загрузку моделей в этом сеансе?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            self.voice_page.status_label.setText(
-                "Загрузка моделей не разрешена. Голосовой ввод не запущен."
-            )
-            return False
-        self._voice_model_download_consent = True
-        return True
-
     def toggle_voice_recording(self) -> None:
         if self.voice_worker and self.voice_worker.isRunning():
             message = "Дождись завершения текущей голосовой операции."
@@ -1532,8 +1323,6 @@ class MainWindow(QMainWindow):
             return
 
         if not self.microphone_recorder.is_recording:
-            if not self._confirm_voice_model_downloads():
-                return
             try:
                 self.microphone_recorder.start()
             except VoiceError as exc:
@@ -1854,6 +1643,7 @@ class MainWindow(QMainWindow):
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
             "knowledge_suggestions": graph_state["knowledge_suggestions"],
+            "knowledge_conflicts": self.knowledge_core.list_fact_conflicts() if self.knowledge_core is not None else [],
             "conversation_id": self.conversation_id,
             "conversations": self.db.list_conversations(100),
             "messages": self.db.get_messages(self.conversation_id, limit=100),
@@ -1870,8 +1660,6 @@ class MainWindow(QMainWindow):
             "models": self._model_list,
             "voice_model": self.voice_model_name,
             "connection": self._connection_label,
-            "dependency_report": self.dependency_report,
-            "setup_status": self.setup_status,
             "page": self.current_page_name,
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
@@ -1899,8 +1687,25 @@ class MainWindow(QMainWindow):
                 plan = self.agent_orchestrator.inspect_plan(task["id"])
             except (ValueError, KeyError, TypeError):
                 plan = None
+            payload = self.db.get_agent_task_payload(task["id"])
+            continuous_session = payload.get("continuous_session_v1")
+            if isinstance(continuous_session, dict):
+                row["is_continuous_session"] = True
+                row["continuous_state"] = continuous_session.get("state", "queued")
+                row["continuous_pause_phase"] = continuous_session.get("pause_phase")
+                row["continuous_completed_packages"] = len(continuous_session.get("completed_plans", []))
+                row["continuous_blocked_packages"] = len(continuous_session.get("blocked_plans", []))
+                row["continuous_active_plan_id"] = continuous_session.get("active_plan_id")
+                row["continuous_last_error"] = continuous_session.get("last_error")
+            else:
+                row["is_continuous_session"] = False
+                row["continuous_state"] = ""
+                row["continuous_pause_phase"] = None
+                row["continuous_completed_packages"] = 0
+                row["continuous_blocked_packages"] = 0
+                row["continuous_active_plan_id"] = None
+                row["continuous_last_error"] = None
             if plan:
-                payload = self.db.get_agent_task_payload(task["id"])
                 steps = plan.get("steps", [])
                 row["is_agent_plan"] = True
                 row["dispatcher_state"] = payload.get("dispatcher_state", "not_queued")
@@ -1926,6 +1731,33 @@ class MainWindow(QMainWindow):
             self.web_bridge.toastRequested.emit("Отмена плана", str(result.get("status", "unknown")))
         except Exception as exc:
             self.web_bridge.toastRequested.emit("Не удалось отменить план", str(exc))
+        self._refresh_workspace_data()
+
+    def pause_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.pause_session(session_id)
+            self.web_bridge.toastRequested.emit(
+                "Пауза автономной сессии",
+                "Текущая операция завершится на безопасной границе." if result.get("state") == "pause_requested" else "Сессия приостановлена.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось приостановить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def resume_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.resume_session(session_id)
+            self.web_bridge.toastRequested.emit("Автономная сессия продолжена", str(result.get("state", "queued")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось продолжить сессию", str(exc))
+        self._refresh_workspace_data()
+
+    def cancel_continuous_session_from_ui(self, session_id: str) -> None:
+        try:
+            result = self.runtime_services.continuous_execution_engine.cancel_session(session_id)
+            self.web_bridge.toastRequested.emit("Отмена автономной сессии", str(result.get("state", "cancel_requested")))
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось отменить сессию", str(exc))
         self._refresh_workspace_data()
 
     def _on_agent_task_recovered(self, event) -> None:
@@ -2140,6 +1972,63 @@ class MainWindow(QMainWindow):
         self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
+
+    def get_backup_state_from_ui(self) -> str:
+        state = {
+            "schedule": self.knowledge_backup_scheduler.status(),
+            "backups": self.knowledge_backup_manager.list_backups(verify=False),
+        }
+        return json.dumps(state, ensure_ascii=False, default=str)
+
+    def _start_backup_worker(self, operation: str, backup_path: str = "") -> None:
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            self.web_bridge.toastRequested.emit("Резервная операция уже выполняется", "Дождись завершения текущей операции.")
+            return
+        worker = KnowledgeBackupWorker(self.knowledge_backup_manager, operation, backup_path)
+        self.knowledge_backup_worker = worker
+        worker.completed.connect(self._backup_worker_completed)
+        worker.failed.connect(self._backup_worker_failed)
+        worker.start()
+
+    def create_backup_from_ui(self) -> None:
+        self._start_backup_worker("create")
+
+    def verify_backup_from_ui(self, backup_path: str) -> None:
+        if backup_path:
+            self._start_backup_worker("verify", backup_path)
+
+    def restore_backup_from_ui(self, backup_path: str) -> None:
+        if not backup_path:
+            return
+        answer = QMessageBox.question(
+            self, "Восстановление базы Олега",
+            "Текущая база данных будет заменена выбранной резервной копией.\n"
+            "Перед заменой Олег создаст контрольную копию текущей базы. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_backup_worker("restore", backup_path)
+
+    def set_backup_schedule_from_ui(self, enabled: bool, interval_hours: int, retention_count: int) -> None:
+        try:
+            self.knowledge_backup_scheduler.configure(
+                enabled=enabled, interval_hours=interval_hours, retention_count=retention_count
+            )
+            self.web_bridge.toastRequested.emit("Настройки резервирования сохранены", "Параметры действуют локально.")
+            self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        except (TypeError, ValueError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось сохранить расписание", str(exc))
+
+    def _backup_worker_completed(self, operation: str, result_json: str) -> None:
+        labels = {"create": "Резервная копия создана", "verify": "Резервная копия проверена", "restore": "База Олега восстановлена"}
+        self.web_bridge.toastRequested.emit(labels.get(operation, "Операция завершена"), "Операция завершена.")
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _backup_worker_failed(self, operation: str, message: str) -> None:
+        self.web_bridge.toastRequested.emit("Ошибка резервной операции", message[:500])
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
     def _refresh_workspace_data(self) -> None:
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
@@ -2321,7 +2210,9 @@ class MainWindow(QMainWindow):
         if not model:
             self.web_bridge.toastRequested.emit("Knowledge Graph", "Сначала выбери локальную модель Ollama.")
             return
-        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(self.db, model)
+        self.knowledge_graph_ai_worker = KnowledgeGraphAIWorker(
+            self.db, model, knowledge_core=self.knowledge_core
+        )
         self.knowledge_graph_ai_worker.completed.connect(self._semantic_knowledge_links_completed)
         self.knowledge_graph_ai_worker.failed.connect(self._semantic_knowledge_links_failed)
         self.knowledge_graph_ai_worker.finished.connect(self._clear_semantic_knowledge_worker)
@@ -2351,9 +2242,23 @@ class MainWindow(QMainWindow):
             self.knowledge_graph_ai_worker = None
 
     def review_knowledge_suggestion_from_ui(self, suggestion_id: str, accept: bool) -> None:
-        changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
+        changed = self.knowledge_graph.review_first_party_suggestion(suggestion_id, bool(accept))
+        if not changed:
+            changed = self.db.review_knowledge_edge_suggestion(suggestion_id, bool(accept))
         if changed:
             self._refresh_workspace_data()
+
+    def resolve_knowledge_conflict_from_ui(self, conflict_id: str, resolution: str) -> None:
+        if self.knowledge_core is None:
+            self.web_bridge.toastRequested.emit("Knowledge Core недоступен", "Разрешение конфликтов сейчас недоступно.")
+            return
+        try:
+            self.knowledge_core.resolve_fact_conflict(str(conflict_id or ""), resolution=str(resolution or ""))
+            label = "Сохранено исходное утверждение" if resolution == "keep_existing" else "Принято новое утверждение"
+            self.web_bridge.toastRequested.emit(label, "Конфликт разрешён. Отклонённый факт сохранён в истории со статусом superseded.")
+            self._refresh_workspace_data()
+        except (ValueError, TypeError) as exc:
+            self.web_bridge.toastRequested.emit("Не удалось разрешить конфликт", str(exc)[:400])
 
     def _show_web_toast(self, title: str, message: str) -> None:
         if getattr(self, "tray", None) and self.tray.isVisible():
@@ -2399,18 +2304,6 @@ class MainWindow(QMainWindow):
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
             return
-        if self.first_run_setup_worker and self.first_run_setup_worker.isRunning():
-            event.ignore()
-            self.statusBar().showMessage("Настройка локальной среды ещё выполняется. Дождись завершения шага и закрой Олега снова.", 8000)
-            return
-        if self.dependency_check_worker and self.dependency_check_worker.isRunning():
-            self.dependency_check_worker.wait(6000)
-            if self.dependency_check_worker.isRunning():
-                event.ignore()
-                self.statusBar().showMessage(
-                    "Проверка локальных зависимостей ещё выполняется. Закрой Олега после её завершения.", 8000
-                )
-                return
         if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
             event.ignore()
             self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)
@@ -2418,6 +2311,14 @@ class MainWindow(QMainWindow):
         if getattr(self, "tray", None) and self.tray.isVisible():
             # Пока закрытие завершает приложение: поведение сворачивания в трей добавим отдельным этапом.
             self.tray.hide()
+        if self.knowledge_backup_worker is not None and self.knowledge_backup_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Резервная операция ещё выполняется. Дождись её завершения и закрой Олега снова.", 8000)
+            return
+        if not self.knowledge_backup_scheduler.stop(timeout=5.0):
+            event.ignore()
+            self.statusBar().showMessage("Олег завершает резервное копирование. Повтори закрытие через несколько секунд.", 8000)
+            return
         coordinator = getattr(self, "shutdown_coordinator", None)
         if coordinator is not None:
             result = coordinator.shutdown(timeout=5.0)
