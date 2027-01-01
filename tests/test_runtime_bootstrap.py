@@ -94,7 +94,7 @@ def test_runtime_factory_builds_one_shared_core_graph(monkeypatch, tmp_path):
     assert services.db.settings["ollama_model"] == "qwen2.5:7b"
 
     assert services.bus.subscriptions == [("*", services.db.save_event)]
-    assert services.engine_manager.engines == [services.deskdive_engine, services.video_agent_engine]
+    assert services.engine_manager.engines == [services.deskdive_engine, services.video_agent_engine, services.openclaw_engine]
     assert services.tool_registry.args == (
         services.db,
         services.task_engine,
