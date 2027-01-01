@@ -104,6 +104,47 @@ def test_knowledge_search_reads_active_facts_and_documents(tmp_path):
     assert len(result["documents"][0]["excerpt"]) <= 1200
 
 
+def test_knowledge_graph_search_returns_only_explicit_relations(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    source = tools.knowledge_core.upsert_entity("Олег", entity_type="project", group_key="agent")
+    target = tools.knowledge_core.upsert_entity("Knowledge Core", entity_type="concept", group_key="agent")
+    tools.knowledge_core.add_relation(source, target, "uses", confidence=0.95)
+    result = tools.execute("knowledge_graph_search", {"query": "олег", "limit": 5},
+        correlation_id="knowledge-graph-search", call_index=1)
+    assert result["entity_count"] == 1
+    assert result["entities"][0]["name"] == "Олег"
+    assert result["relation_count"] == 1
+    assert result["relations"][0]["target_name"] == "Knowledge Core"
+
+
+def test_knowledge_conflicts_list_is_read_only_and_bounded(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:8b")
+    result = tools.execute("knowledge_conflicts_list", {"limit": 5},
+        correlation_id="knowledge-conflicts-list", call_index=1)
+    assert result["count"] == 1
+    assert result["conflicts"][0]["existing_object_value"] == "qwen3.5:4b"
+    assert result["conflicts"][0]["proposed_object_value"] == "qwen3.5:8b"
+    assert tools.knowledge_core.list_fact_conflicts(status="open", limit=5)[0]["status"] == "open"
+
+
+def test_knowledge_graph_tools_fail_closed_without_core(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_graph_search", {"query": "Олег"},
+            correlation_id="knowledge-graph-no-core", call_index=1)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_conflicts_list", {},
+            correlation_id="knowledge-conflicts-no-core", call_index=2)
+
+
 def test_knowledge_search_fails_closed_when_core_is_not_injected(tmp_path):
     _db, tools = make_tools(tmp_path)
     with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
