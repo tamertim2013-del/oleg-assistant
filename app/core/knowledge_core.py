@@ -167,7 +167,7 @@ class OlegKnowledgeCore:
     def search_documents(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         """Search all active first-party documents with Unicode-aware lexical matching."""
         terms = [
-            term.casefold() for term in re.findall(r"[\\w-]{2,}", str(query or ""))
+            term.casefold() for term in re.findall(r"[\w][\w.:/-]*", str(query or ""))
         ]
         if not terms:
             return []
