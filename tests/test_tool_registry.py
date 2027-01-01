@@ -107,6 +107,17 @@ def test_continuous_engine_uses_persistent_runtime_lease_database(tmp_path, monk
     assert expected_path.is_file()
 
 
+def test_continuous_engine_uses_persistent_runtime_lease_database(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+
+    expected_path = app_data / "runtime" / "coordination.sqlite3"
+    assert tools.continuous_engine._lease_store is not None
+    assert tools.continuous_engine._lease_store.database_path == str(expected_path)
+    assert expected_path.is_file()
+
+
 def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, monkeypatch):
     app_data = tmp_path / "app_data"
     app_data.mkdir()
