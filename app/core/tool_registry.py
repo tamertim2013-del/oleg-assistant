@@ -1245,19 +1245,16 @@ class ToolRegistry:
             query = self._require_text(arguments.get("query"), "query", 300)
             facts = self.knowledge_core.search_facts(query, limit=8)
             terms = [term.casefold() for term in query.split() if len(term) > 1]
-            documents = []
-            for document in self.knowledge_core.list_documents(limit=100):
-                searchable = (str(document.get("title", "")) + " " + str(document.get("content", ""))).casefold()
-                if all(term in searchable for term in terms):
-                    documents.append({
-                        "document_id": document.get("id"),
-                        "title": document.get("title", ""),
-                        "document_type": document.get("document_type", ""),
-                        "updated_at": document.get("updated_at", ""),
-                        "excerpt": str(document.get("content", ""))[:1200],
-                    })
-                if len(documents) >= 8:
-                    break
+            documents = [
+                {
+                    "document_id": document.get("id"),
+                    "title": document.get("title", ""),
+                    "document_type": document.get("document_type", ""),
+                    "updated_at": document.get("updated_at", ""),
+                    "excerpt": str(document.get("content", ""))[:1200],
+                }
+                for document in self.knowledge_core.search_documents(query, limit=8)
+            ]
             result = {
                 "query": query,
                 "fact_count": len(facts),
