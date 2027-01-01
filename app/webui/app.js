@@ -816,7 +816,30 @@
     updateSpeechControls();
     state.connection = next.connection || state.connection || 'Локально';
     state.dependencyReport = next.dependency_report || state.dependencyReport || null;
+    state.setupStatus = next.setup_status || state.setupStatus || { stage: 'idle', message: '' };
     const dependency = state.dependencyReport;
+    const setup = state.setupStatus || {};
+    const checks = (dependency && Array.isArray(dependency.checks)) ? dependency.checks : [];
+    const ollamaCheck = checks.find(item => item.name === 'Ollama');
+    const modelCheck = checks.find(item => item.name === 'Модель');
+    const installedCheck = checks.find(item => item.name === 'Ollama installation');
+    const installButton = $('installOllamaBtn');
+    const modelButton = $('downloadModelBtn');
+    const recheckButton = $('recheckDependenciesBtn');
+    const progressLine = $('dependencyProgress');
+    const installedButStopped = Boolean(ollamaCheck && ollamaCheck.available === false && installedCheck && installedCheck.available === true);
+    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !installedButStopped);
+    if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
+    if (recheckButton) {
+      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'installer_launching' && setup.stage !== 'failed';
+      recheckButton.textContent = installedButStopped ? 'Проверить Ollama снова' : 'Проверить снова';
+    }
+    if (progressLine) {
+      progressLine.hidden = !setup.message && !installedButStopped;
+      progressLine.textContent = setup.message || (installedButStopped ? 'Ollama установлена. Запусти её из меню «Пуск», затем повтори проверку.' : '');
+      const progress = setup.progress;
+      if (progress && progress.total > 0) progressLine.textContent += ' · ' + Math.round((progress.completed / progress.total) * 100) + '%';
+    }
     const dependencyStatus = $('sidebarStatus');
     if (dependencyStatus && dependency) {
       const missing = Array.isArray(dependency.required_missing) ? dependency.required_missing : [];
@@ -1425,6 +1448,14 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
+    $('installOllamaBtn')?.addEventListener('click', () => {
+      if (confirm('Олег загрузит официальный установщик Ollama. После загрузки будет запущен обычный интерактивный установщик. Продолжить?')) state.bridge?.installOllama();
+    });
+    $('downloadModelBtn')?.addEventListener('click', () => {
+      const model = state.model || 'выбранная модель';
+      if (confirm('Загрузить модель ' + model + ' с сервера Ollama? Загрузка может занять значительное место на диске.')) state.bridge?.downloadSelectedModel();
+    });
+    $('recheckDependenciesBtn')?.addEventListener('click', () => state.bridge?.recheckDependencies());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
