@@ -59,3 +59,10 @@ def test_first_run_setup_never_persists_approval_flags():
     assert '"stage": snapshot.stage.value' in source
     assert "install_ollama_approved" not in source.split("def _save", 1)[1].split("def load_checkpoint", 1)[0]
     assert "model_download_approved" not in source.split("def _save", 1)[1].split("def load_checkpoint", 1)[0]
+
+
+def test_recheck_clears_transient_checking_state_after_diagnostics():
+    source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+
+    assert 'if self.setup_status.get("stage") == "checking":' in source
+    assert 'self.setup_status = {"stage": "idle", "message": ""}' in source
