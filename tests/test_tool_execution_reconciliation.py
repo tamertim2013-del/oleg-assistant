@@ -75,15 +75,15 @@ def test_reconciliation_requires_pending_operation_and_matching_tool(tmp_path):
             "op-1", tool_name="delete_file", resolution="confirmed_executed",
             confirmed_by="user:local", evidence_note="Checked.",
         )
-    with pytest.raises(ToolReconciliationError, match="already been reconciled"):
-        store.resolve(
-            "op-1", tool_name="create_note", resolution="confirmed_not_executed",
-            confirmed_by="user:local", evidence_note="Checked not executed.",
-        )
     store.resolve(
         "op-1", tool_name="create_note", resolution="confirmed_not_executed",
         confirmed_by="user:local", evidence_note="Checked not executed.",
     )
+    with pytest.raises(ToolReconciliationError, match="already been reconciled"):
+        store.resolve(
+            "op-1", tool_name="create_note", resolution="confirmed_not_executed",
+            confirmed_by="user:local", evidence_note="Checked not executed again.",
+        )
 
 
 def test_reconciliation_rejects_missing_confirmation_evidence(tmp_path):
