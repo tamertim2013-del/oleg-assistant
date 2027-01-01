@@ -873,7 +873,8 @@ class ToolRegistry:
                 "On the first package, define 1-12 stable, observable acceptance_criteria with unique IDs. "
                 "Keep those criteria unchanged in later packages. Set session_complete=true only when every "
                 "criterion is satisfied; then return completion_evidence for every criterion, each citing a "
-                "real completed plan_task_id and a concise result observed in that plan. Never invent task IDs. "
+                "real completed plan_task_id, one or more exact completed step_indexes from that plan, and a "
+                "concise result observed in those steps. Never invent task IDs or step indexes. "
                 "If progress is impossible with available tools, return no steps and session_complete=false."
             ),
         }
