@@ -108,7 +108,7 @@ class CoordinatedOllamaClient(OllamaClient):
         *,
         tools: list[dict[str, Any]] | None = None,
         options: dict[str, Any] | None = None,
-        think: bool | str | None = False,
+        think: bool | str | None = None,
     ) -> dict[str, Any]:
         from oleg_core import ChatMessage, GenerationRequest
 
@@ -145,7 +145,7 @@ class CoordinatedOllamaClient(OllamaClient):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         options: dict[str, Any] | None = None,
-        think: bool | str | None = False,
+        think: bool | str | None = None,
     ) -> dict[str, Any]:
         if model != self.model:
             raise OllamaError("Coordinated client model changed after initialization")
