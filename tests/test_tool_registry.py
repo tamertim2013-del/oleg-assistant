@@ -1042,3 +1042,50 @@ def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp
     assert SecurityManager.TOOL_POLICIES["read_explainer_video_project_file"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
     assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"
+
+
+
+def test_continuous_planner_preserves_acceptance_criteria_and_evidence(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    criteria = [{"id": "C1", "description": "Artifact is created"}]
+    evidence = [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                 "evidence": "Artifact creation step succeeded"}]
+    tools.orchestrator.draft_plan = lambda _goal, _model: {
+        "title": "Create artifact",
+        "goal": "Create and verify artifact",
+        "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+        "validated": True,
+        "executable": True,
+        "session_complete": False,
+        "acceptance_criteria": criteria,
+        "completion_evidence": evidence,
+    }
+
+    planned = tools._plan_next_continuous_package({"goal": "Create an artifact", "priority": "normal"})
+
+    assert planned["acceptance_criteria"] == criteria
+    assert planned["completion_evidence"] == evidence
+
+
+def test_continuous_planner_preserves_final_completion_evidence(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    evidence = [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
+                 "evidence": "The artifact was verified"}]
+    tools.orchestrator.draft_plan = lambda _goal, _model: {
+        "title": "Completed",
+        "goal": "The goal is complete",
+        "steps": [],
+        "validated": True,
+        "executable": False,
+        "session_complete": True,
+        "acceptance_criteria": [{"id": "C1", "description": "Artifact is verified"}],
+        "completion_evidence": evidence,
+    }
+
+    planned = tools._plan_next_continuous_package({"goal": "Verify the artifact"})
+
+    assert planned == {"session_complete": True, "completion_evidence": evidence}
