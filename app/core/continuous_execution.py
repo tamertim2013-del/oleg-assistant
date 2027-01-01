@@ -492,12 +492,15 @@ class ContinuousExecutionEngine:
     ) -> dict[str, Any]:
         if self._lease_store is None:
             return operation()
-        acquired = self._lease_store.acquire(session_id, self._lease_owner_id)
-        if not acquired:
+        # Each transition needs a distinct token, even inside one process.
+        # A stable process owner ID would let two threads from the same engine
+        # renew/release each other's lease and mutate the session concurrently.
+        lease_token = str(uuid4())
+        if not self._lease_store.acquire(session_id, lease_token):
             if busy_returns_snapshot:
                 return self.inspect_session(session_id)
             raise ContinuousExecutionError(
-                "Этой автономной сессией уже управляет другой экземпляр Олега. "
+                "Этой автономной сессией уже управляет другой переход Олега. "
                 "Изменение состояния отклонено; повторите действие после освобождения блокировки."
             )
         heartbeat_stop = threading.Event()
@@ -507,7 +510,7 @@ class ContinuousExecutionEngine:
             interval = max(2.0, self._lease_store.ttl_seconds / 4)
             while not heartbeat_stop.wait(interval):
                 try:
-                    if not self._lease_store.renew(session_id, self._lease_owner_id):
+                    if not self._lease_store.renew(session_id, lease_token):
                         lease_lost.set()
                         return
                 except sqlite3.Error:
@@ -515,7 +518,7 @@ class ContinuousExecutionEngine:
                     if heartbeat_stop.wait(1.0):
                         return
                     try:
-                        if not self._lease_store.renew(session_id, self._lease_owner_id):
+                        if not self._lease_store.renew(session_id, lease_token):
                             lease_lost.set()
                             return
                     except sqlite3.Error:
@@ -536,7 +539,7 @@ class ContinuousExecutionEngine:
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2.0)
-            self._lease_store.release(session_id, self._lease_owner_id)
+            self._lease_store.release(session_id, lease_token)
 
     def _run(self) -> None:
         while not self._stop.is_set():
