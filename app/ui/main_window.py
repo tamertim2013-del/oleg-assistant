@@ -1192,7 +1192,8 @@ class MainWindow(QMainWindow):
             "checks": [],
             "error": error[:500],
         }
-        self.setup_status = {"stage": "failed", "message": "Повторная проверка не удалась.", "error": error[:500]}
+        if self.setup_status.get("stage") == "checking":
+            self.setup_status = {"stage": "failed", "message": "Повторная проверка не удалась.", "error": error[:500]}
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
     def _dependency_check_finished(self) -> None:
