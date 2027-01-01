@@ -79,16 +79,10 @@ def test_dependency_failure_does_not_hide_restored_setup_recovery_warning():
 def test_first_run_checkpoint_is_restored_without_replaying_actions():
     source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
     setup_source = (ROOT / "app" / "core" / "first_run_setup.py").read_text(encoding="utf-8")
+    ui_source = (ROOT / "app" / "webui" / "app.js").read_text(encoding="utf-8")
 
     assert "def _restore_first_run_checkpoint" in source
     assert "status = setup_recovery_status(checkpoint)" in source
     assert "повторная загрузка не запускается автоматически" in setup_source
     assert "self._restore_first_run_checkpoint(data_dir / " in source
-
-    source = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
-    setup_source = (ROOT / "app" / "core" / "first_run_setup.py").read_text(encoding="utf-8")
-
-    assert "def _restore_first_run_checkpoint" in source
-    assert "status = setup_recovery_status(checkpoint)" in source
-    assert "повторная загрузка не запускается автоматически" in setup_source
-    assert "self._restore_first_run_checkpoint(data_dir / " in source
+    assert "setup.stage !== 'installer_launching'" in ui_source
