@@ -180,10 +180,10 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | PR #81 Knowledge Core | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
-| Windows setup.exe | PR #89 Windows full suite and Linux source validation passed; candidate packaging job is running and includes Inno Setup compilation plus SHA256 verification. Clean-VM install/upgrade/uninstall acceptance remains open. | 🟡 |
-| Resource lease heartbeat | PR #88 merged as `5f8ae3d023d41abad56572881655168de3cd853e` after Oleg Core, full Windows/Linux suites and Windows feature-candidate packaging passed. Installer remains separate in PR #89. | 🟢 |
-| Installer upgrade safety | PR #89 includes `CloseApplications=yes` and a regression contract; full Windows and Linux test suites passed. Installer compilation and artifact upload are still pending in the Windows packaging job. | 🟡 |
-| Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
+| Windows setup.exe | PR #89 merged as `311867fa20daed7a20acd808e2ddd9716d64ed5e`; Windows/Linux tests, frozen-app startup, Inno Setup compilation, archive verification and SHA256 passed; Windows candidate artifact `18383497874` uploaded. Clean-VM install/upgrade/uninstall acceptance remains open. | 🟢 |
+| Resource lease heartbeat | PR #88 merged as `5f8ae3d023d41abad56572881655168de3cd853e` after Oleg Core, full Windows/Linux suites and Windows feature-candidate packaging passed. | 🟢 |
+| Installer upgrade safety | PR #89 includes `CloseApplications=yes`, stable AppId upgrade behavior and a regression contract; CI build and artifact upload passed. Clean-VM upgrade/data-preservation acceptance is still open. | 🟡 |
+| Local dependency diagnostics | PR #90 read-only discovery: Linux and Windows full test suites passed; Windows candidate packaging is running. PR #91 first-run UI integration is open with Linux/Windows CI running. Neither is merged yet. | 🟡 |\n| Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
 ## Working rules / Правила работы
 
