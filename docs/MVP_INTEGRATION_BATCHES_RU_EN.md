@@ -1,0 +1,188 @@
+# Oleg MVP Integration Batches / Пакетная интеграция MVP Олега
+
+**Updated / Обновлено:** 2027-01-01  
+**Baseline / База:** `06e371bc1171bfdfdaa794384c7e7b32334e72e7` — verified Phase 6H Windows feature candidate  
+**Target / Цель:** one reproducible Windows MVP containing the continuous execution engine, first-party Knowledge Core, protected integrations and session UI.
+
+## Executive decision / Принятое решение
+
+Do not merge PRs #69, #79, #81, #85 or #86 wholesale. Their histories diverge from the verified integration baseline and overlap in runtime, security, tool registry, UI, build metadata and video-runtime files. Integrate by functional package, preserve each source branch, and require a complete CI gate after each package.
+
+Не сливать PR #69, #79, #81, #85 и #86 целиком. Их истории расходятся с проверенной интеграционной базой, а изменения пересекаются в runtime, безопасности, реестре инструментов, UI, метаданных сборки и Video Agent. Переносить изменения функциональными пакетами, сохраняя исходные ветки; после каждого пакета запускать полный CI.
+
+## Batch 0 — Baseline freeze / Фиксация базы
+
+- Pin the baseline commit and record its CI evidence.
+- Keep the existing Phase 6H candidate immutable.
+- Use a new integration branch for all consolidation work.
+- Do not retarget, close, delete or force-push existing PR branches.
+
+- Зафиксировать базовый commit и результаты CI.
+- Не менять проверенный Phase 6H candidate.
+- Все работы по консолидации вести в отдельной ветке.
+- Не перенаправлять, не закрывать, не удалять и не force-push существующие PR.
+
+**Exit gate:** baseline tree and CI evidence are recorded; no source branch is modified.
+
+## Batch 1 — Security and external execution / Безопасность и внешнее исполнение
+
+Sources: PR #69 and PR #79.
+
+Scope:
+- OpenClaw Gateway and scoped device identity.
+- DPAPI protected identity storage and symlink rejection.
+- Windows Job Object process-tree lifecycle for MCP stdio children.
+- Protected provider secrets and connection settings.
+- Tool permission, idempotency, lease and audit contracts.
+- Google Workspace / external-agent adapters.
+
+Conflict cluster:
+- `app/core/mcp_stdio.py`
+- `app/core/openclaw_gateway.py`
+- `app/core/security.py`
+- `app/core/protected_secrets.py`
+- `app/core/knowledge_connection_settings.py`
+- `app/core/task_delegation.py`
+- `app/core/tool_registry.py`
+- `app/bootstrap/runtime.py`
+
+Integration rule: retain the newest security fixes from both branches; never resolve by blindly selecting an entire branch version. Add focused regression tests for symlink rejection, process-tree cleanup, protected-secret round trips, approval/idempotency and lease expiry.
+
+**Exit gate:** focused security tests and full Windows/Linux CI pass on the batch branch.
+
+## Batch 2 — First-party Knowledge Core / Собственное ядро знаний
+
+Source: PR #81, reconciled with the security contracts from Batch 1.
+
+Scope:
+- Knowledge Core storage and lifecycle.
+- Knowledge graph, semantic extraction and memory integration.
+- Import/read adapters and source provenance.
+- Backup, restore, scheduling and conflict/staleness metadata.
+- Knowledge UI bridge and graph navigation.
+
+Conflict cluster:
+- `app/core/knowledge_core.py`
+- `app/core/knowledge_graph.py`
+- `app/core/knowledge_integrations.py`
+- `app/core/knowledge_backup.py`
+- `app/core/knowledge_extraction.py`
+- `app/core/memory.py`
+- `app/bootstrap/runtime.py`
+- `app/ui/main_window.py`
+- `app/ui/web_bridge.py`
+- `app/webui/app.js`
+
+Integration rule: keep Knowledge Core first-party; external vaults remain optional import/sync adapters. Preserve source references and backup compatibility. Verify graph CRUD, extraction, import restrictions, backup/restore and UI navigation.
+
+**Exit gate:** knowledge-focused regression suite and full Windows/Linux CI pass.
+
+## Batch 3 — Continuous execution and adaptive resources / Непрерывное исполнение и адаптивные ресурсы
+
+Source: PR #85, reconciled with Batches 1–2.
+
+Scope:
+- Persistent continuous sessions and bounded child plans.
+- Planner retry/backoff with persisted retry state.
+- Pause/resume/cancel and safe-boundary semantics.
+- Ambiguous interrupted external actions require reconciliation; no blind replay.
+- Hardware monitor host, resource-aware dispatch and cooperative shutdown.
+
+Conflict cluster:
+- `app/core/continuous_execution.py`
+- `app/core/agent_dispatcher.py`
+- `app/core/agent_orchestrator.py`
+- `app/core/hardware_monitor_host.py`
+- `app/core/shutdown_coordinator.py`
+- `app/bootstrap/runtime.py`
+- `oleg_core/src/oleg_core/hardware_monitor.py`
+- `oleg_core/src/oleg_core/hardware_monitor_service.py`
+
+Integration rule: preserve SQLite migration compatibility and existing dispatcher/security gates. Confirm that measured resource budgets actually constrain concurrency; telemetry alone is not enforcement.
+
+**Exit gate:** restart/recovery, pause-at-safe-boundary, retry/backoff, ambiguous-child blocking and resource-throttling tests pass; full CI passes.
+
+## Batch 4 — Session UI and unified workflow / UI сессий и единый сценарий
+
+Source: PR #86, reconciled with Batches 1–3.
+
+Scope:
+- Session state, active plan and blocker visibility.
+- Pause, continue and cancel controls.
+- Completed/blocked package counts and last error.
+- Consistent desktop and web bridge behavior.
+- All controls remain actionable; unavailable modules show an explicit in-development state.
+
+Conflict cluster:
+- `app/ui/main_window.py`
+- `app/ui/agent_pages.py`
+- `app/ui/web_bridge.py`
+- `app/webui/app.js`
+- `app/webui/index.html`
+- `app/webui/styles.css`
+
+Integration rule: UI reflects persisted backend state; it must not simulate success locally. Verify control actions against the real session service.
+
+**Exit gate:** desktop/web UI tests pass and a full end-to-end session scenario succeeds.
+
+## Batch 5 — Release candidate / Кандидат релиза
+
+- Run the full Windows and Linux test suites.
+- Build the single `Олег.exe` distribution from the consolidated branch.
+- Verify clean-profile startup, packaged tools, model connection, task execution, pause/resume, restart recovery and shutdown.
+- Generate archive and SHA256; record exact commit and artifacts.
+- Keep Android, live OAuth and physical-device acceptance explicitly open until tested.
+
+- Запустить полный Windows/Linux CI.
+- Собрать единый дистрибутив с `Олег.exe`.
+- Проверить чистый профиль, упакованные инструменты, подключение модели, выполнение задач, паузу/продолжение, восстановление после перезапуска и завершение.
+- Создать архив и SHA256; зафиксировать commit и артефакты.
+- Не объявлять Android, OAuth и физическую приёмку готовыми до фактической проверки.
+
+**Final exit gate:** one consolidated commit has green mandatory CI, successful Windows packaging and recorded end-to-end acceptance. A CI artifact is still a candidate, not a production release.
+
+## Dependency order / Порядок зависимостей
+
+```text
+Verified Phase 6H baseline
+          |
+          v
+Batch 1: Security + external execution
+          |
+          v
+Batch 2: First-party Knowledge Core
+          |
+          v
+Batch 3: Continuous execution + resources
+          |
+          v
+Batch 4: Session UI + workflow
+          |
+          v
+Batch 5: Windows MVP candidate + acceptance
+```
+
+Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batch 2 must be integrated against the finalized security contracts. Batches 3 and 4 are similarly coupled through runtime and UI bridge contracts.
+
+Пакеты 1 и 2 можно анализировать параллельно, но пакет 2 интегрируется поверх зафиксированных контрактов безопасности. Пакеты 3 и 4 также связаны через runtime и UI bridge.
+
+## Evidence ledger / Реестр доказательств
+
+| Item / Пункт | Current evidence / Текущее подтверждение | Status |
+|---|---|---|
+| Phase 6H baseline | Windows/Linux tests, Core, UIA-X, Figma and Video Agent CI green; Windows candidate artifact uploaded | 🟢 |
+| PR #69 security/external execution | Feature-branch CI green; not integrated into baseline | 🟡 |
+| PR #79 protected settings | Feature-branch CI green; not integrated into baseline | 🟡 |
+| PR #81 Knowledge Core | Feature-branch CI green; not integrated into baseline | 🟡 |
+| PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
+| PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
+| Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
+
+## Working rules / Правила работы
+
+1. Preserve all source branches and PRs until the consolidated replacement is reviewed and verified.
+2. Never resolve a shared-file conflict by taking “ours” or “theirs” without inspecting the behavioral delta.
+3. Keep a file-level provenance map for every transplanted change.
+4. After each batch, run focused tests first, then the full platform matrix.
+5. Update percentages only from code and test evidence on the consolidated branch.
+6. No merge bypass, no force push, no claim of completion from authored tests or unverified artifacts.
