@@ -672,7 +672,9 @@ class ContinuousExecutionEngine:
                 step = steps_by_index.get(raw_index)
                 step_result = step.get("result") if step else None
                 if (not step or step.get("status") != "completed"
-                        or not isinstance(step_result, dict) or step_result.get("success") is False):
+                        or not isinstance(step_result, dict)
+                        or (step_result.get("success") is not True
+                            and step_result.get("reconciled_by_user") is not True)):
                     valid_indexes = False
                     break
                 selected_steps.append({
