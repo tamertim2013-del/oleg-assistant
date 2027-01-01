@@ -815,6 +815,28 @@
     state.speechOutputEnabled = Boolean(next.voice_output_enabled);
     updateSpeechControls();
     state.connection = next.connection || state.connection || 'Локально';
+    state.dependencyReport = next.dependency_report || state.dependencyReport || null;
+    const dependency = state.dependencyReport;
+    const dependencyStatus = $('sidebarStatus');
+    if (dependencyStatus && dependency) {
+      const missing = Array.isArray(dependency.required_missing) ? dependency.required_missing : [];
+      if (dependency.status === 'checking') {
+        dependencyStatus.textContent = 'Проверка локальных зависимостей…';
+      } else if (dependency.ready_for_chat) {
+        dependencyStatus.textContent = dependency.ollama_version
+          ? `Ollama ${dependency.ollama_version} · модель готова`
+          : 'Локальная модель готова';
+      } else if (dependency.status === 'error') {
+        dependencyStatus.textContent = 'Не удалось проверить зависимости';
+      } else {
+        dependencyStatus.textContent = missing.length
+          ? `Требуется настройка: ${missing.join(', ')}`
+          : 'Локальная среда требует проверки';
+      }
+      dependencyStatus.title = (Array.isArray(dependency.checks) ? dependency.checks : [])
+        .map(item => `${item.available ? '✓' : '○'} ${item.name}: ${item.details}${item.remediation ? '\\n' + item.remediation : ''}`)
+        .join('\\n');
+    }
     renderConversations();
     hydrateMessages(state.messages);
     renderPageData();
