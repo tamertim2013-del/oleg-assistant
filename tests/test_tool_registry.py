@@ -40,13 +40,53 @@ class FakeTaskEngine:
         self.db.update_agent_task(task_id, "failed", error_message=error)
 
 
-def make_tools(tmp_path):
+def make_tools(tmp_path, knowledge_core=None):
     db = Database(tmp_path / "oleg.sqlite3")
     bus = EventBus()
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
     security = SecurityManager(db, bus, workspace_dir=workspace)
-    return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
+    return db, ToolRegistry(db, FakeTaskEngine(db), bus, security, knowledge_core=knowledge_core)
+
+
+def test_continuous_planner_receives_bounded_first_party_knowledge_context(tmp_path):
+    class FakeKnowledgeCore:
+        def search_facts(self, query, limit=20):
+            assert "settlement" in query
+            assert limit == 8
+            return [{
+                "id": "fact-1", "subject": "Settlement", "predicate": "has_stage",
+                "object_value": "Village", "confidence": 0.9,
+                "document_id": "doc-1", "metadata_json": "ignored",
+            }]
+
+        def search_documents(self, query, limit=20):
+            assert limit == 3
+            return [{
+                "id": "doc-1", "title": "Settlement rules",
+                "document_type": "specification", "content": "Village upgrade requirements",
+            }]
+
+    _, tools = make_tools(tmp_path, knowledge_core=FakeKnowledgeCore())
+    context = tools._continuous_knowledge_context("settlement progression")
+    assert context["available"] is True
+    assert context["facts"][0]["object_value"] == "Village"
+    assert context["documents"][0]["title"] == "Settlement rules"
+    assert "metadata_json" not in context["facts"][0]
+
+
+def test_continuous_planner_knowledge_failure_is_non_fatal(tmp_path):
+    class BrokenKnowledgeCore:
+        def search_facts(self, query, limit=20):
+            raise RuntimeError("database unavailable")
+
+        def search_documents(self, query, limit=20):
+            raise RuntimeError("database unavailable")
+
+    _, tools = make_tools(tmp_path, knowledge_core=BrokenKnowledgeCore())
+    assert tools._continuous_knowledge_context("goal") == {
+        "available": False, "facts": [], "documents": []
+    }
 
 
 def test_tool_recovery_controller_is_application_only_not_model_callable(tmp_path):
