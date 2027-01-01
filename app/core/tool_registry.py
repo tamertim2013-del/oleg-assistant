@@ -14,6 +14,7 @@ from app.core.database import Database
 from app.core.event_bus import AppEvent, EventBus
 from app.core.continuous_execution import ContinuousExecutionBlocked
 from app.core.security import SecurityManager
+from app.core.tool_execution_recovery import ToolExecutionRecoveryController
 from app.core.developer_tools import DeveloperTools
 from app.core.windows_control import WindowsControl, WindowsControlError
 from app.core.desktop_automation import DesktopAutomation, DesktopAutomationError
@@ -56,6 +57,8 @@ class ToolRegistry:
         self.task_engine = task_engine
         self.event_bus = event_bus
         self.security = security or SecurityManager(db, event_bus)
+        # UI-only recovery controller; deliberately not added to model tool schemas.
+        self.tool_execution_recovery = ToolExecutionRecoveryController(db, self.security)
         self.windows = windows or WindowsControl(self.security.workspace_dir)
         self.automation = automation or DesktopAutomation(get_data_dir() / "browser-profile")
         self.engine_manager = engine_manager

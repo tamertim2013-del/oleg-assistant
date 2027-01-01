@@ -53,6 +53,7 @@ class SecurityManager:
         "video_engine_status": {"risk": "safe", "decision": "Проверка готовности локального Video Agent runtime"},
         "openclaw_gateway_status": {"risk": "safe", "decision": "Read-only health check локального OpenClaw Gateway; запрашивается только operator.read"},
         "get_current_datetime": {"risk": "safe", "decision": "Разрешено без подтверждения"},
+        "tool_execution_reconciliation": {"risk": "dangerous", "decision": "Разрешение неоднозначного результата внешней операции требует отдельного подтверждения пользователя."},
         "search_notes": {"risk": "safe", "decision": "Разрешено, действие журналируется"},
         "knowledge_search": {"risk": "safe", "decision": "Read-only поиск по фактам и документам first-party Knowledge Core; результат ограничен и журналируется"},
         "knowledge_graph_search": {"risk": "safe", "decision": "Read-only поиск сущностей и уже сохранённых связей Knowledge Core; новые связи не создаются"},

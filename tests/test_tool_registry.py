@@ -49,6 +49,13 @@ def make_tools(tmp_path):
     return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
 
 
+def test_tool_recovery_controller_is_application_only_not_model_callable(tmp_path):
+    db, tools = make_tools(tmp_path)
+    assert tools.tool_execution_recovery is not None
+    names = {item["function"]["name"] for item in tools.definitions()}
+    assert "tool_execution_reconciliation" not in names
+
+
 def test_continuous_engine_uses_persistent_runtime_lease_database(tmp_path, monkeypatch):
     app_data = tmp_path / "app_data"
     monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
