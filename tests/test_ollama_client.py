@@ -126,6 +126,7 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
         name="desktop-default",
         model="qwen2.5:7b",
         capabilities=frozenset({"chat"}),
+        think=True,
     )
     router = ModelRouter(provider, (profile,))
     client = CoordinatedOllamaClient(router, "qwen3.5:4b")
@@ -145,7 +146,7 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
     assert payload["options"]["num_ctx"] == 4096
     assert payload["options"]["num_predict"] == 128
     assert payload["options"]["temperature"] == 0.15
-    assert payload["think"] is False
+    assert payload["think"] is True
     assert timeout == 180.0
 
 
