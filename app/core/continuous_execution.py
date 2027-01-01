@@ -801,6 +801,14 @@ class ContinuousExecutionEngine:
     def _save_session(self, session_id: str, session: dict[str, Any]) -> None:
         self._assert_current_lease(session_id)
         session["updated_at"] = self._now()
+        owner_id = getattr(self._lease_context, "owner_id", None)
+        task_database_path = getattr(self.db, "db_path", None)
+        if self._lease_store is not None and owner_id and task_database_path is not None:
+            self._lease_store.save_session_payload_if_owner(
+                session_id, owner_id, str(task_database_path), session_id,
+                self.SESSION_KEY, session, session["updated_at"],
+            )
+            return
         self.db.save_agent_task_payload(session_id, self.SESSION_KEY, session)
 
     def _finalize(self, session_id: str, session: dict[str, Any], state: str) -> None:
