@@ -76,3 +76,23 @@ def test_tool_chat_can_explicitly_enable_model_thinking(monkeypatch):
     )
 
     assert captured["payload"]["think"] is True
+
+
+
+def test_generation_request_carries_tool_schemas_and_provider_options():
+    from oleg_core import ChatMessage, GenerationRequest
+
+    request = GenerationRequest(
+        capability="chat",
+        messages=(ChatMessage(role="user", content="Создай заметку"),),
+        max_output_tokens=384,
+        temperature=0.15,
+        options={"num_ctx": 4096, "top_p": 0.85},
+        tools=({"type": "function", "function": {"name": "create_note"}},),
+        think=False,
+    )
+
+    assert request.max_output_tokens == 384
+    assert request.options["num_ctx"] == 4096
+    assert request.tools[0]["function"]["name"] == "create_note"
+    assert request.think is False

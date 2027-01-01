@@ -74,6 +74,9 @@ class GenerationRequest:
     timeout_seconds: float = 90.0
     resource_priority: int = 50
     required_context_tokens: int | None = None
+    options: Mapping[str, Any] = field(default_factory=dict)
+    tools: tuple[Mapping[str, Any], ...] = ()
+    think: bool | str | None = False
 
     def __post_init__(self) -> None:
         if not self.capability.strip() or not self.messages:
@@ -252,22 +255,27 @@ class OllamaProvider:
     async def generate(
         self, model: str, request: GenerationRequest, profile: ModelProfile
     ) -> GenerationResult:
-        payload = {
+        options: dict[str, Any] = {
+            "num_ctx": profile.context_window,
+            "num_predict": request.max_output_tokens or profile.max_output_tokens,
+            "temperature": profile.temperature
+            if request.temperature is None
+            else request.temperature,
+        }
+        options.update(dict(request.options))
+        payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": item.role, "content": item.content} for item in request.messages],
             "stream": False,
-            "options": {
-                "num_ctx": profile.context_window,
-                "num_predict": request.max_output_tokens or profile.max_output_tokens,
-                "temperature": profile.temperature
-                if request.temperature is None
-                else request.temperature,
-            },
+            "options": options,
         }
+        if request.tools:
+            payload["tools"] = [dict(tool) for tool in request.tools]
         if profile.keep_alive is not None:
             payload["keep_alive"] = profile.keep_alive
-        if profile.think is not None:
-            payload["think"] = profile.think
+        think = profile.think if request.think is None else request.think
+        if think is not None:
+            payload["think"] = think
         response = await self._post("/api/chat", payload, timeout=request.timeout_seconds)
         message = response.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), str):
