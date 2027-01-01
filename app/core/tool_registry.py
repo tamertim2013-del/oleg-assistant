@@ -922,10 +922,14 @@ class ToolRegistry:
             "long_term_goal": str(snapshot.get("goal", ""))[:9000],
             "recently_completed_packages": completed,
             "recently_blocked_packages": blocked,
+            "acceptance_criteria": snapshot.get("acceptance_criteria", []),
             "instruction": (
                 "Continue with the next useful, independent work package. Do not repeat completed packages. "
-                "You may work around blocked packages when dependencies allow. Set session_complete=true "
-                "only when the overall goal and its acceptance criteria are genuinely complete. "
+                "On the first package, define 1-12 stable, observable acceptance_criteria with unique IDs. "
+                "Keep those criteria unchanged in later packages. Set session_complete=true only when every "
+                "criterion is satisfied; then return completion_evidence for every criterion, each citing a "
+                "real completed plan_task_id, one or more exact completed step_indexes from that plan, and a "
+                "concise result observed in those steps. Never invent task IDs or step indexes. "
                 "If progress is impossible with available tools, return no steps and session_complete=false."
             ),
         }
