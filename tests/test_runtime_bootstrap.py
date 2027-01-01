@@ -410,3 +410,68 @@ def test_runtime_injects_the_shared_knowledge_core_into_tool_registry(monkeypatc
     assert captured["knowledge_core"] is core
     assert services.knowledge_core is core
     assert services.tool_registry is not None
+
+
+def test_runtime_starts_and_registers_continuous_execution_supervisor(monkeypatch, tmp_path):
+    captured = {}
+
+    class Dispatcher:
+        def start(self):
+            self.started = True
+
+    class ContinuousSupervisor:
+        def __init__(self):
+            self.started = False
+
+        def start(self):
+            self.started = True
+
+        def stop(self, timeout=5.0):
+            return True
+
+    supervisor = ContinuousSupervisor()
+
+    class Registry:
+        def __init__(self, *args, **kwargs):
+            self.orchestrator = SimpleNamespace(dispatcher=Dispatcher())
+            self.continuous_engine = supervisor
+
+        def shutdown(self):
+            pass
+
+    class Shutdown:
+        def __init__(self, *args, supervisors=()):
+            self.supervisors = tuple(supervisors)
+            captured["supervisors"] = self.supervisors
+
+        def shutdown(self, timeout=2.0):
+            return {}
+
+    foundation = SimpleNamespace(
+        data_dir=tmp_path / "data",
+        install_dir=tmp_path / "install",
+        db=object(),
+        knowledge_core=None,
+        knowledge_graph=object(),
+        bus=object(),
+        engine_manager=object(),
+        deskdive_engine=object(),
+        video_agent_engine=object(),
+        openclaw_engine=object(),
+        conversation_id="continuous-runtime-lifecycle",
+        model_name="qwen3.5:4b",
+        memory_manager=object(),
+        task_engine=object(),
+        security_manager=object(),
+        core_coordination=SimpleNamespace(hardware_monitor_service=None),
+    )
+    monkeypatch.setattr(runtime, "ToolRegistry", Registry)
+    monkeypatch.setattr(runtime, "ShutdownCoordinator", Shutdown)
+    monkeypatch.setattr(runtime, "AgentRuntime", lambda *args: object())
+    monkeypatch.setattr(runtime, "MobileGateway", lambda *args: object())
+
+    services = runtime.complete_runtime_services(foundation)
+
+    assert supervisor.started is True
+    assert services.continuous_execution_engine is supervisor
+    assert supervisor in captured["supervisors"]
