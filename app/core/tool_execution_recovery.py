@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from app.core.database import Database
 from app.core.security import SecurityManager
+from app.core.tool_execution_reconciliation import ToolExecutionReconciliationStore
 
 
 class ToolExecutionRecoveryError(RuntimeError):
@@ -28,6 +29,7 @@ class ToolExecutionRecoveryController:
     def __init__(self, db: Database, security: SecurityManager) -> None:
         self.db = db
         self.security = security
+        self.reconciliation_store = ToolExecutionReconciliationStore(db)
 
     @staticmethod
     def _canonical_hash(arguments: dict[str, Any]) -> str:
