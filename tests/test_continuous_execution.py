@@ -97,10 +97,13 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
     remaining = iter([
-        {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}]},
-        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}]},
-        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}]},
-        None,
+        {"title": "Part 1", "goal": "Build part 1", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3",
+                                  "evidence": "Part 3 completed; all package records are complete"}]},
     ])
     engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1, autostart=False)
     session_id = engine.start_session("Build a large project", idempotency_key="session-unbounded")
@@ -116,12 +119,47 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
     assert task_engine.db.tasks[session_id]["status"] == "completed"
 
 
+
+def test_completion_is_blocked_without_evidence_for_every_acceptance_criterion():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [
+             {"id": "C1", "description": "Artifact exists"},
+             {"id": "C2", "description": "Artifact is validated"},
+         ]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                  "evidence": "Artifact was written"}]},
+    ])
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Create and validate an artifact", idempotency_key="session-evidence-gate")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C2" in result["last_error"]
+    assert task_engine.db.tasks[session_id]["status"] != "completed"
+
+
+def test_planner_none_is_not_treated_as_successful_completion():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: None, autostart=False)
+    session_id = engine.start_session("A goal without proof", idempotency_key="session-no-proof")
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert task_engine.db.tasks[session_id]["status"] != "completed"
+
 def test_session_persists_pending_plan_before_dispatch_for_restart_recovery():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "Persisted", "goal": "Continue safely", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Long-running goal", idempotency_key="session-restart")
@@ -143,7 +181,7 @@ def test_pause_and_resume_are_durable_session_controls():
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause")
@@ -170,8 +208,14 @@ def test_gracefully_paused_child_plan_is_requeued_after_restart():
     orchestrator.dispatcher = PausingDispatcher(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "Recover", "goal": "Resume safely", "steps": [{"tool": "write_file"}]}
-        if not orchestrator.created else None,
+        lambda _snapshot: {
+            "title": "Recover", "goal": "Resume safely", "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The resumed plan is completed"}],
+        } if not orchestrator.created else {
+            "session_complete": True,
+            "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                     "evidence": "The resumed plan completed"}],
+        },
         autostart=False,
     )
     session_id = engine.start_session("Recover a paused session", idempotency_key="session-safe-resume")
@@ -202,7 +246,7 @@ def test_pause_session_requests_cooperative_pause_of_active_child():
     orchestrator.dispatcher = PauseAwareDispatcher(task_engine.db)
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator,
-        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}]},
+        lambda _snapshot: {"title": "One", "goal": "One unit", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}]},
         autostart=False,
     )
     session_id = engine.start_session("Goal", idempotency_key="session-pause-child")
@@ -228,6 +272,7 @@ def test_new_supervisor_instance_recovers_persisted_pending_plan():
         "title": "Restart-safe package",
         "goal": "Continue from durable plan",
         "steps": [{"tool": "write_file"}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
     }
     first = ContinuousExecutionEngine(
         task_engine, orchestrator, planner, autostart=False,
@@ -257,6 +302,7 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
             "title": "External operation",
             "goal": "Perform one external operation",
             "steps": [{"tool": "send_message"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         },
         autostart=False,
     )
@@ -293,6 +339,7 @@ def test_temporary_planner_outage_is_durably_retried_with_backoff():
             "title": "Recovered package",
             "goal": "Continue after local model returns",
             "steps": [{"tool": "write_file"}],
+            "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
         }
 
     engine = ContinuousExecutionEngine(
@@ -361,6 +408,7 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
         "title": "Same package",
         "goal": "Perform the same bounded work",
         "steps": [{"tool": "write_file", "arguments": {"path": "result.txt"}}],
+        "acceptance_criteria": [{"id": "C1", "description": "The requested work package is completed"}],
     }
     engine = ContinuousExecutionEngine(
         task_engine, orchestrator, lambda _snapshot: repeated,

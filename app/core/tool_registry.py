@@ -864,10 +864,13 @@ class ToolRegistry:
             "long_term_goal": str(snapshot.get("goal", ""))[:9000],
             "recently_completed_packages": completed,
             "recently_blocked_packages": blocked,
+            "acceptance_criteria": snapshot.get("acceptance_criteria", []),
             "instruction": (
                 "Continue with the next useful, independent work package. Do not repeat completed packages. "
-                "You may work around blocked packages when dependencies allow. Set session_complete=true "
-                "only when the overall goal and its acceptance criteria are genuinely complete. "
+                "On the first package, define 1-12 stable, observable acceptance_criteria with unique IDs. "
+                "Keep those criteria unchanged in later packages. Set session_complete=true only when every "
+                "criterion is satisfied; then return completion_evidence for every criterion, each citing a "
+                "real completed plan_task_id and a concise result observed in that plan. Never invent task IDs. "
                 "If progress is impossible with available tools, return no steps and session_complete=false."
             ),
         }
@@ -881,7 +884,11 @@ class ToolRegistry:
         if draft.get("session_complete") is True:
             if draft.get("steps"):
                 raise ToolExecutionError("Планировщик вернул одновременно шаги и session_complete=true.")
-            return None
+            return {
+                "session_complete": True,
+                "acceptance_criteria": draft.get("acceptance_criteria"),
+                "completion_evidence": draft.get("completion_evidence"),
+            }
         if not draft.get("executable"):
             raise ContinuousExecutionBlocked(
                 str(draft.get("goal") or "Локальный планировщик не смог определить следующий безопасный пакет.")
@@ -891,6 +898,7 @@ class ToolRegistry:
             "goal": draft["goal"],
             "steps": draft["steps"],
             "priority": snapshot.get("priority", "normal"),
+            "acceptance_criteria": draft.get("acceptance_criteria"),
         }
 
 
