@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,65 @@ class ContinuousExecutionError(RuntimeError):
 
 class ContinuousExecutionBlocked(ContinuousExecutionError):
     """The goal cannot progress without a user decision or new capability."""
+
+
+class _SessionLeaseStore:
+    """SQLite-backed exclusive lease preventing multiple Oleg processes driving one session."""
+
+    def __init__(self, database_path: str, ttl_seconds: float) -> None:
+        self.database_path = str(database_path)
+        self.ttl_seconds = max(15.0, float(ttl_seconds))
+        from pathlib import Path
+        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database_path, timeout=10) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS continuous_session_leases (
+                    session_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    expires_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )"""
+            )
+            db.commit()
+
+    def acquire(self, session_id: str, owner_id: str) -> bool:
+        now = time.time()
+        with sqlite3.connect(self.database_path, timeout=10) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                """INSERT INTO continuous_session_leases(session_id, owner_id, expires_at, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(session_id) DO UPDATE SET
+                     owner_id=excluded.owner_id,
+                     expires_at=excluded.expires_at,
+                     updated_at=excluded.updated_at
+                   WHERE continuous_session_leases.expires_at <= ?
+                      OR continuous_session_leases.owner_id = ?""",
+                (session_id, owner_id, now + self.ttl_seconds, now, now, owner_id),
+            )
+            return cursor.rowcount == 1
+
+    def renew(self, session_id: str, owner_id: str) -> bool:
+        now = time.time()
+        with sqlite3.connect(self.database_path, timeout=10) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            cursor = db.execute(
+                """UPDATE continuous_session_leases SET expires_at=?, updated_at=?
+                   WHERE session_id=? AND owner_id=? AND expires_at > ?""",
+                (now + self.ttl_seconds, now, session_id, owner_id, now),
+            )
+            return cursor.rowcount == 1
+
+    def release(self, session_id: str, owner_id: str) -> None:
+        with sqlite3.connect(self.database_path, timeout=10) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute(
+                "DELETE FROM continuous_session_leases WHERE session_id=? AND owner_id=?",
+                (session_id, owner_id),
+            )
+            db.commit()
 
 
 class ContinuousExecutionEngine:
@@ -39,6 +99,8 @@ class ContinuousExecutionEngine:
         *,
         poll_interval: float = 1.0,
         autostart: bool = True,
+        lease_database_path: str | None = None,
+        session_lease_ttl_seconds: float = 120.0,
     ) -> None:
         if not callable(plan_next):
             raise TypeError("plan_next must be callable")
@@ -56,6 +118,11 @@ class ContinuousExecutionEngine:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._driving: set[str] = set()
+        self._lease_store = (
+            _SessionLeaseStore(lease_database_path, session_lease_ttl_seconds)
+            if lease_database_path else None
+        )
+        self._lease_owner_id = str(uuid4())
 
     @staticmethod
     def _now() -> str:
@@ -136,6 +203,9 @@ class ContinuousExecutionEngine:
         return task_id
 
     def pause_session(self, session_id: str) -> dict[str, Any]:
+        return self._with_session_lease(session_id, lambda: self._pause_session_unlocked(session_id))
+
+    def _pause_session_unlocked(self, session_id: str) -> dict[str, Any]:
         session = self._get_session(session_id)
         if session["state"] in self.TERMINAL_STATES:
             raise ContinuousExecutionError("Завершённую сессию нельзя приостановить.")
@@ -155,6 +225,9 @@ class ContinuousExecutionEngine:
         return self.inspect_session(session_id)
 
     def resume_session(self, session_id: str) -> dict[str, Any]:
+        return self._with_session_lease(session_id, lambda: self._resume_session_unlocked(session_id))
+
+    def _resume_session_unlocked(self, session_id: str) -> dict[str, Any]:
         session = self._get_session(session_id)
         if session["state"] in self.TERMINAL_STATES:
             raise ContinuousExecutionError("Завершённую сессию нельзя возобновить.")
@@ -178,6 +251,9 @@ class ContinuousExecutionEngine:
         return self.inspect_session(session_id)
 
     def cancel_session(self, session_id: str) -> dict[str, Any]:
+        return self._with_session_lease(session_id, lambda: self._cancel_session_unlocked(session_id))
+
+    def _cancel_session_unlocked(self, session_id: str) -> dict[str, Any]:
         session = self._get_session(session_id)
         if session["state"] in self.TERMINAL_STATES:
             return self.inspect_session(session_id)
@@ -202,7 +278,20 @@ class ContinuousExecutionEngine:
         }
 
     def tick(self, session_id: str) -> dict[str, Any]:
-        """Advance one durable state transition; exposed for deterministic tests and hosts."""
+        """Advance one transition only while this process owns the session lease."""
+        if self._lease_store is None:
+            return self._tick_unlocked(session_id)
+        try:
+            return self._with_session_lease(
+                session_id, lambda: self._tick_unlocked(session_id), busy_returns_snapshot=True,
+            )
+        except sqlite3.Error as exc:
+            raise ContinuousExecutionError(
+                f"Не удалось подтвердить владение автономной сессией в общей базе блокировок: {exc}"
+            ) from exc
+
+    def _tick_unlocked(self, session_id: str) -> dict[str, Any]:
+        """Advance one durable state transition; caller must own the session lease."""
         session = self._get_session(session_id)
         state = session["state"]
         if state in self.TERMINAL_STATES or state in {"paused", "blocked"}:
@@ -397,6 +486,58 @@ class ContinuousExecutionEngine:
         self.dispatcher.enqueue(child_id)
         return self.inspect_session(session_id)
 
+    def _with_session_lease(
+        self, session_id: str, operation: Callable[[], dict[str, Any]], *,
+        busy_returns_snapshot: bool = False,
+    ) -> dict[str, Any]:
+        if self._lease_store is None:
+            return operation()
+        acquired = self._lease_store.acquire(session_id, self._lease_owner_id)
+        if not acquired:
+            if busy_returns_snapshot:
+                return self.inspect_session(session_id)
+            raise ContinuousExecutionError(
+                "Этой автономной сессией уже управляет другой экземпляр Олега. "
+                "Изменение состояния отклонено; повторите действие после освобождения блокировки."
+            )
+        heartbeat_stop = threading.Event()
+        lease_lost = threading.Event()
+
+        def heartbeat() -> None:
+            interval = max(2.0, self._lease_store.ttl_seconds / 4)
+            while not heartbeat_stop.wait(interval):
+                try:
+                    if not self._lease_store.renew(session_id, self._lease_owner_id):
+                        lease_lost.set()
+                        return
+                except sqlite3.Error:
+                    # Retry once on transient local SQLite contention; never steal another owner's lease.
+                    if heartbeat_stop.wait(1.0):
+                        return
+                    try:
+                        if not self._lease_store.renew(session_id, self._lease_owner_id):
+                            lease_lost.set()
+                            return
+                    except sqlite3.Error:
+                        lease_lost.set()
+                        return
+
+        heartbeat_thread = threading.Thread(
+            target=heartbeat, name="oleg-session-lease-heartbeat", daemon=True,
+        )
+        heartbeat_thread.start()
+        try:
+            result = operation()
+            if lease_lost.is_set():
+                raise ContinuousExecutionError(
+                    "Блокировка автономной сессии потеряна во время перехода; дальнейшее выполнение остановлено."
+                )
+            return result
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2.0)
+            self._lease_store.release(session_id, self._lease_owner_id)
+
     def _run(self) -> None:
         while not self._stop.is_set():
             found = False
@@ -409,11 +550,22 @@ class ContinuousExecutionEngine:
                 try:
                     self.tick(task["id"])
                 except Exception as exc:
-                    current = self._get_session(task["id"])
-                    current["state"] = "blocked"
-                    current["last_error"] = str(exc)
-                    current["updated_at"] = self._now()
-                    self._save_session(task["id"], current)
+                    def mark_blocked() -> dict[str, Any]:
+                        current = self._get_session(task["id"])
+                        current["state"] = "blocked"
+                        current["last_error"] = str(exc)
+                        current["updated_at"] = self._now()
+                        self._save_session(task["id"], current)
+                        return self.inspect_session(task["id"])
+
+                    try:
+                        self._with_session_lease(
+                            task["id"], mark_blocked, busy_returns_snapshot=True,
+                        )
+                    except Exception:
+                        # If ownership cannot be reacquired, leave durable state untouched.
+                        # The next supervisor tick can recover after the lease/database returns.
+                        continue
             self._wake.wait(self.poll_interval if found else max(self.poll_interval, 2.0))
             self._wake.clear()
 
