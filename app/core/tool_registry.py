@@ -126,6 +126,50 @@ class ToolRegistry:
             {
                 "type": "function",
                 "function": {
+                    "name": "knowledge_graph_search",
+                    "description": "Search first-party Knowledge Core entities and their explicitly stored relations. Read-only; never infer or create links.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {
+                                "type": "string",
+                                "description": "Entity name or words to search"
+                            },
+                            "limit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 20
+                            }
+                        },
+                        "required": [
+                            "query"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "knowledge_conflicts_list",
+                    "description": "List unresolved conflicting facts from first-party Knowledge Core for review. Read-only; does not resolve or modify facts.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "limit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 20
+                            }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
                     "name": "create_agent_task",
                     "description": "Create a task in Oleg's Agent Tasks list when the user asks to add, plan or track a task. This creates a task record; it does not execute the work itself.",
                     "parameters": {
@@ -1262,6 +1306,49 @@ class ToolRegistry:
                 "document_count": len(documents),
                 "documents": documents,
             }
+        elif name == "knowledge_graph_search":
+            if self.knowledge_core is None:
+                raise ToolExecutionError("Knowledge Core не подключён к каталогу инструментов.")
+            query = self._require_text(arguments.get("query"), "query", 300).casefold()
+            limit = arguments.get("limit", 10)
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+                raise ToolExecutionError("limit должен быть целым числом от 1 до 20.")
+            snapshot = self.knowledge_core.graph_snapshot(limit=2000)
+            terms = [term for term in query.split() if len(term) > 1]
+            entities = snapshot.get("entities", [])
+            matched = [
+                entity for entity in entities
+                if all(term in " ".join((str(entity.get("canonical_name", "")),
+                    str(entity.get("description", "")), str(entity.get("group_key", "")))).casefold()
+                    for term in terms)
+            ][:limit]
+            matched_ids = {str(entity.get("id")) for entity in matched}
+            names = {str(entity.get("id")): str(entity.get("canonical_name", "")) for entity in entities}
+            relations = []
+            for edge in snapshot.get("relations", []):
+                source, target = str(edge.get("source_entity_id", "")), str(edge.get("target_entity_id", ""))
+                if source in matched_ids or target in matched_ids:
+                    relations.append({"source_id": source, "source_name": names.get(source, ""),
+                        "target_id": target, "target_name": names.get(target, ""),
+                        "relation_type": edge.get("relation_type", ""), "confidence": edge.get("confidence", 0)})
+                if len(relations) >= 40:
+                    break
+            result = {"query": query, "entity_count": len(matched),
+                "entities": [{"id": e.get("id"), "entity_type": e.get("entity_type"),
+                    "name": e.get("canonical_name"), "description": str(e.get("description", ""))[:1000],
+                    "group_key": e.get("group_key", "")} for e in matched],
+                "relation_count": len(relations), "relations": relations}
+        elif name == "knowledge_conflicts_list":
+            if self.knowledge_core is None:
+                raise ToolExecutionError("Knowledge Core не подключён к каталогу инструментов.")
+            limit = arguments.get("limit", 20)
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+                raise ToolExecutionError("limit должен быть целым числом от 1 до 20.")
+            conflicts = self.knowledge_core.list_fact_conflicts(status="open", limit=limit)
+            result = {"count": len(conflicts), "conflicts": [{
+                key: conflict.get(key) for key in ("id", "subject", "predicate",
+                    "existing_object_value", "existing_confidence", "proposed_object_value",
+                    "proposed_confidence", "created_at")} for conflict in conflicts]}
         elif name == "create_agent_task":
             title = self._require_text(arguments.get("title"), "title", 200)
             description = arguments.get("description", "")
