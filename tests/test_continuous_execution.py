@@ -697,11 +697,14 @@ def test_atomic_session_payload_write_with_production_wal_database(tmp_path):
     lease_store.release(task_id, stale_owner)
     assert lease_store.acquire(task_id, replacement_owner)
 
-    with pytest.raises(ContinuousExecutionError, match="блокировка потеряна"):
+    try:
         lease_store.save_session_payload_if_owner(
             task_id, stale_owner, str(database.db_path), task_id,
             "continuous_session_v1", {"state": "completed"}, "after",
         )
+        raise AssertionError("A replaced lease owner must not persist a WAL task payload.")
+    except ContinuousExecutionError as exc:
+        assert "блокировка потеряна" in str(exc)
 
     saved = database.get_agent_task_payload(task_id)["continuous_session_v1"]
     assert saved == {"state": "queued"}
