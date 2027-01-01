@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 
 import pytest
 
@@ -1137,3 +1139,60 @@ def test_tool_execution_journal_blocks_ambiguous_pending_operation(tmp_path):
     with pytest.raises(ToolExecutionError, match="pending"):
         tools.execute("create_note", arguments, correlation_id="crashed-note", call_index=1)
     assert db.list_notes() == []
+
+
+def test_unresolved_tool_execution_listing_is_read_only_and_redacts_payload(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Private payload", "content": "Do not expose this"}
+    canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    operation_id = hashlib.sha256(
+        f"reconcile-note:create_note:{canonical}".encode("utf-8")
+    ).hexdigest()
+    now = db.now()
+    with db.connection() as conn:
+        conn.execute(
+            """INSERT INTO tool_execution_journal
+               (operation_id, tool_name, state, result_json, created_at, updated_at)
+               VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+            (operation_id, now, now),
+        )
+
+    unresolved = tools.list_unresolved_tool_executions()
+
+    assert len(unresolved) == 1
+    assert unresolved[0]["operation_id"] == operation_id
+    assert unresolved[0]["state"] == "pending"
+    assert "result_json" not in unresolved[0]
+    assert "arguments" not in unresolved[0]
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM tool_execution_journal WHERE operation_id=?",
+            (operation_id,),
+        ).fetchone()
+    assert row["state"] == "pending"
+
+
+
+def test_unresolved_tool_execution_listing_clamps_limit_and_orders_oldest_first(tmp_path):
+    db, tools = make_tools(tmp_path)
+    now = db.now()
+    with db.connection() as conn:
+        for index in range(3):
+            conn.execute(
+                """INSERT INTO tool_execution_journal
+                   (operation_id, tool_name, state, result_json, created_at, updated_at)
+                   VALUES (?, 'create_note', 'pending', NULL, ?, ?)""",
+                (f"pending-{index}", now, f"2027-01-01T00:00:0{index}+00:00"),
+            )
+
+    limited = tools.list_unresolved_tool_executions(limit=2)
+    clamped = tools.list_unresolved_tool_executions(limit=0)
+
+    assert [row["operation_id"] for row in limited] == ["pending-0", "pending-1"]
+    assert [row["operation_id"] for row in clamped] == ["pending-0"]
+
+
+def test_unresolved_tool_execution_listing_returns_empty_when_all_operations_resolved(tmp_path):
+    _db, tools = make_tools(tmp_path)
+
+    assert tools.list_unresolved_tool_executions() == []
