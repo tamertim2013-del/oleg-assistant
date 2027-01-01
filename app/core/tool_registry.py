@@ -1698,23 +1698,38 @@ class ToolRegistry:
         else:
             audit_decision = "completed" if result.get("success", True) is not False else "failed"
         audit_reason = "Инструмент завершился успешно." if audit_decision == "completed" else f"Инструмент завершился со статусом {audit_decision}."
+        self._persist_tool_execution_result(call_fingerprint, name, result)
+        if len(self._completed_calls) >= 256:
+            self._completed_calls.pop(next(iter(self._completed_calls)))
+        self._completed_calls[call_fingerprint] = dict(result)
         self.security.record_audit(
             "tool_executed", name, authorization.risk_level, audit_decision,
             audit_reason, correlation_id,
             {"argument_keys": sorted(str(key) for key in arguments)},
         )
-        if len(self._completed_calls) >= 256:
-            self._completed_calls.pop(next(iter(self._completed_calls)))
-        self._completed_calls[call_fingerprint] = dict(result)
+        return result
+
+    def _persist_tool_execution_result(
+        self, operation_id: str, tool_name: str, result: dict[str, Any],
+    ) -> None:
+        """Persist completion before exposing it through the in-memory result cache."""
+        try:
+            result_json = json.dumps(result, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError) as exc:
+            raise ToolExecutionError(
+                "Результат инструмента нельзя безопасно сохранить; повтор операции заблокирован."
+            ) from exc
         with self.db.connection() as journal_db:
-            journal_db.execute(
+            cursor = journal_db.execute(
                 """UPDATE tool_execution_journal
                    SET state='completed', result_json=?, updated_at=?
                    WHERE operation_id=? AND tool_name=? AND state='pending'""",
-                (json.dumps(result, ensure_ascii=False, sort_keys=True), self.db.now(),
-                 call_fingerprint, name),
+                (result_json, self.db.now(), operation_id, tool_name),
             )
-        return result
+            if cursor.rowcount != 1:
+                raise ToolExecutionError(
+                    "Не удалось зафиксировать завершение операции в журнале; повтор заблокирован."
+                )
 
     def list_unresolved_tool_executions(self, limit: int = 100) -> list[dict[str, Any]]:
         """Return ambiguous tool operations for explicit user reconciliation."""
