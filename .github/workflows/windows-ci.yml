@@ -3,6 +3,8 @@ name: Oleg Windows CI
 on:
   push:
     branches:
+      - main
+      - main
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
