@@ -322,10 +322,14 @@ class ContinuousExecutionEngine:
                 if item.get("fingerprint")
             }
             if fingerprint in completed_fingerprints:
-                raise ContinuousExecutionBlocked(
+                session["state"] = "blocked"
+                session["last_error"] = (
                     "Планировщик повторил уже выполненный пакет. Сессия остановлена, "
                     "чтобы не расходовать ресурсы на повтор одной и той же работы."
                 )
+                session["updated_at"] = self._now()
+                self._save_session(session_id, session)
+                return self.inspect_session(session_id)
             session["plan_sequence"] += 1
             session["pending_plan"] = pending
             session["planner_retry_count"] = 0
