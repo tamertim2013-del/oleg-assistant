@@ -989,6 +989,7 @@ class ToolRegistry:
                 raise ToolExecutionError("Планировщик вернул одновременно шаги и session_complete=true.")
             return {
                 "session_complete": True,
+                "acceptance_criteria": draft.get("acceptance_criteria"),
                 "completion_evidence": draft.get("completion_evidence"),
             }
         if not draft.get("executable"):
