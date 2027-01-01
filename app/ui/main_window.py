@@ -468,6 +468,7 @@ class MainWindow(QMainWindow):
         self._dependency_check_pending = False
         self.setup_status = {"stage": "idle", "message": ""}
         self.first_run_setup_worker: FirstRunSetupWorker | None = None
+        self._restore_first_run_checkpoint(data_dir / "first_run_setup.json")
 
         self.worker: OllamaWorker | None = None
         self.figma_analysis_worker: FigmaAnalysisWorker | None = None
@@ -1199,6 +1200,30 @@ class MainWindow(QMainWindow):
         if self._dependency_check_pending:
             self._dependency_check_pending = False
             QTimer.singleShot(0, self._start_dependency_check)
+
+    def _restore_first_run_checkpoint(self, checkpoint_path: Path) -> None:
+        try:
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(checkpoint, dict):
+            return
+        stage = str(checkpoint.get("stage", ""))
+        if stage == "installer_launched":
+            self.setup_status = {
+                "stage": "installer_launched",
+                "message": "Предыдущий запуск установщика Ollama завершён передачей управления. Заверши установку и проверь среду снова.",
+            }
+        elif stage == "downloading_model":
+            self.setup_status = {
+                "stage": "failed",
+                "message": "Предыдущая загрузка модели была прервана перезапуском. Сначала проверь наличие модели; повторная загрузка не запускается автоматически.",
+            }
+        elif stage == "ready":
+            self.setup_status = {
+                "stage": "ready",
+                "message": "Предыдущая проверка подтвердила готовность локальной среды. Выполняется новая диагностика.",
+            }
 
     def start_first_run_setup(self, action: str) -> None:
         if action not in {"install_ollama", "download_model"}:
