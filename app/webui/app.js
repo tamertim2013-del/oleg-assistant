@@ -1552,7 +1552,16 @@
       const title = $('continuousSessionTitle').value.trim();
       const goal = $('continuousSessionGoal').value.trim();
       const priority = $('continuousSessionPriority').value;
-      if (!title || !goal) return;
+      if (!title) {
+        showToast('Автономная сессия', 'Укажи название сессии.');
+        $('continuousSessionTitle').focus();
+        return;
+      }
+      if (!goal) {
+        showToast('Автономная сессия', 'Укажи цель и ожидаемый результат.');
+        $('continuousSessionGoal').focus();
+        return;
+      }
       if (!state.bridge || typeof state.bridge.startContinuousSession !== 'function') {
         showToast('Автономная сессия', 'Движок автономного исполнения не подключён.');
         return;
