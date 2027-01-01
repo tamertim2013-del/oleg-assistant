@@ -144,7 +144,7 @@ class ToolRegistry:
                         "required": [
                             "query"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": False
                     }
                 }
             },
@@ -163,7 +163,7 @@ class ToolRegistry:
                             }
                         },
                         "required": [],
-                        "additionalProperties": false
+                        "additionalProperties": False
                     }
                 }
             },
