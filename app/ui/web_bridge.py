@@ -83,6 +83,18 @@ class OlegWebBridge(QObject):
         self.main_window.set_model(str(model_name or ""))
 
     @Slot()
+    def installOllama(self) -> None:
+        self.main_window.start_first_run_setup("install_ollama")
+
+    @Slot()
+    def downloadSelectedModel(self) -> None:
+        self.main_window.start_first_run_setup("download_model")
+
+    @Slot()
+    def recheckDependencies(self) -> None:
+        self.main_window.recheck_first_run_setup()
+
+    @Slot()
     def refreshModels(self) -> None:
         self.main_window.refresh_models()
 

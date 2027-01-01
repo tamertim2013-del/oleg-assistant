@@ -53,6 +53,12 @@
 
     <div class="sidebar-bottom">
       <div class="local-status"><span class="status-dot"></span><div><strong>Локальное ядро</strong><small id="sidebarStatus">Ollama · GigaAM v4</small></div></div>
+      <div class="dependency-actions">
+        <small id="dependencyProgress" hidden></small>
+        <button class="dependency-action" id="installOllamaBtn" hidden>Установить Ollama</button>
+        <button class="dependency-action" id="downloadModelBtn" hidden>Загрузить модель</button>
+        <button class="dependency-action" id="recheckDependenciesBtn" hidden>Проверить снова</button>
+      </div>
       <button class="profile-button" id="settingsBtn"><div class="profile-avatar">Т</div><div class="profile-copy"><strong>Профиль пользователя</strong><small>Настройки Олега</small></div><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
     </div>
   </aside>
