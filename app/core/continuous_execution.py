@@ -89,6 +89,51 @@ class _SessionLeaseStore:
             )
             db.commit()
 
+    def save_session_payload_if_owner(
+        self, session_id: str, owner_id: str, task_database_path: str,
+        task_id: str, payload_key: str, value: dict[str, Any], updated_at: str,
+    ) -> None:
+        """Atomically fence a session payload write against lease replacement.
+
+        The lease database is held under BEGIN IMMEDIATE for the entire attached
+        database update, so another process cannot acquire/replace this lease
+        between owner validation and the task payload mutation.
+        """
+        encoded_value = json.dumps(value, ensure_ascii=False)
+        with sqlite3.connect(self.database_path, timeout=20) as db:
+            db.execute("PRAGMA busy_timeout=20000")
+            db.execute("ATTACH DATABASE ? AS task_store", (str(task_database_path),))
+            db.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            owner = db.execute(
+                """SELECT 1 FROM continuous_session_leases
+                   WHERE session_id=? AND owner_id=? AND expires_at > ?""",
+                (session_id, owner_id, now),
+            ).fetchone()
+            if owner is None:
+                raise ContinuousExecutionError(
+                    "Изменение автономной сессии остановлено: блокировка потеряна или истекла."
+                )
+            row = db.execute(
+                "SELECT payload_json FROM task_store.agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if row is None:
+                raise ContinuousExecutionError("Задача автономной сессии не найдена.")
+            try:
+                payload = json.loads(row[0] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            payload[payload_key] = json.loads(encoded_value)
+            cursor = db.execute(
+                "UPDATE task_store.agent_tasks SET payload_json=?,updated_at=? WHERE id=?",
+                (json.dumps(payload, ensure_ascii=False), updated_at, task_id),
+            )
+            if cursor.rowcount != 1:
+                raise ContinuousExecutionError("Не удалось сохранить состояние автономной сессии.")
+            db.commit()
+
 
 class ContinuousExecutionEngine:
     """Unbounded-lifetime supervisor for a stream of bounded, verified agent plans.
