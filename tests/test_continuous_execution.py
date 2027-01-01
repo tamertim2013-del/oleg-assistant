@@ -253,6 +253,32 @@ def test_completion_is_blocked_when_planner_cites_a_nonexistent_step():
     assert "C1" in result["last_error"]
 
 
+def test_completion_is_blocked_when_step_result_has_no_success_proof():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "Artifact exists"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                  "step_indexes": [1], "evidence": "Artifact exists"}]},
+    ])
+    orchestrator.inspect_plan = lambda _task_id: {
+        "status": "completed",
+        "steps": [{"index": 1, "tool": "write_file", "status": "completed",
+                   "result": {"message": "no success flag"}}],
+    }
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Require explicit step success", idempotency_key="session-no-success-proof")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C1" in result["last_error"]
+
+
 def test_planner_none_is_not_treated_as_successful_completion():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
