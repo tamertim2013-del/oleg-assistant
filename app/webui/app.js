@@ -271,8 +271,8 @@
         card.appendChild(el('small', 'kanban-card-meta', 'Приоритет: ' + (task.priority || 'normal') + ' · ' + badgeText(task.status)));
         if (task.is_continuous_session) {
           const sessionLabels = {
-            queued: 'В очереди', running: 'Работает', pause_requested: 'Пауза запрошена',
-            paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
+            queued: 'В очереди', running: 'Работает', waiting_resource: 'Ожидает модель или ресурсы',
+            pause_requested: 'Пауза запрошена', paused: 'На паузе', blocked: 'Ожидает решения', completed: 'Завершена',
             failed: 'Ошибка', cancel_requested: 'Отменяется', cancelled: 'Отменена'
           };
           card.appendChild(el('div', 'kanban-card-meta',
@@ -282,7 +282,7 @@
             ' · заблокировано: ' + (task.continuous_blocked_packages || 0)));
           if (task.continuous_last_error) card.appendChild(el('small', 'kanban-card-meta', 'Причина блокировки: ' + task.continuous_last_error));
           const sessionActions = el('div', 'card-actions');
-          if (['queued','running','pause_requested','blocked'].includes(task.continuous_state)) {
+          if (['queued','running','waiting_resource','pause_requested','blocked'].includes(task.continuous_state)) {
             const pause = el('button', 'mini-action', 'Пауза');
             pause.disabled = ['paused','pause_requested'].includes(task.continuous_state);
             pause.addEventListener('click', () => state.bridge.pauseContinuousSession(task.id));
@@ -344,6 +344,19 @@
     const description = prompt('Описание (необязательно):') || '';
     const priority = prompt('Приоритет: high / normal / low', 'normal') || 'normal';
     state.bridge.createAgentTask(title.trim(), description, ['high','normal','low'].includes(priority) ? priority : 'normal');
+  }
+
+  function openContinuousSessionDialog() {
+    const dialog = $('continuousSessionDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      showToast('Автономная сессия', 'Форма запуска недоступна в этой версии интерфейса.');
+      return;
+    }
+    $('continuousSessionTitle').value = '';
+    $('continuousSessionGoal').value = '';
+    $('continuousSessionPriority').value = 'normal';
+    dialog.showModal();
+    $('continuousSessionTitle').focus();
   }
   function editAgentTask(task) {
     const title = prompt('Название задачи:', task.title); if (!title || !title.trim()) return;
@@ -1531,6 +1544,31 @@
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
+    $('createContinuousSessionBtn')?.addEventListener('click', openContinuousSessionDialog);
+    $('continuousSessionCloseBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionCancelBtn')?.addEventListener('click', () => $('continuousSessionDialog')?.close());
+    $('continuousSessionForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const title = $('continuousSessionTitle').value.trim();
+      const goal = $('continuousSessionGoal').value.trim();
+      const priority = $('continuousSessionPriority').value;
+      if (!title) {
+        showToast('Автономная сессия', 'Укажи название сессии.');
+        $('continuousSessionTitle').focus();
+        return;
+      }
+      if (!goal) {
+        showToast('Автономная сессия', 'Укажи цель и ожидаемый результат.');
+        $('continuousSessionGoal').focus();
+        return;
+      }
+      if (!state.bridge || typeof state.bridge.startContinuousSession !== 'function') {
+        showToast('Автономная сессия', 'Движок автономного исполнения не подключён.');
+        return;
+      }
+      state.bridge.startContinuousSession(title, goal, ['high','normal','low'].includes(priority) ? priority : 'normal');
+      $('continuousSessionDialog').close();
+    });
     $('createBackupBtn')?.addEventListener('click', () => state.bridge?.createBackup());
     $('refreshBackupsBtn')?.addEventListener('click', refreshBackups);
     $('backupScheduleForm')?.addEventListener('submit', event => {

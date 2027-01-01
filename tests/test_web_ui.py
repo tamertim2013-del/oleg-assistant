@@ -196,3 +196,142 @@ def test_recovered_agent_tasks_notify_user_and_refresh_review_ui():
     assert "Требуется проверка восстановления" in source
     assert "подтверди безопасное возобновление" in source
     assert "self.web_bridge.stateUpdated.emit(self.export_ui_state())" in source
+
+
+def test_continuous_session_has_a_dedicated_modal_and_explicit_bridge_action():
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    js = (WEBUI / "app.js").read_text(encoding="utf-8")
+    bridge = (ROOT / "app" / "ui" / "web_bridge.py").read_text(encoding="utf-8")
+    window = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    css = (WEBUI / "styles.css").read_text(encoding="utf-8")
+    assert 'id="createContinuousSessionBtn"' in html
+    assert 'id="continuousSessionDialog"' in html
+    assert 'id="continuousSessionGoal"' in html
+    assert 'maxlength="12000"' in html
+    assert "openContinuousSessionDialog" in js
+    assert "state.bridge.startContinuousSession(title, goal" in js
+    assert "def startContinuousSession" in bridge
+    assert "start_continuous_session_from_ui" in window
+    assert "engine.start_session(" in window
+    assert "waiting_resource: 'Ожидает модель или ресурсы'" in js
+    assert "'queued','running','waiting_resource','pause_requested','blocked'" in js
+    assert ".section-intro-buttons" in css
+    assert ".reminder-form textarea,.reminder-form select" in css
+
+
+
+def test_continuous_session_ui_dispatches_normalized_goal_and_priority():
+    from types import SimpleNamespace
+
+    from app.ui.main_window import MainWindow
+
+    class Signal:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, *args):
+            self.events.append(args)
+
+    class Engine:
+        def __init__(self):
+            self.calls = []
+
+        def start_session(self, goal, **kwargs):
+            self.calls.append((goal, kwargs))
+            return "session-123"
+
+    class Window:
+        pass
+
+    engine = Engine()
+    toast = Signal()
+    window = Window()
+    window.runtime_services = SimpleNamespace(continuous_execution_engine=engine)
+    window.web_bridge = SimpleNamespace(toastRequested=toast)
+    refreshes = []
+    window._refresh_workspace_data = lambda: refreshes.append(True)
+
+    MainWindow.start_continuous_session_from_ui(window, "  Research  ", "  Build an MVP  ", "urgent")
+
+    assert engine.calls == [("Build an MVP", {"title": "Research", "priority": "normal"})]
+    assert toast.events == [("Автономная сессия запущена", "ID: session-123")]
+    assert refreshes == [True]
+
+
+def test_continuous_session_ui_reports_missing_engine_and_start_errors():
+    from types import SimpleNamespace
+
+    from app.ui.main_window import MainWindow
+
+    class Signal:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, *args):
+            self.events.append(args)
+
+    class Window:
+        pass
+
+    toast = Signal()
+    window = Window()
+    window.runtime_services = SimpleNamespace(continuous_execution_engine=None)
+    window.web_bridge = SimpleNamespace(toastRequested=toast)
+    window._refresh_workspace_data = lambda: None
+
+    MainWindow.start_continuous_session_from_ui(window, "Title", "Goal", "normal")
+    assert toast.events[-1][0] == "Автономный режим недоступен"
+
+    class BrokenEngine:
+        def start_session(self, *args, **kwargs):
+            raise RuntimeError("planner unavailable")
+
+    window.runtime_services.continuous_execution_engine = BrokenEngine()
+    MainWindow.start_continuous_session_from_ui(window, "Title", "Goal", "normal")
+    assert toast.events[-1] == ("Не удалось запустить автономную сессию", "planner unavailable")
+
+
+
+def test_continuous_session_ui_uses_fallback_title_for_whitespace():
+    from types import SimpleNamespace
+
+    from app.ui.main_window import MainWindow
+
+    class Signal:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, *args):
+            self.events.append(args)
+
+    class Engine:
+        def __init__(self):
+            self.calls = []
+
+        def start_session(self, goal, **kwargs):
+            self.calls.append((goal, kwargs))
+            return "session-fallback"
+
+    class Window:
+        pass
+
+    engine = Engine()
+    window = Window()
+    window.runtime_services = SimpleNamespace(continuous_execution_engine=engine)
+    window.web_bridge = SimpleNamespace(toastRequested=Signal())
+    window._refresh_workspace_data = lambda: None
+
+    MainWindow.start_continuous_session_from_ui(window, "   ", "Goal", "high")
+
+    assert engine.calls == [("Goal", {"title": "Автономная сессия", "priority": "high"})]
+
+
+
+def test_continuous_session_form_explains_blank_fields():
+    from pathlib import Path
+
+    source = Path("app/webui/app.js").read_text(encoding="utf-8")
+    assert "Укажи название сессии." in source
+    assert "Укажи цель и ожидаемый результат." in source
+    assert "$('continuousSessionTitle').focus()" in source
+    assert "$('continuousSessionGoal').focus()" in source
