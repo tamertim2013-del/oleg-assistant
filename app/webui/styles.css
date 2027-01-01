@@ -659,6 +659,7 @@ body {
 .reminder-form label{display:block;margin-bottom:-7px;color:var(--muted,#94a3b8);font-size:12px}
 .reminder-form input:not([type=hidden]){width:100%;min-height:42px;padding:10px 11px;border:1px solid var(--border,#344054);border-radius:9px;background:var(--input,#171f2d);color:inherit;color-scheme:dark}
 .reminder-form input:focus-visible{outline:2px solid #65a8df;outline-offset:2px}
+.reminder-form textarea,.reminder-form select{width:100%;min-height:42px;padding:10px 11px;border:1px solid var(--border,#344054);border-radius:9px;background:var(--input,#171f2d);color:inherit;color-scheme:dark;font:inherit}.reminder-form textarea{resize:vertical;min-height:130px}.reminder-form textarea:focus-visible,.reminder-form select:focus-visible{outline:2px solid #65a8df;outline-offset:2px}
 .reminder-form-hint{margin:0;color:var(--muted,#94a3b8);font-size:11px;line-height:1.5}
 .reminder-dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:5px}
 @media(max-width:520px){.reminder-form{padding:17px}.reminder-dialog-actions>*{flex:1}}
