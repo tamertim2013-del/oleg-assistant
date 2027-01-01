@@ -26,6 +26,7 @@
 - `docs/CONCEPT_STATUS_RU.md` — сверка с концепцией.
 - `docs/TEST_REPORT_RU.md` — протокол проверок.
 - `docs/INTEGRATIONS_RU.md` — внешние интеграции.
+- `docs/MODEL_LAB_HERETIC_RU_EN.md` — архитектура и критерии оценки Heretic Model Lab (опциональный модуль).
 - `docs/figma/FIGMA_ENGINE_RU.md` — Figma Engine.
 - `docs/Техническое_задание.pdf` — исходное техническое задание, если добавлено отдельным коммитом.
 
