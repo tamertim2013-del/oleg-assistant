@@ -181,7 +181,8 @@ Batches 1 and 2 may be prepared in parallel at the file-analysis level, but Batc
 | PR #85 continuous execution | Feature-branch CI green; not integrated into baseline | 🟡 |
 | PR #86 session UI | Feature-branch CI green; not integrated into baseline | 🟡 |
 | Windows setup.exe | PR #89 adds version-aligned Inno Setup packaging and CI build; clean-VM install/upgrade/uninstall acceptance remains open | 🟡 |
-| Resource lease heartbeat | PR #88 Windows full suite and Core regression passed; Windows workflow packaging job still running at last check | 🟡 |
+| Resource lease heartbeat | PR #88 Windows full suite, Linux source validation and Oleg Core regression all passed; Windows packaging job remains in progress | 🟡 |
+| Installer upgrade safety | PR #89 closes the running Oleg process before replacing files; the regression contract was added, latest Windows CI is still running | 🟡 |
 | Consolidated end-to-end MVP | Not yet run on one combined tree | 🔴 |
 
 ## Working rules / Правила работы
