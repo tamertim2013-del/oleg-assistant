@@ -642,11 +642,50 @@ class ContinuousExecutionEngine:
                 continue
             record = completed.get(task_id)
             result = record.get("result") if record else None
-            if (record and isinstance(result, dict) and result.get("status") == "completed"
-                    and summary):
-                by_criterion[criterion_id] = {
-                    "criterion_id": criterion_id, "plan_task_id": task_id, "evidence": summary[:1000],
-                }
+            step_indexes = item.get("step_indexes")
+            if (not record or not isinstance(result, dict) or result.get("status") != "completed"
+                    or not summary or not isinstance(step_indexes, list) or not step_indexes):
+                continue
+            try:
+                inspected = self.orchestrator.inspect_plan(task_id)
+            except Exception:
+                continue
+            if not isinstance(inspected, dict):
+                continue
+            inspected_steps = inspected.get("steps")
+            if inspected.get("status") != "completed" or not isinstance(inspected_steps, list) or not inspected_steps:
+                continue
+            if any(not isinstance(step, dict) or step.get("status") != "completed" for step in inspected_steps):
+                continue
+            steps_by_index = {
+                step.get("index"): step for step in inspected_steps
+                if isinstance(step, dict) and isinstance(step.get("index"), int)
+            }
+            selected_steps: list[dict[str, Any]] = []
+            valid_indexes = True
+            seen_indexes: set[int] = set()
+            for raw_index in step_indexes:
+                if isinstance(raw_index, bool) or not isinstance(raw_index, int) or raw_index in seen_indexes:
+                    valid_indexes = False
+                    break
+                seen_indexes.add(raw_index)
+                step = steps_by_index.get(raw_index)
+                step_result = step.get("result") if step else None
+                if (not step or step.get("status") != "completed"
+                        or not isinstance(step_result, dict) or step_result.get("success") is False):
+                    valid_indexes = False
+                    break
+                selected_steps.append({
+                    "index": raw_index,
+                    "tool": str(step.get("tool") or ""),
+                    "result": json.dumps(step_result, ensure_ascii=False, default=str)[:2000],
+                })
+            if not valid_indexes:
+                continue
+            by_criterion[criterion_id] = {
+                "criterion_id": criterion_id, "plan_task_id": task_id,
+                "evidence": summary[:1000], "verified_steps": selected_steps,
+            }
         missing = [item["id"] for item in criteria if item["id"] not in by_criterion]
         if missing:
             raise ContinuousExecutionBlocked(

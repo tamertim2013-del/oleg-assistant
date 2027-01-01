@@ -92,6 +92,22 @@ class FakeOrchestrator:
         self.db.payloads[task_id] = {}
         return task_id
 
+    def inspect_plan(self, task_id):
+        created = next((item for item in self.created if item["task_id"] == task_id), None)
+        if created is None:
+            raise ValueError("Plan not found")
+        result = self.dispatcher.wait_for_task(task_id)
+        status = result.get("status")
+        return {
+            "task_id": task_id,
+            "status": status,
+            "steps": [
+                {"index": index, "tool": step["tool"], "status": "completed",
+                 "result": {"success": True, "fake_result": "verified"}}
+                for index, step in enumerate(created["steps"], start=1)
+            ] if status == "completed" else [],
+        }
+
 
 
 def test_only_one_process_can_drive_a_session_at_a_time(tmp_path):
@@ -172,7 +188,7 @@ def test_session_runs_without_a_duration_limit_until_planner_finishes():
         {"title": "Part 2", "goal": "Build part 2", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
         {"title": "Part 3", "goal": "Build part 3", "steps": [{"tool": "write_file"}], "acceptance_criteria": [{"id": "C1", "description": "All three parts are complete"}]},
         {"session_complete": True,
-         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3",
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-3", "step_indexes": [1],
                                   "evidence": "Part 3 completed; all package records are complete"}]},
     ])
     engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(remaining), poll_interval=0.1, autostart=False)
@@ -200,7 +216,7 @@ def test_completion_is_blocked_without_evidence_for_every_acceptance_criterion()
              {"id": "C2", "description": "Artifact is validated"},
          ]},
         {"session_complete": True,
-         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
                                   "evidence": "Artifact was written"}]},
     ])
     engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
@@ -213,6 +229,28 @@ def test_completion_is_blocked_without_evidence_for_every_acceptance_criterion()
     assert result["completion_verification"]["verified"] is False
     assert "C2" in result["last_error"]
     assert task_engine.db.tasks[session_id]["status"] != "completed"
+
+
+
+def test_completion_is_blocked_when_planner_cites_a_nonexistent_step():
+    task_engine = FakeTaskEngine()
+    orchestrator = FakeOrchestrator(task_engine.db)
+    calls = iter([
+        {"title": "Package", "goal": "Make progress", "steps": [{"tool": "write_file"}],
+         "acceptance_criteria": [{"id": "C1", "description": "Artifact exists"}]},
+        {"session_complete": True,
+         "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+                                  "step_indexes": [99], "evidence": "Artifact exists"}]},
+    ])
+    engine = ContinuousExecutionEngine(task_engine, orchestrator, lambda _snapshot: next(calls), autostart=False)
+    session_id = engine.start_session("Require real step evidence", idempotency_key="session-step-evidence")
+    engine.tick(session_id)
+    engine.tick(session_id)
+    engine.tick(session_id)
+    result = engine.tick(session_id)
+    assert result["state"] == "blocked"
+    assert result["completion_verification"]["verified"] is False
+    assert "C1" in result["last_error"]
 
 
 def test_planner_none_is_not_treated_as_successful_completion():
@@ -283,7 +321,7 @@ def test_gracefully_paused_child_plan_is_requeued_after_restart():
             "acceptance_criteria": [{"id": "C1", "description": "The resumed plan is completed"}],
         } if not orchestrator.created else {
             "session_complete": True,
-            "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1",
+            "completion_evidence": [{"criterion_id": "C1", "plan_task_id": "plan-1", "step_indexes": [1],
                                      "evidence": "The resumed plan completed"}],
         },
         autostart=False,
@@ -498,3 +536,4 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
     assert len(result["completed_plans"]) == 1
     assert len(orchestrator.created) == 1
     assert "повторил уже выполненный пакет" in result["last_error"]
+
