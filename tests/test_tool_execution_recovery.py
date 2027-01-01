@@ -66,6 +66,15 @@ def test_recovery_requires_security_center_approval_and_consumes_it_atomically(t
     assert reconciliation["confirmation_reference"] == request["approval_id"]
 
 
+def test_repeated_recovery_request_preserves_approved_receipt(tmp_path):
+    _, security, controller = _setup(tmp_path)
+    first = _request(controller)
+    assert security.resolve_approval(first["approval_id"], True) is True
+    second = _request(controller)
+    assert second["status"] == "approved"
+    assert second["approval_id"] == first["approval_id"]
+
+
 def test_recovery_rejects_approval_for_changed_arguments_and_replay(tmp_path):
     db, security, controller = _setup(tmp_path)
     request = _request(controller)
