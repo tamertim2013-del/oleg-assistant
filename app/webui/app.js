@@ -834,8 +834,8 @@
           : 'Локальная среда требует проверки';
       }
       dependencyStatus.title = (Array.isArray(dependency.checks) ? dependency.checks : [])
-        .map(item => `${item.available ? '✓' : '○'} ${item.name}: ${item.details}${item.remediation ? '\\n' + item.remediation : ''}`)
-        .join('\\n');
+        .map(item => `${item.available ? '✓' : '○'} ${item.name}: ${item.details}${item.remediation ? '\n' + item.remediation : ''}`)
+        .join('\n');
     }
     renderConversations();
     hydrateMessages(state.messages);
