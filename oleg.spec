@@ -55,9 +55,11 @@ if video_requirements.is_file():
     datas.append((str(video_requirements), "."))
 
 for source, destination in (
+    (ROOT / "tools" / "uiax", "tools/uiax"),
     (ROOT / "tools" / "node26", "tools/node26"),
     (ROOT / "tools" / "ffmpeg" / "bin", "tools/ffmpeg/bin"),
     (ROOT / "tools" / "video-node-cache" / "canvas", "tools/video-node-cache/canvas"),
+    (ROOT / "tools" / "video-agent-worker", "tools/video-agent-worker"),
 ):
     if source.is_dir():
         datas.append((str(source), destination))
@@ -90,6 +92,14 @@ hiddenimports = [
     "av",
     "piper_tts",
 ]
+
+# Oleg Core is a separate src-layout package; collect it explicitly so dynamic
+# Core service imports and package resources survive PyInstaller freezing.
+try:
+    datas += collect_data_files("oleg_core")
+    hiddenimports += collect_submodules("oleg_core")
+except Exception as exc:
+    raise RuntimeError("The installed oleg_core package could not be collected by PyInstaller.") from exc
 
 # Runtime packages are collected selectively. Avoid bundling test suites,
 # training-only Piper modules and NumPy's optional test tree into the desktop app.

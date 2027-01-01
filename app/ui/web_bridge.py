@@ -74,9 +74,25 @@ class OlegWebBridge(QObject):
     def navigateTo(self, page_id: str) -> None:
         self.main_window.navigate_page(str(page_id or "chat"))
 
+    @Slot()
+    def startFigmaExport(self) -> None:
+        self.main_window.start_figma_export_from_ui()
+
     @Slot(str)
     def setModel(self, model_name: str) -> None:
         self.main_window.set_model(str(model_name or ""))
+
+    @Slot()
+    def installOllama(self) -> None:
+        self.main_window.start_first_run_setup("install_ollama")
+
+    @Slot()
+    def downloadSelectedModel(self) -> None:
+        self.main_window.start_first_run_setup("download_model")
+
+    @Slot()
+    def recheckDependencies(self) -> None:
+        self.main_window.recheck_first_run_setup()
 
     @Slot()
     def refreshModels(self) -> None:
@@ -228,6 +244,42 @@ class OlegWebBridge(QObject):
     @Slot(str, str)
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
+
+    @Slot(str)
+    def installSkill(self, manifest_json: str) -> None:
+        self.main_window.install_skill_from_ui(str(manifest_json or ""))
+
+    @Slot(str)
+    def runSkill(self, name: str) -> None:
+        self.main_window.run_skill_from_ui(str(name or ""))
+
+    @Slot(str, str)
+    def updateSkill(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_skill_from_ui(str(name or ""), str(manifest_json or ""))
+
+    @Slot(str)
+    def uninstallSkill(self, name: str) -> None:
+        self.main_window.uninstall_skill_from_ui(str(name or ""))
+
+    @Slot(str)
+    def installPlugin(self, manifest_json: str) -> None:
+        self.main_window.install_plugin_from_ui(str(manifest_json or ""))
+
+    @Slot(str, str)
+    def updatePlugin(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_plugin_from_ui(str(name or ""), str(manifest_json or ""))
+
+    @Slot(str, bool)
+    def setExtensionEnabled(self, name: str, enabled: bool) -> None:
+        self.main_window.set_extension_enabled_from_ui(str(name or ""), bool(enabled))
+
+    @Slot(str)
+    def uninstallPlugin(self, name: str) -> None:
+        self.main_window.uninstall_plugin_from_ui(str(name or ""))
+
+    @Slot()
+    def refreshExtensions(self) -> None:
+        self.main_window.refresh_extensions_from_ui()
 
     @Slot()
     def chooseDeveloperWorkspace(self) -> None:

@@ -8,13 +8,14 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+
 $targetRoot = if ($Target -eq "Repo") {
     $repoRoot
 } else {
     Join-Path $env:LOCALAPPDATA "OlegAssistant"
 }
 $toolsRoot = Join-Path $targetRoot "tools"
-$tempRoot = Join-Path $env:TEMP "OlegVideoBundleSetup"
+$tempRoot = Join-Path $env:TEMP ("OlegVideoBundleSetup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ"))
 New-Item -ItemType Directory -Force -Path $toolsRoot, $tempRoot | Out-Null
 
 $nodeVersion = "26.15.1"
@@ -43,24 +44,28 @@ function Get-VerifiedDownload {
 function Replace-DirectorySafely {
     param([string]$Stage, [string]$Destination)
 
-    $backup = "$Destination.previous"
+    $backup = $Destination + ".backup-" + (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssfffZ")
+    $hadDestination = Test-Path -LiteralPath $Destination
     if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
+        throw "Timestamped runtime backup path already exists; refusing to overwrite it: $backup"
     }
-    if (Test-Path -LiteralPath $Destination) {
+    if ($hadDestination) {
         Move-Item -LiteralPath $Destination -Destination $backup
     }
     try {
         Move-Item -LiteralPath $Stage -Destination $Destination
     }
     catch {
-        if (Test-Path -LiteralPath $backup) {
+        if (Test-Path -LiteralPath $Destination) {
+            Remove-Item -LiteralPath $Destination -Recurse -Force
+        }
+        if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
             Move-Item -LiteralPath $backup -Destination $Destination
         }
         throw
     }
-    if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Recurse -Force
+    if ($hadDestination) {
+        Write-Host "Previous runtime retained for rollback at: $backup" -ForegroundColor Yellow
     }
 }
 
@@ -71,6 +76,68 @@ if ($Target -eq "AppData") {
     }
 }
 
+$filmScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\film.mjs"
+if (!(Test-Path -LiteralPath $filmScript)) {
+    throw "Pinned explainer-video film.mjs is missing. Run git submodule update --init --recursive first."
+}
+
+if ($Target -eq "Repo") {
+    # Patch the pinned upstream renderer to use the verified LGPL Windows encoder.
+    # The upstream CLI hard-codes libx264 (GPL) while this bundle intentionally ships
+    # h264_mf (LGPL-compatible). Keep the upstream submodule untouched in Git history;
+    # apply this deterministic, idempotent compatibility patch before packaging.
+    $filmScript = Join-Path $repoRoot "third_party\explainer-video\skills\make\scripts\film\film.mjs"
+    if (!(Test-Path -LiteralPath $filmScript)) {
+        throw "Pinned explainer-video film.mjs is missing. Run git submodule update --init --recursive first."
+    }
+    $filmSource = [System.IO.File]::ReadAllText($filmScript)
+    $oldFilterArgs = '"-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"'
+    $newFilterArgs = '...filterArgs'
+    $oldEncoderArgs = '"-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"'
+    $newEncoderArgs = '...codecArgs'
+    $codecDeclaration = @'
+        const encoder = process.env.FFMPEG_VIDEO_ENCODER || "libx264";
+        const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";
+        const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];
+        const codecArgs = encoder === "h264_mf"
+          ? ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "85"]
+          : encoder === "libx264"
+            ? ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "30M", "-bufsize", "60M"]
+            : encoder === "h264_nvenc"
+              ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]
+              : ["-c:v", "mpeg4", "-q:v", "3"];
+'@
+    if ($filmSource.Contains('const codecArgs = encoder === "h264_mf"') -and $filmSource.Contains($newEncoderArgs) -and $filmSource.Contains($newFilterArgs) -and $filmSource.Contains('const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";') -and $filmSource.Contains('const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];')) {
+        Write-Host "Explainer-video encoder compatibility patch already applied."
+    }
+    elseif ($filmSource.Contains($oldEncoderArgs) -and $filmSource.Contains($oldFilterArgs) -and $filmSource.Contains('    const ff = spawn("ffmpeg",')) {
+        $filmSource = $filmSource.Replace($oldEncoderArgs, $newEncoderArgs)
+        $filmSource = $filmSource.Replace($oldFilterArgs, $newFilterArgs)
+        $filmSource = $filmSource.Replace('    const ff = spawn("ffmpeg",', $codecDeclaration + '    const ff = spawn("ffmpeg",')
+        [System.IO.File]::WriteAllText($filmScript, $filmSource, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Applied Windows LGPL FFmpeg encoder compatibility patch."
+    }
+    else {
+        throw "Unexpected explainer-video renderer source. Refusing to apply an unverified patch."
+    }
+}
+else {
+    # AppData provisioning must never mutate the installed application bundle.
+    # The encoder patch is applied before packaging with -Target Repo.
+    $filmSource = [System.IO.File]::ReadAllText($filmScript)
+    $requiredPatchMarkers = @(
+        'const codecArgs = encoder === "h264_mf"',
+        'const pixelFormat = encoder === "h264_mf" ? "nv12" : "yuv420p";',
+        'const filterArgs = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=" + pixelFormat];',
+        "...codecArgs",
+        "...filterArgs"
+    )
+    $missingPatchMarkers = @($requiredPatchMarkers | Where-Object { !$filmSource.Contains($_) })
+    if ($missingPatchMarkers.Count -gt 0) {
+        throw "This Oleg build does not contain the verified LGPL encoder patch. Rebuild the app after running scripts/provision_video_bundle.ps1 -Target Repo."
+    }
+    Write-Host "Packaged LGPL encoder compatibility patch verified; installed source was not modified."
+}
 # Node.js: official Windows x64 distribution, pinned by the upstream SHASUMS256.txt hash.
 $nodeZip = Get-VerifiedDownload -Url $nodeUrl -Path (Join-Path $tempRoot $nodeArchiveName) -ExpectedSha256 $nodeSha256
 $nodeExtract = Join-Path $tempRoot "node-extract"
@@ -176,3 +243,5 @@ Write-Output "TARGET_ROOT=$targetRoot"
 Write-Output "NODE=$(& $nodeFinal --version)"
 Write-Output "FFMPEG=$((& $ffmpegFinal -version | Select-Object -First 1).Trim())"
 Write-Output "CANVAS=$("$finalCanvas".Trim())"
+
+Remove-Item -LiteralPath $tempRoot -Recurse -Force

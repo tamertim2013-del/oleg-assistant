@@ -1,0 +1,41 @@
+name: Figma export tests
+
+on:
+  pull_request:
+    paths:
+      - "app/agents/figma/**"
+      - "app/ui/main_window.py"
+      - "app/ui/web_bridge.py"
+      - "app/webui/**"
+      - "tests/test_figma_*.py"
+      - "tests/test_uiax_engine.py"
+      - "app/skills/desktop_agent/uiax_engine.py"
+      - "app/core/tool_registry.py"
+      - "app/core/security.py"
+      - ".github/workflows/figma-export.yml"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+jobs:
+  figma-export:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install "PySide6>=6.8,<7" "pytest>=8,<9"
+      - name: Run Figma export tests
+        run: >-
+          python -m pytest -v
+          tests/test_figma_export_selection.py
+          tests/test_figma_workflow.py
+          tests/test_figma_raster_export.py
+          tests/test_figma_ui_bridge.py
+          tests/test_figma_document_model.py
+          tests/test_figma_plugin_import.py
+          tests/test_uiax_engine.py

@@ -38,6 +38,14 @@ class MobileGateway:
         self._pairing_expires_at: datetime | None = None
         self._pairing_attempts: dict[str, int] = {}
         self._pairing_lock = threading.Lock()
+        # One in-flight message per paired device prevents cross-conversation
+        # races on the (device_id, request_id) idempotency key.
+        self._device_request_locks: dict[str, threading.Lock] = {}
+        self._device_request_locks_guard = threading.Lock()
+        # Short lifecycle gate serializes request admission with device revocation.
+        # It is never held while AgentRuntime/model/tools are executing.
+        self._device_lifecycle_locks: dict[str, threading.Lock] = {}
+        self._device_lifecycle_locks_guard = threading.Lock()
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -57,6 +65,7 @@ class MobileGateway:
                     conversation_id TEXT NOT NULL,
                     request_hash TEXT NOT NULL DEFAULT '',
                     response TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (device_id, request_id),
                     FOREIGN KEY(device_id) REFERENCES mobile_devices(id) ON DELETE CASCADE
@@ -65,6 +74,16 @@ class MobileGateway:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(mobile_request_dedup)")}
             if "request_hash" not in columns:
                 conn.execute("ALTER TABLE mobile_request_dedup ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
+            if "status" not in columns:
+                conn.execute(
+                    "ALTER TABLE mobile_request_dedup ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
+                )
+            # A processing row left by a previous Gateway process has an
+            # unknown execution outcome: tools may already have caused side effects.
+            # Never replay it automatically on startup.
+            conn.execute(
+                "UPDATE mobile_request_dedup SET status='interrupted' WHERE status='processing'"
+            )
 
     @staticmethod
     def _now() -> datetime:
@@ -129,12 +148,23 @@ class MobileGateway:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def _device_lifecycle_lock(self, device_id: str) -> threading.Lock:
+        """Return a stable short-lived gate shared by request admission and revocation."""
+        with self._device_lifecycle_locks_guard:
+            lock = self._device_lifecycle_locks.get(device_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._device_lifecycle_locks[device_id] = lock
+            return lock
+
     def revoke_device(self, device_id: str) -> bool:
-        with self.db.connection() as conn:
-            cursor = conn.execute(
-                "UPDATE mobile_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
-                (self._now().isoformat(), str(device_id)),
-            )
+        # The gate is released after request admission, not after model execution.
+        with self._device_lifecycle_lock(str(device_id)):
+            with self.db.connection() as conn:
+                cursor = conn.execute(
+                    "UPDATE mobile_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+                    (self._now().isoformat(), str(device_id)),
+                )
         return cursor.rowcount > 0
 
     def _authenticate(self, authorization: str | None) -> dict[str, str]:
@@ -159,6 +189,15 @@ class MobileGateway:
 
     def _conversation_lock(self, conversation_id: str) -> threading.Lock:
         return self.db.conversation_lock(conversation_id)
+
+    def _device_request_lock(self, device_id: str) -> threading.Lock:
+        """Return a stable per-device lock for mobile request-id deduplication."""
+        with self._device_request_locks_guard:
+            lock = self._device_request_locks.get(device_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._device_request_locks[device_id] = lock
+            return lock
 
     def _conversation_exists(self, conversation_id: str) -> bool:
         with self.db.connection() as conn:
@@ -220,43 +259,53 @@ class MobileGateway:
         @app.get("/v1/devices")
         def devices(authorization: str | None = Header(default=None)):
             device = require_device(authorization)
-            with gateway.db.connection() as conn:
-                rows = conn.execute(
-                    "SELECT id,name,created_at,last_seen_at FROM mobile_devices "
-                    "WHERE revoked_at IS NULL ORDER BY created_at DESC"
-                ).fetchall()
-            return {"current_device_id": device["id"], "devices": [dict(row) for row in rows]}
+            with gateway._device_lifecycle_lock(device["id"]):
+                device = require_device(authorization)
+                with gateway.db.connection() as conn:
+                    rows = conn.execute(
+                        "SELECT id,name,created_at,last_seen_at FROM mobile_devices "
+                        "WHERE revoked_at IS NULL ORDER BY created_at DESC"
+                    ).fetchall()
+                return {"current_device_id": device["id"], "devices": [dict(row) for row in rows]}
 
         @app.delete("/v1/devices/me")
         def revoke_self(authorization: str | None = Header(default=None)):
             device = require_device(authorization)
-            with gateway.db.connection() as conn:
-                conn.execute(
-                    "UPDATE mobile_devices SET revoked_at=? WHERE id=?",
-                    (gateway._now().isoformat(), device["id"]),
-                )
+            with gateway._device_lifecycle_lock(device["id"]):
+                device = require_device(authorization)
+                with gateway.db.connection() as conn:
+                    conn.execute(
+                        "UPDATE mobile_devices SET revoked_at=? WHERE id=?",
+                        (gateway._now().isoformat(), device["id"]),
+                    )
             return {"revoked": True}
 
         @app.get("/v1/conversations")
         def conversations(authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            return {"conversations": gateway.db.list_conversations(limit=50)}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                return {"conversations": gateway.db.list_conversations(limit=50)}
 
         @app.post("/v1/conversations")
         def create_conversation(payload: ConversationCreate,
                                 authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            title = " ".join(payload.title.split()) or "Мобильный диалог"
-            conversation_id = gateway.db.create_conversation(title[:44])
-            return {"id": conversation_id, "title": title[:44]}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                title = " ".join(payload.title.split()) or "Мобильный диалог"
+                conversation_id = gateway.db.create_conversation(title[:44])
+                return {"id": conversation_id, "title": title[:44]}
 
         @app.get("/v1/conversations/{conversation_id}/messages")
         def messages(conversation_id: str, authorization: str | None = Header(default=None)):
-            require_device(authorization)
-            if not gateway._conversation_exists(conversation_id):
-                raise HTTPException(status_code=404, detail="Диалог не найден.")
-            return {"conversation_id": conversation_id,
-                    "messages": gateway.db.get_messages(conversation_id, limit=100)}
+            device = require_device(authorization)
+            with gateway._device_lifecycle_lock(device["id"]):
+                require_device(authorization)
+                if not gateway._conversation_exists(conversation_id):
+                    raise HTTPException(status_code=404, detail="Диалог не найден.")
+                return {"conversation_id": conversation_id,
+                        "messages": gateway.db.get_messages(conversation_id, limit=100)}
 
         @app.post("/v1/messages")
         def send_message(payload: MessageRequest,
@@ -265,50 +314,114 @@ class MobileGateway:
             text = payload.text.strip()
             if not text:
                 raise HTTPException(status_code=422, detail="Сообщение пустое.")
-            lock = gateway._conversation_lock(payload.conversation_id)
-            if not lock.acquire(blocking=False):
-                raise HTTPException(status_code=409, detail="В этом диалоге уже обрабатывается запрос.")
+            request_lock = gateway._device_request_lock(device["id"])
+            if not request_lock.acquire(blocking=False):
+                raise HTTPException(status_code=409, detail="Устройство уже обрабатывает другой запрос.")
             try:
-                if not gateway._conversation_exists(payload.conversation_id):
-                    raise HTTPException(status_code=404, detail="Диалог не найден.")
-                with gateway.db.connection() as conn:
-                    prior = conn.execute(
-                        "SELECT conversation_id,request_hash,response FROM mobile_request_dedup "
-                        "WHERE device_id=? AND request_id=?",
-                        (device["id"], payload.request_id),
-                    ).fetchone()
-                request_hash = hashlib.sha256(
-                    (payload.conversation_id + "\\0" + text).encode("utf-8")
-                ).hexdigest()
-                if prior:
-                    if (str(prior["conversation_id"]) != payload.conversation_id
-                            or str(prior["request_hash"]) != request_hash):
-                        raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
-                    return {"conversation_id": payload.conversation_id,
-                            "response": str(prior["response"]), "replayed": True}
+                lock = gateway._conversation_lock(payload.conversation_id)
+                if not lock.acquire(blocking=False):
+                    raise HTTPException(status_code=409, detail="В этом диалоге уже обрабатывается запрос.")
+                try:
+                    if not gateway._conversation_exists(payload.conversation_id):
+                        raise HTTPException(status_code=404, detail="Диалог не найден.")
+                    request_hash = hashlib.sha256(
+                        (payload.conversation_id + "\\0" + text).encode("utf-8")
+                    ).hexdigest()
+                    # Revalidate and durably admit the request under the same gate
+                    # used by revocation. After this commit the accepted request may
+                    # finish, but no request can cross this boundary after revocation.
+                    with gateway._device_lifecycle_lock(device["id"]):
+                        device = require_device(authorization)
+                        with gateway.db.connection() as conn:
+                            prior = conn.execute(
+                                "SELECT conversation_id,request_hash,response,status FROM mobile_request_dedup "
+                                "WHERE device_id=? AND request_id=?",
+                                (device["id"], payload.request_id),
+                            ).fetchone()
+                        if prior:
+                            if (str(prior["conversation_id"]) != payload.conversation_id
+                                    or str(prior["request_hash"]) != request_hash):
+                                raise HTTPException(status_code=409, detail="Request ID уже использован для другого запроса.")
+                            prior_status = str(prior["status"])
+                            if prior_status == "completed":
+                                return {"conversation_id": payload.conversation_id,
+                                        "response": str(prior["response"]), "replayed": True}
+                            if prior_status in {"processing", "interrupted"}:
+                                raise HTTPException(
+                                    status_code=409,
+                                    detail=(
+                                        "Предыдущий запуск этого запроса прервался; результат и побочные "
+                                        "эффекты неизвестны. Автоматический повтор заблокирован. "
+                                        "Проверь историю диалога и отправь новое сообщение, если повтор нужен."
+                                    ),
+                                )
+                        else:
+                            # Commit the idempotency identity and user message together.
+                            # A retry resumes this request without appending the user message twice.
+                            now = gateway.db.now()
+                            with gateway.db.connection() as conn:
+                                conn.execute(
+                                    "INSERT INTO mobile_request_dedup"
+                                    "(device_id,request_id,conversation_id,request_hash,response,status,created_at) "
+                                    "VALUES(?,?,?,?,?,?,?)",
+                                    (device["id"], payload.request_id, payload.conversation_id,
+                                     request_hash, "", "processing", now),
+                                )
+                                conn.execute(
+                                    "INSERT INTO messages VALUES(?,?,?,?,?)",
+                                    (str(uuid4()), payload.conversation_id, "user", text, now),
+                                )
+                                conn.execute(
+                                    "UPDATE conversations SET updated_at=? WHERE id=?",
+                                    (now, payload.conversation_id),
+                                )
+                            gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
 
-                gateway.db.add_message(payload.conversation_id, "user", text)
-                gateway.db.title_conversation_from_first_message(payload.conversation_id, text)
-                history = gateway.db.get_messages(payload.conversation_id, limit=8)
-                system_prompt = gateway.agent_runtime.build_system_prompt(text)
-                answer = gateway.agent_runtime.run(
-                    gateway.model_name,
-                    [{"role": "system", "content": system_prompt}] + history,
-                    conversation_id=payload.conversation_id,
-                )
-                gateway.db.add_message(payload.conversation_id, "assistant", answer)
-                with gateway.db.connection() as conn:
-                    conn.execute(
-                        "INSERT INTO mobile_request_dedup"
-                        "(device_id,request_id,conversation_id,request_hash,response,created_at) "
-                        "VALUES(?,?,?,?,?,?)",
-                        (device["id"], payload.request_id, payload.conversation_id,
-                         request_hash, answer, gateway._now().isoformat()),
-                    )
-                return {"conversation_id": payload.conversation_id,
-                        "response": answer, "replayed": False}
+                    try:
+                        history = gateway.db.get_messages(payload.conversation_id, limit=8)
+                        system_prompt = gateway.agent_runtime.build_system_prompt(text)
+                        answer = gateway.agent_runtime.run(
+                            gateway.model_name,
+                            [{"role": "system", "content": system_prompt}] + history,
+                            conversation_id=payload.conversation_id,
+                        )
+                        # Assistant output and the completed dedup record are one
+                        # transaction: a crash cannot persist only one of them.
+                        now = gateway.db.now()
+                        with gateway.db.connection() as conn:
+                            conn.execute(
+                                "INSERT INTO messages VALUES(?,?,?,?,?)",
+                                (str(uuid4()), payload.conversation_id, "assistant", answer, now),
+                            )
+                            conn.execute(
+                                "UPDATE conversations SET updated_at=? WHERE id=?",
+                                (now, payload.conversation_id),
+                            )
+                            conn.execute(
+                                "UPDATE mobile_request_dedup SET response=?,status='completed' "
+                                "WHERE device_id=? AND request_id=? AND status='processing'",
+                                (answer, device["id"], payload.request_id),
+                            )
+                    except Exception:
+                        # The runtime may have executed external side effects before
+                        # failing. Preserve the request identity and require an explicit
+                        # new user action instead of blindly replaying this execution.
+                        try:
+                            with gateway.db.connection() as conn:
+                                conn.execute(
+                                    "UPDATE mobile_request_dedup SET status='interrupted' "
+                                    "WHERE device_id=? AND request_id=? AND status='processing'",
+                                    (device["id"], payload.request_id),
+                                )
+                        except Exception:
+                            pass
+                        raise
+                    return {"conversation_id": payload.conversation_id,
+                            "response": answer, "replayed": False}
+                finally:
+                    lock.release()
             finally:
-                lock.release()
+                request_lock.release()
 
         return app
 

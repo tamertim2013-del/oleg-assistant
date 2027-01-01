@@ -39,7 +39,7 @@
   const PAGE_TITLES = {
     chat: 'Агент-сессии', tasks: 'Задачи', reminders: 'Напоминания', library: 'Библиотека',
     notes: 'Заметки', memory: 'Память Олега', knowledge_graph: 'Карта знаний', activity: 'История действий',
-    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки'
+    security: 'Безопасность', tools: 'Инструменты', skills: 'Скиллы и плагины', developer: 'Среда разработки', figma: 'Дизайн карточек'
   };
 
   function safeDate(value) {
@@ -601,8 +601,91 @@
     builtins.forEach(([title, desc]) => { const card = el('div', 'tool-card'); card.appendChild(el('strong', '', title)); card.appendChild(el('p', '', desc)); card.appendChild(el('small','catalog-note','Встроенный · системный')); grid.appendChild(card); });
     (state.customTools || []).forEach(item => grid.appendChild(catalogCard(item,'tools')));
     const ext = $('extensionsList'); ext.replaceChildren();
-    (state.customExtensions || []).forEach(item => ext.appendChild(catalogCard(item,'extensions')));
-    if (!ext.childElementCount) ext.appendChild(emptyCard('Пользовательских расширений пока нет','Добавь описание скилла или плагина. Установка и запуск кода пока не выполняются из этого каталога.'));
+    const extensions = state.extensions || [];
+    extensions.forEach(item => {
+      const kind = item.kind === 'plugin' ? 'Плагин' : 'Навык';
+      const provider = item.provider ? ' · ' + item.provider : '';
+      const card = makeDataCard(item.name, item.description,
+        kind + ' · v' + item.version + provider + (item.origin === 'builtin' ? ' · встроенный' : ' · установленный'),
+        item.enabled ? 'Включено' : 'Отключено', item.enabled ? 'success' : 'warning');
+      const permissions = (item.permissions || []).join(', ') || 'Нет дополнительных декларативных разрешений';
+      card.appendChild(el('div', 'data-meta', 'Инструменты: ' + ((item.tools || []).join(', ') || 'не привязаны')));
+      card.appendChild(el('div', 'data-meta', 'Запрошенные capabilities: ' + permissions));
+      if (item.kind === 'skill') card.appendChild(el('div', 'data-meta', 'Шагов в цепочке: ' + ((item.steps || []).length)));
+      const actions = el('div', 'card-actions');
+      const toggle = el('button', 'mini-action', item.enabled ? 'Отключить' : 'Включить');
+      toggle.addEventListener('click', () => state.bridge?.setExtensionEnabled(item.name, !item.enabled));
+      actions.appendChild(toggle);
+      if (item.kind === 'skill' && (item.steps || []).length) {
+        const run = el('button', 'mini-action', item.enabled ? 'Запустить цепочку' : 'Включи для запуска');
+        run.disabled = !item.enabled;
+        run.addEventListener('click', () => state.bridge?.runSkill(item.name));
+        actions.appendChild(run);
+      }
+      if (item.origin !== 'builtin') {
+        const update = el('button', 'mini-action', 'Обновить');
+        update.addEventListener('click', () => installExtensionFromPrompt(item.kind, item));
+        const remove = el('button', 'mini-action danger', 'Удалить');
+        remove.addEventListener('click', () => {
+          if (!confirm('Удалить пользовательское расширение «' + item.name + '»?')) return;
+          if (item.kind === 'plugin') state.bridge?.uninstallPlugin(item.name);
+          else state.bridge?.uninstallSkill(item.name);
+        });
+        actions.append(update, remove);
+      }
+      card.appendChild(actions);
+      ext.appendChild(card);
+    });
+    const discoveryErrors = state.extension_discovery_errors || [];
+    if (discoveryErrors.length) {
+      ext.appendChild(makeDataCard('Ошибки каталога', discoveryErrors.join('\n'),
+        'Проверка manifest и каталогов', discoveryErrors.length + ' предупреждений', 'warning'));
+    }
+    if (!ext.childElementCount) ext.appendChild(emptyCard('Расширения пока не установлены','Встроенные навыки появятся после загрузки состояния Олега. Установи декларативный skill или plugin, чтобы привязать существующие инструменты.'));
+  }
+
+  function installExtensionFromPrompt(kind, existing = null) {
+    const label = kind === 'plugin' ? 'plugin' : 'skill';
+    const name = (prompt('Уникальный ID ' + label + ' (латиница):', existing?.name || '') || '').trim().toLowerCase();
+    if (!name) return;
+    let provider = '';
+    if (kind === 'plugin') {
+      provider = (prompt('Провайдер или система:', existing?.provider || '') || '').trim();
+      if (!provider) return;
+    }
+    const description = (prompt('Что делает ' + label + ':', existing?.description || '') || '').trim();
+    if (!description) return;
+    const version = (prompt('Версия:', existing?.version || '1.0.0') || '').trim();
+    if (!version) return;
+    const choices = [...new Set([...(existing?.tools || []), ...(state.available_plugin_tools || [])])];
+    const available = choices.join(', ');
+    const toolsRaw = (prompt('Выбери инструменты из Core allow-list. Доступно: ' + (available || 'нет свободных инструментов'), (existing?.tools || []).join(', ')) || '').trim();
+    let tools = toolsRaw ? toolsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    let steps = [];
+    if (kind === 'skill') {
+      const stepsRaw = prompt('Цепочка шагов в JSON-массиве. Каждый шаг: {"tool":"...","arguments":{},"label":"..."}. Для навыка без цепочки оставь [].', JSON.stringify(existing?.steps || [], null, 2));
+      if (stepsRaw === null) return;
+      try {
+        steps = JSON.parse(stepsRaw);
+        if (!Array.isArray(steps)) throw new Error('Ожидается JSON-массив.');
+      } catch (error) {
+        alert('Некорректная цепочка: ' + error.message);
+        return;
+      }
+      tools = [...new Set([...tools, ...steps.map(step => step?.tool).filter(value => typeof value === 'string')])];
+    }
+    const permissionsRaw = (prompt('Запрашиваемые capabilities через запятую (read_local, write_workspace, network, desktop_control, external_side_effect):', (existing?.permissions || ['network']).join(', ')) || '').trim();
+    const permissions = permissionsRaw ? permissionsRaw.split(',').map(value => value.trim()).filter(Boolean) : [];
+    const manifest = { kind, name, version, description, entrypoint: 'declarative', tools, permissions, enabled: false };
+    if (kind === 'skill') manifest.steps = steps;
+    if (kind === 'plugin') manifest.provider = provider;
+    if (existing) {
+      if (kind === 'plugin') state.bridge?.updatePlugin(existing.name, JSON.stringify(manifest));
+      else state.bridge?.updateSkill(existing.name, JSON.stringify(manifest));
+    } else {
+      if (kind === 'plugin') state.bridge?.installPlugin(JSON.stringify(manifest));
+      else state.bridge?.installSkill(JSON.stringify(manifest));
+    }
   }
   function catalogCard(item, kind) {
     const card = makeDataCard(item.title, item.description, kind === 'tools' ? 'Пользовательский инструмент' : 'Запись каталога расширений', 'Настраиваемый');
@@ -732,6 +815,51 @@
     state.speechOutputEnabled = Boolean(next.voice_output_enabled);
     updateSpeechControls();
     state.connection = next.connection || state.connection || 'Локально';
+    state.dependencyReport = next.dependency_report || state.dependencyReport || null;
+    state.setupStatus = next.setup_status || state.setupStatus || { stage: 'idle', message: '' };
+    const dependency = state.dependencyReport;
+    const setup = state.setupStatus || {};
+    const checks = (dependency && Array.isArray(dependency.checks)) ? dependency.checks : [];
+    const ollamaCheck = checks.find(item => item.name === 'Ollama');
+    const modelCheck = checks.find(item => item.name === 'Модель');
+    const installedCheck = checks.find(item => item.name === 'Ollama installation');
+    const installButton = $('installOllamaBtn');
+    const modelButton = $('downloadModelBtn');
+    const recheckButton = $('recheckDependenciesBtn');
+    const progressLine = $('dependencyProgress');
+    const installedButStopped = Boolean(ollamaCheck && ollamaCheck.available === false && installedCheck && installedCheck.available === true);
+    if (installButton) installButton.hidden = !(ollamaCheck && ollamaCheck.available === false && !installedButStopped);
+    if (modelButton) modelButton.hidden = !(ollamaCheck && ollamaCheck.available === true && modelCheck && modelCheck.available === false);
+    if (recheckButton) {
+      recheckButton.hidden = !installedButStopped && setup.stage !== 'installer_launched' && setup.stage !== 'installer_launching' && setup.stage !== 'failed';
+      recheckButton.textContent = installedButStopped ? 'Проверить Ollama снова' : 'Проверить снова';
+    }
+    if (progressLine) {
+      progressLine.hidden = !setup.message && !installedButStopped;
+      progressLine.textContent = setup.message || (installedButStopped ? 'Ollama установлена. Запусти её из меню «Пуск», затем повтори проверку.' : '');
+      const progress = setup.progress;
+      if (progress && progress.total > 0) progressLine.textContent += ' · ' + Math.round((progress.completed / progress.total) * 100) + '%';
+    }
+    const dependencyStatus = $('sidebarStatus');
+    if (dependencyStatus && dependency) {
+      const missing = Array.isArray(dependency.required_missing) ? dependency.required_missing : [];
+      if (dependency.status === 'checking') {
+        dependencyStatus.textContent = 'Проверка локальных зависимостей…';
+      } else if (dependency.ready_for_chat) {
+        dependencyStatus.textContent = dependency.ollama_version
+          ? `Ollama ${dependency.ollama_version} · модель готова`
+          : 'Локальная модель готова';
+      } else if (dependency.status === 'error') {
+        dependencyStatus.textContent = 'Не удалось проверить зависимости';
+      } else {
+        dependencyStatus.textContent = missing.length
+          ? `Требуется настройка: ${missing.join(', ')}`
+          : 'Локальная среда требует проверки';
+      }
+      dependencyStatus.title = (Array.isArray(dependency.checks) ? dependency.checks : [])
+        .map(item => `${item.available === true ? '✓' : item.available === false ? '○' : '?'} ${item.name}: ${item.details}${item.remediation ? '\n' + item.remediation : ''}`)
+        .join('\n');
+    }
     renderConversations();
     hydrateMessages(state.messages);
     renderPageData();
@@ -1320,6 +1448,14 @@
       financeDate.value = local.toISOString().slice(0, 16);
     }
     $('newChatBtn').addEventListener('click', () => state.bridge?.newChat());
+    $('installOllamaBtn')?.addEventListener('click', () => {
+      if (confirm('Олег загрузит официальный установщик Ollama. После загрузки будет запущен обычный интерактивный установщик. Продолжить?')) state.bridge?.installOllama();
+    });
+    $('downloadModelBtn')?.addEventListener('click', () => {
+      const model = state.model || 'выбранная модель';
+      if (confirm('Загрузить модель ' + model + ' с сервера Ollama? Загрузка может занять значительное место на диске.')) state.bridge?.downloadSelectedModel();
+    });
+    $('recheckDependenciesBtn')?.addEventListener('click', () => state.bridge?.recheckDependencies());
     $('createAgentTaskBtn')?.addEventListener('click', createAgentTask);
     $('createReminderBtn')?.addEventListener('click', createReminder);
     $('reminderCancelBtn')?.addEventListener('click', () => $('reminderDialog')?.close());
@@ -1365,7 +1501,9 @@
       if (node?.source_type === 'manual' && confirm(`Удалить узел «${node.title}» и его связи?`)) state.bridge?.deleteKnowledgeNode(node.id);
     });
     $('createToolBtn')?.addEventListener('click', () => saveCatalog('tools'));
-    $('createExtensionBtn')?.addEventListener('click', () => saveCatalog('extensions'));
+    $('installSkillBtn')?.addEventListener('click', () => installExtensionFromPrompt('skill'));
+    $('installPluginBtn')?.addEventListener('click', () => installExtensionFromPrompt('plugin'));
+    $('refreshExtensionsBtn')?.addEventListener('click', () => state.bridge?.refreshExtensions());
     $('developerChooseBtn')?.addEventListener('click', () => state.bridge?.chooseDeveloperWorkspace());
     $('developerRefreshBtn')?.addEventListener('click', () => state.bridge?.refreshDeveloperWorkspace());
     $('developerApproveBtn')?.addEventListener('click', () => state.bridge?.approveDeveloperAction(true));
@@ -1376,6 +1514,7 @@
       const commandId = $('developerCommandSelect')?.value || '';
       if (commandId) state.bridge?.runDeveloperCommand(commandId);
     });
+    $('figmaStartBtn')?.addEventListener('click', () => state.bridge?.startFigmaExport());
     $('developerRunBtn')?.addEventListener('click', () => {
       const task = $('developerTaskInput').value.trim();
       if (task) state.bridge?.runDeveloperTask(task);

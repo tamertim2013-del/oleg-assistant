@@ -3,7 +3,9 @@
 **Date / Дата:** 2026-12-28  
 **Audited branch / Ветка аудита:** `refactor/application-composition-root`  
 **Source / Источник:** `app/core/tool_registry.py` at the audited branch head  
-**Status / Статус:** Static inventory and migration proposal; no ToolRegistry runtime code changed.
+**Status / Статус:** Static inventory and staged migration. C1 contract types now exist in `app/core/tool_domains/contracts.py`; ToolRegistry runtime code remains unchanged.
+
+> **Execution contract / Контракт выполнения:** The detailed bilingual proposal for `ToolCall`, `ToolContext`, `ToolHandler`, domain ports, gateway ownership, error semantics and security-preserving migration is in [TOOL_EXECUTION_CONTRACTS_RU_EN.md](TOOL_EXECUTION_CONTRACTS_RU_EN.md). Это проект контракта, а не реализованный runtime API.
 
 ## 1. Findings / Выводы аудита
 
@@ -110,8 +112,11 @@ A domain handler receives only the dependencies it needs. Do not pass the entire
 ## 7. Verification status / Статус проверки
 
 - Static inventory: **72 unique schema names mapped to 12 domains**.
-- Runtime changes: **none in this audit**.
-- Tests: **not run**; schema parity and handler parity tests are required before extraction.
+- Runtime changes: **none**; the new contract types are not wired into ToolRegistry.
+- Canonical schema baseline: `tests/fixtures/tool_registry_schemas.json` captures all 72 complete function definitions in their current order, including descriptions, parameters, required fields, enums and additional-properties rules.
+- Regression test: `test_tool_registry_definitions_match_canonical_schema_baseline` compares `ToolRegistry.definitions()` with that exact baseline and checks the 72-name uniqueness/order invariants.
+- Dispatch coverage test: `test_every_registered_tool_has_an_explicit_dispatch_branch` parses the `ToolRegistry.execute()` AST and verifies that every schema name has an explicit equality or grouped-membership dispatch branch, with no orphan handlers.
+- Tests: **authored but not run**; runtime parity, handler parity and security regression suites remain required before extraction.
 - Security: the central execution pipeline was inspected; this document does not claim a complete security audit of every tool handler.
 
 ## 8. Source / Источник
@@ -119,3 +124,8 @@ A domain handler receives only the dependencies it needs. Do not pass the entire
 - `app/core/tool_registry.py` — constructor/schema definitions, `definitions()`, central `execute()` authorization/idempotency/audit flow, and `shutdown()`.
 - `app/core/security.py` — authoritative tool authorization and approval policy.
 - `app/core/skill_registry.py` — skill ownership and enabled-state checks.
+
+
+## 9. C1 contract types / Типы контракта C1
+
+Implemented in `app/core/tool_domains/contracts.py`: frozen `ToolCall` and `ToolContext`, structural `ToolHandler` and `ToolDomain` protocols, plus narrow cancellation and domain-event publisher ports. Focused tests are in `tests/test_tool_domain_contracts.py`. These tests have been authored but not run. Handler-specific dependencies are injected into handler instances through narrow domain interfaces rather than placed in a generic service-locator context.

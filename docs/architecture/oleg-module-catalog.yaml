@@ -1,0 +1,348 @@
+schema_version: 1
+catalog_version: "2026-12-31"
+architecture_document: docs/MASTER_SYSTEM_ARCHITECTURE_RU_EN.md
+repository: tamertim2013-del/oleg-assistant
+target_product: Oleg 4.3.x
+target_platform: Windows-first
+architecture_style: modular-monolith-with-managed-workers
+
+rules:
+  - "Oleg Core is the only trusted orchestration and policy authority."
+  - "Domain agents are managed executors; they do not own global policy or canonical task state."
+  - "Every cross-module call uses a versioned contract."
+  - "Every data domain has exactly one canonical owner."
+  - "Optional integrations must not be required for local core workflows."
+  - "Code presence is not runtime acceptance."
+  - "Workers cannot broaden scopes or replay ambiguous external side effects."
+
+bounded_contexts:
+  - id: core_runtime
+    owner: OlegCore
+    responsibility: "Application composition, central agent lifecycle, goal planning and orchestration."
+    modules:
+      - id: composition_root
+        code:
+          - app/bootstrap/runtime.py
+          - app/bootstrap/coordination.py
+        status: partial
+        dependencies: [database, policy, task_engine, tool_broker, resource_coordinator]
+        acceptance: [startup_smoke, dependency_wiring, graceful_shutdown]
+      - id: agent_runtime
+        code:
+          - app/core/agent_runtime.py
+          - app/core/agent_orchestrator.py
+          - app/core/agent_dispatcher.py
+        status: partial
+        dependencies: [model_gateway, memory, task_engine, tool_broker]
+        acceptance: [goal_to_report, clarification, recovery_after_restart]
+      - id: event_bus
+        code:
+          - app/core/event_bus.py
+          - oleg_core/src/oleg_core/event_bus.py
+        status: partial
+        dependencies: [database, audit]
+        acceptance: [typed_event_contract, idempotent_delivery, durable_outbox]
+      - id: diagnostics
+        code:
+          - app/core/developer_inspector.py
+          - app/core/trace_analytics.py
+        status: partial
+        dependencies: [event_bus, audit]
+        acceptance: [correlation_id, health_report, redaction]
+
+  - id: policy_security
+    owner: OlegCore
+    responsibility: "Permission decisions, approvals, secret protection, audit and safe execution boundaries."
+    modules:
+      - id: policy_engine
+        code:
+          - app/core/security.py
+          - oleg_core/src/oleg_core/policy.py
+        status: partial
+        dependencies: [tool_broker, audit, secret_store]
+        acceptance: [scope_enforcement, fail_closed, approval_fingerprint]
+      - id: secret_store
+        code:
+          - app/core/protected_secrets.py
+        status: proposed_in_pr
+        pull_requests: [79]
+        dependencies: [windows_dpapi]
+        acceptance: [dpapi_windows_test, no_plaintext_fallback, rotation]
+      - id: delegation
+        code:
+          - app/core/task_delegation.py
+        status: proposed_in_pr
+        pull_requests: [72, 73, 74, 75, 76]
+        dependencies: [policy_engine, audit, worker_gateway]
+        acceptance: [one_time_approval, idempotency, replay_rejection, outcome_unknown_recovery]
+
+  - id: tasks_workflows
+    owner: OlegCore
+    responsibility: "Canonical task state, dependencies, workflow execution, scheduling and reminders."
+    modules:
+      - id: task_engine
+        code:
+          - app/core/task_engine.py
+          - app/core/task_spec.py
+          - oleg_core/src/oleg_core/task_store.py
+        status: partial
+        dependencies: [database, event_bus, policy_engine]
+        acceptance: [task_dag, state_transition_guards, durable_resume]
+      - id: workflow_engine
+        code:
+          - oleg_core/src/oleg_core/workflow.py
+          - oleg_core/src/oleg_core/workflow_store.py
+        status: partial
+        dependencies: [task_engine, event_bus]
+        acceptance: [workflow_replay, failure_compensation, idempotent_steps]
+      - id: reminders
+        code:
+          - app/core/time_utils.py
+          - app/core/database.py
+        status: partial
+        dependencies: [scheduler, notification_adapters]
+        acceptance: [timezone_normalization, delivery_receipt, restart_recovery]
+
+  - id: tools_workers
+    owner: OlegCore
+    responsibility: "Typed capability catalogue, dispatch, worker lifecycle and execution evidence."
+    modules:
+      - id: tool_registry
+        code:
+          - app/core/tool_registry.py
+          - app/core/tool_domains/
+          - oleg_core/src/oleg_core/tool_broker.py
+        status: partial
+        dependencies: [policy_engine, audit, worker_contract]
+        acceptance: [schema_validation, scope_check, audit_on_every_call]
+      - id: worker_contract
+        code:
+          - app/core/worker_contracts.py
+          - oleg_core/src/oleg_core/models.py
+        status: partial
+        dependencies: [event_bus, policy_engine]
+        acceptance: [contract_versioning, cancellation, deadline, idempotency]
+      - id: resource_coordinator
+        code:
+          - app/bootstrap/coordination.py
+          - app/core/managed_process.py
+          - oleg_core/src/oleg_core/resource_coordination.py
+          - oleg_core/src/oleg_core/model_coordination.py
+        status: partial
+        dependencies: [worker_supervisor, model_gateway]
+        acceptance: [shared_resource_lease, heartbeat, starvation_prevention]
+      - id: openclaw_adapter
+        code:
+          - app/core/mcp_stdio.py
+        status: proposed_in_pr
+        pull_requests: [69, 71, 72, 73, 74, 75, 76]
+        dependencies: [worker_contract, policy_engine, secret_store]
+        acceptance: [windows_gateway_handshake, scoped_tools_invoke, replay_and_disconnect_tests]
+
+  - id: knowledge_memory
+    owner: OlegKnowledgeCore
+    responsibility: "First-party knowledge, provenance, retrieval, graph projection and memory lifecycle."
+    modules:
+      - id: knowledge_core
+        code:
+          - app/core/knowledge_core.py
+          - app/core/knowledge_graph.py
+        status: proposed_in_pr
+        pull_requests: [81, 82, 83, 84]
+        dependencies: [database, artifact_store, embedding_provider]
+        acceptance: [provenance, revision_history, conflict_review, graph_projection]
+      - id: ingestion
+        code:
+          - app/core/knowledge_ingestion.py
+        status: proposed_in_pr
+        pull_requests: [80]
+        dependencies: [knowledge_core, extraction_adapters]
+        acceptance: [read_only_ingestion, source_fingerprint, deduplication]
+      - id: hybrid_retrieval
+        code:
+          - app/core/hybrid_knowledge_retrieval.py
+          - app/core/local_ollama_embeddings.py
+        status: proposed_in_pr
+        pull_requests: [83]
+        dependencies: [knowledge_core, local_ollama]
+        acceptance: [lexical_retrieval, local_embedding_cache, confirmed_graph_boost]
+      - id: mind_map_ui
+        code:
+          - app/webui/app.js
+          - app/webui/index.html
+          - app/webui/styles.css
+        status: proposed_in_pr
+        pull_requests: [84]
+        dependencies: [knowledge_graph_api]
+        acceptance: [cluster_filter, collapse_expand, pan_zoom, provenance_inspector]
+      - id: external_knowledge_connectors
+        code:
+          - app/core/knowledge_integrations.py
+          - app/core/knowledge_connection_settings.py
+        status: proposed_in_pr
+        pull_requests: [77, 79]
+        dependencies: [secret_store, knowledge_core]
+        acceptance: [notion_read_only, obsidian_optional, credential_protection]
+      - id: backup_restore
+        code:
+          - app/core/knowledge_backup.py
+        status: proposed_in_pr
+        pull_requests: [81]
+        dependencies: [database, knowledge_core]
+        acceptance: [verified_backup, pre_restore_snapshot, exclusive_restore, rollback]
+
+  - id: computer_use
+    owner: OlegCore
+    responsibility: "Observe, plan, execute and verify desktop/browser/terminal operations."
+    modules:
+      - id: desktop_automation
+        code:
+          - app/core/desktop_automation.py
+          - app/core/windows_control.py
+          - app/skills/desktop_agent/
+        status: partial
+        dependencies: [tool_registry, worker_supervisor, policy_engine]
+        acceptance: [allowlisted_windows_flow, focus_and_window_recovery, screenshot_verification]
+      - id: browser_automation
+        code:
+          - app/skills/
+        status: partial
+        dependencies: [tool_registry, policy_engine, browser_worker]
+        acceptance: [isolated_browser_session, download_validation, external_write_approval]
+      - id: developer_terminal
+        code:
+          - app/core/developer_terminal.py
+          - app/core/developer_tools.py
+        status: partial
+        dependencies: [tool_registry, workspace_sandbox, audit]
+        acceptance: [workspace_confinement, command_policy, diff_and_test_evidence]
+
+  - id: models_voice
+    owner: OlegCore
+    responsibility: "Provider-neutral model access, local inference, speech input and output."
+    modules:
+      - id: model_gateway
+        code:
+          - app/core/ollama_client.py
+          - oleg_core/src/oleg_core/model_runtime.py
+          - oleg_core/src/oleg_core/model_lifecycle.py
+        status: partial
+        dependencies: [resource_coordinator, secret_store]
+        acceptance: [local_default, provider_routing, timeout_cancel, no_implicit_cloud]
+      - id: speech
+        code:
+          - app/core/voice.py
+          - app/core/speech_output.py
+          - app/core/silero_tts_worker.py
+        status: partial
+        dependencies: [model_gateway, agent_runtime]
+        acceptance: [offline_stt_tts, barge_in, playback_toggle, packaged_voice_smoke]
+
+  - id: creative_media
+    owner: OlegCore
+    responsibility: "Specialized design, image, audio and video production."
+    modules:
+      - id: figma_agent
+        code:
+          - app/agents/figma/
+          - app/skills/figma/
+        status: partial
+        pull_requests: [33, 34, 35, 36, 37, 38, 40]
+        dependencies: [tool_registry, worker_contract, artifact_store]
+        acceptance: [editable_design_roundtrip, export_verification]
+      - id: photoshop_agent
+        code:
+          - app/skills/photoshop/
+        status: partial
+        dependencies: [tool_registry, worker_contract, artifact_store]
+        acceptance: [real_document_workflow, output_provenance]
+      - id: video_agent
+        code:
+          - app/agents/video/
+          - app/skills/video_agent/
+        status: partial
+        pull_requests: [43, 48, 54, 56, 62, 63, 64, 65, 66, 67]
+        dependencies: [worker_contract, resource_coordinator, artifact_store]
+        acceptance: [prompt_to_mp4, render_qc, resume_after_worker_restart]
+
+  - id: clients
+    owner: OlegCore
+    responsibility: "Desktop, mobile and remote user experiences."
+    modules:
+      - id: windows_desktop
+        code:
+          - app/ui/main_window.py
+          - app/ui/web_bridge.py
+          - app/webui/
+          - app/main.py
+        status: partial
+        dependencies: [composition_root, agent_runtime]
+        acceptance: [single_oleg_exe, all_controls_work, packaged_startup_smoke]
+      - id: android_companion
+        code:
+          - android/
+          - app/core/mobile_gateway.py
+        status: partial
+        pull_requests: [22]
+        dependencies: [authenticated_gateway, policy_engine]
+        acceptance: [pairing, scoped_commands, reconnect, host_offline]
+      - id: web_remote
+        code:
+          - app/webui/
+          - app/core/mobile_gateway.py
+        status: partial
+        dependencies: [authenticated_gateway, policy_engine]
+        acceptance: [tls_auth, session_scopes, remote_reconnect]
+
+  - id: delivery_operations
+    owner: OlegCore
+    responsibility: "Build, packaging, updates, rollback, diagnostics and recovery."
+    modules:
+      - id: build_pipeline
+        code:
+          - Build-Oleg.ps1
+          - build-modules.json
+          - oleg.spec
+        status: partial
+        pull_requests: [49, 50, 51, 52, 53, 55, 60, 61]
+        dependencies: [test_suite, worker_manifests]
+        acceptance: [reproducible_windows_build, packaged_smoke, atomic_rollback]
+      - id: updater
+        code:
+          - Build-Oleg.ps1
+        status: partial
+        dependencies: [build_pipeline, backup_restore]
+        acceptance: [signed_manifest, staged_update, rollback_on_health_failure]
+
+status_legend:
+  implemented: "Code exists on the selected integration baseline."
+  partial: "Some code exists, but end-to-end acceptance is incomplete."
+  proposed_in_pr: "Implementation is in an open PR/branch and is not yet part of the selected baseline."
+  planned: "Target design only; implementation not yet evidenced."
+  verified: "Acceptance tests passed on the packaged target runtime."
+  note: "Do not use verified until the exact commit and test run are recorded."
+
+release_gates:
+  p0:
+    - packaged_windows_startup
+    - local_agent_runtime
+    - goal_plan_execute_verify_report
+    - durable_tasks_and_reminders
+    - safe_computer_use
+    - policy_approval_audit
+    - first_party_knowledge_core
+    - backup_restore
+    - build_rollback
+  p1:
+    - offline_voice
+    - browser_and_terminal_workflows
+    - managed_skills_and_workers
+    - resource_model_gateway
+    - figma_photoshop_baseline
+    - android_web_companion
+    - multimodal_ingestion
+  p2:
+    - complete_video_agent
+    - advanced_multimodal_knowledge
+    - controlled_self_development
+    - advanced_integrations_and_observability

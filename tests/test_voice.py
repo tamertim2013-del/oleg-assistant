@@ -302,3 +302,25 @@ def test_voice_session_vad_does_not_stop_without_detected_speech(tmp_path, monke
     recorder._last_voice_activity_at = None
     monkeypatch.setattr(voice_module.time, "monotonic", lambda: 100.0)
     assert recorder.should_auto_stop_after_silence() is False
+
+def test_voice_model_download_requires_explicit_session_consent():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    assert "self._voice_model_download_consent = False" in source
+    consent = source.split("def _confirm_voice_model_downloads", 1)[1].split(
+        "def toggle_voice_recording", 1
+    )[0]
+    assert "QMessageBox.question" in consent
+    assert "GigaAM v4" in consent
+    assert "Whisper Small" in consent
+    assert "self._voice_model_download_consent = True" in consent
+    assert "set_setting" not in consent
+
+    recording = source.split("def toggle_voice_recording", 1)[1].split(
+        "def _start_voice_listener", 1
+    )[0]
+    assert recording.index("if not self._confirm_voice_model_downloads()") < recording.index(
+        "self.microphone_recorder.start()"
+    )

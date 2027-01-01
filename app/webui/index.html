@@ -47,11 +47,18 @@
     <nav class="nav-list">
       <button class="nav-item" data-page="tools"><svg viewBox="0 0 24 24"><path d="m14 7 3-3 3 3-3 3M4 20l9-9M5 5l4-1 3 3-1 4-4 1-3-3zM14 14l5 5"/></svg><span>Инструменты</span></button>
       <button class="nav-item" data-page="developer"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/></svg><span>Среда разработки</span></button>
+      <button class="nav-item" data-page="figma"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Дизайн карточек</span></button>
       <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M5.6 5.6l3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5"/><circle cx="12" cy="12" r="3"/></svg><span>Скиллы и плагины</span></button>
     </nav>
 
     <div class="sidebar-bottom">
       <div class="local-status"><span class="status-dot"></span><div><strong>Локальное ядро</strong><small id="sidebarStatus">Ollama · GigaAM v4</small></div></div>
+      <div class="dependency-actions">
+        <small id="dependencyProgress" hidden></small>
+        <button class="dependency-action" id="installOllamaBtn" hidden>Установить Ollama</button>
+        <button class="dependency-action" id="downloadModelBtn" hidden>Загрузить модель</button>
+        <button class="dependency-action" id="recheckDependenciesBtn" hidden>Проверить снова</button>
+      </div>
       <button class="profile-button" id="settingsBtn"><div class="profile-avatar">Т</div><div class="profile-copy"><strong>Профиль пользователя</strong><small>Настройки Олега</small></div><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
     </div>
   </aside>
@@ -135,6 +142,7 @@
             </div>
           </div>
         </section>
+        <section class="page-view" id="page-figma"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">FIGMA AGENT · PRODUCT DESIGN</span><h1>Дизайн карточек</h1><p>Загрузи фотографию товара. Олег проанализирует её локальной vision-моделью, покажет макет для проверки и предложит формат результата.</p></div><article class="figma-workflow-card"><div class="figma-workflow-icon">✦</div><div><h2>Создать карточку товара</h2><p>Фотография JPG, PNG или WEBP до 20 МБ. Анализ выполняется через локальную Ollama-модель; изображение не отправляется внешнему сервису.</p><ul><li>Предварительный просмотр перед экспортом</li><li>JPEG и PNG, включая прозрачный фон PNG</li><li>Отмена на любом этапе без создания файла</li></ul><button class="primary-action" id="figmaStartBtn">Выбрать фотографию и начать</button></div></article><p class="figma-workflow-note">Нативный экспорт Figma и многослойный PSD пока не подключены. При их выборе Олег сообщит об ограничении и не создаст вместо них сведённое изображение.</p></div></section>
         <section class="page-view" id="page-library"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Библиотека</h1><p>Заметки, память и результаты работы Олега в одном месте.</p></div><div class="library-cards"><button data-page="notes" class="library-card"><span>▤</span><strong>Заметки</strong><small>Сохранённые записи и идеи</small></button><button data-page="memory" class="library-card"><span>✧</span><strong>Память Олега</strong><small>Факты и контекст о проектах</small></button><button data-page="activity" class="library-card"><span>↗</span><strong>История действий</strong><small>События и ход выполнения</small></button></div></div></section>
         <section class="page-view" id="page-notes"><div class="section-page"><div class="section-intro"><span class="page-eyebrow">МАТЕРИАЛЫ</span><h1>Заметки</h1><p>Твои локально сохранённые заметки.</p></div><div class="data-list" id="notesList"></div></div></section>
         <section class="page-view" id="page-memory"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">КОНТЕКСТ</span><h1>Память Олега</h1><p>Информация, которую Олег сохраняет по твоей команде.</p></div><div class="memory-page-actions"><button class="secondary-action" data-page="knowledge_graph">Открыть карту знаний</button><button class="primary-action" id="createMemoryBtn">＋ Добавить запись</button></div></div><div class="data-list" id="memoryList"></div></div></section>
@@ -234,7 +242,7 @@
           </div>
         </section>
         <section class="page-view" id="page-tools"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">АГЕНТ</span><h1>Инструменты</h1><p>Встроенные инструменты и пользовательский каталог. Записи каталога — метаданные, не исполняемые плагины.</p></div><button class="primary-action" id="createToolBtn">＋ Добавить</button></div><div class="tool-grid" id="toolGrid"></div></div></section>
-        <section class="page-view" id="page-skills"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСШИРЕНИЯ</span><h1>Скиллы и плагины</h1><p>Каталог расширений. Сейчас это записи-описания; установка и запуск сторонних пакетов требуют отдельного менеджера.</p></div><button class="primary-action" id="createExtensionBtn">＋ Добавить</button></div><div class="data-list" id="extensionsList"></div></div></section>
+        <section class="page-view" id="page-skills"><div class="section-page"><div class="section-intro section-intro-actions"><div><span class="page-eyebrow">РАСШИРЕНИЯ</span><h1>Скиллы и плагины</h1><p>Встроенные и пользовательские навыки, последовательные цепочки до 20 шагов и декларативные плагины. Установка добавляет только manifest: произвольный код не загружается и не исполняется. Каждый вызов инструмента проверяет Security Manager.</p></div><div class="memory-page-actions"><button class="secondary-action" id="refreshExtensionsBtn">Обновить</button><button class="secondary-action" id="installSkillBtn">＋ Установить skill</button><button class="primary-action" id="installPluginBtn">＋ Установить plugin</button></div></div><div class="data-list" id="extensionsList"></div></div></section>
       </section>
 
       <aside class="inspector" id="inspector">

@@ -1,0 +1,64 @@
+from pathlib import Path
+
+from app.agents.video.render_jobs import RenderJobStore
+from app.agents.video.render_worker import run_next_render_job
+from app.agents.video.rendering import RenderResult, VideoProbe
+
+
+def setup_job(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    store = RenderJobStore(tmp_path / "queue")
+    store.enqueue("render-001", project_dir=project, output_path=Path("result.mp4"),
+                   duration_frames=300, fps=30, width=1920, height=1080)
+    return store, project
+
+
+def test_worker_completes_only_after_probe_matches_expected_output(tmp_path):
+    store, project = setup_job(tmp_path)
+
+    def render(path, output, **kwargs):
+        return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
+                            kwargs["width"], kwargs["height"])
+
+    def probe(path):
+        return VideoProbe(10.0, 1920, 1080, "h264", 1)
+
+    result = run_next_render_job(store, render=render, probe=probe)
+    assert result.succeeded
+    assert result.job.status == "completed"
+    assert result.probe.video_codec == "h264"
+
+
+def test_worker_marks_wrong_dimensions_as_failed(tmp_path):
+    store, project = setup_job(tmp_path)
+
+    def render(path, output, **kwargs):
+        return RenderResult(output, (), kwargs["duration_frames"], kwargs["fps"],
+                            kwargs["width"], kwargs["height"])
+
+    def probe(path):
+        return VideoProbe(10.0, 1280, 720, "h264", 1)
+
+    result = run_next_render_job(store, render=render, probe=probe)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "dimensions mismatch" in result.job.error
+
+
+def test_worker_persists_render_exceptions_for_retry(tmp_path):
+    store, project = setup_job(tmp_path)
+
+    def render(path, output, **kwargs):
+        raise RuntimeError("Remotion is not installed")
+
+    result = run_next_render_job(store, render=render)
+    assert not result.succeeded
+    assert result.job.status == "failed"
+    assert "not installed" in result.job.error
+    assert store.retry(result.job.job_id).status == "queued"
+
+
+def test_worker_returns_none_for_empty_queue(tmp_path):
+    store = RenderJobStore(tmp_path / "queue")
+    assert run_next_render_job(store) is None

@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
+from tempfile import TemporaryDirectory
+from shutil import copy2
 import json
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel,
     QStackedWidget, QFrame, QSystemTrayIcon, QMessageBox, QMenu, QApplication, QStyle,
-    QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog,
+    QListWidget, QListWidgetItem, QToolButton, QLineEdit, QFileDialog, QDialog, QInputDialog,
 )
 
 from app.core.event_bus import AppEvent
@@ -15,6 +19,10 @@ from app.core.knowledge_graph import KnowledgeGraphManager
 from app.core.mobile_gateway import MobileGateway, MobileGatewayError
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.paths import get_data_dir
+from app.core.dependency_manager import DependencyManager
+from app.core.first_run_setup import FirstRunSetupCoordinator, setup_recovery_status
+from app.core.ollama_provisioner import OllamaModelProvisioner
+from app.core.ollama_windows_installer import OllamaWindowsInstaller
 from app.bootstrap.runtime import create_runtime_foundation, complete_runtime_services
 from app.core.voice import MicrophoneRecorder, VoiceService, VoiceError
 from app.core.speech_output import SpeechOutput
@@ -26,6 +34,12 @@ from app.ui.voice_page import VoicePage
 from app.ui.icons import icon
 from app.ui.web_bridge import OlegWebBridge
 from app.ui.html_app import HtmlAppPage
+from app.agents.figma.photo_intake import inspect_product_photo
+from app.agents.figma.ollama_vision import OllamaProductPhotoAnalyzer
+from app.agents.figma.product_card import render_product_card_svg
+from app.agents.figma.export_dialog import choose_product_card_export
+from app.agents.figma.export_selection import ProductCardExportFormat
+from app.agents.figma.export_result import export_selected_product_card
 from app.core.developer_mode import create_developer_runtime, run_developer_task, resume_developer_task
 from app.core.developer_inspector import inspect_git_workspace, run_project_tests
 from app.core.developer_terminal import run_developer_command
@@ -302,6 +316,124 @@ class KnowledgeGraphAIWorker(QThread):
         except Exception as exc:
             self.failed.emit(str(exc))
 
+class DependencyCheckWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, selected_model: str) -> None:
+        super().__init__()
+        self.selected_model = selected_model
+
+    def run(self) -> None:
+        try:
+            report = DependencyManager().inspect(self.selected_model)
+            payload = {
+                "status": "ready" if report.ready_for_chat else "needs_setup",
+                "ready_for_chat": report.ready_for_chat,
+                "ollama_url": report.ollama_url,
+                "ollama_version": report.ollama_version,
+                "selected_model": report.selected_model,
+                "installed_models": list(report.installed_models),
+                "checks": [
+                    {
+                        "name": item.name,
+                        "available": item.available,
+                        "required": item.required,
+                        "details": item.details,
+                        "remediation": item.remediation,
+                    }
+                    for item in report.checks
+                ],
+                "required_missing": [
+                    item.name for item in report.missing_required
+                ],
+            }
+            self.completed.emit(json.dumps(payload, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
+class FirstRunSetupWorker(QThread):
+    progress = Signal(str)
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, action: str, selected_model: str, state_path: Path) -> None:
+        super().__init__()
+        self.action = action
+        self.selected_model = selected_model
+        self.state_path = state_path
+
+    def run(self) -> None:
+        try:
+            import os
+            installer = OllamaWindowsInstaller() if os.name == "nt" else None
+            coordinator = FirstRunSetupCoordinator(
+                dependency_manager=DependencyManager(),
+                installer=installer,
+                provisioner=OllamaModelProvisioner(),
+                state_path=self.state_path,
+            )
+
+            def emit_progress(progress) -> None:
+                self.progress.emit(json.dumps({
+                    "status": progress.status,
+                    "completed": progress.completed,
+                    "total": progress.total,
+                    "fraction": progress.fraction,
+                }, ensure_ascii=False))
+
+            snapshot = coordinator.run(
+                self.selected_model,
+                install_ollama_approved=self.action == "install_ollama",
+                model_download_approved=self.action == "download_model",
+                on_progress=emit_progress,
+            )
+            report = snapshot.report
+            report_payload = None
+            if report is not None:
+                report_payload = {
+                    "status": "ready" if report.ready_for_chat else "needs_setup",
+                    "ready_for_chat": report.ready_for_chat,
+                    "ollama_url": report.ollama_url,
+                    "ollama_version": report.ollama_version,
+                    "selected_model": report.selected_model,
+                    "installed_models": list(report.installed_models),
+                    "checks": [
+                        {"name": item.name, "available": item.available, "required": item.required,
+                         "details": item.details, "remediation": item.remediation}
+                        for item in report.checks
+                    ],
+                    "required_missing": [item.name for item in report.missing_required],
+                }
+            self.completed.emit(json.dumps({
+                "stage": snapshot.stage.value,
+                "message": snapshot.message,
+                "error": snapshot.error,
+                "report": report_payload,
+            }, ensure_ascii=False))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
+class FigmaAnalysisWorker(QThread):
+    completed = Signal(object, object)
+    failed = Signal(str)
+
+    def __init__(self, image_path: Path, model_name: str, parent=None) -> None:
+        super().__init__(parent)
+        self.image_path = image_path
+        self.model_name = model_name
+
+    def run(self) -> None:
+        try:
+            analyzer = OllamaProductPhotoAnalyzer(self.model_name)
+            analysis, spec = inspect_product_photo(self.image_path, analyzer)
+            self.completed.emit(analysis, spec)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     microphone_level_changed = Signal(float)
 
@@ -331,8 +463,15 @@ class MainWindow(QMainWindow):
         self.video_agent_engine = foundation.video_agent_engine
         self.conversation_id = foundation.conversation_id
         self.model_name = foundation.model_name
+        self.dependency_report = {"status": "checking", "ready_for_chat": False, "checks": []}
+        self.dependency_check_worker: DependencyCheckWorker | None = None
+        self._dependency_check_pending = False
+        self.setup_status = {"stage": "idle", "message": ""}
+        self.first_run_setup_worker: FirstRunSetupWorker | None = None
+        self._restore_first_run_checkpoint(data_dir / "first_run_setup.json")
 
         self.worker: OllamaWorker | None = None
+        self.figma_analysis_worker: FigmaAnalysisWorker | None = None
         self._active_chat_lock = None
         self.agent_plan_worker: AgentPlanDraftWorker | None = None
         self.agent_execution_worker: AgentPlanExecutionWorker | None = None
@@ -341,6 +480,8 @@ class MainWindow(QMainWindow):
         self.task_engine = foundation.task_engine
         self.security_manager = foundation.security_manager
         self.voice_service = VoiceService(data_dir)
+        # Model-download consent is session-scoped and is never persisted.
+        self._voice_model_download_consent = False
         self.speech_output = SpeechOutput(data_dir / "models" / "piper")
         self.speech_output_enabled = self.db.get_setting("voice_output_enabled", "0") == "1"
         self.speech_worker: SpeechOutputWorker | None = None
@@ -369,6 +510,7 @@ class MainWindow(QMainWindow):
 
         runtime = complete_runtime_services(foundation)
         self.runtime_services = runtime
+        self.core_coordination = runtime.core_coordination
         self.tool_registry = runtime.tool_registry
         self.agent_orchestrator = runtime.agent_orchestrator
         self.shutdown_coordinator = runtime.shutdown_coordinator
@@ -461,6 +603,7 @@ class MainWindow(QMainWindow):
         self._shortcut_voice.activated.connect(self.open_voice_mode)
         # Start only after the notification receiver, tray and window shortcuts are ready.
         self.task_engine.start()
+        QTimer.singleShot(900, self._start_dependency_check)
 
     def _make_placeholder(self, title_text: str, description: str) -> QWidget:
         page = QWidget()
@@ -610,6 +753,133 @@ class MainWindow(QMainWindow):
         self.show_page(0, "chat")
         self.refresh_conversation_list()
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+
+    def start_figma_export_from_ui(self) -> None:
+        """Start local product-photo analysis without blocking the desktop UI."""
+        if self.figma_analysis_worker and self.figma_analysis_worker.isRunning():
+            self.web_bridge.toastRequested.emit(
+                "Figma Agent уже работает",
+                "Дождись завершения анализа текущей фотографии.",
+            )
+            return
+        image_name, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выбрать фотографию товара",
+            "",
+            "Изображения (*.jpg *.jpeg *.png *.webp)",
+        )
+        if not image_name:
+            return
+
+        model_name, accepted = QInputDialog.getText(
+            self,
+            "Локальная vision-модель",
+            "Имя установленной в Ollama vision-модели:",
+            text=self.model_name,
+        )
+        if not accepted or not model_name.strip():
+            return
+
+        self.figma_analysis_worker = FigmaAnalysisWorker(
+            Path(image_name), model_name.strip(), self
+        )
+        self.figma_analysis_worker.completed.connect(
+            self._continue_figma_export_after_analysis
+        )
+        self.figma_analysis_worker.failed.connect(self._figma_export_analysis_failed)
+        self.figma_analysis_worker.start()
+        self.web_bridge.toastRequested.emit(
+            "Анализ фотографии начат",
+            "Олег обрабатывает изображение локальной Ollama-моделью.",
+        )
+
+    def _figma_export_analysis_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self,
+            "Не удалось проанализировать фотографию",
+            f"Проверь Ollama, название vision-модели и файл изображения.\n\n{error}",
+        )
+
+    def _continue_figma_export_after_analysis(self, analysis, spec) -> None:
+        """Show the approved preview, then collect format and destination."""
+        # Keep the SVG and its relative photo reference alive while the preview is open.
+        with TemporaryDirectory(prefix="oleg-figma-preview-") as temp_dir:
+            preview_photo = Path(temp_dir) / f"preview{spec.image_path.suffix.lower()}"
+            copy2(spec.image_path, preview_photo)
+            preview_svg = Path(temp_dir) / "preview.svg"
+            render_product_card_svg(replace(spec, image_path=preview_photo), preview_svg)
+
+            preview_dialog = QDialog(self)
+            preview_dialog.setWindowTitle("Проверка дизайна карточки")
+            preview_dialog.setMinimumSize(520, 650)
+            preview_layout = QVBoxLayout(preview_dialog)
+            preview_note = QLabel(
+                "Проверь макет. Экспорт начнётся только после твоего подтверждения."
+            )
+            preview_note.setWordWrap(True)
+            preview_layout.addWidget(preview_note)
+            preview_widget = QSvgWidget(str(preview_svg), preview_dialog)
+            preview_widget.setMinimumSize(440, 520)
+            preview_layout.addWidget(preview_widget, 1)
+            summary = QLabel(
+                f"Распознано: {analysis.product_label}\n"
+                f"Описание: {analysis.visual_summary}\n"
+                f"Уверенность модели: {analysis.confidence:.0%}"
+            )
+            summary.setWordWrap(True)
+            preview_layout.addWidget(summary)
+            preview_buttons = QHBoxLayout()
+            continue_button = QPushButton("Продолжить к выбору формата")
+            continue_button.setObjectName("primaryButton")
+            cancel_button = QPushButton("Отмена")
+            continue_button.clicked.connect(preview_dialog.accept)
+            cancel_button.clicked.connect(preview_dialog.reject)
+            preview_buttons.addWidget(continue_button)
+            preview_buttons.addWidget(cancel_button)
+            preview_layout.addLayout(preview_buttons)
+
+            if preview_dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+
+        selection = choose_product_card_export(self)
+        if selection is None:
+            return
+        if selection.format in {ProductCardExportFormat.FIGMA, ProductCardExportFormat.PSD}:
+            label = "Нативный проект Figma" if selection.format == ProductCardExportFormat.FIGMA else "Многослойный PSD"
+            QMessageBox.information(
+                self,
+                "Экспорт пока не подключён",
+                f"{label} выбран, но соответствующий экспортёр ещё не реализован.\n"
+                "Файл не создан; макет не будет незаметно сведён в PNG/JPEG.",
+            )
+            return
+
+        if selection.format == ProductCardExportFormat.PNG:
+            default_name = "product_card.png"
+            file_filter = "PNG (*.png)"
+        else:
+            default_name = "product_card.jpg"
+            file_filter = "JPEG (*.jpg *.jpeg)"
+        output_name, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить карточку товара", default_name, file_filter
+        )
+        if not output_name:
+            return
+        output_path = Path(output_name)
+        expected_suffix = ".png" if selection.format == ProductCardExportFormat.PNG else ".jpg"
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(expected_suffix)
+        try:
+            result = export_selected_product_card(spec, output_path, selection)
+        except Exception as exc:
+            QMessageBox.warning(self, "Ошибка экспорта", str(exc))
+            return
+        QMessageBox.information(
+            self,
+            "Экспорт завершён",
+            f"Файл сохранён: {result}",
+        )
 
     def choose_developer_workspace(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Выбрать проект для Олега")
@@ -889,6 +1159,117 @@ class MainWindow(QMainWindow):
         self.web_bridge.voiceStateChanged.emit("idle", "Голосовой режим завершён")
         self.show_page(0, "chat")
 
+    def _start_dependency_check(self) -> None:
+        worker = self.dependency_check_worker
+        if worker is not None and worker.isRunning():
+            self._dependency_check_pending = True
+            return
+        self.dependency_report = {**self.dependency_report, "status": "checking"}
+        self.dependency_check_worker = DependencyCheckWorker(self.model_name)
+        self.dependency_check_worker.completed.connect(self._dependency_check_completed)
+        self.dependency_check_worker.failed.connect(self._dependency_check_failed)
+        self.dependency_check_worker.finished.connect(self._dependency_check_finished)
+        self.dependency_check_worker.start()
+
+    def _dependency_check_completed(self, raw_report: str) -> None:
+        try:
+            self.dependency_report = json.loads(raw_report)
+        except (TypeError, ValueError):
+            self.dependency_report = {
+                "status": "error",
+                "ready_for_chat": False,
+                "checks": [],
+                "error": "Не удалось прочитать отчёт диагностики.",
+            }
+        if self.setup_status.get("stage") == "checking":
+            self.setup_status = {"stage": "idle", "message": ""}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _dependency_check_failed(self, error: str) -> None:
+        self.dependency_report = {
+            "status": "error",
+            "ready_for_chat": False,
+            "checks": [],
+            "error": error[:500],
+        }
+        if self.setup_status.get("stage") == "checking":
+            self.setup_status = {"stage": "failed", "message": "Повторная проверка не удалась.", "error": error[:500]}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _dependency_check_finished(self) -> None:
+        worker = self.dependency_check_worker
+        if worker is not None and not worker.isRunning():
+            self.dependency_check_worker = None
+        if self._dependency_check_pending:
+            self._dependency_check_pending = False
+            QTimer.singleShot(0, self._start_dependency_check)
+
+    def _restore_first_run_checkpoint(self, checkpoint_path: Path) -> None:
+        try:
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        status = setup_recovery_status(checkpoint)
+        if status is not None:
+            self.setup_status = status
+
+    def start_first_run_setup(self, action: str) -> None:
+        if action not in {"install_ollama", "download_model"}:
+            self.web_bridge.toastRequested.emit("Неизвестное действие", "Выбери доступное действие настройки.")
+            return
+        worker = self.first_run_setup_worker
+        if worker is not None and worker.isRunning():
+            self.web_bridge.toastRequested.emit("Настройка уже выполняется", "Дождись завершения текущего шага.")
+            return
+        self.setup_status = {"stage": "starting", "message": "Запускаю настройку локальной среды…"}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        worker = FirstRunSetupWorker(action, self.model_name, get_data_dir() / "first_run_setup.json")
+        self.first_run_setup_worker = worker
+        worker.progress.connect(self._first_run_setup_progress)
+        worker.completed.connect(self._first_run_setup_completed)
+        worker.failed.connect(self._first_run_setup_failed)
+        worker.finished.connect(self._first_run_setup_finished)
+        worker.start()
+
+    def recheck_first_run_setup(self) -> None:
+        self.setup_status = {"stage": "checking", "message": "Повторная проверка локальной среды…"}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self._start_dependency_check()
+
+    def _first_run_setup_progress(self, raw_progress: str) -> None:
+        try:
+            progress = json.loads(raw_progress)
+        except (TypeError, ValueError):
+            progress = {"status": "Загрузка модели…"}
+        self.setup_status = {"stage": "downloading_model", "message": progress.get("status", "Загрузка модели…"), "progress": progress}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+
+    def _first_run_setup_completed(self, raw_result: str) -> None:
+        try:
+            result = json.loads(raw_result)
+        except (TypeError, ValueError):
+            result = {"stage": "failed", "message": "Не удалось прочитать результат настройки."}
+        self.setup_status = {"stage": result.get("stage", "failed"), "message": result.get("message", "Настройка завершена."), "error": result.get("error")}
+        if isinstance(result.get("report"), dict):
+            self.dependency_report = result["report"]
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        if result.get("stage") == "installer_launched":
+            self.statusBar().showMessage("Заверши установку Ollama, затем нажми «Проверить снова».", 12000)
+        elif result.get("stage") == "ready":
+            self.statusBar().showMessage("Локальная среда готова.", 7000)
+        elif result.get("error"):
+            self.web_bridge.toastRequested.emit("Настройка не завершена", str(result["error"])[:500])
+
+    def _first_run_setup_failed(self, error: str) -> None:
+        self.setup_status = {"stage": "failed", "message": "Настройка не завершена.", "error": error[:500]}
+        self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        self.web_bridge.toastRequested.emit("Ошибка настройки", error[:500])
+
+    def _first_run_setup_finished(self) -> None:
+        worker = self.first_run_setup_worker
+        if worker is not None and not worker.isRunning():
+            self.first_run_setup_worker = None
+
     def set_model(self, value: str) -> None:
         self.model_name = value.strip()
         if self.model_name:
@@ -898,6 +1279,7 @@ class MainWindow(QMainWindow):
             if hasattr(self, "chat_page"):
                 self.chat_page.model_box.setCurrentText(self.model_name)
         self.web_bridge.stateUpdated.emit(self.export_ui_state())
+        QTimer.singleShot(100, self._start_dependency_check)
 
     def refresh_models(self) -> None:
         if self.worker and self.worker.isRunning():
@@ -1116,6 +1498,27 @@ class MainWindow(QMainWindow):
             self.voice_page.status_label.setText(labels[model_name])
             self.web_bridge.stateUpdated.emit(self.export_ui_state())
 
+    def _confirm_voice_model_downloads(self) -> bool:
+        if self._voice_model_download_consent:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Загрузка моделей распознавания",
+            "Для первого голосового ввода Олег может загрузить модели GigaAM v4 "
+            "и Whisper Small, если их ещё нет на компьютере. Загрузка требует "
+            "интернета и может занять время. После загрузки распознавание "
+            "выполняется локально. Разрешить загрузку моделей в этом сеансе?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.voice_page.status_label.setText(
+                "Загрузка моделей не разрешена. Голосовой ввод не запущен."
+            )
+            return False
+        self._voice_model_download_consent = True
+        return True
+
     def toggle_voice_recording(self) -> None:
         if self.voice_worker and self.voice_worker.isRunning():
             message = "Дождись завершения текущей голосовой операции."
@@ -1129,6 +1532,8 @@ class MainWindow(QMainWindow):
             return
 
         if not self.microphone_recorder.is_recording:
+            if not self._confirm_voice_model_downloads():
+                return
             try:
                 self.microphone_recorder.start()
             except VoiceError as exc:
@@ -1444,6 +1849,7 @@ class MainWindow(QMainWindow):
 
     def export_ui_state(self) -> str:
         graph_state = self.knowledge_graph.snapshot()
+        extension_state = self.tool_registry.skill_registry.list_extensions()
         state = {
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
@@ -1464,10 +1870,20 @@ class MainWindow(QMainWindow):
             "models": self._model_list,
             "voice_model": self.voice_model_name,
             "connection": self._connection_label,
+            "dependency_report": self.dependency_report,
+            "setup_status": self.setup_status,
             "page": self.current_page_name,
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
             "custom_extensions": self._get_catalog("custom_extensions"),
+            "extensions": extension_state["extensions"],
+            "extension_discovery_errors": extension_state["discovery_errors"],
+            "available_plugin_tools": [
+                item["function"]["name"] for item in self.tool_registry.definitions()
+                if item["function"]["name"] not in {"list_skills", "set_skill_enabled"}
+                and item["function"]["name"] not in self.agent_orchestrator.PLAN_MANAGEMENT_TOOLS
+                and self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
+            ],
         }
         return json.dumps(state, ensure_ascii=False, default=str)
 
@@ -1570,6 +1986,158 @@ class MainWindow(QMainWindow):
             return
         entries = [item for item in self._get_catalog(key) if item.get("id") != item_id]
         self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
+        self._refresh_workspace_data()
+
+    def install_skill_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            result = self.tool_registry.skill_registry.install_skill(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest skill должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.update_skill(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_skill_from_ui(self, name: str) -> None:
+        try:
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.uninstall_skill(name)
+            if not result.get("removed"):
+                raise ValueError("Skill остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Skill удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def install_plugin_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            result = self.tool_registry.skill_registry.install_plugin(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest plugin должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.update_plugin(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def run_skill_from_ui(self, name: str) -> None:
+        try:
+            extension = next(
+                (item for item in self.tool_registry.skill_registry.list_extensions()["extensions"]
+                 if item["name"] == name and item["kind"] == "skill"),
+                None,
+            )
+            if extension is None:
+                raise ValueError("Skill не найден.")
+            if not self.tool_registry.skill_registry.is_enabled(name):
+                raise ValueError("Сначала включи skill и проверь его capabilities.")
+            steps = extension.get("steps") or []
+            if not steps:
+                raise ValueError("У этого skill пока нет настроенной цепочки шагов.")
+            task_id = self.agent_orchestrator.create_plan(
+                title=f"Skill {name} · v{extension['version']}",
+                goal=f"Выполнить декларативную цепочку skill «{name}»: {extension['description']}",
+                steps=steps,
+                priority="normal",
+            )
+            self.db.merge_agent_task_payload(task_id, {
+                "skill_extension": name, "skill_version": extension["version"],
+            })
+            queued = self.agent_orchestrator.dispatcher.enqueue(task_id)
+            self.web_bridge.toastRequested.emit(
+                "Цепочка skill добавлена в очередь",
+                f"{name} · задача {task_id} · {queued.get('status', 'queued')}",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def _cancel_extension_plans(self, name: str) -> None:
+        active_states = {"created", "scheduled", "running", "waiting_resource", "waiting_approval"}
+        for task in self.db.list_agent_tasks():
+            if task.get("status") not in active_states:
+                continue
+            payload = self.db.get_agent_task_payload(task["id"])
+            if payload.get("skill_extension") != name:
+                continue
+            result = self.agent_orchestrator.dispatcher.cancel(task["id"])
+            if result.get("status") not in {"cancelled", "cancellation_requested"}:
+                # The plan may finish between the task snapshot and cancel().
+                # Re-read its durable state before treating this as a real failure.
+                latest = self.db.get_agent_task(task["id"])
+                if latest is None or latest.get("status") in {"completed", "cancelled", "failed"}:
+                    continue
+                raise RuntimeError(
+                    f"Не удалось безопасно остановить цепочку {name}: {result.get('status', 'unknown')}"
+                )
+
+    def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
+        try:
+            if not enabled:
+                self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.set_enabled(name, enabled)
+            self.web_bridge.toastRequested.emit(
+                "Расширение включено" if enabled else "Расширение отключено",
+                result["name"],
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить состояние", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_plugin_from_ui(self, name: str) -> None:
+        try:
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.uninstall_plugin(name)
+            if not result.get("removed"):
+                raise ValueError("Plugin остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Plugin удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def refresh_extensions_from_ui(self) -> None:
+        self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
     def _refresh_workspace_data(self) -> None:
@@ -1831,6 +2399,18 @@ class MainWindow(QMainWindow):
                 "Голосовая операция ещё выполняется. Дождись её завершения и закрой Олега снова."
             )
             return
+        if self.first_run_setup_worker and self.first_run_setup_worker.isRunning():
+            event.ignore()
+            self.statusBar().showMessage("Настройка локальной среды ещё выполняется. Дождись завершения шага и закрой Олега снова.", 8000)
+            return
+        if self.dependency_check_worker and self.dependency_check_worker.isRunning():
+            self.dependency_check_worker.wait(6000)
+            if self.dependency_check_worker.isRunning():
+                event.ignore()
+                self.statusBar().showMessage(
+                    "Проверка локальных зависимостей ещё выполняется. Закрой Олега после её завершения.", 8000
+                )
+                return
         if self.knowledge_graph_ai_worker and self.knowledge_graph_ai_worker.isRunning():
             event.ignore()
             self.statusBar().showMessage("Локальный AI-анализ карты знаний ещё выполняется. Дождись завершения и закрой Олега снова.", 8000)

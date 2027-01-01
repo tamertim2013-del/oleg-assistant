@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.agent_runtime import AgentRuntime
+from app.bootstrap.coordination import CoreCoordinationServices, create_core_coordination_services
 from app.core.agent_orchestrator import AgentOrchestrator
 from app.core.database import Database
 from app.core.engine_manager import EngineManager
@@ -37,6 +38,7 @@ class RuntimeFoundation:
     memory_manager: MemoryManager
     task_engine: TaskEngine
     security_manager: SecurityManager
+    core_coordination: CoreCoordinationServices
 
 
 @dataclass(slots=True)
@@ -80,7 +82,7 @@ def create_runtime_foundation(
     engine_manager.register(video_agent_engine)
 
     conversation_id = db.ensure_conversation()
-    model_name = db.get_setting("ollama_model", "qwen2.5:7b")
+    model_name = (db.get_setting("ollama_model", "qwen2.5:7b") or "qwen2.5:7b").strip()
     if (
         model_name == "qwen2.5:3b"
         and db.get_setting("chat_quality_profile_migration", "") != "v1"
@@ -92,6 +94,9 @@ def create_runtime_foundation(
     memory_manager = MemoryManager(db)
     task_engine = TaskEngine(db, bus)
     security_manager = SecurityManager(db, bus)
+    core_coordination = create_core_coordination_services(
+        resolved_data_dir, db, model_name
+    )
 
     return RuntimeFoundation(
         data_dir=resolved_data_dir,
@@ -107,6 +112,7 @@ def create_runtime_foundation(
         memory_manager=memory_manager,
         task_engine=task_engine,
         security_manager=security_manager,
+        core_coordination=core_coordination,
     )
 
 
@@ -159,6 +165,7 @@ def complete_runtime_services(foundation: RuntimeFoundation) -> RuntimeServices:
         shutdown_coordinator=shutdown_coordinator,
         agent_runtime=agent_runtime,
         mobile_gateway=mobile_gateway,
+        core_coordination=foundation.core_coordination,
     )
 
 

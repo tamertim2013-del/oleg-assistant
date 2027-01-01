@@ -47,6 +47,40 @@ def make_tools(tmp_path):
     return db, ToolRegistry(db, FakeTaskEngine(db), bus, security)
 
 
+def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    app_data.mkdir()
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    tools.skill_registry.install_plugin({
+        "name": "notes_plugin",
+        "version": "1.0.0",
+        "description": "A declarative plugin owning the note tools",
+        "provider": "Oleg test provider",
+        "entrypoint": "declarative",
+        "tools": ["create_note"],
+        "permissions": ["write_workspace"],
+    })
+
+    with pytest.raises(ToolExecutionError, match="Расширение.*отключено"):
+        tools.execute(
+            "create_note", {"title": "Blocked", "content": "Must not be written"},
+            correlation_id="plugin-disabled", call_index=1,
+        )
+    assert db.list_notes() == []
+    audit = db.list_security_audit()
+    assert audit[0]["decision"] == "denied"
+    assert audit[0]["details"]["extension"] == "notes_plugin"
+
+    tools.skill_registry.set_enabled("notes_plugin", True)
+    created = tools.execute(
+        "create_note", {"title": "Allowed", "content": "After explicit enable"},
+        correlation_id="plugin-enabled", call_index=1,
+    )
+    assert created["success"] is True
+    assert db.list_notes()[0]["title"] == "Allowed"
+
+
 def test_create_and_search_note(tmp_path):
     db, tools = make_tools(tmp_path)
     created = tools.execute("create_note", {"title": "План", "content": "Подготовить тест Олега"},
@@ -488,7 +522,10 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
     from app.core.engine_contracts import EngineHealth, EngineManifest, EngineState
 
     class FakeVideoEngine:
-        manifest = EngineManifest(name="video-agent", version="test")
+        manifest = EngineManifest(
+            name="video-agent", version="test",
+            capabilities=("video.runtime_preflight",),
+        )
 
         def __init__(self):
             self.start_calls = 0
@@ -504,11 +541,19 @@ def test_video_engine_status_is_observational_and_does_not_start_engine(tmp_path
                 details={"missing": ["node", "ffmpeg"]},
             )
 
+        def invoke(self, capability, arguments, *, request_id, correlation_id):
+            assert capability == "video.runtime_preflight"
+            assert arguments == {}
+            return self.health().to_dict()
+
     db, base_tools = make_tools(tmp_path)
     video = FakeVideoEngine()
+    from app.core.engine_manager import EngineManager
+    manager = EngineManager(base_tools.event_bus)
+    manager.register(video)
     tools = ToolRegistry(
         db, base_tools.task_engine, base_tools.event_bus, base_tools.security,
-        video_engine=video,
+        engine_manager=manager, video_engine=video,
     )
 
     result = tools.execute(
@@ -618,5 +663,295 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
     _db, tools = make_tools(tmp_path)
     tools.execute("set_skill_enabled", {"name": "photoshop", "enabled": False},
                   correlation_id="skills-disable", call_index=1)
-    with pytest.raises(ToolExecutionError, match="отключён"):
+    with pytest.raises(ToolExecutionError, match="отключ"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+
+def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
+    import json
+    from pathlib import Path
+
+    _db, tools = make_tools(tmp_path)
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    expected = json.loads(fixture_path.read_text(encoding="utf-8"))
+    actual = tools.definitions()
+
+    actual_names = [item["function"]["name"] for item in actual]
+    expected_names = [item["function"]["name"] for item in expected]
+    assert len(actual) == 87
+    assert len(actual_names) == len(set(actual_names)) == 87
+    assert actual_names == expected_names
+    assert actual == expected
+
+
+def test_every_registered_tool_has_an_explicit_dispatch_branch():
+    import ast
+    import json
+    from pathlib import Path
+
+    source_path = Path(__file__).parents[1] / "app" / "core" / "tool_registry.py"
+    module = ast.parse(source_path.read_text(encoding="utf-8"))
+    registry_class = next(
+        node for node in module.body
+        if isinstance(node, ast.ClassDef) and node.name == "ToolRegistry"
+    )
+    execute_method = next(
+        node for node in registry_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "execute"
+    )
+
+    dispatched_names = set()
+    for node in ast.walk(execute_method):
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+            continue
+        comparison = node.test
+        if not isinstance(comparison.left, ast.Name) or comparison.left.id != "name":
+            continue
+        if len(comparison.ops) != 1 or len(comparison.comparators) != 1:
+            continue
+        comparator = comparison.comparators[0]
+        if isinstance(comparison.ops[0], ast.Eq) and isinstance(comparator, ast.Constant):
+            if isinstance(comparator.value, str):
+                dispatched_names.add(comparator.value)
+        elif isinstance(comparison.ops[0], ast.In) and isinstance(comparator, ast.Set):
+            dispatched_names.update(
+                item.value for item in comparator.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            )
+
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    schemas = json.loads(fixture_path.read_text(encoding="utf-8"))
+    registered_names = {item["function"]["name"] for item in schemas}
+    assert dispatched_names == registered_names
+
+def test_disabled_skill_is_denied_before_tool_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    class DisabledSkillRegistry:
+        def skill_for_tool(self, name):
+            return "sample_skill" if name == "calculate" else None
+
+        def is_enabled(self, name):
+            assert name == "sample_skill"
+            return False
+
+    tools.skill_registry = DisabledSkillRegistry()
+    with pytest.raises(ToolExecutionError, match="отключ"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-disabled-skill", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monkeypatch):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
+
+    with pytest.raises(ToolExecutionError, match="политик.*безопасности"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-default-deny", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-pending-approval", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert called == []
+    assert db.list_approval_requests("pending", 10)
+
+
+def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    attempts = []
+
+    def fail_once(expression):
+        attempts.append(expression)
+        raise RuntimeError("temporary dispatch failure")
+
+    tools._safe_calculate = fail_once
+    with pytest.raises(RuntimeError, match="temporary dispatch failure"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
+
+    tools._safe_calculate = lambda expression: attempts.append(expression) or 42
+    retried = tools.execute(
+        "calculate", arguments,
+        correlation_id="gateway-dispatch-retry", call_index=1,
+    )
+
+    assert retried["result"] == 42
+    assert attempts == ["6 * 7", "6 * 7"]
+
+
+def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+    arguments = {"window_title": "Notepad", "control_id": "0123456789abcdef"}
+
+    pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert tools.security.resolve_approval(pending["approval_id"], True) is True
+
+    executed = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert executed["success"] is True
+    assert len(called) == 1
+
+    # Reuse the exact same call identity: authorization must run before the
+    # completed-call cache lookup, so the cached result cannot bypass approval.
+    second_pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert second_pending["status"] == "approval_required"
+    assert len(called) == 1
+
+def test_execution_uses_live_security_reference_after_registry_construction(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    authorization_calls = []
+
+    class ReplacementSecurity:
+        def authorize_tool(self, name, arguments, correlation_id):
+            authorization_calls.append((name, correlation_id))
+            return SimpleNamespace(status="denied", reason="replacement security denied")
+
+    # The execution gateway must resolve the current security dependency at call
+    # time; capturing the constructor-time object would bypass this replacement.
+    tools.security = ReplacementSecurity()
+    with pytest.raises(ToolExecutionError, match="replacement security denied"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-security", call_index=1,
+        )
+
+    assert authorization_calls == [("calculate", "gateway-live-security")]
+    assert dispatched == []
+
+
+def test_execution_publishes_approval_through_live_event_bus_reference(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    published = []
+
+    class ReplacementEventBus:
+        def publish(self, event):
+            published.append(event)
+
+    # Replacing the bus after ToolRegistry construction must be observed by the
+    # approval path; the future gateway must not retain a stale bus reference.
+    tools.event_bus = ReplacementEventBus()
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-live-event-bus", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert len(published) == 1
+    assert published[0].event_type == "security.approval_required"
+
+def test_execution_uses_live_schema_allowlist_after_registry_construction(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    tools._schemas = []
+    with pytest.raises(ToolExecutionError, match="не зарегистрирован"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-schemas", call_index=1,
+        )
+
+
+def test_execution_uses_live_completed_call_cache_after_registry_construction(tmp_path):
+    import hashlib
+    import json
+
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    correlation_id = "gateway-live-cache"
+    canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(
+        f"{correlation_id}:calculate:{canonical_args}".encode("utf-8")
+    ).hexdigest()
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    # Replacing the cache object after construction must be visible to the
+    # future gateway; it must not keep a stale dictionary captured in __init__.
+    tools._completed_calls = {fingerprint: {"result": 42, "cached_by": "replacement"}}
+    result = tools.execute(
+        "calculate", arguments,
+        correlation_id=correlation_id, call_index=1,
+    )
+
+    assert result == {"result": 42, "cached_by": "replacement"}
+    assert dispatched == []
+
+
+
+def test_video_scenario_tools_are_registered_with_explicit_security_policies(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    names = {item["function"]["name"] for item in tools.definitions()}
+    expected = {
+        "save_explainer_video_scenarios",
+        "inspect_explainer_video_scenarios",
+        "select_explainer_video_scenario",
+        "validate_explainer_video_storyboard",
+        "generate_explainer_video_animation_code",
+        "read_explainer_video_project_file",
+    }
+    assert expected <= names
+    assert names <= set(SecurityManager.TOOL_POLICIES)
+    assert SecurityManager.TOOL_POLICIES["inspect_explainer_video_scenarios"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["validate_explainer_video_storyboard"]["risk"] == "safe"
+    assert SecurityManager.TOOL_POLICIES["generate_explainer_video_animation_code"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["read_explainer_video_project_file"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["save_explainer_video_scenarios"]["risk"] == "sensitive"
+    assert SecurityManager.TOOL_POLICIES["select_explainer_video_scenario"]["risk"] == "sensitive"

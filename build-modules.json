@@ -1,0 +1,224 @@
+{
+  "schema_version": 2,
+  "product": "Oleg",
+  "python_version": "3.12",
+  "python_extras": [
+    "build",
+    "voice",
+    "automation",
+    "desktop_uia",
+    "dev"
+  ],
+  "modules": [
+    {
+      "id": "core",
+      "display_name": "Oleg Core Desktop",
+      "kind": "pyinstaller_spec",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "spec": "oleg.spec",
+      "expected_executable": "Олег/Олег.exe",
+      "build_order": 20,
+      "depends_on": [
+        "video-agent-worker",
+        "oleg-core-package",
+        "video-runtime",
+        "deskdive-runtime",
+        "uiax-runtime",
+        "figma-agent",
+        "photoshop-agent",
+        "desktop-agent",
+        "adult-creative-studio",
+        "google-workspace",
+        "video-agent",
+        "knowledge-and-task-engine",
+        "voice-output"
+      ]
+    },
+    {
+      "id": "video-agent-worker",
+      "display_name": "Video Agent Worker",
+      "kind": "pyinstaller_spec",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "spec": "video_agent_worker.spec",
+      "expected_executable": "video-agent-worker/video-agent-worker.exe",
+      "build_order": 10,
+      "bundle_into_core": "tools/video-agent-worker",
+      "depends_on": [
+        "video-runtime"
+      ]
+    },
+    {
+      "id": "oleg-core-package",
+      "display_name": "Oleg Core Package",
+      "kind": "python_package",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "path": "oleg_core",
+      "package_name": "oleg-core",
+      "extras": [
+        "dev"
+      ],
+      "include_in": "core",
+      "depends_on": []
+    },
+    {
+      "id": "video-runtime",
+      "display_name": "Video Runtime Bundle",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "video",
+      "depends_on": []
+    },
+    {
+      "id": "deskdive-runtime",
+      "display_name": "DeskDive Runtime",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "deskdive",
+      "depends_on": []
+    },
+    {
+      "id": "uiax-runtime",
+      "display_name": "UIA-X MCP Sidecar",
+      "kind": "runtime_bundle",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "handler": "uiax",
+      "depends_on": []
+    },
+    {
+      "id": "figma-agent",
+      "display_name": "Figma Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/figma"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "photoshop-agent",
+      "display_name": "Photoshop Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/photoshop"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "desktop-agent",
+      "display_name": "Desktop Automation Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/desktop_agent"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "adult-creative-studio",
+      "display_name": "Adult Creative Studio",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/agents/adult_studio"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "google-workspace",
+      "display_name": "Google Workspace Integration",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/google_workspace"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "video-agent",
+      "display_name": "Video Agent",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/skills/video_agent"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "knowledge-and-task-engine",
+      "display_name": "Knowledge Graph and Task Engine",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/knowledge_graph.py",
+        "app/core/task_engine.py",
+        "app/core/memory.py"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "voice-output",
+      "display_name": "Speech Output",
+      "kind": "in_process",
+      "enabled": true,
+      "platforms": [
+        "windows"
+      ],
+      "source_paths": [
+        "app/core/speech_output.py"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "android-companion",
+      "display_name": "Android Companion",
+      "kind": "android_gradle",
+      "enabled": false,
+      "platforms": [
+        "android"
+      ],
+      "project_dir": "android",
+      "gradle_task": ":app:assembleDebug",
+      "artifact_path": "app/build/outputs/apk/debug/app-debug.apk"
+    }
+  ]
+}
