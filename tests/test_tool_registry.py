@@ -1196,3 +1196,24 @@ def test_unresolved_tool_execution_listing_returns_empty_when_all_operations_res
     _db, tools = make_tools(tmp_path)
 
     assert tools.list_unresolved_tool_executions() == []
+
+
+
+def test_tool_result_is_not_cached_when_durable_completion_write_fails(tmp_path, monkeypatch):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Journal failure", "content": "Must remain ambiguous"}
+    original = tools._persist_tool_execution_result
+
+    def fail_completion_write(operation_id, tool_name, result):
+        raise ToolExecutionError("simulated journal write failure")
+
+    monkeypatch.setattr(tools, "_persist_tool_execution_result", fail_completion_write)
+    with pytest.raises(ToolExecutionError, match="simulated journal write failure"):
+        tools.execute("create_note", arguments, correlation_id="journal-write-failure", call_index=1)
+
+    assert len(db.list_notes()) == 1
+    assert tools._completed_calls == {}
+    monkeypatch.setattr(tools, "_persist_tool_execution_result", original)
+    with pytest.raises(ToolExecutionError, match="pending"):
+        tools.execute("create_note", arguments, correlation_id="journal-write-failure", call_index=1)
+    assert len(db.list_notes()) == 1
