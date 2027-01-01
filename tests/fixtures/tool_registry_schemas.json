@@ -57,6 +57,69 @@
   {
     "type": "function",
     "function": {
+      "name": "knowledge_search",
+      "description": "Search the first-party Knowledge Core for active facts and documents. Read-only; use for remembered decisions, project context and stored knowledge.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words or phrase to search in knowledge facts and documents"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "knowledge_graph_search",
+      "description": "Search first-party Knowledge Core entities and their explicitly stored relations. Read-only; never infer or create links.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Entity name or words to search"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "knowledge_conflicts_list",
+      "description": "List unresolved conflicting facts from first-party Knowledge Core for review. Read-only; does not resolve or modify facts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "create_agent_task",
       "description": "Create a task in Oleg's Agent Tasks list when the user asks to add, plan or track a task. This creates a task record; it does not execute the work itself.",
       "parameters": {

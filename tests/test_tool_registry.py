@@ -81,6 +81,82 @@ def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, mo
     assert db.list_notes()[0]["title"] == "Allowed"
 
 
+def test_knowledge_search_reads_active_facts_and_documents(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
+    tools.knowledge_core.upsert_document(
+        "Agent decision", "The agent must verify qwen3.5:4b task results.",
+        document_type="decision",
+    )
+
+    result = tools.execute(
+        "knowledge_search", {"query": "qwen3.5:4b"},
+        correlation_id="knowledge-search", call_index=1,
+    )
+
+    assert result["fact_count"] == 1
+    assert result["facts"][0]["object_value"] == "qwen3.5:4b"
+    assert result["document_count"] == 1
+    assert result["documents"][0]["title"] == "Agent decision"
+    assert len(result["documents"][0]["excerpt"]) <= 1200
+
+
+def test_knowledge_graph_search_returns_only_explicit_relations(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    source = tools.knowledge_core.upsert_entity("Олег", entity_type="project", group_key="agent")
+    target = tools.knowledge_core.upsert_entity("Knowledge Core", entity_type="concept", group_key="agent")
+    suggestion = tools.knowledge_core.suggest_relation(
+        source, target, "related_to", confidence=0.95, evidence_text="Oleg uses Knowledge Core",
+    )
+    tools.knowledge_core.review_relation_suggestion(suggestion, accept=True)
+    result = tools.execute("knowledge_graph_search", {"query": "олег", "limit": 5},
+        correlation_id="knowledge-graph-search", call_index=1)
+    assert result["entity_count"] == 1
+    assert result["entities"][0]["name"] == "Олег"
+    assert result["relation_count"] == 1
+    assert result["relations"][0]["target_name"] == "Knowledge Core"
+
+
+def test_knowledge_conflicts_list_is_read_only_and_bounded(tmp_path):
+    from app.core.knowledge_core import OlegKnowledgeCore
+
+    db, tools = make_tools(tmp_path)
+    tools.knowledge_core = OlegKnowledgeCore(db)
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:4b")
+    tools.knowledge_core.add_fact("Oleg", "uses model", "qwen3.5:8b")
+    result = tools.execute("knowledge_conflicts_list", {"limit": 5},
+        correlation_id="knowledge-conflicts-list", call_index=1)
+    assert result["count"] == 1
+    assert result["conflicts"][0]["existing_object_value"] == "qwen3.5:4b"
+    assert result["conflicts"][0]["proposed_object_value"] == "qwen3.5:8b"
+    assert tools.knowledge_core.list_fact_conflicts(status="open", limit=5)[0]["status"] == "open"
+
+
+def test_knowledge_graph_tools_fail_closed_without_core(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_graph_search", {"query": "Олег"},
+            correlation_id="knowledge-graph-no-core", call_index=1)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute("knowledge_conflicts_list", {},
+            correlation_id="knowledge-conflicts-no-core", call_index=2)
+
+
+def test_knowledge_search_fails_closed_when_core_is_not_injected(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Knowledge Core не подключён"):
+        tools.execute(
+            "knowledge_search", {"query": "Олег"},
+            correlation_id="knowledge-search-no-core", call_index=1,
+        )
+
+
 def test_create_and_search_note(tmp_path):
     db, tools = make_tools(tmp_path)
     created = tools.execute("create_note", {"title": "План", "content": "Подготовить тест Олега"},
@@ -679,8 +755,8 @@ def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
 
     actual_names = [item["function"]["name"] for item in actual]
     expected_names = [item["function"]["name"] for item in expected]
-    assert len(actual) == 93
-    assert len(actual_names) == len(set(actual_names)) == 93
+    assert len(actual) == 96
+    assert len(actual_names) == len(set(actual_names)) == 96
     assert actual_names == expected_names
     assert actual == expected
 

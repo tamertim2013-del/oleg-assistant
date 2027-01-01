@@ -164,6 +164,35 @@ class OlegKnowledgeCore:
                 result.append(item)
         return result
 
+    def search_documents(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Search all active first-party documents with Unicode-aware lexical matching."""
+        terms = [
+            term.casefold() for term in re.findall(r"[\w][\w.:/-]*", str(query or ""))
+        ]
+        if not terms:
+            return []
+        clauses = " AND ".join(
+            "(casefold(title) LIKE ? OR casefold(content) LIKE ?)"
+            for _ in terms
+        )
+        params: list[Any] = []
+        for term in terms:
+            pattern = f"%{term}%"
+            params.extend((pattern, pattern))
+        params.append(max(1, min(int(limit), 100)))
+        sql = (
+            "SELECT id,title,content,document_type,updated_at "
+            "FROM oleg_knowledge_documents WHERE status='active' AND "
+            + clauses + " ORDER BY updated_at DESC LIMIT ?"
+        )
+        with self.db.connection() as c:
+            c.create_function(
+                "casefold", 1,
+                lambda value: str(value or "").casefold(),
+                deterministic=True,
+            )
+            return [dict(row) for row in c.execute(sql, tuple(params)).fetchall()]
+
     def add_fact(self, subject: str, predicate: str, object_value: str, *, confidence: float = 1.0,
                  document_id: str | None = None, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         subject = _clean(subject, 500, "subject", True)
@@ -356,7 +385,7 @@ class OlegKnowledgeCore:
         if not terms:
             return []
         clauses = " AND ".join(
-            "(lower(subject) LIKE ? OR lower(predicate) LIKE ? OR lower(object_value) LIKE ?)"
+            "(casefold(subject) LIKE ? OR casefold(predicate) LIKE ? OR casefold(object_value) LIKE ?)"
             for _ in terms
         )
         params: list[Any] = []
@@ -369,4 +398,6 @@ class OlegKnowledgeCore:
         sql += " ORDER BY updated_at DESC LIMIT ?"
         params.append(max(1, min(int(limit), 200)))
         with self.db.connection() as c:
+            # SQLite lower()/NOCASE are ASCII-only; register Unicode casefold so Russian and other scripts search correctly.
+            c.create_function("casefold", 1, lambda value: str(value or "").casefold(), deterministic=True)
             return [dict(row) for row in c.execute(sql, tuple(params)).fetchall()]
