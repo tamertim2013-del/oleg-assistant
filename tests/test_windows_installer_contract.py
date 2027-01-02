@@ -196,3 +196,22 @@ def test_transactional_windows_acceptance_verifies_commit_marker_and_failure_log
     assert "Silent setup exit code:" in workflow
     assert "Setup did not commit a valid application installation." in workflow
     assert "Custom setup exit code" in (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+
+
+def test_inno_custom_exit_code_failure_is_exercised_before_release_packaging():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
+        encoding="utf-8"
+    )
+    fixture = (ROOT / "tests" / "windows" / "InnoCustomExitCodeFixture.iss").read_text(
+        encoding="utf-8"
+    )
+    harness = (ROOT / "tests" / "windows" / "Test-InnoCustomExitCode.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Verify Inno Setup fail-closed custom exit code" in workflow
+    assert "Test-InnoCustomExitCode.ps1" in workflow
+    assert "GetCustomSetupExitCode" in fixture
+    assert "RaiseException" in fixture
+    assert "Result := 42" in fixture
+    assert "Expected Inno custom setup exit code 42" in harness
