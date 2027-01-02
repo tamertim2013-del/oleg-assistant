@@ -85,7 +85,7 @@ class OllamaWindowsInstaller:
     def _is_trusted_signer(subject: str) -> bool:
         """Match an exact certificate CN field, not an attacker-controlled substring."""
         return re.search(
-            r"(?:^|,\\s*)CN\\s*=\\s*Ollama Inc\\.(?=,|$)",
+            r"(?:^|,\s*)CN\s*=\s*Ollama Inc\\.(?=,|$)",
             subject.strip(),
             flags=re.IGNORECASE,
         ) is not None
