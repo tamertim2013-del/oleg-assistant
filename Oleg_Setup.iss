@@ -53,7 +53,7 @@ Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "
 
 [Run]
 Filename: "{sys}\cmd.exe"; Parameters: "/c exit 0"; Flags: runhidden waituntilterminated; BeforeInstall: RunTransactionalInstall
-Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Check: IsTransactionSucceeded; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -75,6 +75,9 @@ type
     ullAvailExtendedVirtual: Int64;
   end;
 
+var
+  TransactionSucceeded: Boolean;
+
 function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): BOOL;
   external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
 
@@ -83,6 +86,7 @@ var
   Version: TWindowsVersion;
   MemoryStatus: TMemoryStatusEx;
 begin
+  TransactionSucceeded := False;
   Result := False;
   if not IsWin64 then
   begin
@@ -113,11 +117,18 @@ end;
 procedure RunTransactionalInstall();
 var
   PowerShellPath, Parameters, BackupRoot, DataRoot: String;
+  TransactionLogPath, SuccessMarkerPath, TransactionLogContents: String;
   ResultCode: Integer;
 begin
+  TransactionSucceeded := False;
+  ResultCode := -1;
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   BackupRoot := ExtractFileDir(ExpandConstant('{app}')) + '\.oleg-backups';
   DataRoot := ExpandConstant('{localappdata}\OlegAssistant');
+  TransactionLogPath := ExpandConstant('{tmp}\Oleg-transaction.log');
+  SuccessMarkerPath := ExpandConstant('{tmp}\Oleg-transaction-committed.txt');
+  DeleteFile(TransactionLogPath);
+  DeleteFile(SuccessMarkerPath);
   Parameters :=
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass ' +
     '-File "' + ExpandConstant('{tmp}\Transactional-Install.ps1') + '" ' +
@@ -125,11 +136,41 @@ begin
     '-InstallDir "' + ExpandConstant('{app}') + '" ' +
     '-BackupRoot "' + BackupRoot + '" ' +
     '-DataDir "' + DataRoot + '" ' +
-    '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '"';
+    '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '" ' +
+    '-LogPath "' + TransactionLogPath + '" ' +
+    '-SuccessMarkerPath "' + SuccessMarkerPath + '"';
+  Log('Starting transactional install helper: ' + PowerShellPath);
   if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
-  if ResultCode <> 0 then
-    RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
+  begin
+    ResultCode := -1;
+    Log('Could not start PowerShell transaction helper.');
+  end;
+  if (ResultCode <> 0) or (not FileExists(SuccessMarkerPath)) then
+  begin
+    Log('Transactional install failed. PowerShell exit code: ' + IntToStr(ResultCode) +
+      '; success marker exists: ' + BoolToStr(FileExists(SuccessMarkerPath), True));
+    if FileExists(TransactionLogPath) and LoadStringFromFile(TransactionLogPath, TransactionLogContents) then
+      Log('Transactional helper log: ' + TransactionLogContents);
+    RaiseException('Безопасная установка Олега не завершилась успешно. Код: ' + IntToStr(ResultCode) +
+      '. Предыдущая версия восстановлена, если она существовала. / Oleg transactional setup did not commit successfully. Exit code: ' +
+      IntToStr(ResultCode) + '.');
+  end;
+  TransactionSucceeded := True;
+  Log('Transactional install commit marker verified.');
+end;
+
+function IsTransactionSucceeded(): Boolean;
+begin
+  Result := TransactionSucceeded;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  if TransactionSucceeded then
+    Result := 0
+  else
+    Result := 1;
+  Log('Custom setup exit code: ' + IntToStr(Result));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
