@@ -248,3 +248,12 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "isolated profile" in script
     assert "taskkill.exe" in script
     assert 'Remove-Item -LiteralPath $healthRoot -Recurse -Force' in script
+
+
+def test_transactional_installer_persists_preflight_failures_before_transaction_mutation():
+    helper = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(encoding="utf-8")
+    assert "$data = $null" in helper
+    assert "try {\n$stage = Get-NormalizedPath $StageDir" in helper
+    assert 'Join-Path $reportRoot "update-last-failure.log"' in helper
+    assert "ScriptStackTrace:" in helper
+    assert "Oleg-Transactional-Install-Failure-" in helper
