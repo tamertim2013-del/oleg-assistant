@@ -302,7 +302,7 @@ catch {
     throw "Update failed; previous version restored. Reason: $failure"
 }
 
-
+}
 catch {
     $failure = $_.Exception.Message
     $reportRoot = if (-not [string]::IsNullOrWhiteSpace([string]$data)) {
