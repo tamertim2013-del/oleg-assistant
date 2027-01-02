@@ -3,6 +3,17 @@ param([Parameter(Mandatory = $true)][string]$RepositoryRoot)
 
 $ErrorActionPreference = "Stop"
 $helper = Join-Path $RepositoryRoot "scripts\windows\Transactional-Install.ps1"
+function Get-TestFileSha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
+}
 if (!(Test-Path -LiteralPath $helper)) { throw "Transactional installer helper missing: $helper" }
 
 function Write-HealthScript([string]$Path, [bool]$Pass) {
@@ -128,7 +139,7 @@ try {
         previous_version_existed = $true
         previous_version_manifest_sha256 = [BitConverter]::ToString(
             ([Security.Cryptography.SHA256]::Create()).ComputeHash(
-                [Text.Encoding]::UTF8.GetBytes("old-version.txt=" + (Get-FileHash -LiteralPath (Join-Path $interruptedBackup "old-version.txt") -Algorithm SHA256).Hash.ToLowerInvariant())
+                [Text.Encoding]::UTF8.GetBytes("old-version.txt=" + (Get-TestFileSha256 (Join-Path $interruptedBackup "old-version.txt")))
             )
         ).Replace("-", "").ToLowerInvariant()
     }
