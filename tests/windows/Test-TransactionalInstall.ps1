@@ -30,6 +30,22 @@ function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, 
 $root = Join-Path $env:RUNNER_TEMP ("OlegTransactionAcceptance-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 try {
+    # Invalid path relationships must be rejected before creating transaction directories.
+    $preflightStage = Join-Path $root "preflight-stage"
+    $preflightInstall = Join-Path $root "preflight-install"
+    $preflightData = Join-Path $root "preflight-data"
+    $invalidBackupRoot = Join-Path $preflightInstall "nested-backups"
+    $preflightHealth = Join-Path $root "preflight-health.ps1"
+    New-Item -ItemType Directory -Path $preflightStage,$preflightInstall,$preflightData -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $preflightStage "Олег.exe") -Value "candidate"
+    Write-HealthScript $preflightHealth $true
+    $exitCode = Invoke-Transaction $preflightStage $preflightInstall $invalidBackupRoot $preflightData $preflightHealth
+    if ($exitCode -eq 0) { throw "Invalid nested backup path was unexpectedly accepted." }
+    if (Test-Path -LiteralPath $invalidBackupRoot) {
+        throw "Preflight created the invalid backup directory before rejecting its path."
+    }
+    Write-Host "PASS: invalid transaction paths are rejected before filesystem mutation."
+
     # Failed health check must restore the exact previous installation and preserve user data.
     $stage = Join-Path $root "rollback-stage"
     $install = Join-Path $root "rollback-install"
