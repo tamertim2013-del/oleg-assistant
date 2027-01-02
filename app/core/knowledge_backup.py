@@ -186,15 +186,18 @@ def restore_database_backup(database: Any, backup_path: str | Path) -> dict[str,
                 _copy_and_hash(source, snapshot, archive.getinfo(DATABASE_MEMBER).file_size)
         except (zipfile.BadZipFile, OSError, KeyError) as exc:
             raise KnowledgeBackupError(f"Cannot stage backup for restore: {exc}") from exc
+        maintenance = getattr(database, "maintenance", None)
+        maintenance_context = maintenance() if callable(maintenance) else nullcontext()
         try:
-            # Keep the maintenance gate active for the full replacement and integrity check.
-            with database.connection() as target:
-                with _readonly_connection(snapshot) as source:
-                    source.backup(target)
-                target.commit()
-                result = target.execute("PRAGMA integrity_check").fetchone()[0]
-                if result != "ok":
-                    raise KnowledgeBackupError(f"Restored database integrity check failed: {result}")
+            # Direct restore calls must also participate in the maintenance gate.
+            with maintenance_context:
+                with database.connection() as target:
+                    with _readonly_connection(snapshot) as source:
+                        source.backup(target)
+                    target.commit()
+                    result = target.execute("PRAGMA integrity_check").fetchone()[0]
+                    if result != "ok":
+                        raise KnowledgeBackupError(f"Restored database integrity check failed: {result}")
         except sqlite3.Error as exc:
             raise KnowledgeBackupError(f"Database restore failed: {exc}") from exc
     return {"restored": True, "integrity": "ok", "backup": Path(backup_path).name}
