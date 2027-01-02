@@ -79,6 +79,10 @@ try {
     New-Item -ItemType Directory -Path $stage2,$install2,$data2 -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $stage2 "Олег.exe") -Value "new-binary"
     Set-Content -LiteralPath (Join-Path $stage2 "version.txt") -Value "4.3.0"
+    $hiddenPayload = Join-Path $stage2 ".hidden-runtime-config"
+    Set-Content -LiteralPath $hiddenPayload -Value "hidden-payload"
+    $hiddenItem = Get-Item -LiteralPath $hiddenPayload
+    $hiddenItem.Attributes = $hiddenItem.Attributes -bor [IO.FileAttributes]::Hidden
     Set-Content -LiteralPath (Join-Path $install2 "old-version.txt") -Value "old-version"
     Write-HealthScript $health2 $true
 
@@ -86,6 +90,13 @@ try {
     if ($exitCode -ne 0) { throw "Successful transaction returned exit code $exitCode." }
     if (!(Test-Path -LiteralPath (Join-Path $install2 "Олег.exe"))) { throw "New executable was not activated." }
     if (Test-Path -LiteralPath (Join-Path $install2 "old-version.txt")) { throw "Old binary remained in the new install." }
+    $installedHiddenPayload = Join-Path $install2 ".hidden-runtime-config"
+    if (!(Test-Path -LiteralPath $installedHiddenPayload -PathType Leaf)) {
+        throw "Hidden runtime payload was not copied into the candidate installation."
+    }
+    if ((Get-Content -LiteralPath $installedHiddenPayload -Raw).Trim() -ne "hidden-payload") {
+        throw "Hidden runtime payload changed during staging."
+    }
     $retained = @(Get-ChildItem -LiteralPath $backups2 -Directory -ErrorAction SilentlyContinue)
     if ($retained.Count -ne 1) {
         throw "Successful update did not create exactly one previous-version backup."
