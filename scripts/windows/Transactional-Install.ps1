@@ -120,6 +120,9 @@ $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
 $candidate = Join-Path $installParent (".oleg-stage-" + $transactionId)
 $journal = Join-Path $backupBase "update-transaction.json"
+$healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
+$healthError = Join-Path $data ("update-health-" + $transactionId + ".err.log")
+$failureReport = Join-Path $data "update-last-failure.log"
 $script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
 $script:PreviousVersionManifestHash = if ($script:HadPreviousInstall) { Get-TreeManifestHash $install } else { "" }
 
@@ -214,8 +217,6 @@ try {
     $newActivated = $true
     Write-Journal $journal "new_version_activated" $install $backup $candidate
 
-    $healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
-    $healthError = Join-Path $data ("update-health-" + $transactionId + ".err.log")
     $healthArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $health + '" -InstallDir "' + $install + '"'
     $healthStartInfo = New-Object System.Diagnostics.ProcessStartInfo
     $healthStartInfo.FileName = Join-Path $PSHOME "powershell.exe"
@@ -259,6 +260,18 @@ try {
 }
 catch {
     $failure = $_.Exception.Message
+    $diagnosticLines = @("Update failure: $failure")
+    foreach ($diagnosticPath in @($healthOutput, $healthError)) {
+        if (Test-Path -LiteralPath $diagnosticPath -PathType Leaf) {
+            $diagnosticContent = Get-Content -LiteralPath $diagnosticPath -Raw -ErrorAction SilentlyContinue
+            if ($diagnosticContent.Length -gt 3500) {
+                $diagnosticContent = $diagnosticContent.Substring(0, 3500) + "`n[diagnostic output truncated]"
+            }
+            $diagnosticLines += ("--- " + (Split-Path -Leaf $diagnosticPath) + " ---")
+            $diagnosticLines += $diagnosticContent
+        }
+    }
+    [IO.File]::WriteAllText($failureReport, ($diagnosticLines -join [Environment]::NewLine), [Text.Encoding]::UTF8)
     try {
         if ($newActivated -and (Test-Path -LiteralPath $install -PathType Container)) {
             Remove-Item -LiteralPath $install -Recurse -Force
