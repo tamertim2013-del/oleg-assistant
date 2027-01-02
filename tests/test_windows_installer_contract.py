@@ -89,7 +89,21 @@ def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
 
     assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
     assert "Oleg-Legacy-Fixture" in workflow
+    assert 'Join-Path (Get-Location) (".oleg-legacy-$previous.iss")' in workflow
     assert "Get-FileHash $app -Algorithm SHA256" in workflow
+
+
+def test_transactional_acceptance_runs_in_parallel_with_windows_candidate_build():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    transactional_job = workflow.split("  test-transactional-installer:", 1)[1].split(
+        "  build-windows-feature-candidate:", 1
+    )[0]
+    candidate_job = workflow.split("  build-windows-feature-candidate:", 1)[1]
+
+    assert "runs-on: windows-latest" in transactional_job
+    assert "shell: powershell" in transactional_job
+    assert "Test-TransactionalInstall.ps1" in transactional_job
+    assert "test-transactional-installer" not in candidate_job.split("    steps:", 1)[0]
 
 
 
