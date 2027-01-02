@@ -105,7 +105,7 @@ jobs:
 
       - name: Runtime-test Windows test preflight and verified backup helper
         shell: pwsh
-        run: .\\tests\\windows\\Test-OlegTestUtilities.ps1
+        run: pwsh -File scripts/windows/Test-OlegTestUtilities.ps1
 
       - name: Check source patch whitespace
         shell: pwsh
