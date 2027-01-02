@@ -38,7 +38,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные задачи:"; Flags: unchecked
 
 [Files]
-; includehidden preserves dot-prefixed runtime/config files in the staged payload.
+; The build script normalizes Windows Hidden attributes in the disposable frozen payload before compiling.
+; File names and contents, including dot-prefixed files, remain unchanged.
+Source: "dist\\Олег\\*"; DestDir: "{tmp}\\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs includehidden
 Source: "scripts\windows\Transactional-Install.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
