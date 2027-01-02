@@ -113,7 +113,7 @@ var
 begin
   Result := '';
 
-  if not GetSpaceOnDisk(ExpandConstant('{app}'), True, FreeBytes, TotalBytes) then
+  if not GetSpaceOnDisk(ExpandConstant('{app}'), False, FreeBytes, TotalBytes) then
   begin
     Result := 'Не удалось проверить свободное место на диске назначения. / Could not check free space on the destination drive.';
     Exit;
