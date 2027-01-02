@@ -838,20 +838,28 @@ class ToolRegistry:
             )
             raise ToolExecutionError(reason)
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
-        if authorization.status == "denied":
-            raise ToolExecutionError(authorization.reason)
-        if authorization.status == "approval_required":
+        authorization_status = getattr(authorization, "status", None)
+        if authorization_status == "denied":
+            raise ToolExecutionError(getattr(authorization, "reason", "") or "Доступ запрещён политикой безопасности.")
+        if authorization_status == "approval_required":
             self.event_bus.publish(AppEvent(
                 "security.approval_required", "tool_registry",
-                {"approval_id": authorization.approval_id, "tool": name,
-                 "risk_level": authorization.risk_level},
+                {"approval_id": getattr(authorization, "approval_id", None), "tool": name,
+                 "risk_level": getattr(authorization, "risk_level", "dangerous")},
                 "high", correlation_id=correlation_id,
             ))
             return {
                 "success": False, "status": "approval_required",
-                "approval_id": authorization.approval_id,
+                "approval_id": getattr(authorization, "approval_id", None),
                 "message": "Действие не выполнено: ожидается подтверждение пользователя в разделе «Безопасность».",
             }
+        if authorization_status != "allowed":
+            reason = "SecurityManager вернул неизвестное решение; выполнение инструмента запрещено."
+            self.security.record_audit(
+                "tool_invocation", name, "dangerous", "denied", reason,
+                correlation_id, {"authorization_status": str(authorization_status)},
+            )
+            raise ToolExecutionError(reason)
 
         canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         call_fingerprint = hashlib.sha256(

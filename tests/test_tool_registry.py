@@ -770,6 +770,30 @@ def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monke
     )
 
 
+def test_unknown_authorization_status_is_default_deny_before_dispatch(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    class UnknownDecisionSecurity:
+        def authorize_tool(self, name, arguments, correlation_id):
+            return SimpleNamespace(status="indeterminate", reason="unknown")
+
+        def record_audit(self, *args, **kwargs):
+            pass
+
+    tools.security = UnknownDecisionSecurity()
+    with pytest.raises(ToolExecutionError, match="неизвестное решение"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-unknown-authorization", call_index=1,
+        )
+
+    assert dispatched == []
+
+
 def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
     db, tools = make_tools(tmp_path)
     called = []
