@@ -163,3 +163,41 @@ def test_replayed_relation_suggestion_does_not_reopen_reviewed_decision(tmp_path
     assert snapshot["suggestions"] == []
     assert len(snapshot["relations"]) == 1
     assert snapshot["relations"][0]["confidence"] == .5
+
+
+def test_document_search_finds_documents_older_than_previous_500_limit(tmp_path):
+    k = make(tmp_path)
+    older = k.upsert_document("Historical architecture", "distinctive knowledge retrieval sentinel")
+    for index in range(510):
+        k.upsert_document(f"Recent document {index}", f"ordinary content {index}")
+    results = k.search_documents("distinctive knowledge retrieval")
+    assert [item["id"] for item in results] == [older["id"]]
+
+
+def test_document_search_index_tracks_updates_and_active_status(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document("Initial title", "old searchable phrase", document_id="stable-search")
+    assert [x["id"] for x in k.search_documents("old searchable")] == [item["id"]]
+    k.upsert_document("Updated title", "new searchable phrase", document_id="stable-search")
+    assert k.search_documents("old searchable") == []
+    assert [x["id"] for x in k.search_documents("new searchable")] == [item["id"]]
+    assert k.set_document_status(item["id"], status="archived") is True
+    assert k.search_documents("new searchable") == []
+    assert k.set_document_status(item["id"], status="active") is True
+    assert [x["id"] for x in k.search_documents("new searchable")] == [item["id"]]
+
+
+def test_document_search_uses_unicode_tokens_and_preserves_source_metadata(tmp_path):
+    k = make(tmp_path)
+    item = k.upsert_document(
+        "Архитектура Олега",
+        "Полнотекстовый поиск документов SQLite FTS5",
+        metadata={"group": "engineering"},
+        source_type="manual",
+        source_ref="fts5-design",
+    )
+    results = k.search_documents("полнотекстовый SQLite")
+    assert len(results) == 1
+    assert results[0]["id"] == item["id"]
+    assert results[0]["metadata"] == {"group": "engineering"}
+    assert results[0]["sources"][0]["source_ref"] == "fts5-design"

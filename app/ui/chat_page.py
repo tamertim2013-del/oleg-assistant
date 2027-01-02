@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QComboBox, QSizePolicy, QFrame, QPlainTextEdit, QToolButton, QMenu, QTextEdit,
 )
 
-from app.core.ollama_client import OllamaClient
+from app.core.ollama_client import CoordinatedOllamaClient, OllamaClient
 from app.core.agent_runtime import AgentRuntime
 from app.core.ui_layout import chat_content_width
 from app.ui.icons import icon
@@ -24,6 +24,7 @@ class OllamaWorker(QThread):
     def __init__(
         self, action: str, model: str = "", messages: list[dict[str, Any]] | None = None,
         agent_runtime: AgentRuntime | None = None, conversation_id: str | None = None,
+        coordination_services: Any | None = None,
     ):
         super().__init__()
         self.action = action
@@ -31,10 +32,15 @@ class OllamaWorker(QThread):
         self.messages = messages or []
         self.agent_runtime = agent_runtime
         self.conversation_id = conversation_id
+        self.coordination_services = coordination_services
 
     def run(self) -> None:
-        client = OllamaClient()
         try:
+            client = (
+                CoordinatedOllamaClient(self.coordination_services.model_router, self.model)
+                if self.action == "agent" and self.coordination_services is not None
+                else OllamaClient()
+            )
             if self.action == "models":
                 self.models_loaded.emit(client.list_models())
             elif self.action == "agent" and self.agent_runtime is not None:

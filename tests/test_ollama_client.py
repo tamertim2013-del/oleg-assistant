@@ -76,3 +76,104 @@ def test_tool_chat_can_explicitly_enable_model_thinking(monkeypatch):
     )
 
     assert captured["payload"]["think"] is True
+
+
+
+def test_generation_request_carries_tool_schemas_and_provider_options():
+    from oleg_core import ChatMessage, GenerationRequest
+
+    request = GenerationRequest(
+        capability="chat",
+        messages=(ChatMessage(role="user", content="Создай заметку"),),
+        max_output_tokens=384,
+        temperature=0.15,
+        options={"num_ctx": 4096, "top_p": 0.85},
+        tools=({"type": "function", "function": {"name": "create_note"}},),
+        think=False,
+    )
+
+    assert request.max_output_tokens == 384
+    assert request.options["num_ctx"] == 4096
+    assert request.tools[0]["function"]["name"] == "create_note"
+    assert request.think is False
+
+
+def test_coordinated_client_routes_tool_chat_through_model_router():
+    import asyncio
+
+    from app.core.ollama_client import CoordinatedOllamaClient
+    from oleg_core import ModelProfile, ModelRouter, OllamaProvider
+
+    captured = []
+
+    async def transport(url, payload, timeout):
+        captured.append((url, dict(payload), timeout))
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen3.5:4b"}]}
+        return {
+            "message": {
+                "content": "",
+                "tool_calls": [{
+                    "function": {"name": "create_note", "arguments": {"title": "Тест"}}
+                }],
+            },
+            "prompt_eval_count": 12,
+            "eval_count": 4,
+        }
+
+    provider = OllamaProvider(transport=transport)
+    profile = ModelProfile(
+        name="desktop-default",
+        model="qwen2.5:7b",
+        capabilities=frozenset({"chat"}),
+        think=True,
+    )
+    router = ModelRouter(provider, (profile,))
+    client = CoordinatedOllamaClient(router, "qwen3.5:4b")
+
+    response = client.chat_with_tools(
+        "qwen3.5:4b",
+        [{"role": "user", "content": "Создай заметку"}],
+        tools=[{"type": "function", "function": {"name": "create_note"}}],
+        options={"temperature": 0.15, "num_ctx": 4096, "num_predict": 128},
+    )
+
+    assert response["message"]["tool_calls"][0]["function"]["name"] == "create_note"
+    chat_url, payload, timeout = captured[-1]
+    assert chat_url.endswith("/api/chat")
+    assert payload["model"] == "qwen3.5:4b"
+    assert payload["tools"][0]["function"]["name"] == "create_note"
+    assert payload["options"]["num_ctx"] == 4096
+    assert payload["options"]["num_predict"] == 128
+    assert payload["options"]["temperature"] == 0.15
+    assert payload["think"] is True
+    assert timeout == 180.0
+
+
+def test_generation_request_inherits_profile_thinking_mode_by_default():
+    import asyncio
+
+    from oleg_core import ChatMessage, GenerationRequest, ModelProfile, OllamaProvider
+
+    captured = {}
+
+    async def transport(url, payload, timeout):
+        captured.update(payload)
+        return {"message": {"content": "ok"}}
+
+    provider = OllamaProvider(transport=transport)
+    profile = ModelProfile(
+        name="thinking-default",
+        model="qwen3.5:4b",
+        capabilities=frozenset({"chat"}),
+        think=True,
+    )
+    request = GenerationRequest(
+        capability="chat",
+        messages=(ChatMessage(role="user", content="Проверь задачу"),),
+    )
+
+    asyncio.run(provider.generate(profile.model, request, profile))
+
+    assert request.think is None
+    assert captured["think"] is True
