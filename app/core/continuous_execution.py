@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from contextlib import closing
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -31,7 +32,7 @@ class _SessionLeaseStore:
         self._maintenance_lock = maintenance_lock_for(self.database_path)
         from pathlib import Path
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._maintenance_lock.hold(), sqlite3.connect(self.database_path, timeout=10) as db:
+        with self._maintenance_lock.hold(), closing(sqlite3.connect(self.database_path, timeout=10)) as db, db:
             db.execute("PRAGMA busy_timeout=10000")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS continuous_session_leases (
@@ -45,7 +46,7 @@ class _SessionLeaseStore:
 
     def acquire(self, session_id: str, owner_id: str) -> bool:
         now = time.time()
-        with self._maintenance_lock.hold(), sqlite3.connect(self.database_path, timeout=10) as db:
+        with self._maintenance_lock.hold(), closing(sqlite3.connect(self.database_path, timeout=10)) as db, db:
             db.execute("PRAGMA busy_timeout=10000")
             db.execute("BEGIN IMMEDIATE")
             cursor = db.execute(
@@ -63,7 +64,7 @@ class _SessionLeaseStore:
 
     def renew(self, session_id: str, owner_id: str) -> bool:
         now = time.time()
-        with self._maintenance_lock.hold(), sqlite3.connect(self.database_path, timeout=10) as db:
+        with self._maintenance_lock.hold(), closing(sqlite3.connect(self.database_path, timeout=10)) as db, db:
             db.execute("PRAGMA busy_timeout=10000")
             cursor = db.execute(
                 """UPDATE continuous_session_leases SET expires_at=?, updated_at=?
@@ -73,7 +74,7 @@ class _SessionLeaseStore:
             return cursor.rowcount == 1
 
     def release(self, session_id: str, owner_id: str) -> None:
-        with self._maintenance_lock.hold(), sqlite3.connect(self.database_path, timeout=10) as db:
+        with self._maintenance_lock.hold(), closing(sqlite3.connect(self.database_path, timeout=10)) as db, db:
             db.execute("PRAGMA busy_timeout=10000")
             db.execute(
                 "DELETE FROM continuous_session_leases WHERE session_id=? AND owner_id=?",
