@@ -107,7 +107,7 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
 
     for required in (
         "Get-TreeManifest",
-        "Get-FileHash",
+        "Get-FileSha256",
         "SHA-256 mismatch",
         "candidate_verified",
         "previous_version_backed_up",
