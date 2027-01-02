@@ -47,10 +47,12 @@ async def test_routers_sharing_provider_see_each_others_active_models():
     both_entered = asyncio.Event()
     release = asyncio.Event()
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "shared-model"}]}
+
     async def transport(url, payload, timeout):
         nonlocal entered
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "shared-model"}]}
         entered += 1
         if entered == 2:
             both_entered.set()
@@ -59,6 +61,7 @@ async def test_routers_sharing_provider_see_each_others_active_models():
 
     provider = OllamaProvider(
         transport=transport,
+        get_transport=get_transport,
         activity_registry=ModelActivityRegistry(max_parallel_per_model=2),
     )
     profile = ModelProfile("shared", "shared-model", frozenset({"chat"}))
