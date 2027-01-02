@@ -72,6 +72,7 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
 def test_windows_ci_runs_transactional_installer_rollback_and_recovery_acceptance():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
     assert "Acceptance-test transactional rollback and recovery" in workflow
+    assert "Acceptance-test transactional rollback and recovery\n        shell: powershell" in workflow
     assert 'Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1"' in workflow
     assert "PASS: failed health-check restores previous binaries" in (
         ROOT / "tests" / "windows" / "Test-TransactionalInstall.ps1"
