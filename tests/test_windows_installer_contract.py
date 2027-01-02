@@ -229,3 +229,20 @@ def test_windows_powershell_installer_scripts_have_utf8_bom_for_unicode_paths():
             f"{relative} must include a UTF-8 BOM so Windows PowerShell 5.1 "
             "does not decode Cyrillic executable paths using the active ANSI code page."
         )
+
+
+def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test cross-version upgrade" in workflow
+    assert "legacy install" in workflow
+    assert "Cross-version upgrade" in workflow
+    assert "Cross-version upgrade removed user data" in workflow
+    assert "Cross-version test requires a positive .devN version" in workflow
+
+    assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
+    assert "Oleg-Legacy-Fixture" in workflow
+    assert 'Join-Path (Get-Location) (".oleg-legacy-$previous.iss")' in workflow
+    assert "Get-FileHash $expectedApp -Algorithm SHA256" in workflow
+    assert "returned 0 but expected executable is missing" in workflow
+    assert "oleg-cross-version-" in workflow
+    assert "requested installation directory" in workflow
