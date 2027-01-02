@@ -260,18 +260,24 @@ try {
 }
 catch {
     $failure = $_.Exception.Message
-    $diagnosticLines = @("Update failure: $failure")
-    foreach ($diagnosticPath in @($healthOutput, $healthError)) {
-        if (Test-Path -LiteralPath $diagnosticPath -PathType Leaf) {
-            $diagnosticContent = [string](Get-Content -LiteralPath $diagnosticPath -Raw -ErrorAction SilentlyContinue)
-            if ($diagnosticContent.Length -gt 3500) {
-                $diagnosticContent = $diagnosticContent.Substring(0, 3500) + "`n[diagnostic output truncated]"
+    try {
+        $diagnosticLines = @("Update failure: $failure")
+        foreach ($diagnosticPath in @($healthOutput, $healthError)) {
+            if (Test-Path -LiteralPath $diagnosticPath -PathType Leaf) {
+                $diagnosticContent = [string](Get-Content -LiteralPath $diagnosticPath -Raw -ErrorAction SilentlyContinue)
+                if (-not [string]::IsNullOrEmpty($diagnosticContent) -and $diagnosticContent.Length -gt 3500) {
+                    $diagnosticContent = $diagnosticContent.Substring(0, 3500) + "`n[diagnostic output truncated]"
+                }
+                $diagnosticLines += ("--- " + (Split-Path -Leaf $diagnosticPath) + " ---")
+                $diagnosticLines += $diagnosticContent
             }
-            $diagnosticLines += ("--- " + (Split-Path -Leaf $diagnosticPath) + " ---")
-            $diagnosticLines += $diagnosticContent
         }
+        [IO.File]::WriteAllText($failureReport, ($diagnosticLines -join [Environment]::NewLine), [Text.Encoding]::UTF8)
     }
-    [IO.File]::WriteAllText($failureReport, ($diagnosticLines -join [Environment]::NewLine), [Text.Encoding]::UTF8)
+    catch {
+        # Diagnostics are best-effort and must never prevent restoration of the previous install.
+        $failure = $failure + " | diagnostic report unavailable: " + $_.Exception.Message
+    }
     try {
         if ($newActivated -and (Test-Path -LiteralPath $install -PathType Container)) {
             Remove-Item -LiteralPath $install -Recurse -Force
