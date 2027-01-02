@@ -52,6 +52,17 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
     assert 'Get-FileHash -LiteralPath $archive' in workflow
 
 
+def test_windows_ci_exercises_in_place_installer_repair_without_touching_user_data():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Exercise the stable-AppId in-place repair/reinstall path" in workflow
+    assert "In-place setup repair/reinstall failed" in workflow
+    assert "In-place setup did not restore the packaged executable" in workflow
+    assert "In-place setup repair removed user data" in workflow
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"
