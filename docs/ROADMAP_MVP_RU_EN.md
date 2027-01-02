@@ -11,6 +11,14 @@
 **Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
 
+## Latest CI delta / Последнее обновление CI — 2027-01-02 18:59 UTC
+
+- PR #134 run #53340735656: `setup.exe` and its SHA-256 were generated, but silent install/uninstall acceptance failed; later archive and upload steps were skipped. Root cause remains unconfirmed because the job log could not be retrieved.
+- PR #150 run #53340882608: Linux/Windows source validation and isolated transactional rollback/recovery acceptance passed; `setup.exe` and its SHA-256 were generated. Cross-version upgrade acceptance was still running at the latest poll; subsequent install/repair/uninstall and artifact checks are not yet evidenced.
+- PR #151 run #53341785107: Windows full suite 884 passed / 10 skipped and 99 Core regressions passed; Linux passed; packaging was skipped.
+- PR #152 run #53342469261: Windows and Linux source validation passed; packaging was skipped because this is a documentation-only change.
+- These results supersede any older status text below that says PR #134 or PR #150 is merely at setup compilation. They do not establish target-PC acceptance or a releasable installer.
+
 ## 2027-01-02 execution snapshot / Срез выполнения на 02.01.2027
 
 This snapshot supersedes older dated status notes below where they conflict. Historical notes are retained as history, not current status.
