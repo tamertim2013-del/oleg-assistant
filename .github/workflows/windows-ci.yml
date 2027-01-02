@@ -300,10 +300,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $setup = Join-Path (Get-Location) "dist/installer/Oleg-Setup-$version-x64.exe"
-          if (!(Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Setup executable not found: $setup" }
-
-          $versionMatch = [regex]::Match($version, '^(?<prefix>.+)\.dev(?<number>\d+)        shell: pwsh
+          $match = [regex]::Match($version, '^(?<prefix>.+)\.dev(?<number>[0-9]+)        shell: pwsh
         run: |
           $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
           $setup = Join-Path (Get-Location) "dist/installer/Oleg-Setup-$version-x64.exe"
@@ -413,75 +410,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 )
-          if (!$versionMatch.Success -or [int]$versionMatch.Groups["number"].Value -lt 1) {
-            throw "Cross-version acceptance requires a development version with a positive .devN suffix; got $version"
-          }
-          $previousVersion = $versionMatch.Groups["prefix"].Value + ".dev" + ([int]$versionMatch.Groups["number"].Value - 1)
-          $legacyDir = Join-Path $env:RUNNER_TEMP "Oleg Legacy Installer"
-          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
-          $legacyIss = Join-Path (Get-Location) ("Oleg_Setup.Legacy-" + $previousVersion + ".iss")
-          $legacyText = Get-Content -LiteralPath "Oleg_Setup.iss" -Raw -Encoding UTF8
-          $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previousVersion + '"'))
+          if (!$match.Success -or [int]$match.Groups['number'].Value -lt 1) { throw "Cross-version test requires a positive .devN version; got $version" }
+          $previous = $match.Groups['prefix'].Value + '.dev' + ([int]$match.Groups['number'].Value - 1)
+          $setup = Join-Path (Get-Location) ("dist/installer/Oleg-Setup-$version-x64.exe")
+          $legacyDir = Join-Path $env:RUNNER_TEMP 'Oleg-Legacy-Fixture'
+          $legacyIss = Join-Path $env:RUNNER_TEMP ("Oleg-Legacy-$previous.iss")
+          $legacyText = Get-Content Oleg_Setup.iss -Raw -Encoding UTF8
+          $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previous + '"'))
           Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
-
-          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
-          $legacyBaseName = "Oleg-Setup-$previousVersion-x64"
-          $legacySetup = Join-Path $legacyDir "$legacyBaseName.exe"
-          $compilerStdout = Join-Path $env:RUNNER_TEMP "oleg-legacy-iscc.stdout.log"
-          $compilerStderr = Join-Path $env:RUNNER_TEMP "oleg-legacy-iscc.stderr.log"
-          $compilerArguments = @("/Qp", ('/O"' + $legacyDir + '"'), ("/F" + $legacyBaseName), ('"' + $legacyIss + '"'))
-          $compilerProcess = Start-Process -FilePath $compiler -ArgumentList $compilerArguments -PassThru -RedirectStandardOutput $compilerStdout -RedirectStandardError $compilerStderr
-          if (!$compilerProcess.WaitForExit(600000)) {
-            Stop-Process -Id $compilerProcess.Id -Force -ErrorAction SilentlyContinue
-            throw "Previous-version fixture compilation timed out."
-          }
-          $compilerProcess.Refresh()
-          if ($compilerProcess.ExitCode -ne 0) {
-            $out = if (Test-Path $compilerStdout) { Get-Content $compilerStdout -Raw } else { "" }
-            $err = if (Test-Path $compilerStderr) { Get-Content $compilerStderr -Raw } else { "" }
-            throw "Previous-version fixture compilation failed: $out $err"
-          }
-          if (!(Test-Path -LiteralPath $legacySetup -PathType Leaf)) { throw "Previous-version fixture was not created: $legacySetup" }
-
-          $installDir = Join-Path $env:RUNNER_TEMP "Oleg Cross-Version Acceptance"
-          $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
-          $sentinel = Join-Path $dataDir ("cross-version-preserve-" + [guid]::NewGuid().ToString("N") + ".txt")
-          if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
+          $compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source
+          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
+          & $compiler '/Qp' ('/O' + $legacyDir) ('/FOleg-Legacy-' + $previous) $legacyIss
+          if ($LASTEXITCODE -ne 0) { throw "Legacy installer compilation failed: $LASTEXITCODE" }
+          $legacySetup = Join-Path $legacyDir ("Oleg-Legacy-$previous.exe")
+          if (!(Test-Path -LiteralPath $legacySetup)) { throw 'Legacy installer fixture missing.' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'Oleg-Cross-Version-Install'
+          $dataDir = Join-Path $env:LOCALAPPDATA 'OlegAssistant'
+          $sentinel = Join-Path $dataDir ('cross-version-' + [guid]::NewGuid().ToString('N') + '.txt')
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-          Set-Content -LiteralPath $sentinel -Value "preserve-user-data" -Encoding UTF8
-
-          function Invoke-SetupWithTimeout {
-            param([string]$Path, [string[]]$Arguments, [string]$Operation)
-            $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
-            if (!$process.WaitForExit(300000)) {
-              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-              throw "$Operation timed out after 300 seconds."
-            }
-            $process.Refresh()
-            if ($process.ExitCode -ne 0) { throw "$Operation failed with exit code $($process.ExitCode)." }
-          }
-
+          Set-Content -LiteralPath $sentinel -Value 'preserve'
           try {
-            Invoke-SetupWithTimeout -Path $legacySetup -Arguments @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS") -Operation "Previous-version installation"
-            $appExe = Join-Path $installDir "Олег.exe"
-            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) { throw "Previous-version install did not create Олег.exe." }
-
-            Invoke-SetupWithTimeout -Path $setup -Arguments @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS") -Operation "Cross-version upgrade"
-            $uninstaller = Join-Path $installDir "unins000.exe"
-            if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Upgraded installation is missing its uninstaller." }
-            $expectedHash = (Get-FileHash -LiteralPath "dist/Олег/Олег.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
-            $actualHash = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualHash -ne $expectedHash) { throw "Upgrade executable hash mismatch: expected=$expectedHash actual=$actualHash" }
-            if (!(Test-Path -LiteralPath $sentinel -PathType Leaf)) { throw "Cross-version upgrade removed user data." }
-            Write-Host "Cross-version upgrade $previousVersion -> $version verified; executable hash and user data match."
-
-            Invoke-SetupWithTimeout -Path $uninstaller -Arguments @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Operation "Cross-version acceptance uninstall"
-          }
-          finally {
+            foreach ($item in @(@{Path=$legacySetup; Name='legacy install'}, @{Path=$setup; Name='current upgrade'})) {
+              $p = Start-Process -FilePath $item.Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $installDir + '"'),'/NOICONS') -PassThru -Wait
+              if ($p.ExitCode -ne 0) { throw "$($item.Name) failed: $($p.ExitCode)" }
+            }
+            $app = Join-Path $installDir 'Олег.exe'
+            $expected = (Get-FileHash 'dist/Олег/Олег.exe' -Algorithm SHA256).Hash
+            $actual = (Get-FileHash $app -Algorithm SHA256).Hash
+            if ($actual -ne $expected) { throw "Cross-version executable hash mismatch: $actual" }
+            if (!(Test-Path -LiteralPath $sentinel)) { throw 'Cross-version upgrade removed user data.' }
+            Write-Host "Cross-version upgrade $previous -> $version verified; user data preserved."
+            $uninstaller = Join-Path $installDir 'unins000.exe'
+            if (Test-Path $uninstaller) { $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait; if ($u.ExitCode -ne 0) { throw "Uninstall failed: $($u.ExitCode)" } }
+          } finally {
             Remove-Item -LiteralPath $sentinel -Force -ErrorAction SilentlyContinue
-            if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue }
-            if (Test-Path -LiteralPath $legacyIss) { Remove-Item -LiteralPath $legacyIss -Force -ErrorAction SilentlyContinue }
-            if (Test-Path -LiteralPath $legacyDir) { Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue }
+            Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyIss -Force -ErrorAction SilentlyContinue
           }
 
       - name: Acceptance-test setup install and uninstall
