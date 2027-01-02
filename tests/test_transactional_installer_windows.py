@@ -36,7 +36,7 @@ def test_transactional_installer_rollback_and_interruption_acceptance():
         "Transactional installer acceptance failed with exit code "
         f"{result.returncode}.\\n{output}"
     )
-    assert "PASS: invalid transaction paths are rejected before filesystem mutation." in output
-    assert "PASS: failed health-check restores previous binaries and preserves user data." in output
+    assert "PASS: invalid transaction paths are rejected before filesystem mutation and logged." in output
+    assert "PASS: failed health-check restores previous binaries, preserves user data and never emits a success marker." in output
     assert "PASS: successful transaction activates new payload and retains rollback backup." in output
     assert "PASS: interrupted activation is recovered from journal before next update." in output
