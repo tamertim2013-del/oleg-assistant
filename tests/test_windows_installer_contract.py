@@ -54,6 +54,18 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
     assert "-split '\\\\s+'" not in workflow
 
 
+def test_windows_ci_exercises_cross_version_upgrade_then_repair_and_uninstall():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Previous-version installer fixture" in workflow
+    assert "Cross-version in-place upgrade" in workflow
+    assert "Cross-version upgrade did not install the current packaged executable" in workflow
+    assert "Same-version repair/reinstall restored application binaries" in workflow
+    assert "Cross-version upgrade removed user data" in workflow
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"
