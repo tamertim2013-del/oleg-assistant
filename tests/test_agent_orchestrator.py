@@ -420,3 +420,19 @@ def test_real_task_engine_recovery_after_final_step_checkpoint_completes_without
     assert db.get_agent_task(task_id)["status"] == "completed"
     assert "recovery_required" not in db.get_agent_task_payload(task_id)
     assert tools.calls == []
+
+
+def test_recovery_event_delivery_acknowledges_waiting_resource_task(tmp_path):
+    db, task_engine, _, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Доставка события восстановления")
+    task_engine.start_agent_task(task_id)
+    task_engine.set_waiting_resource(task_id)
+    event_id = "agent-task-recovered:test-event"
+    db.save_agent_task_payload(task_id, "recovery_required", True)
+    db.save_agent_task_payload(task_id, "recovery_event_id", event_id)
+    db.save_agent_task_payload(task_id, "recovery_event_pending", True)
+
+    assert db.mark_agent_task_recovery_event_delivered(task_id, event_id) is True
+    payload = db.get_agent_task_payload(task_id)
+    assert payload["recovery_event_pending"] is False
+    assert payload["recovery_required"] is True
