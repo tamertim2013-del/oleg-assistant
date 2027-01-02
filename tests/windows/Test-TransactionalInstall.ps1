@@ -99,14 +99,19 @@ try {
         updated_utc = [DateTime]::UtcNow.ToString("o")
         reason = "simulated power loss"
         previous_version_existed = $true
+        previous_version_manifest_sha256 = [BitConverter]::ToString(
+            ([Security.Cryptography.SHA256]::Create()).ComputeHash(
+                [Text.Encoding]::UTF8.GetBytes("old-version.txt=" + (Get-FileHash -LiteralPath (Join-Path $interruptedBackup "old-version.txt") -Algorithm SHA256).Hash.ToLowerInvariant())
+            )
+        ).Replace("-", "").ToLowerInvariant()
     }
-    $journal | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data3 "update-transaction.json") -Encoding UTF8
+    $journal | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $backups3 "update-transaction.json") -Encoding UTF8
     Write-HealthScript $health3 $true
 
     $exitCode = Invoke-Transaction $stage3 $install3 $backups3 $data3 $health3
     if ($exitCode -ne 0) { throw "Interruption recovery transaction returned exit code $exitCode." }
     if (!(Test-Path -LiteralPath (Join-Path $install3 "Олег.exe"))) { throw "New payload was not installed after recovery." }
-    $recoveryJournal = Get-Content -LiteralPath (Join-Path $data3 "update-transaction.json") -Raw | ConvertFrom-Json
+    $recoveryJournal = Get-Content -LiteralPath (Join-Path $backups3 "update-transaction.json") -Raw | ConvertFrom-Json
     if ($recoveryJournal.state -ne "committed") { throw "Recovery transaction did not reach committed state." }
     $recoveredOld = @(Get-ChildItem -LiteralPath $backups3 -Directory -Recurse | Where-Object {
         Test-Path -LiteralPath (Join-Path $_.FullName "old-version.txt")
