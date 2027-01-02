@@ -28,12 +28,14 @@ function Write-HealthScript([string]$Path, [bool]$Pass) {
     Set-Content -LiteralPath $Path -Value $scriptText -Encoding UTF8
 }
 
-function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, [string]$Data, [string]$Health) {
+function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, [string]$Data, [string]$Health, [string]$SuccessMarkerPath = "", [string]$LogPath = "") {
     $arguments = @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $helper,
         "-StageDir", $Stage, "-InstallDir", $Install, "-BackupRoot", $Backups,
         "-DataDir", $Data, "-HealthCheckScript", $Health
     )
+    if ($SuccessMarkerPath) { $arguments += @("-SuccessMarkerPath", $SuccessMarkerPath) }
+    if ($LogPath) { $arguments += @("-LogPath", $LogPath) }
     $stdoutPath = Join-Path $env:TEMP ("oleg-transaction-" + [Guid]::NewGuid().ToString("N") + ".out")
     $stderrPath = Join-Path $env:TEMP ("oleg-transaction-" + [Guid]::NewGuid().ToString("N") + ".err")
     try {
@@ -65,12 +67,14 @@ try {
     New-Item -ItemType Directory -Path $preflightStage,$preflightInstall,$preflightData -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $preflightStage "Олег.exe") -Value "candidate"
     Write-HealthScript $preflightHealth $true
-    $exitCode = Invoke-Transaction $preflightStage $preflightInstall $invalidBackupRoot $preflightData $preflightHealth
+    $preflightLog = Join-Path $root "preflight-transaction.log"
+    $exitCode = Invoke-Transaction $preflightStage $preflightInstall $invalidBackupRoot $preflightData $preflightHealth "" $preflightLog
     if ($exitCode -eq 0) { throw "Invalid nested backup path was unexpectedly accepted." }
     if (Test-Path -LiteralPath $invalidBackupRoot) {
         throw "Preflight created the invalid backup directory before rejecting its path."
     }
-    Write-Host "PASS: invalid transaction paths are rejected before filesystem mutation."
+    if ((Get-Content -LiteralPath $preflightLog -Raw) -notmatch "FATAL") { throw "Preflight failure was not recorded in the transaction log." }
+    Write-Host "PASS: invalid transaction paths are rejected before filesystem mutation and logged."
 
     # Failed health check must restore the exact previous installation and preserve user data.
     $stage = Join-Path $root "rollback-stage"
@@ -86,7 +90,9 @@ try {
     Set-Content -LiteralPath (Join-Path $data "user-data-sentinel.txt") -Value "keep"
     Write-HealthScript $health $false
 
-    $exitCode = Invoke-Transaction $stage $install $backups $data $health
+    $rollbackMarker = Join-Path $root "rollback-committed.marker"
+    $rollbackLog = Join-Path $root "rollback-transaction.log"
+    $exitCode = Invoke-Transaction $stage $install $backups $data $health $rollbackMarker $rollbackLog
     if ($exitCode -eq 0) { throw "Rollback scenario unexpectedly returned success." }
     if (!(Test-Path -LiteralPath (Join-Path $install "old-version.txt"))) { throw "Previous version was not restored." }
     if (Test-Path -LiteralPath (Join-Path $install "payload.txt")) { throw "Failed new payload remained installed." }
@@ -94,7 +100,9 @@ try {
         throw "User data sentinel was changed or removed during rollback."
     }
     if (!(Test-Path -LiteralPath (Join-Path $install "unins000.dat"))) { throw "Inno uninstall log was not preserved." }
-    Write-Host "PASS: failed health-check restores previous binaries and preserves user data."
+    if (Test-Path -LiteralPath $rollbackMarker) { throw "Failed transaction incorrectly created a success marker." }
+    if ((Get-Content -LiteralPath $rollbackLog -Raw) -notmatch "ROLLBACK_COMPLETE") { throw "Rollback completion was not recorded in the transaction log." }
+    Write-Host "PASS: failed health-check restores previous binaries, preserves user data and never emits a success marker."
 
     # A successful transaction activates the new payload and retains a backup of the old one.
     $stage2 = Join-Path $root "success-stage"
@@ -112,8 +120,14 @@ try {
     Set-Content -LiteralPath (Join-Path $install2 "old-version.txt") -Value "old-version"
     Write-HealthScript $health2 $true
 
-    $exitCode = Invoke-Transaction $stage2 $install2 $backups2 $data2 $health2
+    $successMarker = Join-Path $root "success-committed.marker"
+    $successLog = Join-Path $root "success-transaction.log"
+    $exitCode = Invoke-Transaction $stage2 $install2 $backups2 $data2 $health2 $successMarker $successLog
     if ($exitCode -ne 0) { throw "Successful transaction returned exit code $exitCode." }
+    if (!(Test-Path -LiteralPath $successMarker -PathType Leaf)) { throw "Successful transaction did not emit its commit marker." }
+    if ((Get-Content -LiteralPath $successMarker -Raw) -notmatch "UPDATE_COMMITTED") { throw "Commit marker content is invalid." }
+    $successLogText = Get-Content -LiteralPath $successLog -Raw
+    if ($successLogText -notmatch "COMMITTED" -or $successLogText -notmatch "SUCCESS_MARKER") { throw "Successful transaction log omitted commit evidence." }
     if (!(Test-Path -LiteralPath (Join-Path $install2 "Олег.exe"))) { throw "New executable was not activated." }
     if (Test-Path -LiteralPath (Join-Path $install2 "old-version.txt")) { throw "Old binary remained in the new install." }
     $installedHiddenPayload = Join-Path $install2 ".hidden-runtime-config"
@@ -161,8 +175,11 @@ try {
     $journal | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $backups3 "update-transaction.json") -Encoding UTF8
     Write-HealthScript $health3 $true
 
-    $exitCode = Invoke-Transaction $stage3 $install3 $backups3 $data3 $health3
+    $recoveryMarker = Join-Path $root "recovery-committed.marker"
+    $recoveryLog = Join-Path $root "recovery-transaction.log"
+    $exitCode = Invoke-Transaction $stage3 $install3 $backups3 $data3 $health3 $recoveryMarker $recoveryLog
     if ($exitCode -ne 0) { throw "Interruption recovery transaction returned exit code $exitCode." }
+    if (!(Test-Path -LiteralPath $recoveryMarker -PathType Leaf)) { throw "Recovered transaction did not emit its commit marker." }
     if (!(Test-Path -LiteralPath (Join-Path $install3 "Олег.exe"))) { throw "New payload was not installed after recovery." }
     $recoveryJournal = Get-Content -LiteralPath (Join-Path $backups3 "update-transaction.json") -Raw | ConvertFrom-Json
     if ($recoveryJournal.state -ne "committed") { throw "Recovery transaction did not reach committed state." }
