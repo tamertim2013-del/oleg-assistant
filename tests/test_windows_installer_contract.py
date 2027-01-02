@@ -90,7 +90,10 @@ def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
     assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
     assert "Oleg-Legacy-Fixture" in workflow
     assert 'Join-Path (Get-Location) (".oleg-legacy-$previous.iss")' in workflow
-    assert "Get-FileHash $app -Algorithm SHA256" in workflow
+    assert "Get-FileHash $expectedApp -Algorithm SHA256" in workflow
+    assert "returned 0 but expected executable is missing" in workflow
+    assert "oleg-cross-version-" in workflow
+    assert "requested installation directory" in workflow
 
 
 def test_transactional_acceptance_runs_in_parallel_with_windows_candidate_build():
