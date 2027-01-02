@@ -22,10 +22,12 @@ if ($StartupWindowSeconds -lt 5 -or $StartupWindowSeconds -gt 120) {
 
 # Never run the smoke test against the user's real profile or database.
 $healthRoot = Join-Path $env:TEMP ("Oleg-Setup-HealthCheck-" + [Guid]::NewGuid().ToString("N"))
+$healthProfile = Join-Path $healthRoot "Profile"
 $healthLocal = Join-Path $healthRoot "Local"
 $healthRoaming = Join-Path $healthRoot "Roaming"
 $healthTemp = Join-Path $healthRoot "Temp"
 $previousEnvironment = @{
+    USERPROFILE = $env:USERPROFILE
     LOCALAPPDATA = $env:LOCALAPPDATA
     APPDATA = $env:APPDATA
     TEMP = $env:TEMP
@@ -34,7 +36,8 @@ $previousEnvironment = @{
 $process = $null
 $exitCode = 0
 try {
-    New-Item -ItemType Directory -Path $healthLocal,$healthRoaming,$healthTemp -Force | Out-Null
+    New-Item -ItemType Directory -Path $healthProfile,$healthLocal,$healthRoaming,$healthTemp -Force | Out-Null
+    $env:USERPROFILE = $healthProfile
     $env:LOCALAPPDATA = $healthLocal
     $env:APPDATA = $healthRoaming
     $env:TEMP = $healthTemp
@@ -64,6 +67,7 @@ finally {
             $process.WaitForExit(10000) | Out-Null
         }
     }
+    $env:USERPROFILE = $previousEnvironment.USERPROFILE
     $env:LOCALAPPDATA = $previousEnvironment.LOCALAPPDATA
     $env:APPDATA = $previousEnvironment.APPDATA
     $env:TEMP = $previousEnvironment.TEMP
