@@ -29,7 +29,7 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "CurStepChanged(CurStep: TSetupStep)" in installer
     assert "ewWaitUntilTerminated" in installer
     assert "recursesubdirs createallsubdirs" in installer
-    assert "UninstallDelete" not in installer
+    assert 'Type: filesandordirs; Name: "{app}"' in installer
     assert "CloseApplications=yes" in installer
 
 
