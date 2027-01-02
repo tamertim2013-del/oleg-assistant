@@ -111,7 +111,8 @@ end;
 
 procedure RunTransactionalInstall();
 var
-  PowerShellPath, Parameters, BackupRoot, DataRoot, DiagnosticPath, DiagnosticText: String;
+  PowerShellPath, Parameters, BackupRoot, DataRoot, DiagnosticPath: String;
+  DiagnosticText: AnsiString;
   ResultCode: Integer;
 begin
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
@@ -129,7 +130,7 @@ begin
     RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
   if ResultCode <> 0 then
   begin
-    DiagnosticPath := DataRoot + '\\update-last-failure.log';
+    DiagnosticPath := DataRoot + '\update-last-failure.log';
     if LoadStringFromFile(DiagnosticPath, DiagnosticText) then
       Log('Transactional installer failure details: ' + DiagnosticText);
     RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
