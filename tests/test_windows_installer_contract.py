@@ -23,7 +23,11 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "PrivilegesRequired=lowest" in installer
     assert "ArchitecturesAllowed=x64os" in installer
     assert "MinVersion=10.0.19045" in installer
-    assert 'Source: "dist\\Олег\\*"' in installer
+    assert 'Source: "dist\\Олег\\*"; DestDir: "{tmp}\\OlegStage"' in installer
+    assert 'Transactional-Install.ps1' in installer
+    assert 'Setup-HealthCheck.ps1' in installer
+    assert "CurStepChanged(CurStep: TSetupStep)" in installer
+    assert "ewWaitUntilTerminated" in installer
     assert "recursesubdirs createallsubdirs" in installer
     assert "UninstallDelete" not in installer
     assert "CloseApplications=yes" in installer
@@ -89,3 +93,50 @@ def test_installer_preflight_checks_temporary_volume_before_installation():
     assert "GetSpaceOnDisk(ExpandConstant('{tmp}'), True, TempFreeMB, TempTotalMB)" in installer
     assert "if TempFreeMB < MinTempDiskMegabytes then" in installer
     assert "temporary drive" in installer
+
+
+
+def test_transactional_setup_stages_verifies_and_rolls_back_payload():
+    script = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    for required in (
+        "Get-TreeManifest",
+        "Get-FileHash",
+        "SHA256 mismatch",
+        "candidate_verified",
+        "previous_version_backed_up",
+        "new_version_activated",
+        "committed",
+        "rolled_back",
+        "Move-Item -LiteralPath $backup -Destination $install",
+        "rollback_failed",
+    ):
+        assert required in script
+    assert "same volume for atomic directory renames" in script
+    assert "User data and application binaries must be in separate directory trees" in script
+    assert "unins\\d*" in script
+
+
+def test_transactional_setup_recovers_interrupted_updates_from_journal():
+    script = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'update-transaction.json' in script
+    assert "recovered_after_interruption" in script
+    assert "previous_version_existed" in script
+    assert "Interrupted update had no recoverable previous-version backup" in script
+
+
+def test_setup_health_check_requires_executable_to_survive_startup_window():
+    script = (ROOT / "scripts" / "windows" / "Setup-HealthCheck.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'Join-Path ([IO.Path]::GetFullPath($InstallDir)) "Олег.exe"' in script
+    assert "Start-Process" in script
+    assert "Start-Sleep -Seconds $StartupWindowSeconds" in script
+    assert "$process.HasExited" in script
+    assert "Stop-Process" in script
