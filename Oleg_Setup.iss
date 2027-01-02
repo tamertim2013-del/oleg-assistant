@@ -51,7 +51,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега";
 const
   MinWindowsBuild = 19045;
   MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024;
-  MinFreeDiskBytes = 4 * 1024 * 1024 * 1024;
+  MinFreeDiskMegabytes = 4 * 1024;
 
 type
   TMemoryStatusEx = record
@@ -109,17 +109,17 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  FreeBytes, TotalBytes: Int64;
+  FreeMB, TotalMB: Cardinal;
 begin
   Result := '';
 
-  if not GetSpaceOnDisk(ExpandConstant('{app}'), False, FreeBytes, TotalBytes) then
+  if not GetSpaceOnDisk(ExpandConstant('{app}'), True, FreeMB, TotalMB) then
   begin
     Result := 'Не удалось проверить свободное место на диске назначения. / Could not check free space on the destination drive.';
     Exit;
   end;
 
-  if FreeBytes < MinFreeDiskBytes then
+  if FreeMB < MinFreeDiskMegabytes then
   begin
     Result := 'На диске назначения требуется не менее 4 ГБ свободного места. / At least 4 GB of free space is required on the destination drive.';
     Exit;
