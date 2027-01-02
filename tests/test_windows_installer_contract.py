@@ -154,7 +154,7 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "Start-Process" in script
     assert "Start-Sleep -Seconds $StartupWindowSeconds" in script
     assert "$process.HasExited" in script
-    assert "Stop-Process" in script
+    assert "taskkill.exe" in script
     assert "exit $exitCode" in script
     assert "finally {" in script
     assert "$env:USERPROFILE = $healthProfile" in script
