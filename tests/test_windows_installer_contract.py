@@ -95,3 +95,17 @@ def test_windows_ci_builds_and_uploads_setup_executable():
     assert "Build-Oleg.Installer.ps1" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe.sha256" in workflow
+
+
+def test_windows_candidate_includes_verified_shared_resource_lease_heartbeat():
+    coordinator = (
+        ROOT / "oleg_core" / "src" / "oleg_core" / "resource_coordination.py"
+    ).read_text(encoding="utf-8")
+    regression = (
+        ROOT / "oleg_core" / "tests" / "test_resource_coordination.py"
+    ).read_text(encoding="utf-8")
+
+    assert "max(float(lease_ttl_seconds), 5.0)" in coordinator
+    assert "self.lease_ttl_seconds / 4" in coordinator
+    assert "await asyncio.sleep(6.5)" in regression
+    assert "renewed_expiry > initial_expiry + 1.0" in regression
