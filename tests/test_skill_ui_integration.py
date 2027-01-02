@@ -175,7 +175,7 @@ def test_invalid_extension_update_does_not_cancel_active_plan(method_name, manif
     ("method_name", "manifest_json"),
     [
         ("update_skill_from_ui", json.dumps({"name": "safe", "description": "я" * 16_000}, ensure_ascii=False)),
-        ("update_plugin_from_ui", json.dumps({"name": "safe", "description": "я" * 11_000}, ensure_ascii=False)),
+        ("update_plugin_from_ui", json.dumps({"name": "safe", "description": "я" * 16_000}, ensure_ascii=False)),
     ],
 )
 def test_oversized_utf8_manifest_update_does_not_cancel_active_plan(method_name, manifest_json):
