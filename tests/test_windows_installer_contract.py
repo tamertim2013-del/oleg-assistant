@@ -84,7 +84,7 @@ def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
     assert "legacy install" in workflow
     assert "Cross-version upgrade" in workflow
     assert "Cross-version upgrade removed user data" in workflow
-    assert "Cross-version acceptance requires a development version" in workflow
+    assert "Cross-version test requires a positive .devN version" in workflow
 
 
 def test_windows_ci_builds_and_uploads_setup_executable():
