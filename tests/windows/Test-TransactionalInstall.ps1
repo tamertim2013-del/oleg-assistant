@@ -71,8 +71,11 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $install2 "Олег.exe"))) { throw "New executable was not activated." }
     if (Test-Path -LiteralPath (Join-Path $install2 "old-version.txt")) { throw "Old binary remained in the new install." }
     $retained = @(Get-ChildItem -LiteralPath $backups2 -Directory -ErrorAction SilentlyContinue)
-    if ($retained.Count -ne 1 -or !(Test-Path -LiteralPath (Join-Path $retained[0].FullName "old-version.txt"))) {
-        throw "Successful update did not retain the previous version backup."
+    if ($retained.Count -ne 1) {
+        throw "Successful update did not create exactly one previous-version backup."
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $retained[0].FullName "old-version.txt"))) {
+        throw "Previous-version backup is missing its original file."
     }
     Write-Host "PASS: successful transaction activates new payload and retains rollback backup."
 
