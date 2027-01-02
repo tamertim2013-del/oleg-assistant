@@ -302,7 +302,7 @@ jobs:
           $previousVersion = $versionMatch.Groups["prefix"].Value + ".dev" + ([int]$versionMatch.Groups["number"].Value - 1)
           $legacyDir = Join-Path $env:RUNNER_TEMP "Oleg Legacy Installer"
           New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
-          $legacyIss = Join-Path $legacyDir "Oleg_Setup.iss"
+          $legacyIss = Join-Path (Get-Location) ("Oleg_Setup.Legacy-" + $previousVersion + ".iss")
           $legacyText = Get-Content -LiteralPath "Oleg_Setup.iss" -Raw -Encoding UTF8
           $legacyText = [regex]::Replace(
             $legacyText,
@@ -403,6 +403,9 @@ jobs:
             if ((Test-Path -LiteralPath $dataDir) -and
                 @(Get-ChildItem -LiteralPath $dataDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
               Remove-Item -LiteralPath $dataDir -Force
+            }
+            if (Test-Path -LiteralPath $legacyIss) {
+              Remove-Item -LiteralPath $legacyIss -Force -ErrorAction SilentlyContinue
             }
             if (Test-Path -LiteralPath $legacyDir) {
               Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
