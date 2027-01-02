@@ -118,6 +118,18 @@ jobs:
         run: python -m pytest -q
         working-directory: oleg_core
 
+  test-transactional-installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Acceptance-test transactional rollback and recovery
+        shell: powershell
+        run: |
+          & (Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1") -RepositoryRoot (Get-Location).Path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   build-windows-feature-candidate:
     needs: [validate-source-linux, test-windows]
     runs-on: windows-latest
@@ -290,12 +302,6 @@ jobs:
           Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
 
 
-      - name: Acceptance-test transactional rollback and recovery
-        shell: powershell
-        run: |
-          & (Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1") -RepositoryRoot (Get-Location).Path
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Acceptance-test cross-version upgrade
         shell: pwsh
         run: |
@@ -305,7 +311,7 @@ jobs:
           $previous = $match.Groups['prefix'].Value + '.dev' + ([int]$match.Groups['number'].Value - 1)
           $setup = Join-Path (Get-Location) ("dist/installer/Oleg-Setup-$version-x64.exe")
           $legacyDir = Join-Path $env:RUNNER_TEMP 'Oleg-Legacy-Fixture'
-          $legacyIss = Join-Path $env:RUNNER_TEMP ("Oleg-Legacy-$previous.iss")
+          $legacyIss = Join-Path (Get-Location) (".oleg-legacy-$previous.iss")
           $legacyText = Get-Content Oleg_Setup.iss -Raw -Encoding UTF8
           $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previous + '"'))
           Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
