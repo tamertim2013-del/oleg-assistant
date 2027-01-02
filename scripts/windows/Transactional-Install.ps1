@@ -94,7 +94,9 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
             }
             Move-Item -LiteralPath $previousBackup -Destination $install
         }
-        elseif ([bool]$previous.previous_version_existed) {
+        elseif ([bool]$previous.previous_version_existed -and
+            ($previousState -in @("previous_version_backed_up", "new_version_activated", "rollback_failed") -or
+             !(Test-Path -LiteralPath $install -PathType Container))) {
             throw "Interrupted update had no recoverable previous-version backup. Refusing to overwrite the current installation. Inspect journal: $journal"
         }
         elseif ($previousState -in @("new_version_activated", "rollback_failed")) {
@@ -108,6 +110,7 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
         Write-Journal $journal "recovered_after_interruption" $install $previousBackup $previousCandidate "Recovered before starting a new update"
     }
 }
+$script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
 
 $oldMoved = $false
 $newActivated = $false
