@@ -120,6 +120,9 @@ jobs:
 
   build-windows-feature-candidate:
     needs: [validate-source-linux, test-windows]
+    # Heavy packaging is reserved for canonical integration PRs, integration pushes,
+    # or an explicit workflow_dispatch. Feature PRs still run full Linux/Windows tests.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'dev/4.3.0-mvp-integration')
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
