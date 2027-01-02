@@ -143,3 +143,25 @@
 - P2: execute_agent_plan, ручной запуск из интерфейса и AgentRuntime используют единый диспетчер; добавлен инструмент cancel_agent_plan.
 - Целевые тесты dispatcher/orchestrator/clarification: 31 passed; полный регрессионный набор dev22: 208 passed, 2 skipped. Python compileall, JavaScript syntax, PyInstaller и smoke-тест: PASS.
 - Важно: при восстановлении после аварии задача со step checkpoint running/interrupted остаётся на ручной проверке; dispatcher не повторяет её самостоятельно.
+
+
+## Статус реализации на 02.01.2027 — Execution Gateway / Verification update
+
+- P2/P3 — Core Execution Gateway: выделен отдельный `ToolExecutionGateway`; `ToolRegistry.execute()` сохранён как compatibility facade, конкретная диспетчеризация находится в `_dispatch_tool()`.
+- Gateway централизует проверку аргументов и call identity, live schema allow-list, включённость Skills & Plugins, авторизацию SecurityManager с fail-closed поведением, approval events, audit decision, idempotency fingerprint и ограниченный success-only cache.
+- Runtime providers для SecurityManager, EventBus, SkillRegistry, схем и completed-call cache сохраняют актуальную замену зависимостей.
+- `ToolExecutionError` остаётся доступным через прежний импорт `app.core.tool_registry`.
+- Добавлены unit tests для invalid call identity, неизвестного authorization status, pending approval, cache и live providers.
+- Hosted CI run [53316950718](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53316950718): Linux **522 passed, 3 skipped**; Windows **success**; workflow **success**.
+- Feature-branch packaging job пропущен по правилам CI; установочный пакет проверяется на интеграционной ветке. Целевой физический ПК, GUI, микрофон/динамики и live Piper playback этим CI не подтверждены.
+- PR #147 остаётся Draft до сверки полной цепочки зависимостей и интеграционного регресса.
+
+### Обновлённая оценка Execution Gateway
+- Реализация: **85%**.
+- Проверка: **85%** (Linux и Windows CI зелёные; интеграционный сценарий на полном объединённом dependency chain и target-PC ещё не пройден).
+
+### Следующий пакет
+1. Сверить diff Gateway с исходным ToolRegistry и подтвердить сохранение всех runtime semantics.
+2. Построить интеграционную ветку поверх полной цепочки Composition Root → ToolRegistry schema → Typed Contracts → Security Baseline → Skills & Plugins → Execution Gateway.
+3. Запустить полный Linux/Windows regression; только затем обновить общий MVP roadmap.
+4. После стабилизации — upgrade/rollback installer acceptance и long-running task recovery end-to-end.
