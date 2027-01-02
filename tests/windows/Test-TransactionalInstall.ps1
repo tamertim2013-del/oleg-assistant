@@ -34,8 +34,12 @@ function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, 
         "-StageDir", $Stage, "-InstallDir", $Install, "-BackupRoot", $Backups,
         "-DataDir", $Data, "-HealthCheckScript", $Health
     )
-    & powershell.exe @arguments
-    return $LASTEXITCODE
+    $output = & powershell.exe @arguments 2>&1
+    $exitCode = [int]$LASTEXITCODE
+    foreach ($line in $output) {
+        Write-Host $line
+    }
+    return $exitCode
 }
 
 $root = Join-Path $env:RUNNER_TEMP ("OlegTransactionAcceptance-" + [Guid]::NewGuid().ToString("N"))
