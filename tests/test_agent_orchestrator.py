@@ -397,3 +397,26 @@ def test_real_task_engine_recovery_before_first_step_is_safe_to_resume(tmp_path)
     assert db.get_agent_task(task_id)["status"] == "completed"
     assert "recovery_required" not in db.get_agent_task_payload(task_id)
     assert len(tools.calls) == 1
+
+
+def test_real_task_engine_recovery_after_final_step_checkpoint_completes_without_replay(tmp_path):
+    db, task_engine, tools, orchestrator = make_stack(tmp_path)
+    task_id = make_plan(orchestrator, "Сбой после последнего шага")
+    task_engine.start_agent_task(task_id)
+
+    # Model the narrow crash window after the final side effect has a durable
+    # completed checkpoint but before the task status is committed as completed.
+    db.save_task_checkpoint(task_id, "agent_plan_step_1", {
+        "status": "completed", "tool": "calculate",
+        "result": {"success": True, "result": 4}, "attempt_id": "finished-attempt",
+    })
+
+    restarted_tasks = TaskEngine(db, EventBus())
+    restarted = AgentOrchestrator(restarted_tasks, tools, EventBus())
+
+    result = restarted.execute_plan(task_id)
+
+    assert result["status"] == "completed"
+    assert db.get_agent_task(task_id)["status"] == "completed"
+    assert "recovery_required" not in db.get_agent_task_payload(task_id)
+    assert tools.calls == []
