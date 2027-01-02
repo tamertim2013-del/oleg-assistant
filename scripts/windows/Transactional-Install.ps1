@@ -217,14 +217,39 @@ try {
     $healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
     $healthError = Join-Path $data ("update-health-" + $transactionId + ".err.log")
     $healthArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $health + '" -InstallDir "' + $install + '"'
-    $healthProcess = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList $healthArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $healthOutput -RedirectStandardError $healthError
-    if (-not $healthProcess.WaitForExit($HealthCheckTimeoutSeconds * 1000)) {
-        Stop-Process -Id $healthProcess.Id -Force -ErrorAction SilentlyContinue
-        throw "Post-install health check timed out after $HealthCheckTimeoutSeconds seconds. See $healthOutput"
+    $healthStartInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $healthStartInfo.FileName = Join-Path $PSHOME "powershell.exe"
+    $healthStartInfo.Arguments = $healthArguments
+    $healthStartInfo.UseShellExecute = $false
+    $healthStartInfo.CreateNoWindow = $true
+    $healthStartInfo.RedirectStandardOutput = $true
+    $healthStartInfo.RedirectStandardError = $true
+    $healthProcess = New-Object System.Diagnostics.Process
+    $healthProcess.StartInfo = $healthStartInfo
+    if (-not $healthProcess.Start()) {
+        throw "Post-install health-check process could not be started."
     }
-    $healthProcess.Refresh()
-    if ($healthProcess.ExitCode -ne 0) {
-        throw "Post-install health check failed with exit code $($healthProcess.ExitCode). See $healthOutput and $healthError"
+    $healthStdoutTask = $healthProcess.StandardOutput.ReadToEndAsync()
+    $healthStderrTask = $healthProcess.StandardError.ReadToEndAsync()
+    if (-not $healthProcess.WaitForExit($HealthCheckTimeoutSeconds * 1000)) {
+        $taskkill = Join-Path $env:SystemRoot "System32\\taskkill.exe"
+        & $taskkill /PID $healthProcess.Id /T /F | Out-Null
+        $healthProcess.WaitForExit()
+        $healthStdout = $healthStdoutTask.GetAwaiter().GetResult()
+        $healthStderr = $healthStderrTask.GetAwaiter().GetResult()
+        [IO.File]::WriteAllText($healthOutput, $healthStdout, [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText($healthError, $healthStderr, [Text.Encoding]::UTF8)
+        throw "Post-install health check timed out after $HealthCheckTimeoutSeconds seconds. See $healthOutput and $healthError"
+    }
+    $healthProcess.WaitForExit()
+    $healthStdout = $healthStdoutTask.GetAwaiter().GetResult()
+    $healthStderr = $healthStderrTask.GetAwaiter().GetResult()
+    [IO.File]::WriteAllText($healthOutput, $healthStdout, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($healthError, $healthStderr, [Text.Encoding]::UTF8)
+    $healthExitCode = [int]$healthProcess.ExitCode
+    $healthProcess.Dispose()
+    if ($healthExitCode -ne 0) {
+        throw "Post-install health check failed with exit code $healthExitCode. See $healthOutput and $healthError"
     }
 
     Write-Journal $journal "committed" $install $backup $candidate
