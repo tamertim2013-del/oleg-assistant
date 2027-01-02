@@ -106,10 +106,12 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
 
     captured = []
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "qwen3.5:4b"}]}
+
     async def transport(url, payload, timeout):
         captured.append((url, dict(payload), timeout))
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "qwen3.5:4b"}]}
         return {
             "message": {
                 "content": "",
@@ -121,7 +123,7 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
             "eval_count": 4,
         }
 
-    provider = OllamaProvider(transport=transport)
+    provider = OllamaProvider(transport=transport, get_transport=get_transport)
     profile = ModelProfile(
         name="desktop-default",
         model="qwen2.5:7b",
@@ -156,13 +158,15 @@ def test_coordinated_client_preserves_tool_call_and_tool_result_messages():
 
     captured = {}
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "qwen3.5:4b"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "qwen3.5:4b"}]}
         captured["payload"] = dict(payload)
         return {"message": {"content": "Готово"}}
 
-    provider = OllamaProvider(transport=transport)
+    provider = OllamaProvider(transport=transport, get_transport=get_transport)
     profile = ModelProfile(
         name="desktop-default",
         model="qwen3.5:4b",
