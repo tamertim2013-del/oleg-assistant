@@ -295,6 +295,30 @@ jobs:
           $setup = Join-Path (Get-Location) "dist/installer/Oleg-Setup-$version-x64.exe"
           if (!(Test-Path -LiteralPath $setup)) { throw "Setup executable not found: $setup" }
 
+          $versionMatch = [regex]::Match($version, '^(?<prefix>.+)\.dev(?<number>\d+)$')
+          if (!$versionMatch.Success -or [int]$versionMatch.Groups["number"].Value -lt 1) {
+            throw "Cross-version acceptance requires a development version with a positive .devN suffix; got $version"
+          }
+          $previousVersion = $versionMatch.Groups["prefix"].Value + ".dev" + ([int]$versionMatch.Groups["number"].Value - 1)
+          $legacyDir = Join-Path $env:RUNNER_TEMP "Oleg Legacy Installer"
+          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
+          $legacyIss = Join-Path $legacyDir "Oleg_Setup.iss"
+          $legacyText = Get-Content -LiteralPath "Oleg_Setup.iss" -Raw -Encoding UTF8
+          $legacyText = [regex]::Replace(
+            $legacyText,
+            '(?m)^#define MyAppVersion "[^"]+"',
+            ('#define MyAppVersion "' + $previousVersion + '"')
+          )
+          Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          $legacyBaseName = "Oleg-Setup-$previousVersion-x64"
+          & $compiler "/Qp" "/O$legacyDir" "/F$legacyBaseName" $legacyIss
+          if ($LASTEXITCODE -ne 0) { throw "Previous-version installer fixture compilation failed: $LASTEXITCODE" }
+          $legacySetup = Join-Path $legacyDir "$legacyBaseName.exe"
+          if (!(Test-Path -LiteralPath $legacySetup -PathType Leaf)) {
+            throw "Previous-version installer fixture was not created: $legacySetup"
+          }
+
           $installDir = Join-Path $env:RUNNER_TEMP "Oleg Acceptance Install"
           $dataDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
           $sentinel = Join-Path $dataDir ("acceptance-preserve-" + [guid]::NewGuid().ToString("N") + ".txt")
@@ -303,17 +327,54 @@ jobs:
           Set-Content -LiteralPath $sentinel -Value "preserve-user-data" -Encoding UTF8
 
           try {
-            $install = Start-Process -FilePath $setup -ArgumentList @(
+            $legacyInstall = Start-Process -FilePath $legacySetup -ArgumentList @(
               "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
             ) -Wait -PassThru
-            if ($install.ExitCode -ne 0) {
-              throw "Silent setup failed with exit code $($install.ExitCode)."
+            if ($legacyInstall.ExitCode -ne 0) {
+              throw "Previous-version fixture installation failed with exit code $($legacyInstall.ExitCode)."
             }
             $appExe = Join-Path $installDir "Олег.exe"
+            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+              throw "Previous-version fixture did not install Олег.exe."
+            }
+            Write-Host "Previous-version installer fixture $previousVersion installed."
+
+            $upgrade = Start-Process -FilePath $setup -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+            ) -Wait -PassThru
+            if ($upgrade.ExitCode -ne 0) {
+              throw "Cross-version in-place upgrade to $version failed with exit code $($upgrade.ExitCode)."
+            }
             $uninstaller = Join-Path $installDir "unins000.exe"
-            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) { throw "Installed Олег.exe is missing." }
-            if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Installed uninstaller is missing." }
-            Write-Host "Silent per-user installation verified."
+            if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
+              throw "Upgraded installation is missing its uninstaller."
+            }
+            $expectedAppHash = (Get-FileHash -LiteralPath "dist/Олег/Олег.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+            $upgradedAppHash = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($upgradedAppHash -ne $expectedAppHash) {
+              throw "Cross-version upgrade did not install the current packaged executable: expected=$expectedAppHash actual=$upgradedAppHash"
+            }
+            if (!(Test-Path -LiteralPath $sentinel -PathType Leaf)) {
+              throw "Cross-version upgrade removed user data under %LOCALAPPDATA%\\OlegAssistant."
+            }
+            Write-Host "Cross-version installer upgrade $previousVersion -> $version verified; user data preserved."
+
+            # Exercise same-version repair after deliberate corruption of only the disposable CI installation.
+            Set-Content -LiteralPath $appExe -Value "acceptance-corruption" -Encoding ASCII
+            $repair = Start-Process -FilePath $setup -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+            ) -Wait -PassThru
+            if ($repair.ExitCode -ne 0) {
+              throw "In-place setup repair/reinstall failed with exit code $($repair.ExitCode)."
+            }
+            $repairedAppHash = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($repairedAppHash -ne $expectedAppHash) {
+              throw "In-place setup did not restore the packaged executable: expected=$expectedAppHash actual=$repairedAppHash"
+            }
+            if (!(Test-Path -LiteralPath $sentinel -PathType Leaf)) {
+              throw "In-place setup repair removed user data under %LOCALAPPDATA%\\OlegAssistant."
+            }
+            Write-Host "Same-version repair/reinstall restored application binaries and preserved user data."
 
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)." }
@@ -332,6 +393,9 @@ jobs:
             if ((Test-Path -LiteralPath $dataDir) -and
                 @(Get-ChildItem -LiteralPath $dataDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
               Remove-Item -LiteralPath $dataDir -Force
+            }
+            if (Test-Path -LiteralPath $legacyDir) {
+              Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
 
