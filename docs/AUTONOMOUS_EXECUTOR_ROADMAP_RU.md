@@ -143,3 +143,52 @@
 - P2: execute_agent_plan, ручной запуск из интерфейса и AgentRuntime используют единый диспетчер; добавлен инструмент cancel_agent_plan.
 - Целевые тесты dispatcher/orchestrator/clarification: 31 passed; полный регрессионный набор dev22: 208 passed, 2 skipped. Python compileall, JavaScript syntax, PyInstaller и smoke-тест: PASS.
 - Важно: при восстановлении после аварии задача со step checkpoint running/interrupted остаётся на ручной проверке; dispatcher не повторяет её самостоятельно.
+
+
+## Статус реализации на 02.01.2027 — Execution Gateway / Verification update
+
+- P2/P3 — Core Execution Gateway: выделен отдельный `ToolExecutionGateway`; `ToolRegistry.execute()` сохранён как compatibility facade, конкретная диспетчеризация находится в `_dispatch_tool()`.
+- Gateway централизует проверку аргументов и call identity, live schema allow-list, включённость Skills & Plugins, авторизацию SecurityManager с fail-closed поведением, approval events, audit decision, idempotency fingerprint и ограниченный success-only cache.
+- Runtime providers для SecurityManager, EventBus, SkillRegistry, схем и completed-call cache сохраняют актуальную замену зависимостей.
+- `ToolExecutionError` остаётся доступным через прежний импорт `app.core.tool_registry`.
+- Добавлены unit tests для invalid call identity, неизвестного authorization status, pending approval, cache и live providers.
+- Hosted CI run [53316950718](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53316950718): Linux **522 passed, 3 skipped**; Windows **success**; workflow **success**.
+- Follow-up commit `23819c0f8c045d00ba698a070fc081a5be759b22` расширил проверки live EventBus/SkillRegistry, disabled extension gate и 256-entry cache eviction. CI run [53320031801](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53320031801): Linux **524 passed, 3 skipped**; Windows **524 passed, 3 skipped**; оба job и workflow **success** (2 warnings на каждой платформе; без test failures).
+- Feature-branch packaging job пропущен по правилам CI; установочный пакет проверяется на интеграционной ветке. Целевой физический ПК, GUI, микрофон/динамики и live Piper playback этим CI не подтверждены.
+- PR #147 остаётся Draft до сверки полной цепочки зависимостей и интеграционного регресса.
+
+### Обновлённая оценка Execution Gateway
+- Реализация: **85%**.
+- Проверка: **90%** (Linux и Windows full CI: 524 passed, 3 skipped на каждой платформе; 2 warnings на каждой платформе. Полная интеграция dependency chain и target-PC acceptance ещё не пройдены).
+
+### Следующий пакет
+1. Сверить diff Gateway с исходным ToolRegistry и подтвердить сохранение всех runtime semantics.
+2. Построить интеграционную ветку поверх полной цепочки Composition Root → ToolRegistry schema → Typed Contracts → Security Baseline → Skills & Plugins → Execution Gateway.
+3. Запустить полный Linux/Windows regression; только затем обновить общий MVP roadmap.
+4. После стабилизации — upgrade/rollback installer acceptance и long-running task recovery end-to-end.
+
+
+## Architecture dependency-chain verification — 02.01.2027
+
+- Проверены актуальные head SHA всех stacked PR #24–28, #146 и #147; refs совпадают с head SHA PR на момент проверки.
+- Hosted CI на актуальных head:
+  - PR #24 / run [53313350103](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313350103): Linux **386 passed, 3 skipped**; Windows **386 passed, 3 skipped**.
+  - PR #25 / run [53313370723](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313370723): Linux **388 passed, 3 skipped**; Windows **388 passed, 3 skipped**.
+  - PR #26 — документационный PR; отдельный source-test run для его head не найден.
+  - PR #27 / run [53313481031](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313481031): Linux **394 passed, 3 skipped**; Windows **394 passed, 3 skipped**.
+  - PR #28 / run [53313206868](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313206868): Linux **459 passed, 3 skipped**; Windows **459 passed, 3 skipped**.
+  - PR #146 — Linux/Windows **509 passed, 3 skipped**; PR #147 latest — Linux/Windows **524 passed, 3 skipped**.
+- Сравнение head refs выявило diverged пары #24→#25 (8 ahead / 2 behind), #25→#26 (2 / 2) и #27→#28 (175 / 2). GitHub сообщает mergeable=true для соответствующих PR, но это не доказывает, что stacked dependency chain уже интегрирована в один протестированный commit.
+- Пары #26→#27, #28→#146 и #146→#147 являются fast-forward/ahead по сравнению текущих head refs.
+- Все PR остаются Draft. Автоматическое слияние, force push и переписывание истории не выполнялись.
+- Следующий интеграционный gate: получить единый candidate commit, включающий Composition Root, schema baseline, typed contracts, security baseline, Skills & Plugins и Execution Gateway; затем запустить полный Linux/Windows regression на этом конкретном SHA. До этого отдельные зелёные PR CI не считать общей интеграционной приёмкой.
+
+
+### PR #147 latest verification — 02.01.2027
+
+- Head commit: `a111ce545e0c9f995e8b1ced55fbe775fcbc5a20`.
+- GitHub Actions run [53321050349](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53321050349): workflow **success**.
+- Linux: **524 passed, 3 skipped**; Windows: **524 passed, 3 skipped**.
+- Feature-candidate packaging was skipped by design; this run validates source tests, not a new installer artifact.
+- Two pytest warnings per platform include deprecated certificate/datetime APIs in `app/core/mobile_gateway.py`; CI also reports Node.js 20 action-runtime deprecation. These are tracked technical-debt items, not test failures.
+- This result verifies PR #147 head independently; the full stacked dependency chain still requires one combined candidate SHA and full regression.

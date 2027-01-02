@@ -354,7 +354,7 @@ class MobileGateway:
                     str(value) for value in san_ext.get_values_for_type(x509.IPAddress)
                 }
                 if (expected_names.issubset(existing_names)
-                        and existing.not_valid_after > datetime.utcnow()):
+                        and existing.not_valid_after_utc > datetime.now(timezone.utc)):
                     return certificate_path, private_key_path
             except (ValueError, x509.ExtensionNotFound, OSError):
                 pass
