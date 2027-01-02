@@ -28,7 +28,7 @@ function Test-PathWithin([string]$Path, [string]$Parent) {
 function Get-TreeManifest([string]$Root) {
     $base = (Get-NormalizedPath $Root) + [IO.Path]::DirectorySeparatorChar
     $manifest = @{}
-    foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse) {
+    foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force) {
         $relative = $file.FullName.Substring($base.Length).Replace("\", "/")
         $manifest[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
@@ -172,7 +172,7 @@ try {
 
     # Stage onto the destination volume so directory renames are same-volume operations.
     New-Item -ItemType Directory -Path $candidate -Force | Out-Null
-    Copy-Item -Path (Join-Path $stage "*") -Destination $candidate -Recurse -Force
+    Get-ChildItem -LiteralPath $stage -Force | Copy-Item -Destination $candidate -Recurse -Force
     $sourceManifest = Get-TreeManifest $stage
     $candidateManifest = Get-TreeManifest $candidate
     if ($sourceManifest.Count -ne $candidateManifest.Count) { throw "Staged payload file count changed while copying" }
