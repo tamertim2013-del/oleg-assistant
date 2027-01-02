@@ -5,6 +5,7 @@ import re
 import shutil
 import uuid
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 
@@ -82,6 +83,7 @@ class SkillRegistry:
             if user_skills_dir is not None else (data_root / "user_skills").absolute()
         )
         self.settings_store = settings_store
+        self._lock = RLock()
         self._extensions: dict[str, dict[str, Any]] = {}
         self._origins: dict[str, Path] = {}
         self._tool_map: dict[str, str] = {}
@@ -90,8 +92,9 @@ class SkillRegistry:
         self.refresh()
 
     def set_available_tools(self, names: set[str] | list[str] | tuple[str, ...]) -> None:
-        self._available_tools = set(names)
-        self.refresh()
+        with self._lock:
+            self._available_tools = set(names)
+            self.refresh()
 
     def _roots(self) -> tuple[tuple[Path, str, bool], ...]:
         return (
@@ -101,61 +104,63 @@ class SkillRegistry:
         )
 
     def refresh(self) -> None:
-        self._extensions.clear()
-        self._origins.clear()
-        self._tool_map.clear()
-        self._errors.clear()
-        for root, default_kind, builtin in self._roots():
-            if not builtin and root.is_symlink():
-                self._errors.append(f"Пользовательский каталог {default_kind}s не может быть символической ссылкой.")
-                continue
-            if not root.is_dir():
-                if default_kind == "skill" and builtin:
-                    self._errors.append("Каталог встроенных skills не найден.")
-                continue
-            for directory in sorted(root.iterdir()):
-                manifest_path = directory / "manifest.json"
-                if not directory.is_dir() or not manifest_path.is_file():
+        with self._lock:
+            self._extensions.clear()
+            self._origins.clear()
+            self._tool_map.clear()
+            self._errors.clear()
+            for root, default_kind, builtin in self._roots():
+                if not builtin and root.is_symlink():
+                    self._errors.append(f"Пользовательский каталог {default_kind}s не может быть символической ссылкой.")
                     continue
-                try:
-                    resolved_root = root.resolve(strict=True)
-                    resolved_dir = directory.resolve(strict=True)
-                    if not resolved_dir.is_relative_to(resolved_root):
-                        raise SkillRegistryError("Каталог расширения выходит за пределы разрешённого root.")
-                    resolved_manifest = manifest_path.resolve(strict=True)
-                    if not resolved_manifest.is_relative_to(resolved_dir):
-                        raise SkillRegistryError("Manifest не может ссылаться за пределы каталога расширения.")
-                    if resolved_manifest.stat().st_size > 32_000:
-                        raise SkillRegistryError("Manifest не должен превышать 32 КБ.")
-                    raw = json.loads(resolved_manifest.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
-                    extension = self._validate_manifest(raw, directory.name, default_kind)
-                    if not builtin and extension["entrypoint"] != "declarative":
-                        raise SkillRegistryError("Пользовательские расширения могут использовать только declarative entrypoint.")
-                    name = extension["name"]
-                    if name in self._extensions:
-                        raise SkillRegistryError(f"Расширение с таким именем уже зарегистрировано: {name}")
-                    if self._available_tools is not None:
-                        unknown = [tool for tool in extension["tools"] if tool not in self._available_tools]
-                        if unknown:
-                            raise SkillRegistryError("Расширение ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
-                    duplicates = [tool for tool in extension["tools"] if tool in self._tool_map]
-                    if duplicates:
-                        raise SkillRegistryError(
-                            "Инструмент объявлен более чем одним расширением: " + ", ".join(duplicates)
-                        )
-                    # User-installed manifests are never trusted to grant their own
-                    # enablement during discovery. Only the explicit local settings
-                    # toggle may enable them after installation.
-                    if not builtin:
-                        extension["default_enabled"] = False
-                    extension["builtin"] = builtin
-                    extension["installed"] = True
-                    self._extensions[name] = extension
-                    self._origins[name] = resolved_dir
-                    for tool_name in extension["tools"]:
-                        self._tool_map[tool_name] = name
-                except Exception as exc:
-                    self._errors.append(f"{directory.name}: {exc}")
+                if not root.is_dir():
+                    if default_kind == "skill" and builtin:
+                        self._errors.append("Каталог встроенных skills не найден.")
+                    continue
+                for directory in sorted(root.iterdir()):
+                    manifest_path = directory / "manifest.json"
+                    if not directory.is_dir() or not manifest_path.is_file():
+                        continue
+                    try:
+                        resolved_root = root.resolve(strict=True)
+                        resolved_dir = directory.resolve(strict=True)
+                        if not resolved_dir.is_relative_to(resolved_root):
+                            raise SkillRegistryError("Каталог расширения выходит за пределы разрешённого root.")
+                        resolved_manifest = manifest_path.resolve(strict=True)
+                        if not resolved_manifest.is_relative_to(resolved_dir):
+                            raise SkillRegistryError("Manifest не может ссылаться за пределы каталога расширения.")
+                        if resolved_manifest.stat().st_size > 32_000:
+                            raise SkillRegistryError("Manifest не должен превышать 32 КБ.")
+                        raw = json.loads(resolved_manifest.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
+                        extension = self._validate_manifest(raw, directory.name, default_kind)
+                        if not builtin and extension["entrypoint"] != "declarative":
+                            raise SkillRegistryError("Пользовательские расширения могут использовать только declarative entrypoint.")
+                        name = extension["name"]
+                        if name in self._extensions:
+                            raise SkillRegistryError(f"Расширение с таким именем уже зарегистрировано: {name}")
+                        if self._available_tools is not None:
+                            unknown = [tool for tool in extension["tools"] if tool not in self._available_tools]
+                            if unknown:
+                                raise SkillRegistryError("Расширение ссылается на незарегистрированные инструменты: " + ", ".join(unknown))
+                        duplicates = [tool for tool in extension["tools"] if tool in self._tool_map]
+                        if duplicates:
+                            raise SkillRegistryError(
+                                "Инструмент объявлен более чем одним расширением: " + ", ".join(duplicates)
+                            )
+                        # User-installed manifests are never trusted to grant their own
+                        # enablement during discovery. Only the explicit local settings
+                        # toggle may enable them after installation.
+                        if not builtin:
+                            extension["default_enabled"] = False
+                        extension["builtin"] = builtin
+                        extension["installed"] = True
+                        self._extensions[name] = extension
+                        self._origins[name] = resolved_dir
+                        for tool_name in extension["tools"]:
+                            self._tool_map[tool_name] = name
+                    except Exception as exc:
+                        self._errors.append(f"{directory.name}: {exc}")
+
 
     @staticmethod
     def _validate_manifest(raw: Any, directory_name: str, default_kind: str) -> dict[str, Any]:
@@ -245,42 +250,47 @@ class SkillRegistry:
         }
 
     def _get_extension(self, name: str, kind: str | None = None) -> dict[str, Any]:
-        extension = self._extensions.get(name)
-        if extension is None or (kind is not None and extension["kind"] != kind):
-            raise SkillRegistryError(f"Расширение не найдено: {name}")
-        return extension
+        with self._lock:
+            extension = self._extensions.get(name)
+            if extension is None or (kind is not None and extension["kind"] != kind):
+                raise SkillRegistryError(f"Расширение не найдено: {name}")
+            return extension
 
     def is_enabled(self, name: str) -> bool:
-        extension = self._get_extension(name)
-        stored = self.settings_store.get_setting(f"extension_enabled:{name}", "")
-        if stored == "":
-            # Preserve settings created by the original skill-only registry.
-            stored = self.settings_store.get_setting(f"skill_enabled:{name}", "")
-        if stored == "1":
-            return True
-        if stored == "0":
-            return False
-        return bool(extension["default_enabled"])
+        with self._lock:
+            extension = self._get_extension(name)
+            stored = self.settings_store.get_setting(f"extension_enabled:{name}", "")
+            if stored == "":
+                # Preserve settings created by the original skill-only registry.
+                stored = self.settings_store.get_setting(f"skill_enabled:{name}", "")
+            if stored == "1":
+                return True
+            if stored == "0":
+                return False
+            return bool(extension["default_enabled"])
 
     def set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
-        self._get_extension(name)
-        if not isinstance(enabled, bool):
-            raise SkillRegistryError("enabled должен быть boolean.")
-        self.settings_store.set_setting(f"extension_enabled:{name}", "1" if enabled else "0")
-        return {"name": name, "enabled": enabled}
+        with self._lock:
+            self._get_extension(name)
+            if not isinstance(enabled, bool):
+                raise SkillRegistryError("enabled должен быть boolean.")
+            self.settings_store.set_setting(f"extension_enabled:{name}", "1" if enabled else "0")
+            return {"name": name, "enabled": enabled}
 
     def skill_for_tool(self, tool_name: str) -> str | None:
-        return self._tool_map.get(tool_name)
+        with self._lock:
+            return self._tool_map.get(tool_name)
 
     def list_extensions(self) -> dict[str, Any]:
-        items = []
-        for name, extension in sorted(self._extensions.items()):
-            items.append({
-                **extension,
-                "enabled": self.is_enabled(name),
-                "origin": "builtin" if extension["builtin"] else "user",
-            })
-        return {"extensions": items, "count": len(items), "discovery_errors": list(self._errors)}
+        with self._lock:
+            items = []
+            for name, extension in sorted(self._extensions.items()):
+                items.append({
+                    **extension,
+                    "enabled": self.is_enabled(name),
+                    "origin": "builtin" if extension["builtin"] else "user",
+                })
+            return {"extensions": items, "count": len(items), "discovery_errors": list(self._errors)}
 
     def list_skills(self) -> dict[str, Any]:
         items = [item for item in self.list_extensions()["extensions"] if item["kind"] == "skill"]

@@ -719,3 +719,47 @@ def test_manifest_json_parser_rejects_duplicate_keys_at_every_nesting_level():
         SkillRegistry.parse_manifest_json(
             '{"name":"safe","steps":[{"tool":"sample_run","arguments":{"query":"a","query":"b"}}]}'
         )
+
+
+
+def test_skill_registry_reads_wait_until_refresh_publishes_complete_tool_map(tmp_path, monkeypatch):
+    from threading import Event, Thread
+
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    registry = SkillRegistry(skills, Settings(), user_skills_dir=tmp_path / "user_skills")
+    registry.set_available_tools({"sample_run"})
+    registry.install_skill(manifest())
+
+    refresh_entered = Event()
+    release_refresh = Event()
+    reader_finished = Event()
+    result = []
+    original_validate = SkillRegistry._validate_manifest
+
+    def blocking_validate(raw, directory_name, default_kind):
+        refresh_entered.set()
+        assert release_refresh.wait(timeout=3)
+        return original_validate(raw, directory_name, default_kind)
+
+    monkeypatch.setattr(
+        SkillRegistry, "_validate_manifest", staticmethod(blocking_validate),
+    )
+    refresh_thread = Thread(target=registry.refresh)
+    refresh_thread.start()
+    assert refresh_entered.wait(timeout=2)
+
+    def read_owner():
+        result.append(registry.skill_for_tool("sample_run"))
+        reader_finished.set()
+
+    reader_thread = Thread(target=read_owner)
+    reader_thread.start()
+    assert not reader_finished.wait(timeout=0.1)
+
+    release_refresh.set()
+    refresh_thread.join(timeout=2)
+    reader_thread.join(timeout=2)
+    assert not refresh_thread.is_alive()
+    assert not reader_thread.is_alive()
+    assert result == ["sample"]
