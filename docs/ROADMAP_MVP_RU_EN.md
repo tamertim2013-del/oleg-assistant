@@ -688,3 +688,53 @@ Implementation is estimated at 55%: the validated-plan gate, deterministic scene
 - `Build-Oleg.ps1` now installs `oleg_core[dev]` and runs the package's nested test suite after the main repository tests.
 - This is module consolidation, not verified runtime integration: wiring the shared SQLite stores into the desktop composition root, centralizing the telemetry publisher, executing pytest, and Windows multi-process acceptance remain pending.
 - Tests are not reported as passing until actually executed; previous GitHub Actions attempts failed before job steps were created. No Windows acceptance is claimed.
+
+
+## 2027-01-02 — Continuous integration and current MVP snapshot / Непрерывная интеграция и актуальный срез MVP
+
+### Verified Windows setup and voice candidates / Проверенные кандидаты Windows Setup и Voice
+
+- **PR #143 / Setup-only candidate:** GitHub Actions run [#53311324215](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53311324215) completed successfully: Linux source validation, full Windows test suite, Windows packaging, transactional setup acceptance, silent install/repair/uninstall and user-data preservation. Artifact [18471373651](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53311324215/artifacts/18471373651), 1,058,914,443 bytes, expires 2027-01-09. Installer SHA-256: `9c7769e35331bae002f5fe4195c37cb5fcc1c5d82799fed13abd9d0381edc54b`; app archive SHA-256: `c165e626ac975dcad661f24811049c7f70fd4f0f212a029fda55b61e45569858`; uploaded artifact digest: `2407cf48c987473f6da1332cc59d64320d9570a2a4efe8620a85cfd562406fcb`.
+- **PR #145 / Piper-integrated candidate:** GitHub Actions run [#53311786646](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53311786646) completed successfully: Linux source validation, full Windows test suite, Windows packaging and transactional setup acceptance. The packaged dependency set includes `piper-tts 1.9.3`, `onnxruntime 1.32.0` and `onnx-asr 0.13.0`; this verifies dependency installation and packaging, not live microphone or speaker playback on the target PC. Artifact [18471348914](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53311786646/artifacts/18471348914), 1,058,954,671 bytes, expires 2027-01-09. Installer SHA-256: `97fa41786f12e497e045c59f0734205680ca6cd074a708ddff0bd137acbf02f4`; app archive SHA-256: `ebfd0ae2f6eae9c196deafa79e5db5a21bf8227a7666549e7e3990c344b1d051`; uploaded artifact digest: `9482665ea2d225adbe6dcc27bd21d371ce0176592d0c3f1d0bc78ba38b8535df`.
+- Both PRs remain Draft and unmerged. Hosted Windows acceptance is not a substitute for the final target-PC install, voice playback, local-model and device acceptance.
+
+### Core architecture CI / CI архитектурного ядра
+
+- PR #24 Composition Root — [run #53313350103](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313350103): Linux and Windows full test jobs passed.
+- PR #25 ToolRegistry schema contracts — [run #53313370723](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313370723): Linux and Windows full test jobs passed.
+- PR #27 Typed Tool Domain Contracts — [run #53313481031](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313481031): Linux and Windows full test jobs passed.
+- PR #28 Security Baseline — [run #53313206868](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313206868): Linux and Windows full test jobs passed; Windows reports **459 passed, 3 skipped**. This includes the default-deny unknown-authorization regression, dispatcher recovery, durable retry and one-time approval checks. Execution Gateway extraction remains a separate, not-yet-started stage.
+- PR #29 Skills & Plugins — latest run [#53314595744](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53314595744) has Linux validation passed; Windows full tests are still in progress at this snapshot. Do not mark the module verified until both jobs finish successfully. Its branch also needs reconciliation with the latest Security Baseline base before merge.
+
+### CI throughput optimization / Оптимизация пропускной способности CI
+
+- Pushes to `test/**`, `feat/**`, `refactor/**` and `docs/**` run Linux and Windows source validation in parallel.
+- The heavy Windows candidate packaging job is skipped for ordinary feature-branch pushes; it runs for explicit workflow dispatch and integration/dev candidate branches. This avoids repeatedly building and uploading approximately 1 GB of artifacts for every small feature commit.
+- CI jobs are allowed to progress while independent code audits and fixes continue; packaging, source validation and architecture verification are separate workstreams. No force-push, history rewrite or branch-protection bypass is used.
+
+### Updated evidence-based progress / Обновлённый прогресс по подтверждённым результатам
+
+| Workstream / Направление | Implementation / Реализация | Verified / Проверено |
+|---|---:|---:|
+| Central executor / Центральный исполнитель | 84% | 82% |
+| Task recovery / Восстановление задач | 82% | 82% |
+| Knowledge Core and mind map / База знаний и Mind Map | 88% | 84% |
+| SQLite and process locks / SQLite и блокировки | 90% | 95% |
+| ModelRouter | 85% | 78% |
+| Windows UI | 86% | 82% |
+| Voice / Голос | 80% | 78% |
+| Desktop automation / Управление ПК | 76% | 70% |
+| Video Agent | 75% | 72% |
+| Security / Безопасность | 82% | 82% |
+| Windows installer / Установщик | 84% | 84% |
+
+**Overall MVP / Общий MVP: 81% implementation / 81% verified.** Verification was raised conservatively after the latest full Windows/Linux test runs and successful setup/Piper packaging. This is not a release-readiness percentage: historical-version upgrade/rollback, final target-PC acceptance, Skills & Plugins green CI, Execution Gateway, long-running autonomy E2E, Knowledge Core integration regression and Android acceptance remain open.
+
+### Remaining critical path / Оставшийся критический путь
+
+1. Complete PR #29 Windows CI, then reconcile its branch onto the latest PR #28 base without rewriting history.
+2. Finish the Skills & Plugins regression suite and review its lifecycle/security boundaries.
+3. Extract and verify the Core Execution Gateway only after the security baseline is green.
+4. Verify historical-version upgrade and injected rollback-failure recovery for the installer.
+5. Complete autonomous long-running execution, restart recovery, resource governance and integration regression.
+6. Perform physical target-PC installation, local-model, microphone/speaker, GUI and end-to-end acceptance last.
