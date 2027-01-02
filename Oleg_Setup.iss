@@ -48,12 +48,84 @@ Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  MinWindowsBuild = 19045;
+  MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024;
+  MinFreeDiskBytes = 4 * 1024 * 1024 * 1024;
+
+type
+  TMemoryStatusEx = record
+    dwLength: DWORD;
+    dwMemoryLoad: DWORD;
+    ullTotalPhys: Int64;
+    ullAvailPhys: Int64;
+    ullTotalPageFile: Int64;
+    ullAvailPageFile: Int64;
+    ullTotalVirtual: Int64;
+    ullAvailVirtual: Int64;
+    ullAvailExtendedVirtual: Int64;
+  end;
+
+function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): BOOL;
+  external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
+
 function InitializeSetup(): Boolean;
+var
+  Version: TWindowsVersion;
+  MemoryStatus: TMemoryStatusEx;
 begin
-  Result := True;
+  Result := False;
+
   if not IsWin64 then
   begin
     MsgBox('Олег требует 64-разрядную Windows 10/11. / Oleg requires 64-bit Windows 10/11.', mbCriticalError, MB_OK);
-    Result := False;
+    Exit;
+  end;
+
+  if not GetWindowsVersionEx(Version) then
+  begin
+    MsgBox('Не удалось определить версию Windows. Установка остановлена. / Could not determine Windows version. Setup was stopped.', mbCriticalError, MB_OK);
+    Exit;
+  end;
+
+  if (Version.Major < 10) or
+     ((Version.Major = 10) and (Version.Build < MinWindowsBuild)) then
+  begin
+    MsgBox('Требуется Windows 10 версии 22H2 (сборка 19045) или новее. / Windows 10 version 22H2 (build 19045) or newer is required.', mbCriticalError, MB_OK);
+    Exit;
+  end;
+
+  MemoryStatus.dwLength := SizeOf(MemoryStatus);
+  if not GlobalMemoryStatusEx(MemoryStatus) then
+  begin
+    MsgBox('Не удалось определить объём оперативной памяти. Установка остановлена. / Could not determine physical memory. Setup was stopped.', mbCriticalError, MB_OK);
+    Exit;
+  end;
+
+  if MemoryStatus.ullTotalPhys < MinPhysicalMemoryBytes then
+  begin
+    MsgBox('Для установки Олега требуется не менее 4 ГБ оперативной памяти. / Oleg setup requires at least 4 GB of physical RAM.', mbCriticalError, MB_OK);
+    Exit;
+  end;
+
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  FreeBytes, TotalBytes: Int64;
+begin
+  Result := '';
+
+  if not GetSpaceOnDisk(ExpandConstant('{app}'), True, FreeBytes, TotalBytes) then
+  begin
+    Result := 'Не удалось проверить свободное место на диске назначения. / Could not check free space on the destination drive.';
+    Exit;
+  end;
+
+  if FreeBytes < MinFreeDiskBytes then
+  begin
+    Result := 'На диске назначения требуется не менее 4 ГБ свободного места. / At least 4 GB of free space is required on the destination drive.';
+    Exit;
   end;
 end;
