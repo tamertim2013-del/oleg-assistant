@@ -38,7 +38,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные задачи:"; Flags: unchecked
 
 [Files]
-Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
+; includehidden preserves dot-prefixed runtime/config files in the staged payload.
+Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs includehidden
 Source: "scripts\windows\Transactional-Install.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
@@ -52,6 +53,7 @@ Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "
 [Run]
 Filename: "{sys}\cmd.exe"; Parameters: "/c exit 0"; Flags: runhidden waituntilterminated; BeforeInstall: RunTransactionalInstall
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
 [Code]
 const
   MinWindowsBuild = 19045;
@@ -81,38 +83,31 @@ var
   MemoryStatus: TMemoryStatusEx;
 begin
   Result := False;
-
   if not IsWin64 then
   begin
     MsgBox('Олег требует 64-разрядную Windows 10/11. / Oleg requires 64-bit Windows 10/11.', mbCriticalError, MB_OK);
     Exit;
   end;
-
   GetWindowsVersionEx(Version);
-
   if (Version.Major < 10) or
      ((Version.Major = 10) and (Version.Build < MinWindowsBuild)) then
   begin
     MsgBox('Требуется Windows 10 версии 22H2 (сборка 19045) или новее. / Windows 10 version 22H2 (build 19045) or newer is required.', mbCriticalError, MB_OK);
     Exit;
   end;
-
   MemoryStatus.dwLength := SizeOf(MemoryStatus);
   if not GlobalMemoryStatusEx(MemoryStatus) then
   begin
     MsgBox('Не удалось определить объём оперативной памяти. Установка остановлена. / Could not determine physical memory. Setup was stopped.', mbCriticalError, MB_OK);
     Exit;
   end;
-
   if MemoryStatus.ullTotalPhys < MinPhysicalMemoryBytes then
   begin
     MsgBox('Для установки Олега требуется не менее 4 ГБ оперативной памяти. / Oleg setup requires at least 4 GB of physical RAM.', mbCriticalError, MB_OK);
     Exit;
   end;
-
   Result := True;
 end;
-
 
 procedure RunTransactionalInstall();
 var
@@ -130,10 +125,8 @@ begin
     '-BackupRoot "' + BackupRoot + '" ' +
     '-DataDir "' + DataRoot + '" ' +
     '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '"';
-
   if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
-
   if ResultCode <> 0 then
     RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
 end;
@@ -144,25 +137,21 @@ var
   TempFreeMB, TempTotalMB: Cardinal;
 begin
   Result := '';
-
   if not GetSpaceOnDisk(ExtractFileDrive(ExpandConstant('{app}')) + '\', True, FreeMB, TotalMB) then
   begin
     Result := 'Не удалось проверить свободное место на диске назначения. / Could not check free space on the destination drive.';
     Exit;
   end;
-
   if FreeMB < MinFreeDiskMegabytes then
   begin
     Result := 'На диске назначения требуется не менее 4 ГБ свободного места. / At least 4 GB of free space is required on the destination drive.';
     Exit;
   end;
-
   if not GetSpaceOnDisk(ExpandConstant('{tmp}'), True, TempFreeMB, TempTotalMB) then
   begin
     Result := 'Не удалось проверить свободное место на временном диске. / Could not check free space on the temporary drive.';
     Exit;
   end;
-
   if TempFreeMB < MinTempDiskMegabytes then
   begin
     Result := 'На временном диске требуется не менее 2 ГБ свободного места. / At least 2 GB of free space is required on the temporary drive.';
