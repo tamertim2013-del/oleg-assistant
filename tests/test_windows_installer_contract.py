@@ -122,6 +122,23 @@ def test_windows_ci_builds_and_uploads_setup_executable():
     assert "dist/installer/Oleg-Setup-*-x64.exe.sha256" in workflow
 
 
+def test_transactional_setup_returns_nonzero_when_payload_transaction_fails():
+    installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+    assert "TransactionalInstallExitCode := 4;" in installer
+    assert "TransactionalInstallExitCode := 0;" in installer
+    assert "function GetCustomSetupExitCode(): Integer;" in installer
+    assert "Result := TransactionalInstallExitCode;" in installer
+    assert "function IsTransactionalInstallSuccessful(): Boolean;" in installer
+    assert "Check: IsTransactionalInstallSuccessful" in installer
+
+
+def test_cross_version_acceptance_reports_transactional_failure_details():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "update-last-failure.log" in workflow
+    assert "Transactional report:" in workflow
+    assert "Transactional failure report was not created." in workflow
+
+
 def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
     installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
 
