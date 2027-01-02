@@ -26,8 +26,10 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert 'Source: "dist\\Олег\\*"; DestDir: "{tmp}\\OlegStage"' in installer
     assert 'Transactional-Install.ps1' in installer
     assert 'Setup-HealthCheck.ps1' in installer
-    assert "CurStepChanged(CurStep: TSetupStep)" in installer
+    assert "BeforeInstall: RunTransactionalInstall" in installer
+    assert "procedure RunTransactionalInstall();" in installer
     assert "ewWaitUntilTerminated" in installer
+    assert "CurStepChanged(CurStep: TSetupStep)" not in installer
     assert "recursesubdirs createallsubdirs" in installer
     assert 'Type: filesandordirs; Name: "{app}"' in installer
     assert "CloseApplications=yes" in installer
