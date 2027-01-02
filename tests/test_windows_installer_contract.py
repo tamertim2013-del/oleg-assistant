@@ -155,6 +155,8 @@ def test_transactional_installer_persists_health_check_diagnostics_for_inno_setu
     assert "Diagnostics are best-effort and must never prevent restoration" in helper
     assert "LoadStringFromFile(DiagnosticPath, DiagnosticText)" in installer
     assert "Transactional installer failure details:" in installer
+    assert "DiagnosticText: AnsiString" in installer
+    assert "DiagnosticPath := DataRoot + '\\update-last-failure.log';" in installer
 
 
 def test_transactional_setup_recovers_interrupted_updates_from_journal():
