@@ -132,7 +132,7 @@ begin
   begin
     DiagnosticPath := DataRoot + '\update-last-failure.log';
     if LoadStringFromFile(DiagnosticPath, DiagnosticText) then
-      Log('Transactional installer failure details: ' + DiagnosticText);
+      Log('Transactional installer failure report saved at: ' + DiagnosticPath);
     RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
   end;
 end;
