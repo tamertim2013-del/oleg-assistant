@@ -139,7 +139,8 @@ def run_migrations(
                         name TEXT NOT NULL,
                         checksum_sha256 TEXT NOT NULL,
                         applied_at TEXT NOT NULL,
-                        backup_path TEXT NOT NULL DEFAULT ''
+                        backup_path TEXT NOT NULL DEFAULT '',
+                        backup_sha256 TEXT NOT NULL DEFAULT ''
                     )"""
                 )
                 checksum = hashlib.sha256(migration.sql.encode("utf-8")).hexdigest()
