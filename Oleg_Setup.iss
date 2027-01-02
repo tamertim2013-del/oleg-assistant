@@ -40,8 +40,7 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 [Files]
 ; The build script normalizes Windows Hidden attributes in the disposable frozen payload before compiling.
 ; File names and contents, including dot-prefixed files, remain unchanged.
-Source: "dist\\Олег\\*"; DestDir: "{tmp}\\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs includehidden
+Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "scripts\windows\Transactional-Install.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
