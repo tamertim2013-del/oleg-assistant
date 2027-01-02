@@ -39,6 +39,14 @@ def _execute_script(connection: sqlite3.Connection, script: str) -> None:
             raise MigrationError("Migration contains an incomplete SQL statement")
         connection.execute(statement.strip())
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _backup_database(database_path: Path, target_version: int) -> str:
     backup_dir = database_path.parent / "backups" / "migrations"
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -135,16 +143,18 @@ def run_migrations(
                     )"""
                 )
                 checksum = hashlib.sha256(migration.sql.encode("utf-8")).hexdigest()
+                backup_sha256 = _sha256_file(Path(backup_path)) if backup_path else ""
                 connection.execute(
                     """INSERT INTO schema_migrations
-                       (version, name, checksum_sha256, applied_at, backup_path)
-                       VALUES (?, ?, ?, ?, ?)""",
+                       (version, name, checksum_sha256, applied_at, backup_path, backup_sha256)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
                     (
                         migration.version,
                         migration.name,
                         checksum,
                         datetime.now(timezone.utc).isoformat(),
                         backup_path,
+                        backup_sha256,
                     ),
                 )
                 connection.execute(f"PRAGMA user_version = {migration.version}")
@@ -157,8 +167,13 @@ def run_migrations(
                 current = migration.version
                 database_had_state = True
                 applied.append(current)
-            except BaseException:
+            except BaseException as exc:
                 connection.rollback()
+                if backup_path:
+                    raise MigrationError(
+                        f"Migration {migration.version} ({migration.name}) failed; "
+                        f"pre-migration backup retained at {backup_path}: {exc}"
+                    ) from exc
                 raise
         return applied
     finally:
