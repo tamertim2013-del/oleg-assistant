@@ -108,7 +108,7 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     for required in (
         "Get-TreeManifest",
         "Get-FileHash",
-        "SHA256 mismatch",
+        "SHA-256 mismatch",
         "candidate_verified",
         "previous_version_backed_up",
         "new_version_activated",
@@ -121,6 +121,9 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert "same volume as InstallDir for atomic directory renames" in script
     assert "User data and application binaries must be in separate directory trees" in script
     assert "unins\\d*" in script
+    assert "WaitForExit($HealthCheckTimeoutSeconds * 1000)" in script
+    assert "Post-install health check timed out" in script
+    assert "previous_version_manifest_sha256" in script
 
 
 def test_transactional_setup_recovers_interrupted_updates_from_journal():
@@ -131,7 +134,7 @@ def test_transactional_setup_recovers_interrupted_updates_from_journal():
     assert 'update-transaction.json' in script
     assert "recovered_after_interruption" in script
     assert "previous_version_existed" in script
-    assert "Interrupted update had no recoverable previous-version backup" in script
+    assert "current installation does not match the recorded previous-version manifest" in script
     assert "Update journal backup path is outside the configured backup root" in script
     assert "Update journal candidate path is outside the installation parent" in script
 
@@ -148,5 +151,3 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "Stop-Process" in script
     assert "exit $exitCode" in script
     assert "finally {" in script
-    assert "WaitForExit($HealthCheckTimeoutSeconds * 1000)" in script
-    assert "Post-install health check timed out" in script
