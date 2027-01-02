@@ -281,9 +281,12 @@ jobs:
           if (!(Test-Path -LiteralPath $setup)) { throw "Setup executable was not created: $setup" }
           $setupHashFile = "$setup.sha256"
           if (!(Test-Path -LiteralPath $setupHashFile)) { throw "Installer SHA256 sidecar is missing: $setupHashFile" }
-          $expectedSetupHash = ((Get-Content -LiteralPath $setupHashFile -Raw).Trim() -split '\\s+')[0].ToLowerInvariant()
+          $expectedSetupHash = ((Get-Content -LiteralPath $setupHashFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
           $actualSetupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($expectedSetupHash -notmatch '^[0-9a-f]{64}
+          if ($expectedSetupHash -notmatch '^[0-9a-f]{64}$' -or $expectedSetupHash -ne $actualSetupHash) {
+            throw "Installer SHA256 sidecar mismatch: expected=$expectedSetupHash actual=$actualSetupHash"
+          }
+          Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
 
       - name: Acceptance-test setup install and uninstall
         shell: pwsh
