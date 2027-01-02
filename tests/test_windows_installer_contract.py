@@ -235,7 +235,7 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
         encoding="utf-8"
     )
 
-    assert 'Join-Path ([IO.Path]::GetFullPath($InstallDir)) "Олег.exe"' in script
+    assert '$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")' in script
     assert "Start-Process" in script
     assert "Start-Sleep -Seconds $StartupWindowSeconds" in script
     assert "$process.HasExited" in script
@@ -257,3 +257,14 @@ def test_transactional_installer_persists_preflight_failures_before_transaction_
     assert 'Join-Path $reportRoot "update-last-failure.log"' in helper
     assert "ScriptStackTrace:" in helper
     assert "Oleg-Transactional-Install-Failure-" in helper
+
+
+def test_installer_powershell_scripts_are_ascii_safe_for_inno_setup_extraction():
+    for relative in (
+        "scripts/windows/Transactional-Install.ps1",
+        "scripts/windows/Setup-HealthCheck.ps1",
+    ):
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        assert all(ord(character) < 128 for character in source), relative
+    helper = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(encoding="utf-8")
+    assert '$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")' in helper
