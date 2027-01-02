@@ -229,6 +229,42 @@ class OlegWebBridge(QObject):
     def deleteCatalogItem(self, catalog: str, item_id: str) -> None:
         self.main_window.delete_catalog_item(catalog, item_id)
 
+    @Slot(str)
+    def installSkill(self, manifest_json: str) -> None:
+        self.main_window.install_skill_from_ui(str(manifest_json or ""))
+
+    @Slot(str)
+    def runSkill(self, name: str) -> None:
+        self.main_window.run_skill_from_ui(str(name or ""))
+
+    @Slot(str, str)
+    def updateSkill(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_skill_from_ui(str(name or ""), str(manifest_json or ""))
+
+    @Slot(str)
+    def uninstallSkill(self, name: str) -> None:
+        self.main_window.uninstall_skill_from_ui(str(name or ""))
+
+    @Slot(str)
+    def installPlugin(self, manifest_json: str) -> None:
+        self.main_window.install_plugin_from_ui(str(manifest_json or ""))
+
+    @Slot(str, str)
+    def updatePlugin(self, name: str, manifest_json: str) -> None:
+        self.main_window.update_plugin_from_ui(str(name or ""), str(manifest_json or ""))
+
+    @Slot(str, bool)
+    def setExtensionEnabled(self, name: str, enabled: bool) -> None:
+        self.main_window.set_extension_enabled_from_ui(str(name or ""), bool(enabled))
+
+    @Slot(str)
+    def uninstallPlugin(self, name: str) -> None:
+        self.main_window.uninstall_plugin_from_ui(str(name or ""))
+
+    @Slot()
+    def refreshExtensions(self) -> None:
+        self.main_window.refresh_extensions_from_ui()
+
     @Slot()
     def chooseDeveloperWorkspace(self) -> None:
         self.main_window.choose_developer_workspace()

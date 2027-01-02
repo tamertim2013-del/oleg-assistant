@@ -1119,3 +1119,36 @@ def test_execution_uses_live_completed_call_cache_after_registry_construction(tm
     assert result == {"result": 42, "cached_by": "replacement"}
     assert dispatched == []
 
+
+def test_disabled_plugin_blocks_owned_tool_before_security_dispatch(tmp_path, monkeypatch):
+    app_data = tmp_path / "app_data"
+    app_data.mkdir()
+    monkeypatch.setattr("app.core.tool_registry.get_data_dir", lambda: app_data)
+    db, tools = make_tools(tmp_path)
+    tools.skill_registry.install_plugin({
+        "name": "notes_plugin",
+        "version": "1.0.0",
+        "description": "A declarative plugin owning the note tools",
+        "provider": "Oleg test provider",
+        "entrypoint": "declarative",
+        "tools": ["create_note"],
+        "permissions": ["write_workspace"],
+    })
+
+    with pytest.raises(ToolExecutionError, match="Расширение.*отключено"):
+        tools.execute(
+            "create_note", {"title": "Blocked", "content": "Must not be written"},
+            correlation_id="plugin-disabled", call_index=1,
+        )
+    assert db.list_notes() == []
+    audit = db.list_security_audit()
+    assert audit[0]["decision"] == "denied"
+    assert audit[0]["details"]["extension"] == "notes_plugin"
+
+    tools.skill_registry.set_enabled("notes_plugin", True)
+    created = tools.execute(
+        "create_note", {"title": "Allowed", "content": "After explicit enable"},
+        correlation_id="plugin-enabled", call_index=1,
+    )
+    assert created["success"] is True
+    assert db.list_notes()[0]["title"] == "Allowed"
