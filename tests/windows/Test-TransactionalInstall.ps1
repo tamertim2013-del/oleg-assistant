@@ -34,12 +34,23 @@ function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, 
         "-StageDir", $Stage, "-InstallDir", $Install, "-BackupRoot", $Backups,
         "-DataDir", $Data, "-HealthCheckScript", $Health
     )
-    $output = & powershell.exe @arguments 2>&1
-    $exitCode = [int]$LASTEXITCODE
-    foreach ($line in $output) {
-        Write-Host $line
+    $stdoutPath = Join-Path $env:TEMP ("oleg-transaction-" + [Guid]::NewGuid().ToString("N") + ".out")
+    $stderrPath = Join-Path $env:TEMP ("oleg-transaction-" + [Guid]::NewGuid().ToString("N") + ".err")
+    try {
+        $argumentLine = ($arguments | ForEach-Object {
+            '"' + ([string]$_).Replace('"', '\"') + '"'
+        }) -join " "
+        $process = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList $argumentLine -PassThru -Wait -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+        foreach ($path in @($stdoutPath, $stderrPath)) {
+            if (Test-Path -LiteralPath $path) {
+                Get-Content -LiteralPath $path | ForEach-Object { Write-Host $_ }
+            }
+        }
+        return [int]$process.ExitCode
     }
-    return $exitCode
+    finally {
+        Remove-Item -LiteralPath $stdoutPath,$stderrPath -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $root = Join-Path $env:RUNNER_TEMP ("OlegTransactionAcceptance-" + [Guid]::NewGuid().ToString("N"))
