@@ -151,6 +151,8 @@ def test_transactional_installer_persists_health_check_diagnostics_for_inno_setu
     assert "update-health-" in helper
     assert "diagnostic output truncated" in helper
     assert "[string](Get-Content -LiteralPath $diagnosticPath -Raw" in helper
+    assert "[string]::IsNullOrEmpty($diagnosticContent)" in helper
+    assert "Diagnostics are best-effort and must never prevent restoration" in helper
     assert "LoadStringFromFile(DiagnosticPath, DiagnosticText)" in installer
     assert "Transactional installer failure details:" in installer
 
