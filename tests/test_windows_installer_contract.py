@@ -73,6 +73,10 @@ def test_windows_ci_exercises_cross_version_upgrade_then_repair_and_uninstall():
     assert "WaitForExit(300000)" in workflow
     assert 'Join-Path (Get-Location) ("Oleg_Setup.Legacy-" + $previousVersion + ".iss")' in workflow
     assert "timed out after 300 seconds" in workflow
+    assert "oleg-legacy-iscc.stdout.log" in workflow
+    assert "WaitForExit(600000)" in workflow
+    assert "Previous-version fixture compilation timed out after 600 seconds" in workflow
+    assert "oleg-legacy-iscc.stderr.log" in workflow
     assert "-Wait -PassThru" not in workflow
 
 
