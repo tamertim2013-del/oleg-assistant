@@ -97,6 +97,10 @@ def run_migrations(
     try:
         current = int(connection.execute("PRAGMA user_version").fetchone()[0])
         highest = ordered[-1].version if ordered else 0
+        if current > highest:
+            raise MigrationError(
+                f"Database schema version {current} is newer than supported version {highest}"
+            )
         if current > 0:
             ledger_exists = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
@@ -122,10 +126,6 @@ def run_migrations(
                             f"Applied migration {migration.version} checksum mismatch "
                             "or missing migration history"
                         )
-        if current > highest:
-            raise MigrationError(
-                f"Database schema version {current} is newer than supported version {highest}"
-            )
         expected_versions = list(range(current + 1, highest + 1))
         available_versions = [item.version for item in ordered if item.version > current]
         if available_versions != expected_versions:
