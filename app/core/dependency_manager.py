@@ -181,13 +181,36 @@ class DependencyManager:
             details="Пакет faster-whisper обнаружен." if whisper_available else "Пакет faster-whisper не обнаружен.",
             remediation="Установите voice extra для резервного распознавания." if not whisper_available else "",
         ))
-        piper_path = shutil.which("piper")
+        piper_package = (
+            importlib.util.find_spec("piper_tts") is not None
+            or importlib.util.find_spec("piper") is not None
+        )
+        data_root = (
+            Path(os.environ["LOCALAPPDATA"]) / "OlegAssistant"
+            if os.environ.get("LOCALAPPDATA")
+            else Path.home() / ".oleg_assistant"
+        )
+        piper_model = data_root / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+        piper_config = piper_model.with_suffix(".onnx.json")
+        piper_model_ready = piper_model.is_file() and piper_config.is_file()
+        piper_ready = piper_package and piper_model_ready
+        if piper_ready:
+            piper_details = "Piper Python runtime and Russian Dmitri voice model are available."
+            piper_remediation = ""
+        else:
+            missing = []
+            if not piper_package:
+                missing.append("Piper Python package")
+            if not piper_model_ready:
+                missing.append("Russian Dmitri ONNX model/config")
+            piper_details = "Piper is incomplete; missing: " + ", ".join(missing) + "."
+            piper_remediation = "Run the optional local voice setup and recheck; no downloads are started by discovery."
         checks.append(DependencyCheck(
             name="Piper TTS",
-            available=piper_path is not None,
+            available=piper_ready,
             required=False,
-            details=f"Piper найден: {piper_path}." if piper_path else "Исполняемый файл Piper не найден в PATH.",
-            remediation="Проверьте локальный Piper runtime и выбранный голос." if not piper_path else "",
+            details=piper_details,
+            remediation=piper_remediation,
         ))
 
         return DependencyReport(
