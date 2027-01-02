@@ -195,7 +195,7 @@ def test_transactional_installer_persists_health_check_diagnostics_for_inno_setu
     assert "[string]::IsNullOrEmpty($diagnosticContent)" in helper
     assert "Diagnostics are best-effort and must never prevent restoration" in helper
     assert "LoadStringFromFile(DiagnosticPath, DiagnosticText)" in installer
-    assert "Transactional installer failure details:" in installer
+    assert "Transactional installer failure report saved at:" in installer
     assert "DiagnosticText: AnsiString" in installer
     assert "DiagnosticPath := DataRoot + '\\update-last-failure.log';" in installer
 
