@@ -173,7 +173,7 @@ class AgentTaskDispatcher:
         # Such a task has no in-flight side effect unless a running/interrupted
         # step checkpoint proves otherwise.
         for candidate in self.db.list_agent_tasks():
-            if candidate["status"] == "running":
+            if candidate["status"] in {"running", "waiting_resource"}:
                 continue
             candidate_id = candidate["id"]
             candidate_payload = self.db.get_agent_task_payload(candidate_id)
