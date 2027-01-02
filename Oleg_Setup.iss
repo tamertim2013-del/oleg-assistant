@@ -42,7 +42,7 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 ; File names and contents, including dot-prefixed files, remain unchanged.
 Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "scripts\windows\Transactional-Install.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
-Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion; AfterInstall: RunTransactionalInstall
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -52,7 +52,6 @@ Name: "{autoprograms}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: 
 Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\cmd.exe"; Parameters: "/c exit 0"; Flags: runhidden waituntilterminated; BeforeInstall: RunTransactionalInstall
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
