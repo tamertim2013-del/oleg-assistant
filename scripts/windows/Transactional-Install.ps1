@@ -89,7 +89,8 @@ $data = Get-NormalizedPath $DataDir
 $health = Get-NormalizedPath $HealthCheckScript
 
 if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Stage directory does not exist: $stage" }
-if (-not (Test-Path -LiteralPath (Join-Path $stage "Олег.exe") -PathType Leaf)) { throw "Staged Олег.exe is missing" }
+$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")
+if (-not (Test-Path -LiteralPath (Join-Path $stage $olegExecutableName) -PathType Leaf)) { throw "Staged application executable is missing" }
 if (-not (Test-Path -LiteralPath $health -PathType Leaf)) { throw "Health-check script is missing: $health" }
 if ($HealthCheckTimeoutSeconds -lt 5 -or $HealthCheckTimeoutSeconds -gt 600) { throw "Health-check timeout must be between 5 and 600 seconds" }
 
