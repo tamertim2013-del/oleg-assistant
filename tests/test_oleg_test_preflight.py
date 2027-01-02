@@ -34,9 +34,9 @@ def test_windows_ci_executes_preflight_and_backup_runtime_acceptance():
     )
 
     assert "Runtime-test Windows test preflight and verified backup helper" in workflow
-    assert "pwsh -File scripts/windows/Test-OlegTestUtilities.ps1" in workflow
+    assert "pwsh -File tests/windows/Test-OlegTestUtilities.ps1" in workflow
     assert "READY_FOR_CONTROLLED_TEST" in (ROOT / "scripts" / "windows" / "Get-Oleg-TestPreflight.ps1").read_text(encoding="utf-8")
     assert "BACKUP_VERIFIED" in (ROOT / "scripts" / "windows" / "Prepare-Oleg-TestBackup.ps1").read_text(encoding="utf-8")
     assert ".hidden-test-file" in harness
     assert "Original source profile was unexpectedly modified" in harness
-    assert "backup-manifest.json" in harness
+    assert "backup-manifest.json" in (ROOT / "scripts" / "windows" / "Prepare-Oleg-TestBackup.ps1").read_text(encoding="utf-8")
