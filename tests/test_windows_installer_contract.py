@@ -130,6 +130,8 @@ def test_transactional_setup_recovers_interrupted_updates_from_journal():
     assert "recovered_after_interruption" in script
     assert "previous_version_existed" in script
     assert "Interrupted update had no recoverable previous-version backup" in script
+    assert "Update journal backup path is outside the configured backup root" in script
+    assert "Update journal candidate path is outside the installation parent" in script
 
 
 def test_setup_health_check_requires_executable_to_survive_startup_window():
