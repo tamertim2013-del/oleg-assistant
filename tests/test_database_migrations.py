@@ -85,11 +85,22 @@ def test_note_and_memory_crud(tmp_path):
 
 
 import hashlib
+import multiprocessing
 import sqlite3
+import threading
 
 import pytest
 
+from app.core.database_lock import maintenance_lock_for
 from app.core.database_migrations import Migration, MigrationError, run_migrations
+
+
+def _hold_maintenance_lock_in_child(database_path, acquired, release):
+    with maintenance_lock_for(database_path).hold():
+        acquired.set()
+        if not release.wait(15):
+            raise TimeoutError("Parent did not release migration maintenance lock")
+
 
 
 def test_legacy_database_is_backed_up_before_baseline_migration(tmp_path):
@@ -198,3 +209,57 @@ def test_migration_runner_rejects_missing_applied_migration_history(tmp_path):
             db_path,
             [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
         )
+
+
+
+def test_migration_runner_waits_for_cross_process_maintenance_lock(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    release = context.Event()
+    process = context.Process(
+        target=_hold_maintenance_lock_in_child,
+        args=(str(db_path), acquired, release),
+    )
+    process.start()
+    started = threading.Event()
+    finished = threading.Event()
+    errors = []
+
+    def migrate():
+        started.set()
+        try:
+            run_migrations(
+                db_path,
+                [Migration(1, "initial", "CREATE TABLE migration_gate (id INTEGER PRIMARY KEY);")],
+            )
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    try:
+        assert acquired.wait(10), "child process did not acquire the maintenance lock"
+        worker = threading.Thread(target=migrate, daemon=True)
+        worker.start()
+        assert started.wait(2)
+        assert not finished.wait(0.3), "migration started while another process held maintenance"
+        release.set()
+        process.join(timeout=10)
+        worker.join(timeout=10)
+        assert not process.is_alive()
+        assert not worker.is_alive()
+        assert process.exitcode == 0
+        assert finished.is_set()
+        assert not errors
+        with sqlite3.connect(db_path) as connection:
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+            assert connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='migration_gate'"
+            ).fetchone() is not None
+    finally:
+        release.set()
+        process.join(timeout=3)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=3)
