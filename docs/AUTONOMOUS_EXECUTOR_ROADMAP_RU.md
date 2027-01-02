@@ -153,12 +153,13 @@
 - `ToolExecutionError` остаётся доступным через прежний импорт `app.core.tool_registry`.
 - Добавлены unit tests для invalid call identity, неизвестного authorization status, pending approval, cache и live providers.
 - Hosted CI run [53316950718](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53316950718): Linux **522 passed, 3 skipped**; Windows **success**; workflow **success**.
+- Follow-up commit `23819c0f8c045d00ba698a070fc081a5be759b22` расширил проверки live EventBus/SkillRegistry, disabled extension gate и 256-entry cache eviction. CI run [53320031801](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53320031801): Linux **524 passed, 3 skipped**; Windows **524 passed, 3 skipped**; оба job и workflow **success** (2 warnings на каждой платформе; без test failures).
 - Feature-branch packaging job пропущен по правилам CI; установочный пакет проверяется на интеграционной ветке. Целевой физический ПК, GUI, микрофон/динамики и live Piper playback этим CI не подтверждены.
 - PR #147 остаётся Draft до сверки полной цепочки зависимостей и интеграционного регресса.
 
 ### Обновлённая оценка Execution Gateway
 - Реализация: **85%**.
-- Проверка: **85%** (Linux и Windows CI зелёные; интеграционный сценарий на полном объединённом dependency chain и target-PC ещё не пройден).
+- Проверка: **90%** (Linux и Windows full CI: 524 passed, 3 skipped на каждой платформе; 2 warnings на каждой платформе. Полная интеграция dependency chain и target-PC acceptance ещё не пройдены).
 
 ### Следующий пакет
 1. Сверить diff Gateway с исходным ToolRegistry и подтвердить сохранение всех runtime semantics.
