@@ -64,6 +64,10 @@ def test_windows_ci_exercises_cross_version_upgrade_then_repair_and_uninstall():
     assert "Cross-version upgrade did not install the current packaged executable" in workflow
     assert "Same-version repair/reinstall restored application binaries" in workflow
     assert "Cross-version upgrade removed user data" in workflow
+    assert "function Invoke-SetupWithTimeout" in workflow
+    assert "WaitForExit(300000)" in workflow
+    assert "timed out after 300 seconds" in workflow
+    assert "-Wait -PassThru" not in workflow
 
 
 def test_windows_ci_builds_and_uploads_setup_executable():
