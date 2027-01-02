@@ -15,6 +15,16 @@ function Get-NormalizedPath([string]$Path) {
     return [IO.Path]::GetFullPath($Path).TrimEnd([IO.Path]::DirectorySeparatorChar)
 }
 
+function Test-PathWithin([string]$Path, [string]$Parent) {
+    $normalizedPath = Get-NormalizedPath $Path
+    $normalizedParent = Get-NormalizedPath $Parent
+    if ($normalizedPath.Equals($normalizedParent, [StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+    $parentPrefix = $normalizedParent + [IO.Path]::DirectorySeparatorChar
+    return $normalizedPath.StartsWith($parentPrefix, [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Get-TreeManifest([string]$Root) {
     $base = (Get-NormalizedPath $Root) + [IO.Path]::DirectorySeparatorChar
     $manifest = @{}
@@ -67,27 +77,30 @@ if (-not (Test-Path -LiteralPath $health -PathType Leaf)) { throw "Health-check 
 if ($HealthCheckTimeoutSeconds -lt 5 -or $HealthCheckTimeoutSeconds -gt 600) { throw "Health-check timeout must be between 5 and 600 seconds" }
 
 $installParent = Split-Path -Parent $install
+
+# Validate every path relationship before creating or modifying any directory.
+if ((Test-PathWithin $data $install) -or (Test-PathWithin $install $data)) {
+    throw "User data and application binaries must be in separate directory trees"
+}
+if (Test-PathWithin $backupBase $install) {
+    throw "BackupRoot cannot be inside or equal to InstallDir"
+}
+if (Test-PathWithin $stage $install) {
+    throw "StageDir cannot be inside or equal to InstallDir"
+}
+if ([IO.Path]::GetPathRoot($backupBase) -ne [IO.Path]::GetPathRoot($install)) {
+    throw "BackupRoot must be on the same volume as InstallDir for atomic directory renames"
+}
+if (Test-PathWithin $backupBase $stage) {
+    throw "BackupRoot and StageDir must not overlap"
+}
+
+# Filesystem changes begin only after all static path and payload checks pass.
 if (-not (Test-Path -LiteralPath $installParent -PathType Container)) {
     New-Item -ItemType Directory -Path $installParent -Force | Out-Null
 }
 New-Item -ItemType Directory -Path $backupBase -Force | Out-Null
 New-Item -ItemType Directory -Path $data -Force | Out-Null
-
-# The application data directory must never be inside the replaceable binary directory.
-$dataPrefix = $install + [IO.Path]::DirectorySeparatorChar
-if ($data.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-    $install.StartsWith($data + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "User data and application binaries must be in separate directory trees"
-}
-if ([IO.Path]::GetPathRoot($backupBase) -ne [IO.Path]::GetPathRoot($install)) {
-    throw "BackupRoot must be on the same volume as InstallDir for atomic directory renames"
-}
-if ($backupBase.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "BackupRoot cannot be inside InstallDir"
-}
-if ($stage.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "StageDir cannot be inside InstallDir"
-}
 
 $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
