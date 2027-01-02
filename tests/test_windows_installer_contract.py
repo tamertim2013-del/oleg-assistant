@@ -122,6 +122,10 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert "User data and application binaries must be in separate directory trees" in script
     assert "unins\\d*" in script
     assert "WaitForExit($HealthCheckTimeoutSeconds * 1000)" in script
+    assert "System.Diagnostics.ProcessStartInfo" in script
+    assert "StandardOutput.ReadToEndAsync()" in script
+    assert "StandardError.ReadToEndAsync()" in script
+    assert "$healthExitCode = [int]$healthProcess.ExitCode" in script
     assert "Post-install health check timed out" in script
     assert "previous_version_manifest_sha256" in script
     assert "Get-ChildItem -LiteralPath $Root -File -Recurse -Force" in script
