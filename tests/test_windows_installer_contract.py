@@ -76,6 +76,6 @@ def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
     assert "GlobalMemoryStatusEx" in installer
     assert "MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024" in installer
     assert "PrepareToInstall(var NeedsRestart: Boolean)" in installer
-    assert "GetSpaceOnDisk(ExpandConstant('{app}'), False, FreeBytes, TotalBytes)" in installer
-    assert "MinFreeDiskBytes = 4 * 1024 * 1024 * 1024" in installer
+    assert "GetSpaceOnDisk(ExpandConstant('{app}'), True, FreeMB, TotalMB)" in installer
+    assert "MinFreeDiskMegabytes = 4 * 1024" in installer
     assert "if not IsWin64 then" in installer
