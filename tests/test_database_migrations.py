@@ -84,6 +84,7 @@ def test_note_and_memory_crud(tmp_path):
     assert db.list_memories() == []
 
 
+import hashlib
 import sqlite3
 
 import pytest
@@ -112,7 +113,7 @@ def test_legacy_database_is_backed_up_before_baseline_migration(tmp_path):
             "SELECT backup_path, backup_sha256 FROM schema_migrations WHERE version=1"
         ).fetchone()
     assert recorded_backup[0] == str(backups[0])
-    assert len(recorded_backup[1]) == 64
+    assert recorded_backup[1] == hashlib.sha256(backups[0].read_bytes()).hexdigest()
     with sqlite3.connect(backups[0]) as backup:
         assert backup.execute("PRAGMA user_version").fetchone()[0] == 0
         assert backup.execute("SELECT title FROM notes WHERE id='n1'").fetchone()[0] == "legacy note"
