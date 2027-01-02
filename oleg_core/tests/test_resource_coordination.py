@@ -92,8 +92,23 @@ async def test_shared_reservation_heartbeat_survives_long_operation(tmp_path):
     first = make_manager(database, ttl=1.0)
     observer = make_manager(database, ttl=1.0)
     held = await first.acquire(ResourceRequest(ram_mb=75))
-    await asyncio.sleep(2.25)
+    with sqlite3.connect(database) as connection:
+        initial_expiry = connection.execute(
+            "SELECT expires_at FROM shared_resource_reservations WHERE lease_id=?",
+            (held._shared_lease_id,),
+        ).fetchone()[0]
 
+    # Exceed the five-second minimum TTL so this test proves renewal rather
+    # than merely observing an unexpired initial reservation.
+    await asyncio.sleep(6.5)
+
+    with sqlite3.connect(database) as connection:
+        renewed_expiry = connection.execute(
+            "SELECT expires_at FROM shared_resource_reservations WHERE lease_id=?",
+            (held._shared_lease_id,),
+        ).fetchone()[0]
+
+    assert renewed_expiry > initial_expiry + 1.0
     assert observer.snapshot()["ram_mb"] == 25
     await held.release()
     assert observer.snapshot()["ram_mb"] == 100
