@@ -5,11 +5,25 @@ param(
     [Parameter(Mandatory = $true)][string]$BackupRoot,
     [Parameter(Mandatory = $true)][string]$DataDir,
     [Parameter(Mandatory = $true)][string]$HealthCheckScript,
+    [string]$LogPath = "",
+    [string]$SuccessMarkerPath = "",
     [int]$HealthCheckTimeoutSeconds = 60
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+$script:LogPath = $LogPath
+
+function Write-TransactionLog([string]$Message) {
+    if ([string]::IsNullOrWhiteSpace($script:LogPath)) { return }
+    $parent = Split-Path -Parent $script:LogPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    Add-Content -LiteralPath $script:LogPath -Value ("{0} {1}" -f [DateTime]::UtcNow.ToString("o"), $Message) -Encoding UTF8
+}
+
+Write-TransactionLog "START StageDir='$StageDir' InstallDir='$InstallDir' BackupRoot='$BackupRoot' DataDir='$DataDir' HealthCheckScript='$HealthCheckScript'"
 
 function Get-NormalizedPath([string]$Path) {
     return [IO.Path]::GetFullPath($Path).TrimEnd([IO.Path]::DirectorySeparatorChar)
@@ -75,14 +89,17 @@ function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]
     $temporary = "$Path.tmp"
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temporary -Encoding UTF8
     Move-Item -LiteralPath $temporary -Destination $Path -Force
+    Write-TransactionLog "JOURNAL state=$State path=$Path reason=$Reason"
 }
 
+try {
 $stage = Get-NormalizedPath $StageDir
 $install = Get-NormalizedPath $InstallDir
 $backupBase = Get-NormalizedPath $BackupRoot
 $data = Get-NormalizedPath $DataDir
 $health = Get-NormalizedPath $HealthCheckScript
 
+Write-TransactionLog "PREFLIGHT normalized stage=$stage install=$install backup=$backupBase data=$data health=$health"
 if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Stage directory does not exist: $stage" }
 if (-not (Test-Path -LiteralPath (Join-Path $stage "Олег.exe") -PathType Leaf)) { throw "Staged Олег.exe is missing" }
 if (-not (Test-Path -LiteralPath $health -PathType Leaf)) { throw "Health-check script is missing: $health" }
@@ -108,6 +125,7 @@ if ([IO.Path]::GetPathRoot($backupBase) -ne [IO.Path]::GetPathRoot($install)) {
 if ((Test-PathWithin $backupBase $stage) -or (Test-PathWithin $stage $backupBase)) {
     throw "BackupRoot and StageDir must not overlap"
 }
+Write-TransactionLog "PREFLIGHT path relationships and payload checks passed"
 
 # Filesystem changes begin only after all static path and payload checks pass.
 if (-not (Test-Path -LiteralPath $installParent -PathType Container)) {
@@ -115,6 +133,7 @@ if (-not (Test-Path -LiteralPath $installParent -PathType Container)) {
 }
 New-Item -ItemType Directory -Path $backupBase -Force | Out-Null
 New-Item -ItemType Directory -Path $data -Force | Out-Null
+Write-TransactionLog "DIRECTORIES ready installParent=$installParent backupRoot=$backupBase data=$data"
 
 $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
@@ -124,6 +143,7 @@ $script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
 $script:PreviousVersionManifestHash = if ($script:HadPreviousInstall) { Get-TreeManifestHash $install } else { "" }
 
 # Recover conservatively if power loss interrupted the previous directory swap.
+Write-TransactionLog "TRANSACTION id=$transactionId journal=$journal previousInstall=$script:HadPreviousInstall"
 if (Test-Path -LiteralPath $journal -PathType Leaf) {
     $previous = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
     $previousState = [string]$previous.state
@@ -182,6 +202,7 @@ $oldMoved = $false
 $newActivated = $false
 
 try {
+    Write-TransactionLog "PHASE preparing candidate=$candidate backup=$backup"
     Write-Journal $journal "preparing" $install $backup $candidate
 
     # Stage onto the destination volume so directory renames are same-volume operations.
@@ -249,16 +270,23 @@ try {
     $healthExitCode = [int]$healthProcess.ExitCode
     $healthProcess.Dispose()
     if ($healthExitCode -ne 0) {
+        Write-TransactionLog "HEALTH_CHECK_FAILED exitCode=$healthExitCode stdout=$healthOutput stderr=$healthError"
         throw "Post-install health check failed with exit code $healthExitCode. See $healthOutput and $healthError"
     }
 
     Write-Journal $journal "committed" $install $backup $candidate
+    Write-TransactionLog "COMMITTED install=$install backup=$backup"
+    if (-not [string]::IsNullOrWhiteSpace($SuccessMarkerPath)) {
+        [IO.File]::WriteAllText($SuccessMarkerPath, "UPDATE_COMMITTED`r`n", [Text.Encoding]::UTF8)
+        Write-TransactionLog "SUCCESS_MARKER path=$SuccessMarkerPath"
+    }
     Write-Output "UPDATE_COMMITTED"
     Write-Output "BACKUP=$backup"
     exit 0
 }
 catch {
     $failure = $_.Exception.Message
+    Write-TransactionLog "ROLLBACK_BEGIN reason=$failure"
     try {
         if ($newActivated -and (Test-Path -LiteralPath $install -PathType Container)) {
             Remove-Item -LiteralPath $install -Recurse -Force
@@ -270,10 +298,17 @@ catch {
             Remove-Item -LiteralPath $candidate -Recurse -Force
         }
         Write-Journal $journal "rolled_back" $install $backup $candidate $failure
+        Write-TransactionLog "ROLLBACK_COMPLETE install=$install"
     }
     catch {
         Write-Journal $journal "rollback_failed" $install $backup $candidate ($failure + " | rollback: " + $_.Exception.Message)
+        Write-TransactionLog "ROLLBACK_FAILED original=$failure rollback=$($_.Exception.Message)"
         throw "Update failed and automatic rollback also failed. Preserve $backup and inspect $journal. Original error: $failure"
     }
     throw "Update failed; previous version restored. Reason: $failure"
+}
+}
+catch {
+    Write-TransactionLog "FATAL error=$($_.Exception.Message)"
+    throw
 }
