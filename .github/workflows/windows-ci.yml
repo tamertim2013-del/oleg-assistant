@@ -302,12 +302,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "preserve-user-data" -Encoding UTF8
 
+          $installLog = Join-Path $env:RUNNER_TEMP "oleg-setup-install.log"
           try {
             $install = Start-Process -FilePath $setup -ArgumentList @(
-              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS", ("/LOG=" + $installLog)
             ) -Wait -PassThru
             if ($install.ExitCode -ne 0) {
-              throw "Silent setup failed with exit code $($install.ExitCode)."
+              $diagnostics = if (Test-Path -LiteralPath $installLog) { (Get-Content -LiteralPath $installLog -Tail 100) -join "`n" } else { "Inno Setup log was not created." }
+              throw "Silent setup failed with exit code $($install.ExitCode). Log: $installLog`n$diagnostics"
             }
             $appExe = Join-Path $installDir "Олег.exe"
             $uninstaller = Join-Path $installDir "unins000.exe"
