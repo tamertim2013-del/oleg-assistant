@@ -49,7 +49,7 @@ def test_dangerous_action_requires_one_time_approval(tmp_path):
     assert duplicate.approval_id == first.approval_id
     assert db.get_approval_request(first.approval_id)["status"] == "pending"
     assert security.resolve_approval(first.approval_id, True) is True
-    approved = security.authorize_tool("run_shell", arguments, "corr-2")
+    approved = security.authorize_tool("run_shell", arguments, "corr-1")
     assert approved.status == "allowed"
     assert db.get_approval_request(first.approval_id)["status"] == "consumed"
     second_attempt = security.authorize_tool("run_shell", arguments, "corr-3")
