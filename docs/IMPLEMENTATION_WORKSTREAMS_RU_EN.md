@@ -100,3 +100,21 @@ Parallel development is useful, but these current PRs are not all independently 
 - **Sequencing / Порядок:** architecture review → composition root → modular tool registration → canonical contracts → repository ports → worker gateway → measured worker extraction.
 - **Safety / Безопасность:** no broad refactor, no parallel policy authorities, no direct worker access to Core database, and no PR merge without user approval.
 - **Verification / Проверка:** each phase requires focused tests and a Windows acceptance gate; static inspection is not runtime verification.
+
+
+### A0.1 — Composition Root extraction / Выделение Composition Root
+
+- **Code / Код:** Draft PR #24 adds `app/bootstrap/runtime.py` and `RuntimeServices`; `MainWindow` uses `create_runtime_foundation()` for Database/EventBus/EngineManager/domain services, initializes its local voice components, then calls `complete_runtime_services()` for ToolRegistry, dispatcher, AgentRuntime and MobileGateway.
+- **Compatibility / Совместимость:** the existing service instances and UI-facing attributes are preserved on MainWindow; the two-stage factory preserves the previous voice-before-dispatcher startup order, engine registration and dispatcher lifecycle.
+- **Tests / Тесты:** `tests/test_runtime_bootstrap.py` adds focused wiring, model-setting migration, startup-order and partial-start rollback tests. Authored, not executed. The completion stage attempts coordinated shutdown if dispatcher/gateway initialization fails.
+- **Gate / Контрольная точка:** review diff, run focused pytest + full suite on a working runner, then Windows startup/chat/task/voice/mobile-gateway/shutdown smoke tests. No runtime acceptance is claimed yet.
+- **Next / Далее:** inspect the new composition boundary for rollback/partial-start handling, then split ToolRegistry registration by domain behind the same SecurityManager gate.
+
+
+### A0.2 — ToolRegistry domain inventory / Инвентаризация доменов ToolRegistry
+
+- **Finding / Вывод:** `app/core/tool_registry.py` combines provider construction, 72 schemas, skill gating, authorization, approval, idempotency, dispatch, audit and shutdown in one ~1,230-line module.
+- **Inventory / Инвентаризация:** all 72 schema names were statically mapped to 12 domains: system, notes, tasks, windows, browser, agent, developer, video, figma, google, photoshop and skills. No missing or duplicate names in the grouping.
+- **Plan / План:** [TOOL_REGISTRY_MODULARIZATION_RU_EN.md](TOOL_REGISTRY_MODULARIZATION_RU_EN.md) defines a staged extraction, exact schema-order parity, handler contracts and acceptance gates.
+- **Security invariant / Инвариант безопасности:** one central default-deny SecurityManager authorization, approval, idempotency and audit pipeline must remain authoritative. Domain handlers may not self-authorize or bypass it.
+- **Code status / Статус кода:** inventory/documentation only. No ToolRegistry runtime changes in PR #24; extraction starts only after Composition Root tests and runtime acceptance are available.
