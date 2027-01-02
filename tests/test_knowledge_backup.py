@@ -1,4 +1,8 @@
+import multiprocessing
+import threading
+import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +15,15 @@ from app.core.knowledge_backup import (
     restore_database_backup,
 )
 from app.core.knowledge_core import OlegKnowledgeCore
+
+
+
+def _hold_database_maintenance_in_child(db_path, acquired, release):
+    db = Database(Path(db_path))
+    with db.maintenance():
+        acquired.set()
+        if not release.wait(15):
+            raise TimeoutError("Parent did not release cross-process maintenance test lock")
 
 
 def test_backup_is_verified_and_restores_knowledge(tmp_path):
@@ -210,3 +223,44 @@ def test_direct_restore_waits_for_database_maintenance_gate(tmp_path):
     assert not worker.is_alive()
     assert finished.is_set()
     assert not errors
+
+
+
+def test_database_maintenance_lock_is_shared_across_processes(tmp_path):
+    path = tmp_path / "oleg.sqlite3"
+    owner = Database(path)
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    release = context.Event()
+    process = context.Process(
+        target=_hold_database_maintenance_in_child,
+        args=(str(path), acquired, release),
+    )
+    process.start()
+    attempted = threading.Event()
+    entered = threading.Event()
+
+    def open_session():
+        attempted.set()
+        with owner.connection():
+            entered.set()
+
+    try:
+        assert acquired.wait(10), "child process did not acquire the maintenance lock"
+        worker = threading.Thread(target=open_session, daemon=True)
+        worker.start()
+        assert attempted.wait(2)
+        assert not entered.wait(0.25), "parent connection entered while child process held maintenance"
+        release.set()
+        process.join(timeout=10)
+        assert not process.is_alive()
+        worker.join(timeout=10)
+        assert not worker.is_alive()
+        assert entered.is_set(), "parent connection did not resume after child released maintenance"
+        assert process.exitcode == 0
+    finally:
+        release.set()
+        process.join(timeout=3)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=3)
