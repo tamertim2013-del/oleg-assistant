@@ -279,9 +279,9 @@ def test_migration_runner_rolls_back_foreign_key_violations(tmp_path):
                 Migration(
                     2,
                     "invalid_foreign_key",
-                    "CREATE TABLE parents (id INTEGER PRIMARY KEY);\\n"
+                    "CREATE TABLE parents (id INTEGER PRIMARY KEY);\n"
                     "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, "
-                    "FOREIGN KEY(parent_id) REFERENCES parents(id));\\n"
+                    "FOREIGN KEY(parent_id) REFERENCES parents(id));\n"
                     "INSERT INTO children (id, parent_id) VALUES (1, 999);",
                 ),
             ],
