@@ -153,3 +153,9 @@ The PR adds tests for discovery, unknown permissions, tool ownership conflicts, 
 **RU:** UI проверяет лимит manifest в 32 КБ по фактическому размеру UTF-8 (`encode("utf-8")`), а не по числу символов. Это исключает обход лимита много-byte символами и гарантирует, что oversized update отклоняется до отмены активных Agent Plans. Добавлены регрессионные UI-тесты для Skill и Plugin; выполнение пока не подтверждено.
 
 **EN:** The UI enforces the 32 KB manifest limit using the actual UTF-8 byte length (`encode("utf-8")`), not the character count. This prevents multibyte characters from bypassing the limit and ensures an oversized update is rejected before active Agent Plans are cancelled. Added UI regression tests for both Skills and Plugins; execution remains unverified.
+
+## Verification record / Журнал проверки
+
+- Original Skills & Plugins source branch PR #29 passed Linux and Windows full suites in CI run [#53314595744](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53314595744): 453 passed, 3 skipped.
+- Reconciled integration PR #146, based directly on the latest verified PR #28 Security Baseline head, passed Linux and Windows full suites in CI run [#53315820875](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53315820875): 509 passed, 3 skipped. Feature-branch Windows packaging was intentionally skipped.
+- These results verify hosted source/test integration, not target-PC installation, live voice, external marketplace/signature validation, dependency resolution or advanced branching/output mapping.
