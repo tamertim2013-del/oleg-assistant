@@ -2,6 +2,7 @@
 param([Parameter(Mandatory = $true)][string]$RepositoryRoot)
 
 $ErrorActionPreference = "Stop"
+$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")
 $helper = Join-Path $RepositoryRoot "scripts\windows\Transactional-Install.ps1"
 function Get-TestFileSha256([string]$Path) {
     $stream = [IO.File]::OpenRead($Path)
@@ -19,7 +20,8 @@ if (!(Test-Path -LiteralPath $helper)) { throw "Transactional installer helper m
 function Write-HealthScript([string]$Path, [bool]$Pass) {
     if ($Pass) {
         $scriptText = 'param([string]$InstallDir)' + "`r`n" +
-            'if (!(Test-Path -LiteralPath (Join-Path $InstallDir "Олег.exe"))) { exit 21 }' + "`r`n" +
+            '$exeName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")' + "`r`n" +
+            'if (!(Test-Path -LiteralPath (Join-Path $InstallDir $exeName))) { exit 21 }' + "`r`n" +
             'exit 0'
     }
     else {
@@ -63,7 +65,7 @@ try {
     $invalidBackupRoot = Join-Path $preflightInstall "nested-backups"
     $preflightHealth = Join-Path $root "preflight-health.ps1"
     New-Item -ItemType Directory -Path $preflightStage,$preflightInstall,$preflightData -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $preflightStage "Олег.exe") -Value "candidate"
+    Set-Content -LiteralPath (Join-Path $preflightStage $olegExecutableName) -Value "candidate"
     Write-HealthScript $preflightHealth $true
     $exitCode = Invoke-Transaction $preflightStage $preflightInstall $invalidBackupRoot $preflightData $preflightHealth
     if ($exitCode -eq 0) { throw "Invalid nested backup path was unexpectedly accepted." }
@@ -79,7 +81,7 @@ try {
     $data = Join-Path $root "rollback-data"
     $health = Join-Path $root "health-fail.ps1"
     New-Item -ItemType Directory -Path $stage,$install,$data -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $stage "Олег.exe") -Value "new-binary"
+    Set-Content -LiteralPath (Join-Path $stage $olegExecutableName) -Value "new-binary"
     Set-Content -LiteralPath (Join-Path $stage "payload.txt") -Value "new"
     Set-Content -LiteralPath (Join-Path $install "old-version.txt") -Value "old-version"
     Set-Content -LiteralPath (Join-Path $install "unins000.dat") -Value "inno-uninstall-log"
@@ -103,7 +105,7 @@ try {
     $data2 = Join-Path $root "success-data"
     $health2 = Join-Path $root "health-pass.ps1"
     New-Item -ItemType Directory -Path $stage2,$install2,$data2 -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $stage2 "Олег.exe") -Value "new-binary"
+    Set-Content -LiteralPath (Join-Path $stage2 $olegExecutableName) -Value "new-binary"
     Set-Content -LiteralPath (Join-Path $stage2 "version.txt") -Value "4.3.0"
     $hiddenPayload = Join-Path $stage2 ".hidden-runtime-config"
     Set-Content -LiteralPath $hiddenPayload -Value "hidden-payload"
@@ -114,7 +116,7 @@ try {
 
     $exitCode = Invoke-Transaction $stage2 $install2 $backups2 $data2 $health2
     if ($exitCode -ne 0) { throw "Successful transaction returned exit code $exitCode." }
-    if (!(Test-Path -LiteralPath (Join-Path $install2 "Олег.exe"))) { throw "New executable was not activated." }
+    if (!(Test-Path -LiteralPath (Join-Path $install2 $olegExecutableName))) { throw "New executable was not activated." }
     if (Test-Path -LiteralPath (Join-Path $install2 "old-version.txt")) { throw "Old binary remained in the new install." }
     $installedHiddenPayload = Join-Path $install2 ".hidden-runtime-config"
     if (!(Test-Path -LiteralPath $installedHiddenPayload -PathType Leaf)) {
@@ -140,7 +142,7 @@ try {
     $health3 = Join-Path $root "recovery-health.ps1"
     $interruptedBackup = Join-Path $backups3 "interrupted-old"
     New-Item -ItemType Directory -Path $stage3,$install3,$interruptedBackup,$data3 -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $stage3 "Олег.exe") -Value "recovery-new-binary"
+    Set-Content -LiteralPath (Join-Path $stage3 $olegExecutableName) -Value "recovery-new-binary"
     Set-Content -LiteralPath (Join-Path $install3 "bad-new-version.txt") -Value "incomplete"
     Set-Content -LiteralPath (Join-Path $interruptedBackup "old-version.txt") -Value "recover-me"
     $journal = [ordered]@{
@@ -163,7 +165,7 @@ try {
 
     $exitCode = Invoke-Transaction $stage3 $install3 $backups3 $data3 $health3
     if ($exitCode -ne 0) { throw "Interruption recovery transaction returned exit code $exitCode." }
-    if (!(Test-Path -LiteralPath (Join-Path $install3 "Олег.exe"))) { throw "New payload was not installed after recovery." }
+    if (!(Test-Path -LiteralPath (Join-Path $install3 $olegExecutableName))) { throw "New payload was not installed after recovery." }
     $recoveryJournal = Get-Content -LiteralPath (Join-Path $backups3 "update-transaction.json") -Raw | ConvertFrom-Json
     if ($recoveryJournal.state -ne "committed") { throw "Recovery transaction did not reach committed state." }
     $recoveredOld = @(Get-ChildItem -LiteralPath $backups3 -Directory -Recurse | Where-Object {

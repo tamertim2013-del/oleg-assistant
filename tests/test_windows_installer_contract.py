@@ -73,6 +73,47 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
     assert "-split '\\\\s+'" not in workflow
 
 
+def test_windows_ci_runs_transactional_installer_rollback_and_recovery_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test transactional rollback and recovery" in workflow
+    assert "Acceptance-test transactional rollback and recovery\n        shell: powershell" in workflow
+    assert 'Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1"' in workflow
+    assert "PASS: failed health-check restores previous binaries" in (
+        ROOT / "tests" / "windows" / "Test-TransactionalInstall.ps1"
+    ).read_text(encoding="utf-8")
+
+
+def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test cross-version upgrade" in workflow
+    assert "legacy install" in workflow
+    assert "Cross-version upgrade" in workflow
+    assert "Cross-version upgrade removed user data" in workflow
+    assert "Cross-version test requires a positive .devN version" in workflow
+
+    assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
+    assert "Oleg-Legacy-Fixture" in workflow
+    assert 'Join-Path (Get-Location) (".oleg-legacy-$previous.iss")' in workflow
+    assert "Get-FileHash $expectedApp -Algorithm SHA256" in workflow
+    assert "returned 0 but expected executable is missing" in workflow
+    assert "oleg-cross-version-" in workflow
+    assert "requested installation directory" in workflow
+
+
+def test_transactional_acceptance_runs_in_parallel_with_windows_candidate_build():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    transactional_job = workflow.split("  test-transactional-installer:", 1)[1].split(
+        "  build-windows-feature-candidate:", 1
+    )[0]
+    candidate_job = workflow.split("  build-windows-feature-candidate:", 1)[1]
+
+    assert "runs-on: windows-latest" in transactional_job
+    assert "shell: powershell" in transactional_job
+    assert "Test-TransactionalInstall.ps1" in transactional_job
+    assert "test-transactional-installer" not in candidate_job.split("    steps:", 1)[0]
+
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"
@@ -83,6 +124,23 @@ def test_windows_ci_builds_and_uploads_setup_executable():
     assert "Build-Oleg.Installer.ps1" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe.sha256" in workflow
+
+
+def test_transactional_setup_returns_nonzero_when_payload_transaction_fails():
+    installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+    assert "TransactionalInstallExitCode := 4;" in installer
+    assert "TransactionalInstallExitCode := 0;" in installer
+    assert "function GetCustomSetupExitCode(): Integer;" in installer
+    assert "Result := TransactionalInstallExitCode;" in installer
+    assert "function IsTransactionalInstallSuccessful(): Boolean;" in installer
+    assert "Check: IsTransactionalInstallSuccessful" in installer
+
+
+def test_cross_version_acceptance_reports_transactional_failure_details():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "update-last-failure.log" in workflow
+    assert "Transactional report:" in workflow
+    assert "Transactional failure report was not created." in workflow
 
 
 def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
@@ -181,7 +239,7 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
         encoding="utf-8"
     )
 
-    assert 'Join-Path ([IO.Path]::GetFullPath($InstallDir)) "Олег.exe"' in script
+    assert '$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")' in script
     assert "Start-Process" in script
     assert "Start-Sleep -Seconds $StartupWindowSeconds" in script
     assert "$process.HasExited" in script
@@ -194,3 +252,24 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "isolated profile" in script
     assert "taskkill.exe" in script
     assert 'Remove-Item -LiteralPath $healthRoot -Recurse -Force' in script
+
+
+def test_transactional_installer_persists_preflight_failures_before_transaction_mutation():
+    helper = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(encoding="utf-8")
+    assert "$data = $null" in helper
+    assert "try {\n$stage = Get-NormalizedPath $StageDir" in helper
+    assert 'Join-Path $reportRoot "update-last-failure.log"' in helper
+    assert "ScriptStackTrace:" in helper
+    assert "Oleg-Transactional-Install-Failure-" in helper
+
+
+def test_installer_powershell_scripts_are_ascii_safe_for_inno_setup_extraction():
+    for relative in (
+        "scripts/windows/Transactional-Install.ps1",
+        "scripts/windows/Setup-HealthCheck.ps1",
+        "tests/windows/Test-TransactionalInstall.ps1",
+    ):
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        assert all(ord(character) < 128 for character in source), relative
+    helper = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(encoding="utf-8")
+    assert '$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")' in helper

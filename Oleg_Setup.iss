@@ -48,11 +48,11 @@ Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignore
 Type: filesandordirs; Name: "{app}"
 
 [Icons]
-Name: "{autoprograms}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Check: IsTransactionalInstallSuccessful
+Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: IsTransactionalInstallSuccessful
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Check: IsTransactionalInstallSuccessful; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -74,6 +74,9 @@ type
     ullAvailExtendedVirtual: Int64;
   end;
 
+var
+  TransactionalInstallExitCode: Integer;
+
 function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): BOOL;
   external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
 
@@ -82,6 +85,7 @@ var
   Version: TWindowsVersion;
   MemoryStatus: TMemoryStatusEx;
 begin
+  TransactionalInstallExitCode := 4;
   Result := False;
   if not IsWin64 then
   begin
@@ -127,14 +131,31 @@ begin
     '-DataDir "' + DataRoot + '" ' +
     '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '"';
   if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    TransactionalInstallExitCode := 4;
     RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
+    Exit;
+  end;
   if ResultCode <> 0 then
   begin
+    TransactionalInstallExitCode := 4;
     DiagnosticPath := DataRoot + '\update-last-failure.log';
     if LoadStringFromFile(DiagnosticPath, DiagnosticText) then
       Log('Transactional installer failure report saved at: ' + DiagnosticPath);
     RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
+    Exit;
   end;
+  TransactionalInstallExitCode := 0;
+end;
+
+function IsTransactionalInstallSuccessful(): Boolean;
+begin
+  Result := TransactionalInstallExitCode = 0;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := TransactionalInstallExitCode;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
