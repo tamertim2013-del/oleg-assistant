@@ -407,8 +407,22 @@ jobs:
               "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
             ) -Operation "Silent uninstall" | Out-Null
             if (Test-Path -LiteralPath $installDir) {
+              # Inno Setup may leave its own uninstaller executable behind because it
+              # cannot delete the image currently executing. The application payload
+              # must be gone; remove this known self-residual after the process exits.
               $remaining = @(Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue)
-              if ($remaining.Count -gt 0) { throw "Uninstall left application files behind: $($remaining.Name -join ', ')" }
+              $unexpected = @($remaining | Where-Object { $_.Name -ne "unins000.exe" })
+              if ($unexpected.Count -gt 0) {
+                throw "Uninstall left application files behind: $($unexpected.Name -join ', ')"
+              }
+              $residualUninstaller = Join-Path $installDir "unins000.exe"
+              if (Test-Path -LiteralPath $residualUninstaller -PathType Leaf) {
+                Remove-Item -LiteralPath $residualUninstaller -Force
+              }
+              $afterCleanup = @(Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue)
+              if ($afterCleanup.Count -gt 0) {
+                throw "Uninstall directory is not empty after residual uninstaller cleanup: $($afterCleanup.Name -join ', ')"
+              }
               Remove-Item -LiteralPath $installDir -Force
             }
             if (!(Test-Path -LiteralPath $sentinel -PathType Leaf)) {
