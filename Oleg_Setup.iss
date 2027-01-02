@@ -147,8 +147,11 @@ begin
   end;
   if (ResultCode <> 0) or (not FileExists(SuccessMarkerPath)) then
   begin
-    Log('Transactional install failed. PowerShell exit code: ' + IntToStr(ResultCode) +
-      '; success marker exists: ' + BoolToStr(FileExists(SuccessMarkerPath), True));
+    Log('Transactional install failed. PowerShell exit code: ' + IntToStr(ResultCode));
+    if FileExists(SuccessMarkerPath) then
+      Log('Transaction success marker exists despite non-zero result.')
+    else
+      Log('Transaction success marker is missing.');
     if FileExists(TransactionLogPath) and LoadStringFromFile(TransactionLogPath, TransactionLogContents) then
       Log('Transactional helper log: ' + TransactionLogContents);
     RaiseException('Безопасная установка Олега не завершилась успешно. Код: ' + IntToStr(ResultCode) +
