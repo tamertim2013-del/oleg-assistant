@@ -20,9 +20,26 @@ if ($StartupWindowSeconds -lt 5 -or $StartupWindowSeconds -gt 120) {
     exit 12
 }
 
+# Never run the smoke test against the user's real profile or database.
+$healthRoot = Join-Path $env:TEMP ("Oleg-Setup-HealthCheck-" + [Guid]::NewGuid().ToString("N"))
+$healthLocal = Join-Path $healthRoot "Local"
+$healthRoaming = Join-Path $healthRoot "Roaming"
+$healthTemp = Join-Path $healthRoot "Temp"
+$previousEnvironment = @{
+    LOCALAPPDATA = $env:LOCALAPPDATA
+    APPDATA = $env:APPDATA
+    TEMP = $env:TEMP
+    TMP = $env:TMP
+}
 $process = $null
 $exitCode = 0
 try {
+    New-Item -ItemType Directory -Path $healthLocal,$healthRoaming,$healthTemp -Force | Out-Null
+    $env:LOCALAPPDATA = $healthLocal
+    $env:APPDATA = $healthRoaming
+    $env:TEMP = $healthTemp
+    $env:TMP = $healthTemp
+
     $process = Start-Process -FilePath $exe -WorkingDirectory $InstallDir -PassThru -WindowStyle Hidden
     Start-Sleep -Seconds $StartupWindowSeconds
     $process.Refresh()
@@ -31,7 +48,7 @@ try {
         $exitCode = 13
     }
     else {
-        Write-Output "Startup smoke test passed; process remained alive for $StartupWindowSeconds seconds."
+        Write-Output "Startup smoke test passed; process remained alive for $StartupWindowSeconds seconds in an isolated profile."
     }
 }
 catch {
@@ -42,9 +59,15 @@ finally {
     if ($null -ne $process) {
         $process.Refresh()
         if (!$process.HasExited) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            $taskkill = Join-Path $env:SystemRoot "System32\taskkill.exe"
+            & $taskkill /PID $process.Id /T /F | Out-Null
             $process.WaitForExit(10000) | Out-Null
         }
     }
+    $env:LOCALAPPDATA = $previousEnvironment.LOCALAPPDATA
+    $env:APPDATA = $previousEnvironment.APPDATA
+    $env:TEMP = $previousEnvironment.TEMP
+    $env:TMP = $previousEnvironment.TMP
+    Remove-Item -LiteralPath $healthRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 exit $exitCode
