@@ -28,7 +28,7 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert 'Setup-HealthCheck.ps1' in installer
     assert "BeforeInstall: RunTransactionalInstall" in installer
     run_section = installer.split("[Run]", 1)[1].split("[Code]", 1)[0]
-    assert run_section.index("BeforeInstall: RunTransactionalInstall") < run_section.index('Filename: "{app}\\\\{#MyAppExeName}"')
+    assert run_section.index("BeforeInstall: RunTransactionalInstall") < run_section.index('Filename: "{app}\\{#MyAppExeName}"')
     assert "procedure RunTransactionalInstall();" in installer
     assert "ewWaitUntilTerminated" in installer
     assert "CurStepChanged(CurStep: TSetupStep)" not in installer
