@@ -62,7 +62,7 @@ if (Test-Path -LiteralPath $backup) { throw "Backup destination already exists: 
 New-Item -ItemType Directory -Path $backup | Out-Null
 
 $robocopy = Get-Command robocopy.exe -ErrorAction Stop
-& $robocopy.Source $data $backup /E /COPY:DAT /DCOPY:DAT /R:2 /W:2 /XJ /NFL /NDL /NJH /NJS
+& $robocopy.Source $data $backup /E /COPY:DAT /DCOPY:DAT /R:2 /W:2 /XJ /NFL /NDL /NJH /NJS | Out-Null
 $copyExitCode = $LASTEXITCODE
 if ($copyExitCode -ge 8) {
     throw "Robocopy failed with exit code $copyExitCode. Original user data was not modified; inspect partial backup: $backup"
