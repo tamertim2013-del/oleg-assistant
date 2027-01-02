@@ -98,6 +98,23 @@ def test_gateway_pending_approval_publishes_event_without_dispatch():
     assert bus.events[0].event_type == "security.approval_required"
 
 
+def test_gateway_reauthorizes_before_returning_cached_result():
+    gateway, _schemas, security, _bus, _cache, calls = make_gateway()
+    first = gateway.execute(
+        "run", {"value": "sensitive"}, correlation_id="reauthorize", call_index=0,
+    )
+    assert first["success"] is True
+    assert len(calls) == 1
+
+    # A cached success must not bypass a newly changed security decision.
+    security.status = "denied"
+    with pytest.raises(ToolExecutionError, match="denied by test"):
+        gateway.execute(
+            "run", {"value": "sensitive"}, correlation_id="reauthorize", call_index=0,
+        )
+    assert len(calls) == 1
+
+
 def test_gateway_caches_only_successful_terminal_replay_safe_results():
     gateway, _schemas, _security, _bus, cache, calls = make_gateway()
     first = gateway.execute("run", {"value": 1}, correlation_id="cache", call_index=0)
