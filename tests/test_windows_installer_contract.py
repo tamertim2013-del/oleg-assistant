@@ -64,3 +64,17 @@ def test_windows_ci_builds_and_uploads_setup_executable():
     assert "Build-Oleg.Installer.ps1" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe" in workflow
     assert "dist/installer/Oleg-Setup-*-x64.exe.sha256" in workflow
+
+
+def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
+    installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+
+    assert "MinWindowsBuild = 19045" in installer
+    assert "GetWindowsVersionEx(Version)" in installer
+    assert "Version.Build < MinWindowsBuild" in installer
+    assert "GlobalMemoryStatusEx" in installer
+    assert "MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024" in installer
+    assert "PrepareToInstall(var NeedsRestart: Boolean)" in installer
+    assert "GetSpaceOnDisk(ExpandConstant('{app}')" in installer
+    assert "MinFreeDiskBytes = 4 * 1024 * 1024 * 1024" in installer
+    assert "if not IsWin64 then" in installer
