@@ -222,6 +222,7 @@ def test_windows_powershell_installer_scripts_have_utf8_bom_for_unicode_paths():
     for relative in (
         "scripts/windows/Transactional-Install.ps1",
         "scripts/windows/Setup-HealthCheck.ps1",
+        "tests/windows/Test-TransactionalInstall.ps1",
     ):
         script = (ROOT / relative).read_bytes()
         assert script.startswith(bytes((0xEF, 0xBB, 0xBF))), (
