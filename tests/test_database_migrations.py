@@ -107,6 +107,12 @@ def test_legacy_database_is_backed_up_before_baseline_migration(tmp_path):
 
     backups = list((tmp_path / "backups" / "migrations").glob("*.sqlite3"))
     assert len(backups) == 1
+    with sqlite3.connect(db_path) as connection:
+        recorded_backup = connection.execute(
+            "SELECT backup_path, backup_sha256 FROM schema_migrations WHERE version=1"
+        ).fetchone()
+    assert recorded_backup[0] == str(backups[0])
+    assert len(recorded_backup[1]) == 64
     with sqlite3.connect(backups[0]) as backup:
         assert backup.execute("PRAGMA user_version").fetchone()[0] == 0
         assert backup.execute("SELECT title FROM notes WHERE id='n1'").fetchone()[0] == "legacy note"
@@ -127,7 +133,7 @@ def test_failed_migration_rolls_back_schema_and_keeps_pre_migration_backup(tmp_p
     db_path = tmp_path / "oleg.sqlite3"
     run_migrations(db_path, [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")])
 
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(MigrationError, match="pre-migration backup retained"):
         run_migrations(
             db_path,
             [
