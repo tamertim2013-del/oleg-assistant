@@ -60,8 +60,15 @@ New-Item -ItemType Directory -Path $data -Force | Out-Null
 
 # The application data directory must never be inside the replaceable binary directory.
 $dataPrefix = $install + [IO.Path]::DirectorySeparatorChar
-if ($data.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "User data must be outside InstallDir; refusing an unsafe update layout"
+if ($data.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+    $install.StartsWith($data + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "User data and application binaries must be in separate directory trees"
+}
+if ([IO.Path]::GetPathRoot($backupBase) -ne [IO.Path]::GetPathRoot($install)) {
+    throw "BackupRoot must be on the same volume as InstallDir for atomic directory renames"
+}
+if ($backupBase.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "BackupRoot cannot be inside InstallDir"
 }
 if ($stage.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw "StageDir cannot be inside InstallDir"
@@ -108,12 +115,10 @@ try {
     Write-Journal $journal "new_version_activated" $install $backup $candidate
 
     $healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
-    $process = Start-Process -FilePath "powershell.exe" -ArgumentList @(
-        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-        "-File", $health, "-InstallDir", $install
-    ) -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $healthOutput -RedirectStandardError $healthOutput
-    if ($process.ExitCode -ne 0) {
-        throw "Post-install health check failed with exit code $($process.ExitCode). See $healthOutput"
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $health -InstallDir $install *> $healthOutput
+    $healthExitCode = $LASTEXITCODE
+    if ($healthExitCode -ne 0) {
+        throw "Post-install health check failed with exit code $healthExitCode. See $healthOutput"
     }
 
     Write-Journal $journal "committed" $install $backup $candidate
