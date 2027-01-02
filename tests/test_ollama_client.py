@@ -150,6 +150,53 @@ def test_coordinated_client_routes_tool_chat_through_model_router():
     assert timeout == 180.0
 
 
+def test_coordinated_client_preserves_tool_call_and_tool_result_messages():
+    from app.core.ollama_client import CoordinatedOllamaClient
+    from oleg_core import ModelProfile, ModelRouter, OllamaProvider
+
+    captured = {}
+
+    async def transport(url, payload, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen3.5:4b"}]}
+        captured["payload"] = dict(payload)
+        return {"message": {"content": "Готово"}}
+
+    provider = OllamaProvider(transport=transport)
+    profile = ModelProfile(
+        name="desktop-default",
+        model="qwen3.5:4b",
+        capabilities=frozenset({"chat"}),
+    )
+    client = CoordinatedOllamaClient(ModelRouter(provider, (profile,)), "qwen3.5:4b")
+    tool_calls = [{
+        "function": {
+            "name": "create_note",
+            "arguments": {"title": "Проверка"},
+        }
+    }]
+    messages = [
+        {"role": "user", "content": "Создай заметку"},
+        {"role": "assistant", "content": "", "tool_calls": tool_calls},
+        {"role": "tool", "tool_name": "create_note", "content": "{\"success\": true}"},
+    ]
+
+    result = client.chat_with_tools(
+        "qwen3.5:4b",
+        messages,
+        tools=[{"type": "function", "function": {"name": "create_note"}}],
+    )
+
+    assert result["message"]["content"] == "Готово"
+    routed_messages = captured["payload"]["messages"]
+    assert routed_messages[1]["tool_calls"] == tool_calls
+    assert routed_messages[2] == {
+        "role": "tool",
+        "tool_name": "create_note",
+        "content": "{\"success\": true}",
+    }
+
+
 def test_generation_request_inherits_profile_thinking_mode_by_default():
     import asyncio
 

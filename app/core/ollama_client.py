@@ -118,8 +118,14 @@ class CoordinatedOllamaClient(OllamaClient):
         request = GenerationRequest(
             capability="chat",
             messages=tuple(
-                ChatMessage(role=str(item.get("role", "user")),
-                            content=str(item.get("content", "")))
+                ChatMessage(
+                    role=str(item.get("role", "user")),
+                    content=str(item.get("content", "")),
+                    metadata={
+                        key: value for key, value in item.items()
+                        if key not in {"role", "content"}
+                    },
+                )
                 for item in messages
             ),
             max_output_tokens=max_output,

@@ -28,6 +28,7 @@ class ModelUnavailableError(ModelRuntimeError):
 class ChatMessage:
     role: str
     content: str
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,7 +266,10 @@ class OllamaProvider:
         options.update(dict(request.options))
         payload: dict[str, Any] = {
             "model": model,
-            "messages": [{"role": item.role, "content": item.content} for item in request.messages],
+            "messages": [
+                {**dict(item.metadata), "role": item.role, "content": item.content}
+                for item in request.messages
+            ],
             "stream": False,
             "options": options,
         }
