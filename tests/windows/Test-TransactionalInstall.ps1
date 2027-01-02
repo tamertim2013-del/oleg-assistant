@@ -1,0 +1,120 @@
+[CmdletBinding()]
+param([Parameter(Mandatory = $true)][string]$RepositoryRoot)
+
+$ErrorActionPreference = "Stop"
+$helper = Join-Path $RepositoryRoot "scripts\windows\Transactional-Install.ps1"
+if (!(Test-Path -LiteralPath $helper)) { throw "Transactional installer helper missing: $helper" }
+
+function Write-HealthScript([string]$Path, [bool]$Pass) {
+    if ($Pass) {
+        @'
+param([string]$InstallDir)
+if (!(Test-Path -LiteralPath (Join-Path $InstallDir "Олег.exe"))) { exit 21 }
+exit 0
+'@ | Set-Content -LiteralPath $Path -Encoding UTF8
+    }
+    else {
+        @'
+param([string]$InstallDir)
+exit 42
+'@ | Set-Content -LiteralPath $Path -Encoding UTF8
+    }
+}
+
+function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, [string]$Data, [string]$Health) {
+    $arguments = @(
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $helper,
+        "-StageDir", $Stage, "-InstallDir", $Install, "-BackupRoot", $Backups,
+        "-DataDir", $Data, "-HealthCheckScript", $Health
+    )
+    & powershell.exe @arguments
+    return $LASTEXITCODE
+}
+
+$root = Join-Path $env:RUNNER_TEMP ("OlegTransactionAcceptance-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+try {
+    # Failed health check must restore the exact previous installation and preserve user data.
+    $stage = Join-Path $root "rollback-stage"
+    $install = Join-Path $root "rollback-install"
+    $backups = Join-Path $root "rollback-backups"
+    $data = Join-Path $root "rollback-data"
+    $health = Join-Path $root "health-fail.ps1"
+    New-Item -ItemType Directory -Path $stage,$install,$data -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $stage "Олег.exe") -Value "new-binary"
+    Set-Content -LiteralPath (Join-Path $stage "payload.txt") -Value "new"
+    Set-Content -LiteralPath (Join-Path $install "old-version.txt") -Value "old-version"
+    Set-Content -LiteralPath (Join-Path $install "unins000.dat") -Value "inno-uninstall-log"
+    Set-Content -LiteralPath (Join-Path $data "user-data-sentinel.txt") -Value "keep"
+    Write-HealthScript $health $false
+
+    $exitCode = Invoke-Transaction $stage $install $backups $data $health
+    if ($exitCode -eq 0) { throw "Rollback scenario unexpectedly returned success." }
+    if (!(Test-Path -LiteralPath (Join-Path $install "old-version.txt"))) { throw "Previous version was not restored." }
+    if (Test-Path -LiteralPath (Join-Path $install "payload.txt")) { throw "Failed new payload remained installed." }
+    if ((Get-Content -LiteralPath (Join-Path $data "user-data-sentinel.txt") -Raw).Trim() -ne "keep") {
+        throw "User data sentinel was changed or removed during rollback."
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $install "unins000.dat"))) { throw "Inno uninstall log was not preserved." }
+    Write-Host "PASS: failed health-check restores previous binaries and preserves user data."
+
+    # A successful transaction activates the new payload and retains a backup of the old one.
+    $stage2 = Join-Path $root "success-stage"
+    $install2 = Join-Path $root "success-install"
+    $backups2 = Join-Path $root "success-backups"
+    $data2 = Join-Path $root "success-data"
+    $health2 = Join-Path $root "health-pass.ps1"
+    New-Item -ItemType Directory -Path $stage2,$install2,$data2 -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $stage2 "Олег.exe") -Value "new-binary"
+    Set-Content -LiteralPath (Join-Path $stage2 "version.txt") -Value "4.3.0"
+    Set-Content -LiteralPath (Join-Path $install2 "old-version.txt") -Value "old-version"
+    Write-HealthScript $health2 $true
+
+    $exitCode = Invoke-Transaction $stage2 $install2 $backups2 $data2 $health2
+    if ($exitCode -ne 0) { throw "Successful transaction returned exit code $exitCode." }
+    if (!(Test-Path -LiteralPath (Join-Path $install2 "Олег.exe"))) { throw "New executable was not activated." }
+    if (Test-Path -LiteralPath (Join-Path $install2 "old-version.txt")) { throw "Old binary remained in the new install." }
+    $retained = @(Get-ChildItem -LiteralPath $backups2 -Directory -ErrorAction SilentlyContinue)
+    if ($retained.Count -ne 1 -or !(Test-Path -LiteralPath (Join-Path $retained[0].FullName "old-version.txt"))) {
+        throw "Successful update did not retain the previous version backup."
+    }
+    Write-Host "PASS: successful transaction activates new payload and retains rollback backup."
+
+    # Simulate power loss after activation but before the journal was committed.
+    $stage3 = Join-Path $root "recovery-stage"
+    $install3 = Join-Path $root "recovery-install"
+    $backups3 = Join-Path $root "recovery-backups"
+    $data3 = Join-Path $root "recovery-data"
+    $health3 = Join-Path $root "recovery-health.ps1"
+    $interruptedBackup = Join-Path $backups3 "interrupted-old"
+    New-Item -ItemType Directory -Path $stage3,$install3,$interruptedBackup,$data3 -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $stage3 "Олег.exe") -Value "recovery-new-binary"
+    Set-Content -LiteralPath (Join-Path $install3 "bad-new-version.txt") -Value "incomplete"
+    Set-Content -LiteralPath (Join-Path $interruptedBackup "old-version.txt") -Value "recover-me"
+    $journal = [ordered]@{
+        schema = 1
+        state = "new_version_activated"
+        install_dir = $install3
+        backup_dir = $interruptedBackup
+        candidate_dir = (Join-Path $root "missing-candidate")
+        updated_utc = [DateTime]::UtcNow.ToString("o")
+        reason = "simulated power loss"
+        previous_version_existed = $true
+    }
+    $journal | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data3 "update-transaction.json") -Encoding UTF8
+    Write-HealthScript $health3 $true
+
+    $exitCode = Invoke-Transaction $stage3 $install3 $backups3 $data3 $health3
+    if ($exitCode -ne 0) { throw "Interruption recovery transaction returned exit code $exitCode." }
+    if (!(Test-Path -LiteralPath (Join-Path $install3 "Олег.exe"))) { throw "New payload was not installed after recovery." }
+    $recoveryJournal = Get-Content -LiteralPath (Join-Path $data3 "update-transaction.json") -Raw | ConvertFrom-Json
+    if ($recoveryJournal.state -ne "committed") { throw "Recovery transaction did not reach committed state." }
+    $recoveredOld = @(Get-ChildItem -LiteralPath $backups3 -Directory -Recurse | Where-Object {
+        Test-Path -LiteralPath (Join-Path $_.FullName "old-version.txt")
+    })
+    if ($recoveredOld.Count -lt 1) { throw "Interrupted previous version was not retained through recovery." }
+    Write-Host "PASS: interrupted activation is recovered from journal before next update."
+}
+finally {
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
