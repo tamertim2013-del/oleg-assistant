@@ -32,7 +32,7 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "procedure RunTransactionalInstall();" in installer
     assert "ewWaitUntilTerminated" in installer
     assert "CurStepChanged(CurStep: TSetupStep)" not in installer
-    assert "recursesubdirs createallsubdirs" in installer
+    assert "recursesubdirs createallsubdirs includehidden" in installer
     assert 'Type: filesandordirs; Name: "{app}"' in installer
     assert "CloseApplications=yes" in installer
 
@@ -89,7 +89,6 @@ def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
     assert "if not IsWin64 then" in installer
 
 
-
 def test_installer_preflight_checks_temporary_volume_before_installation():
     installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
 
@@ -97,7 +96,6 @@ def test_installer_preflight_checks_temporary_volume_before_installation():
     assert "GetSpaceOnDisk(ExpandConstant('{tmp}'), True, TempFreeMB, TempTotalMB)" in installer
     assert "if TempFreeMB < MinTempDiskMegabytes then" in installer
     assert "temporary drive" in installer
-
 
 
 def test_transactional_setup_stages_verifies_and_rolls_back_payload():
