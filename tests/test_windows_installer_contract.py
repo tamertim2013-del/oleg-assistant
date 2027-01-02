@@ -39,6 +39,11 @@ def test_installer_build_script_checks_inputs_and_emits_sha256():
     assert "Get-FileHash" in script
     assert "SHA256" in script
     assert "version mismatch" in script.lower()
+    assert "CompilerTimeoutSeconds = 600" in script
+    assert "WaitForExit($CompilerTimeoutSeconds * 1000)" in script
+    assert "Inno Setup compilation timed out" in script
+    assert "RedirectStandardOutput" in script
+    assert "RedirectStandardError" in script
 
 
 def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload():
