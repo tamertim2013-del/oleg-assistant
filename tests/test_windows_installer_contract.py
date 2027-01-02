@@ -216,3 +216,15 @@ def test_inno_custom_exit_code_failure_is_exercised_before_release_packaging():
     assert "RaiseException" in fixture
     assert "Result := 42" in fixture
     assert "Expected Inno custom setup exit code 42" in harness
+
+
+def test_windows_powershell_installer_scripts_have_utf8_bom_for_unicode_paths():
+    for relative in (
+        "scripts/windows/Transactional-Install.ps1",
+        "scripts/windows/Setup-HealthCheck.ps1",
+    ):
+        script = (ROOT / relative).read_bytes()
+        assert script.startswith(b"\\xef\\xbb\\xbf"), (
+            f"{relative} must include a UTF-8 BOM so Windows PowerShell 5.1 "
+            "does not decode Cyrillic executable paths using the active ANSI code page."
+        )
