@@ -70,7 +70,8 @@ def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
     installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
 
     assert "MinWindowsBuild = 19045" in installer
-    assert "GetWindowsVersionEx(Version)" in installer
+    assert "GetWindowsVersionEx(Version);" in installer
+    assert "if not GetWindowsVersionEx(Version)" not in installer
     assert "Version.Build < MinWindowsBuild" in installer
     assert "GlobalMemoryStatusEx" in installer
     assert "MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024" in installer
