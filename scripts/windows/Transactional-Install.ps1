@@ -16,11 +16,16 @@ $script:LogPath = $LogPath
 
 function Write-TransactionLog([string]$Message) {
     if ([string]::IsNullOrWhiteSpace($script:LogPath)) { return }
-    $parent = Split-Path -Parent $script:LogPath
-    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    try {
+        $parent = Split-Path -Parent $script:LogPath
+        if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        Add-Content -LiteralPath $script:LogPath -Value ("{0} {1}" -f [DateTime]::UtcNow.ToString("o"), $Message) -Encoding UTF8
     }
-    Add-Content -LiteralPath $script:LogPath -Value ("{0} {1}" -f [DateTime]::UtcNow.ToString("o"), $Message) -Encoding UTF8
+    catch {
+        Write-Warning ("Could not append installer diagnostic log: " + $_.Exception.Message)
+    }
 }
 
 Write-TransactionLog "START StageDir='$StageDir' InstallDir='$InstallDir' BackupRoot='$BackupRoot' DataDir='$DataDir' HealthCheckScript='$HealthCheckScript'"
