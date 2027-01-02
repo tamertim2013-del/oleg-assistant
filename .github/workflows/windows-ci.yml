@@ -2,8 +2,7 @@ name: Oleg Windows CI
 
 on:
   # Push validation is reserved for canonical integration branches.
-  # Feature/fix/chore branches are validated by pull_request events only,
-  # avoiding duplicate full pipelines for the same commit.
+  # Feature/fix/chore/test branches are validated by pull_request events.
   push:
     branches:
       - dev/4.3.0-mvp-integration
@@ -16,6 +15,7 @@ on:
       - 'dev/**'
       - 'integration/**'
       - 'feat/**'
+      - 'test/**'
   workflow_dispatch:
 
 concurrency:
@@ -289,6 +289,56 @@ jobs:
           }
           Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
 
+
+      - name: Acceptance-test transactional rollback and recovery
+        shell: powershell
+        run: |
+          & (Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1") -RepositoryRoot (Get-Location).Path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Acceptance-test cross-version upgrade
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $match = [regex]::Match($version, '^(?<prefix>.+)\.dev(?<number>[0-9]+)$')
+          if (!$match.Success -or [int]$match.Groups['number'].Value -lt 1) { throw "Cross-version test requires a positive .devN version; got $version" }
+          $previous = $match.Groups['prefix'].Value + '.dev' + ([int]$match.Groups['number'].Value - 1)
+          $setup = Join-Path (Get-Location) ("dist/installer/Oleg-Setup-$version-x64.exe")
+          $legacyDir = Join-Path $env:RUNNER_TEMP 'Oleg-Legacy-Fixture'
+          $legacyIss = Join-Path $env:RUNNER_TEMP ("Oleg-Legacy-$previous.iss")
+          $legacyText = Get-Content Oleg_Setup.iss -Raw -Encoding UTF8
+          $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previous + '"'))
+          Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
+          & $compiler '/Qp' ('/O' + $legacyDir) ('/FOleg-Legacy-' + $previous) $legacyIss
+          if ($LASTEXITCODE -ne 0) { throw "Legacy installer compilation failed: $LASTEXITCODE" }
+          $legacySetup = Join-Path $legacyDir ("Oleg-Legacy-$previous.exe")
+          if (!(Test-Path -LiteralPath $legacySetup)) { throw 'Legacy installer fixture missing.' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'Oleg-Cross-Version-Install'
+          $dataDir = Join-Path $env:LOCALAPPDATA 'OlegAssistant'
+          $sentinel = Join-Path $dataDir ('cross-version-' + [guid]::NewGuid().ToString('N') + '.txt')
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          Set-Content -LiteralPath $sentinel -Value 'preserve'
+          try {
+            foreach ($item in @(@{Path=$legacySetup; Name='legacy install'}, @{Path=$setup; Name='current upgrade'})) {
+              $p = Start-Process -FilePath $item.Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $installDir + '"'),'/NOICONS') -PassThru -Wait
+              if ($p.ExitCode -ne 0) { throw "$($item.Name) failed: $($p.ExitCode)" }
+            }
+            $app = Join-Path $installDir 'Олег.exe'
+            $expected = (Get-FileHash 'dist/Олег/Олег.exe' -Algorithm SHA256).Hash
+            $actual = (Get-FileHash $app -Algorithm SHA256).Hash
+            if ($actual -ne $expected) { throw "Cross-version executable hash mismatch: $actual" }
+            if (!(Test-Path -LiteralPath $sentinel)) { throw 'Cross-version upgrade removed user data.' }
+            Write-Host "Cross-version upgrade $previous -> $version verified; user data preserved."
+            $uninstaller = Join-Path $installDir 'unins000.exe'
+            if (Test-Path $uninstaller) { $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait; if ($u.ExitCode -ne 0) { throw "Uninstall failed: $($u.ExitCode)" } }
+          } finally {
+            Remove-Item -LiteralPath $sentinel -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyIss -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Acceptance-test setup install and uninstall
         shell: pwsh
