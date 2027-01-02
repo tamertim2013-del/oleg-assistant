@@ -1,4 +1,5 @@
 import zipfile
+import threading
 
 import pytest
 
@@ -100,3 +101,46 @@ def test_backup_rejects_non_zip_destination(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
     with pytest.raises(KnowledgeBackupError, match="zip"):
         create_database_backup(db, tmp_path / "backup.sqlite3")
+
+
+
+def _assert_direct_operation_waits_for_maintenance(db, operation):
+    started = threading.Event()
+    finished = threading.Event()
+    errors = []
+
+    def run():
+        started.set()
+        try:
+            operation()
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    worker = threading.Thread(target=run, daemon=True)
+    with db.maintenance():
+        worker.start()
+        assert started.wait(1)
+        assert not finished.wait(0.2), "operation bypassed the database maintenance lock"
+    assert finished.wait(5), "operation did not resume after maintenance lock release"
+    worker.join(timeout=1)
+    assert not errors
+
+
+def test_direct_backup_waits_for_database_maintenance_lock(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    destination = tmp_path / "direct-backup.zip"
+    _assert_direct_operation_waits_for_maintenance(
+        db, lambda: create_database_backup(db, destination)
+    )
+    assert inspect_database_backup(destination)["verified"] is True
+
+
+def test_direct_restore_waits_for_database_maintenance_lock(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+    backup = tmp_path / "restore-source.zip"
+    create_database_backup(db, backup)
+    _assert_direct_operation_waits_for_maintenance_lock(
+        db, lambda: restore_database_backup(db, backup)
+    )
