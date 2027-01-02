@@ -149,10 +149,16 @@ try {
     Write-Journal $journal "new_version_activated" $install $backup $candidate
 
     $healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $health -InstallDir $install *> $healthOutput
-    $healthExitCode = $LASTEXITCODE
-    if ($healthExitCode -ne 0) {
-        throw "Post-install health check failed with exit code $healthExitCode. See $healthOutput"
+    $healthError = Join-Path $data ("update-health-" + $transactionId + ".err.log")
+    $healthArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $health + '" -InstallDir "' + $install + '"'
+    $healthProcess = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList $healthArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $healthOutput -RedirectStandardError $healthError
+    if (-not $healthProcess.WaitForExit($HealthCheckTimeoutSeconds * 1000)) {
+        Stop-Process -Id $healthProcess.Id -Force -ErrorAction SilentlyContinue
+        throw "Post-install health check timed out after $HealthCheckTimeoutSeconds seconds. See $healthOutput"
+    }
+    $healthProcess.Refresh()
+    if ($healthProcess.ExitCode -ne 0) {
+        throw "Post-install health check failed with exit code $($healthProcess.ExitCode). See $healthOutput and $healthError"
     }
 
     Write-Journal $journal "committed" $install $backup $candidate
