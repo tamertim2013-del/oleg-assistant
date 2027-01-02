@@ -337,13 +337,17 @@ jobs:
               $p = Start-Process -FilePath $item.Path -ArgumentList $arguments -PassThru -Wait
               if ($p.ExitCode -ne 0) {
                 $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine } else { 'Installer log was not created.' }
-                throw "$($item.Label) failed with exit code $($p.ExitCode)." + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + $tail
+                $failureReport = Join-Path $dataDir 'update-last-failure.log'
+                $failureDetails = if (Test-Path -LiteralPath $failureReport) { Get-Content -LiteralPath $failureReport -Raw } else { 'Transactional failure report was not created.' }
+                throw "$($item.Label) failed with exit code $($p.ExitCode)." + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + "Transactional report: $failureReport" + [Environment]::NewLine + $failureDetails + [Environment]::NewLine + $tail
               }
               if (!(Test-Path -LiteralPath $expectedApp -PathType Leaf)) {
                 $entries = if (Test-Path -LiteralPath $installDir) { (Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ' } else { '<install directory missing>' }
                 $defaultEntries = if (Test-Path -LiteralPath $defaultInstallDir) { (Get-ChildItem -LiteralPath $defaultInstallDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ' } else { '<default directory missing>' }
                 $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 120) -join [Environment]::NewLine } else { 'Installer log was not created.' }
-                throw "$($item.Label) returned 0 but expected executable is missing." + [Environment]::NewLine + "Expected: $expectedApp" + [Environment]::NewLine + "Custom directory entries: $entries" + [Environment]::NewLine + "Default directory entries: $defaultEntries" + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + $tail
+                $failureReport = Join-Path $dataDir 'update-last-failure.log'
+                $failureDetails = if (Test-Path -LiteralPath $failureReport) { Get-Content -LiteralPath $failureReport -Raw } else { 'Transactional failure report was not created.' }
+                throw "$($item.Label) returned 0 but expected executable is missing." + [Environment]::NewLine + "Expected: $expectedApp" + [Environment]::NewLine + "Custom directory entries: $entries" + [Environment]::NewLine + "Default directory entries: $defaultEntries" + [Environment]::NewLine + "Transactional report: $failureReport" + [Environment]::NewLine + $failureDetails + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + $tail
               }
               Write-Host "$($item.Label) placed Олег.exe in the requested installation directory."
             }
