@@ -13,11 +13,20 @@ from uuid import uuid4
 class Database:
     """Локальное SQLite-хранилище Олега. Схема расширяется без удаления старых данных."""
 
+    _maintenance_locks_guard = threading.Lock()
+    _maintenance_locks: dict[str, Any] = {}
+
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conversation_locks: dict[str, threading.Lock] = {}
         self._conversation_locks_guard = threading.Lock()
+        # Share the gate across Database objects targeting the same canonical file.
+        maintenance_key = str(self.db_path.resolve())
+        with self._maintenance_locks_guard:
+            self._maintenance_lock = self._maintenance_locks.setdefault(
+                maintenance_key, threading.RLock()
+            )
         self._init_schema()
 
     def conversation_lock(self, conversation_id: str) -> threading.Lock:
@@ -34,13 +43,21 @@ class Database:
         return conn
 
     @contextmanager
+    def maintenance(self):
+        """Block all managed database sessions while restore/migration is in progress."""
+        with self._maintenance_lock:
+            yield
+
+    @contextmanager
     def connection(self):
-        conn = self.connect()
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        # Hold the shared lock for the entire connection lifetime, not just connect().
+        with self._maintenance_lock:
+            conn = self.connect()
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
 
     def _init_schema(self) -> None:
         with self.connection() as conn:

@@ -100,3 +100,113 @@ def test_backup_rejects_non_zip_destination(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
     with pytest.raises(KnowledgeBackupError, match="zip"):
         create_database_backup(db, tmp_path / "backup.sqlite3")
+
+
+def test_database_maintenance_blocks_other_sessions_and_allows_nested_restore_access(tmp_path):
+    import threading
+    import time
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    attempted = threading.Event()
+    entered = threading.Event()
+
+    def open_session():
+        attempted.set()
+        with db.connection():
+            entered.set()
+
+    with db.maintenance():
+        # Reentrant access from the maintenance owner must remain possible.
+        with db.connection() as conn:
+            assert conn.execute("SELECT 1").fetchone()[0] == 1
+
+        worker = threading.Thread(target=open_session, daemon=True)
+        worker.start()
+        assert attempted.wait(1)
+        time.sleep(0.05)
+        assert not entered.is_set(), "normal database sessions must wait during maintenance"
+
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert entered.is_set()
+
+
+def test_backup_manager_restore_uses_database_maintenance_gate(tmp_path):
+    import threading
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    manager = KnowledgeBackupManager(db, tmp_path / "backups")
+    with db.connection() as conn:
+        conn.execute("INSERT INTO notes VALUES(?,?,?,?,?)", ("before", "Before", "body", "now", "now"))
+    backup = manager.create_backup("before-restore")
+
+    # A normal connection from another thread must not enter while restore owns maintenance.
+    entered = threading.Event()
+    def open_session():
+        with db.connection():
+            entered.set()
+
+    with db.maintenance():
+        worker = threading.Thread(target=open_session, daemon=True)
+        worker.start()
+        assert not entered.wait(0.05)
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert entered.is_set()
+
+    # Restore path remains reentrant under the manager's maintenance context.
+    result = manager.restore(backup["path"], approved=True)
+    assert result["restored"] is True
+
+
+def test_database_instances_for_same_file_share_maintenance_gate(tmp_path):
+    import threading
+
+    path = tmp_path / "oleg.sqlite3"
+    owner = Database(path)
+    other_instance = Database(path)
+    attempted = threading.Event()
+    entered = threading.Event()
+
+    def open_session():
+        attempted.set()
+        with other_instance.connection():
+            entered.set()
+
+    with owner.maintenance():
+        worker = threading.Thread(target=open_session, daemon=True)
+        worker.start()
+        assert attempted.wait(1)
+        assert not entered.wait(0.05)
+
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert entered.is_set()
+
+
+def test_direct_restore_waits_for_database_maintenance_gate(tmp_path):
+    import threading
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    backup = tmp_path / "snapshot.zip"
+    create_database_backup(db, backup)
+    finished = threading.Event()
+    errors = []
+
+    def restore():
+        try:
+            restore_database_backup(db, backup)
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    with db.maintenance():
+        worker = threading.Thread(target=restore, daemon=True)
+        worker.start()
+        assert not finished.wait(0.05)
+
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert finished.is_set()
+    assert not errors

@@ -64,14 +64,14 @@ def create_database_backup(database: Any, destination: str | Path) -> dict[str, 
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="oleg-backup-") as folder:
         snapshot = Path(folder) / DATABASE_MEMBER
-        source = database.connect()
         output = sqlite3.connect(snapshot)
         try:
-            source.backup(output)
+            # Use the managed session so a maintenance/restore lock is respected.
+            with database.connection() as source:
+                source.backup(output)
             output.commit()
         finally:
             output.close()
-            source.close()
         integrity = _integrity(snapshot)
         if integrity != "ok":
             raise KnowledgeBackupError(f"Snapshot integrity check failed: {integrity}")
@@ -186,18 +186,20 @@ def restore_database_backup(database: Any, backup_path: str | Path) -> dict[str,
                 _copy_and_hash(source, snapshot, archive.getinfo(DATABASE_MEMBER).file_size)
         except (zipfile.BadZipFile, OSError, KeyError) as exc:
             raise KnowledgeBackupError(f"Cannot stage backup for restore: {exc}") from exc
-        target = database.connect()
+        maintenance = getattr(database, "maintenance", None)
+        maintenance_context = maintenance() if callable(maintenance) else nullcontext()
         try:
-            with _readonly_connection(snapshot) as source:
-                source.backup(target)
-            target.commit()
-            result = target.execute("PRAGMA integrity_check").fetchone()[0]
-            if result != "ok":
-                raise KnowledgeBackupError(f"Restored database integrity check failed: {result}")
+            # Direct restore calls must also participate in the maintenance gate.
+            with maintenance_context:
+                with database.connection() as target:
+                    with _readonly_connection(snapshot) as source:
+                        source.backup(target)
+                    target.commit()
+                    result = target.execute("PRAGMA integrity_check").fetchone()[0]
+                    if result != "ok":
+                        raise KnowledgeBackupError(f"Restored database integrity check failed: {result}")
         except sqlite3.Error as exc:
             raise KnowledgeBackupError(f"Database restore failed: {exc}") from exc
-        finally:
-            target.close()
     return {"restored": True, "integrity": "ok", "backup": Path(backup_path).name}
 
 
