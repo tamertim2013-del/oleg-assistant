@@ -315,6 +315,26 @@ jobs:
             if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Installed uninstaller is missing." }
             Write-Host "Silent per-user installation verified."
 
+            # Exercise the stable-AppId in-place repair/reinstall path. Corrupt only
+            # the disposable CI installation, then require setup to restore the
+            # exact packaged executable while preserving the separate user-data sentinel.
+            $expectedAppHash = (Get-FileHash -LiteralPath "dist/Олег/Олег.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath $appExe -Value "acceptance-corruption" -Encoding ASCII
+            $repair = Start-Process -FilePath $setup -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+            ) -Wait -PassThru
+            if ($repair.ExitCode -ne 0) {
+              throw "In-place setup repair/reinstall failed with exit code $($repair.ExitCode)."
+            }
+            $repairedAppHash = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($repairedAppHash -ne $expectedAppHash) {
+              throw "In-place setup did not restore the packaged executable: expected=$expectedAppHash actual=$repairedAppHash"
+            }
+            if (!(Test-Path -LiteralPath $sentinel -PathType Leaf)) {
+              throw "In-place setup repair removed user data under %LOCALAPPDATA%\\OlegAssistant."
+            }
+            Write-Host "In-place repair/reinstall restored application binaries and preserved user data."
+
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)." }
             if (Test-Path -LiteralPath $installDir) {
