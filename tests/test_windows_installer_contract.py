@@ -108,3 +108,8 @@ def test_windows_candidate_includes_verified_shared_resource_lease_heartbeat():
     assert "self.lease_ttl_seconds / 4" in coordinator
     assert "await asyncio.sleep(6.5)" in regression
     assert "renewed_expiry > initial_expiry + 1.0" in regression
+
+
+def test_windows_ci_validates_installer_acceptance_branch_pushes():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "      - 'test/**'" in workflow
