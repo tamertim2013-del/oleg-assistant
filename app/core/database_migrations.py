@@ -97,6 +97,31 @@ def run_migrations(
     try:
         current = int(connection.execute("PRAGMA user_version").fetchone()[0])
         highest = ordered[-1].version if ordered else 0
+        if current > 0:
+            ledger_exists = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+            ).fetchone()
+            if ledger_exists is None:
+                raise MigrationError(
+                    f"Database schema version is {current}, but migration history is missing"
+                )
+            ledger_rows = {
+                int(row["version"]): row["checksum_sha256"]
+                for row in connection.execute(
+                    "SELECT version, checksum_sha256 FROM schema_migrations"
+                )
+            }
+            for migration in ordered:
+                if migration.version <= current:
+                    expected_checksum = hashlib.sha256(
+                        migration.sql.encode("utf-8")
+                    ).hexdigest()
+                    recorded_checksum = ledger_rows.get(migration.version)
+                    if recorded_checksum != expected_checksum:
+                        raise MigrationError(
+                            f"Applied migration {migration.version} checksum mismatch "
+                            "or missing migration history"
+                        )
         if current > highest:
             raise MigrationError(
                 f"Database schema version {current} is newer than supported version {highest}"
