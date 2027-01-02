@@ -82,11 +82,7 @@ begin
     Exit;
   end;
 
-  if not GetWindowsVersionEx(Version) then
-  begin
-    MsgBox('Не удалось определить версию Windows. Установка остановлена. / Could not determine Windows version. Setup was stopped.', mbCriticalError, MB_OK);
-    Exit;
-  end;
+  GetWindowsVersionEx(Version);
 
   if (Version.Major < 10) or
      ((Version.Major = 10) and (Version.Build < MinWindowsBuild)) then
