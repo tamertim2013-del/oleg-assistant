@@ -25,12 +25,24 @@ function Test-PathWithin([string]$Path, [string]$Parent) {
     return $normalizedPath.StartsWith($parentPrefix, [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Get-FileSha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
+}
+
 function Get-TreeManifest([string]$Root) {
     $base = (Get-NormalizedPath $Root) + [IO.Path]::DirectorySeparatorChar
     $manifest = @{}
     foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force) {
         $relative = $file.FullName.Substring($base.Length).Replace("\", "/")
-        $manifest[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $manifest[$relative] = Get-FileSha256 $file.FullName
     }
     return $manifest
 }
@@ -82,8 +94,10 @@ $installParent = Split-Path -Parent $install
 if ((Test-PathWithin $data $install) -or (Test-PathWithin $install $data)) {
     throw "User data and application binaries must be in separate directory trees"
 }
-if (Test-PathWithin $backupBase $install) {
-    throw "BackupRoot cannot be inside or equal to InstallDir"
+if ((Test-PathWithin $backupBase $install) -or
+    $backupBase.Equals($install, [StringComparison]::OrdinalIgnoreCase) -or
+    $backupBase.StartsWith($install.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "BackupRoot '$backupBase' cannot be inside or equal to InstallDir '$install'"
 }
 if (Test-PathWithin $stage $install) {
     throw "StageDir cannot be inside or equal to InstallDir"
