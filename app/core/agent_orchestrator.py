@@ -292,6 +292,14 @@ class AgentOrchestrator:
             self.db.save_task_checkpoint(
                 task_id, f"{self.STEP_CHECKPOINT_PREFIX}{step_index}", checkpoint,
             )
+            # Resolving an interrupted step is the explicit operator review
+            # required by TaskEngine before a recovered task may run again.
+            payload = self.db.get_agent_task_payload(task_id)
+            if payload.get("recovery_required"):
+                acknowledge = getattr(self.task_engine, "acknowledge_recovered_agent_task", None)
+                if not callable(acknowledge):
+                    raise ValueError("Task engine cannot acknowledge recovered agent tasks.")
+                acknowledge(task_id)
             self._emit("agent_plan.step_reconciled", task_id, {
                 "step": step_index, "tool": step["tool"], "resolution": resolution,
             }, "high")
@@ -322,7 +330,7 @@ class AgentOrchestrator:
             if not previous or previous.get("status") not in {"running", "interrupted"}:
                 continue
             if previous.get("status") == "running":
-                if task["status"] == "running":
+                if task["status"] in {"running", "scheduled"}:
                     self.task_engine.set_waiting_resource(task_id)
                 elif task["status"] != "waiting_resource":
                     raise ValueError("Состояние плана и контрольной точки противоречиво; требуется ручная проверка.")
@@ -343,6 +351,19 @@ class AgentOrchestrator:
                 "tool": step["tool"],
                 "message": "Шаг был прерван. Проверь его результат и явно выбери: отметить выполненным или разрешить повтор.",
             }
+
+        # A recovered task with no running/interrupted step has no ambiguous
+        # external effect: every tool call is preceded by a durable "running"
+        # step checkpoint. It is therefore safe to clear the task-level recovery
+        # gate automatically (including a crash before step 1 or after its final
+        # completed checkpoint). Ambiguous steps returned above and require review.
+        payload = self.db.get_agent_task_payload(task_id)
+        if payload.get("recovery_required"):
+            acknowledge = getattr(self.task_engine, "acknowledge_recovered_agent_task", None)
+            if not callable(acknowledge):
+                raise ValueError("Task engine cannot acknowledge recovered agent tasks.")
+            acknowledge(task_id)
+            task = self.db.get_agent_task(task_id)
 
         # The task may have crashed before the first step checkpoint or after all
         # step checkpoints were saved but before the task itself was completed.

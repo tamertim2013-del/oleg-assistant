@@ -67,6 +67,7 @@ class FakeDispatcher:
         pass
 
     def enqueue(self, task_id):
+        self.db.payloads.setdefault(task_id, {})["dispatcher_state"] = "queued"
         self.results[task_id] = {"task_id": task_id, "status": "completed"}
 
     def wait_for_task(self, task_id, timeout=0):
@@ -427,7 +428,7 @@ def test_new_supervisor_instance_recovers_persisted_pending_plan():
     assert orchestrator.created[0]["plan_id"]
 
 
-def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
+def test_reconciled_child_is_requeued_and_parent_session_resumes():
     task_engine = FakeTaskEngine()
     orchestrator = FakeOrchestrator(task_engine.db)
     engine = ContinuousExecutionEngine(
@@ -446,18 +447,29 @@ def test_recovery_blocks_ambiguous_interrupted_child_without_replay():
     engine.tick(session_id)
     engine.tick(session_id)
     active_id = engine.inspect_session(session_id)["active_plan_id"]
-    # Simulate a child that was still executing when the process stopped.
+    # Simulate a child interrupted by process exit and quarantined by recovery.
     orchestrator.dispatcher.results[active_id] = {
-        "task_id": active_id, "status": "running",
+        "task_id": active_id, "status": "interrupted",
     }
+    task_engine.db.payloads[active_id]["dispatcher_state"] = "interrupted"
     task_engine.db.payloads[active_id]["recovery_required"] = True
 
-    result = engine.tick(session_id)
+    waiting = engine.tick(session_id)
+    assert waiting["state"] == "waiting_resource"
+    assert waiting["active_plan_id"] == active_id
+    assert orchestrator.dispatcher.results[active_id]["status"] == "interrupted"
 
-    assert result["state"] == "blocked"
-    assert result["active_plan_id"] == active_id
-    assert orchestrator.dispatcher.results[active_id]["status"] == "running"
-    assert "сверк" in result["last_error"]
+    # Explicit child reconciliation clears this durable gate. The dispatcher
+    # marker remains interrupted until the parent supervisor safely requeues it.
+    task_engine.db.payloads[active_id].pop("recovery_required")
+    resumed = engine.tick(session_id)
+    assert resumed["state"] == "running"
+    assert resumed["active_plan_id"] == active_id
+    assert orchestrator.dispatcher.results[active_id]["status"] == "completed"
+
+    completed = engine.tick(session_id)
+    assert completed["active_plan_id"] is None
+    assert len(completed["completed_plans"]) == 1
 
 
 def test_temporary_planner_outage_is_durably_retried_with_backoff():

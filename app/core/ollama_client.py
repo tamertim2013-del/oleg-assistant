@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from oleg_core import ModelRouter
 
 
 class OllamaError(RuntimeError):
@@ -72,3 +76,101 @@ class OllamaClient:
             },
         )
         return result.get("message", {}).get("content", "").strip()
+
+
+class CoordinatedOllamaClient(OllamaClient):
+    """Synchronous AgentRuntime adapter backed by Oleg's shared ModelRouter."""
+
+    def __init__(self, router: ModelRouter, model: str, timeout: int = 180) -> None:
+        from oleg_core import ModelRouter
+
+        super().__init__(timeout=timeout)
+        from dataclasses import replace
+
+        if not model.strip():
+            raise ValueError("model name cannot be empty")
+        if not router.profiles:
+            raise ValueError("ModelRouter has no configured model profiles")
+        base = router.profiles[0]
+        profile = replace(base, model=model)
+        self.router = ModelRouter(
+            router.provider,
+            (profile,),
+            resource_manager=router.resource_manager,
+            lifecycle_manager=router.lifecycle_manager,
+            performance_tracker=router.performance_tracker,
+        )
+        self.model = model
+
+    def _run_generation(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        options: dict[str, Any] | None = None,
+        think: bool | str | None = None,
+    ) -> dict[str, Any]:
+        from oleg_core import ChatMessage, GenerationRequest
+
+        request_options = dict(options or {})
+        max_output = request_options.pop("num_predict", None)
+        temperature = request_options.pop("temperature", None)
+        request = GenerationRequest(
+            capability="chat",
+            messages=tuple(
+                ChatMessage(
+                    role=str(item.get("role", "user")),
+                    content=str(item.get("content", "")),
+                    metadata={
+                        key: value for key, value in item.items()
+                        if key not in {"role", "content"}
+                    },
+                )
+                for item in messages
+            ),
+            max_output_tokens=max_output,
+            temperature=temperature,
+            timeout_seconds=float(self.timeout),
+            options=request_options,
+            tools=tuple(tools or ()),
+            think=think,
+        )
+        try:
+            result = asyncio.run(self.router.generate(request))
+        except RuntimeError as exc:
+            if "asyncio.run() cannot be called" in str(exc):
+                raise OllamaError(
+                    "Coordinated chat must run outside an active asyncio event loop"
+                ) from exc
+            raise
+        return dict(result.raw)
+
+    def chat_with_tools(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        options: dict[str, Any] | None = None,
+        think: bool | str | None = None,
+    ) -> dict[str, Any]:
+        if model != self.model:
+            raise OllamaError("Coordinated client model changed after initialization")
+        return self._run_generation(
+            messages, tools=tools, options=options, think=think
+        )
+
+    def chat(self, model: str, messages: list[dict[str, str]]) -> str:
+        result = self.chat_with_tools(
+            model,
+            messages,
+            options={
+                "temperature": 0.20,
+                "top_p": 0.86,
+                "top_k": 40,
+                "repeat_penalty": 1.08,
+                "num_ctx": 4096,
+                "num_predict": 384,
+                "num_batch": 64,
+            },
+        )
+        return str(result.get("message", {}).get("content", "")).strip()

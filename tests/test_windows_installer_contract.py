@@ -41,6 +41,19 @@ def test_installer_build_script_checks_inputs_and_emits_sha256():
     assert "version mismatch" in script.lower()
 
 
+def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'Installer SHA256 sidecar is missing' in workflow
+    assert 'Installer SHA256 sidecar mismatch' in workflow
+    assert 'Archive SHA256 sidecar mismatch' in workflow
+    assert 'Get-FileHash -LiteralPath $archive' in workflow
+    assert "-split '\\s+'" in workflow
+    assert "-split '\\\\s+'" not in workflow
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"

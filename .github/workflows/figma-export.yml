@@ -5,6 +5,7 @@ on:
     paths:
       - "app/agents/figma/**"
       - "app/ui/main_window.py"
+      - "app/core/ollama_client.py"
       - "app/ui/web_bridge.py"
       - "app/webui/**"
       - "tests/test_figma_*.py"

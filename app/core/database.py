@@ -1122,7 +1122,7 @@ class Database:
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
-            if not row or row["status"] != "scheduled":
+            if not row or row["status"] not in {"scheduled", "waiting_resource"}:
                 return False
             try:
                 payload = json.loads(row["payload_json"] or "{}")
@@ -1133,7 +1133,7 @@ class Database:
                 return False
             payload["recovery_event_pending"] = False
             cursor = conn.execute(
-                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status IN ('scheduled','waiting_resource')",
                 (json.dumps(payload, ensure_ascii=False), self.now(), task_id),
             )
             return cursor.rowcount == 1
@@ -1144,7 +1144,7 @@ class Database:
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
-            if not row or row["status"] != "scheduled":
+            if not row or row["status"] not in {"scheduled", "waiting_resource"}:
                 return False
             try:
                 payload = json.loads(row["payload_json"] or "{}")
@@ -1159,7 +1159,7 @@ class Database:
             payload["recovery_acknowledged_at"] = now
             payload["recovery_acknowledgement"] = "operator_confirmed_external_effects_review"
             cursor = conn.execute(
-                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status='scheduled'",
+                "UPDATE agent_tasks SET payload_json=?,updated_at=? WHERE id=? AND status IN ('scheduled','waiting_resource')",
                 (json.dumps(payload, ensure_ascii=False), now, task_id),
             )
             return cursor.rowcount == 1

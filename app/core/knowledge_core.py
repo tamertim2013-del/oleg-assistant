@@ -97,7 +97,34 @@ class OlegKnowledgeCore:
                 CHECK(source_entity_id != target_entity_id),
                 CHECK(confidence >= 0 AND confidence <= 1));
             CREATE TABLE IF NOT EXISTS oleg_knowledge_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE VIRTUAL TABLE IF NOT EXISTS oleg_knowledge_documents_fts USING fts5(
+                title, content, content='oleg_knowledge_documents', content_rowid='rowid',
+                tokenize='unicode61'
+            );
+            CREATE TRIGGER IF NOT EXISTS oleg_knowledge_documents_ai AFTER INSERT ON oleg_knowledge_documents BEGIN
+                INSERT INTO oleg_knowledge_documents_fts(rowid,title,content)
+                VALUES(new.rowid,new.title,new.content);
+            END;
+            CREATE TRIGGER IF NOT EXISTS oleg_knowledge_documents_ad AFTER DELETE ON oleg_knowledge_documents BEGIN
+                INSERT INTO oleg_knowledge_documents_fts(oleg_knowledge_documents_fts,rowid,title,content)
+                VALUES('delete',old.rowid,old.title,old.content);
+            END;
+            CREATE TRIGGER IF NOT EXISTS oleg_knowledge_documents_au AFTER UPDATE OF title,content ON oleg_knowledge_documents BEGIN
+                INSERT INTO oleg_knowledge_documents_fts(oleg_knowledge_documents_fts,rowid,title,content)
+                VALUES('delete',old.rowid,old.title,old.content);
+                INSERT INTO oleg_knowledge_documents_fts(rowid,title,content)
+                VALUES(new.rowid,new.title,new.content);
+            END;
             """)
+            fts_version = c.execute(
+                "SELECT value FROM oleg_knowledge_meta WHERE key='fts_index_version'"
+            ).fetchone()
+            if fts_version is None or fts_version["value"] != "1":
+                c.execute("INSERT INTO oleg_knowledge_documents_fts(oleg_knowledge_documents_fts) VALUES('rebuild')")
+                c.execute(
+                    "INSERT INTO oleg_knowledge_meta(key,value) VALUES('fts_index_version','1') "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+                )
             c.execute("INSERT INTO oleg_knowledge_meta VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(self.SCHEMA_VERSION),))
 
     def upsert_document(self, title: str, content: str, *, document_type: str = "note",
@@ -165,27 +192,33 @@ class OlegKnowledgeCore:
         return result
 
     def search_documents(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
-        """Search active first-party documents by all query terms.
+        """Search all active first-party documents through the local SQLite FTS5 index.
 
-        Search is deliberately local and bounded. Results retain document IDs,
-        type, metadata and source provenance so callers can cite the stored item.
+        The external-content index is maintained by SQLite triggers and rebuilt
+        once when first introduced. Results retain IDs, metadata and provenance.
         """
         query = _clean(query, 300, "query", required=True)
-        terms = [term.casefold() for term in query.split() if len(term) > 1]
+        terms = [term for term in query.split() if len(term) > 1]
         if not terms:
             return []
+        # Quote every token so user input is data, never an FTS5 operator.
+        match_query = " AND ".join('"{}"'.format(term.replace('"', '""')) for term in terms)
         limit = max(1, min(int(limit), 100))
         with self.db.connection() as c:
             rows = c.execute(
-                "SELECT * FROM oleg_knowledge_documents WHERE status='active' ORDER BY updated_at DESC LIMIT ?",
-                (500,),
+                """SELECT document.*
+                   FROM oleg_knowledge_documents_fts AS search
+                   JOIN oleg_knowledge_documents AS document
+                     ON document.rowid=search.rowid
+                   WHERE oleg_knowledge_documents_fts MATCH ?
+                     AND document.status='active'
+                   ORDER BY bm25(oleg_knowledge_documents_fts), document.updated_at DESC
+                   LIMIT ?""",
+                (match_query, limit),
             ).fetchall()
             results = []
             for row in rows:
                 item = dict(row)
-                searchable = f"{item.get('title', '')} {item.get('content', '')}".casefold()
-                if not all(term in searchable for term in terms):
-                    continue
                 item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
                 item["sources"] = [
                     dict(source) for source in c.execute(
@@ -194,8 +227,6 @@ class OlegKnowledgeCore:
                     ).fetchall()
                 ]
                 results.append(item)
-                if len(results) >= limit:
-                    break
         return results
 
     def add_fact(self, subject: str, predicate: str, object_value: str, *, confidence: float = 1.0,
