@@ -120,11 +120,12 @@ async def test_router_calibrates_first_load_after_generation():
     ps_calls = 0
 
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "target-model"}]}
         return {"message": {"content": "ok"}}
 
     async def get_transport(url, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "target-model"}]}
+        assert url.endswith("/api/ps")
         nonlocal ps_calls
         ps_calls += 1
         if ps_calls == 1:
