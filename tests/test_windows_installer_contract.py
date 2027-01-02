@@ -124,6 +124,10 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert "WaitForExit($HealthCheckTimeoutSeconds * 1000)" in script
     assert "Post-install health check timed out" in script
     assert "previous_version_manifest_sha256" in script
+    assert "function Test-PathWithin" in script
+    assert "BackupRoot cannot be inside or equal to InstallDir" in script
+    assert "BackupRoot and StageDir must not overlap" in script
+    assert script.index("Test-PathWithin $data $install") < script.index("New-Item -ItemType Directory -Path $installParent")
 
 
 def test_transactional_setup_recovers_interrupted_updates_from_journal():
