@@ -103,6 +103,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Runtime-test Windows test preflight and verified backup helper
+        shell: pwsh
+        run: pwsh -File tests/windows/Test-OlegTestUtilities.ps1
+
       - name: Check source patch whitespace
         shell: pwsh
         run: |
