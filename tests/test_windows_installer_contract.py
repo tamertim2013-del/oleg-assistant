@@ -263,6 +263,7 @@ def test_installer_powershell_scripts_are_ascii_safe_for_inno_setup_extraction()
     for relative in (
         "scripts/windows/Transactional-Install.ps1",
         "scripts/windows/Setup-HealthCheck.ps1",
+        "tests/windows/Test-TransactionalInstall.ps1",
     ):
         source = (ROOT / relative).read_text(encoding="utf-8")
         assert all(ord(character) < 128 for character in source), relative
