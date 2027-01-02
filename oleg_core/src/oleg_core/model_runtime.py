@@ -202,7 +202,7 @@ class OllamaProvider:
             raise ModelUnavailableError(str(exc)) from exc
 
     async def list_models(self) -> tuple[str, ...]:
-        response = await self._post("/api/tags", {}, timeout=10.0)
+        response = await self._get("/api/tags", timeout=10.0)
         models = response.get("models", [])
         if not isinstance(models, list):
             raise ModelRuntimeError("Ollama /api/tags response has an invalid models field")
