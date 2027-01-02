@@ -309,7 +309,7 @@ jobs:
           $legacyText = Get-Content Oleg_Setup.iss -Raw -Encoding UTF8
           $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previous + '"'))
           Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
-          $compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
           New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
           & $compiler '/Qp' ('/O' + $legacyDir) ('/FOleg-Legacy-' + $previous) $legacyIss
           if ($LASTEXITCODE -ne 0) { throw "Legacy installer compilation failed: $LASTEXITCODE" }
