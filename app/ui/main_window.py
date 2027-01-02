@@ -1444,6 +1444,7 @@ class MainWindow(QMainWindow):
 
     def export_ui_state(self) -> str:
         graph_state = self.knowledge_graph.snapshot()
+        extension_state = self.tool_registry.skill_registry.list_extensions()
         state = {
             "knowledge_nodes": graph_state["knowledge_nodes"],
             "knowledge_edges": graph_state["knowledge_edges"],
@@ -1468,6 +1469,14 @@ class MainWindow(QMainWindow):
             "voice_output_enabled": self.speech_output_enabled,
             "custom_tools": self._get_catalog("custom_tools"),
             "custom_extensions": self._get_catalog("custom_extensions"),
+            "extensions": extension_state["extensions"],
+            "extension_discovery_errors": extension_state["discovery_errors"],
+            "available_plugin_tools": [
+                item["function"]["name"] for item in self.tool_registry.definitions()
+                if item["function"]["name"] not in {"list_skills", "set_skill_enabled"}
+                and item["function"]["name"] not in self.agent_orchestrator.PLAN_MANAGEMENT_TOOLS
+                and self.tool_registry.skill_registry.skill_for_tool(item["function"]["name"]) is None
+            ],
         }
         return json.dumps(state, ensure_ascii=False, default=str)
 
@@ -1570,6 +1579,158 @@ class MainWindow(QMainWindow):
             return
         entries = [item for item in self._get_catalog(key) if item.get("id") != item_id]
         self.db.set_setting(key, json.dumps(entries, ensure_ascii=False))
+        self._refresh_workspace_data()
+
+    def install_skill_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            result = self.tool_registry.skill_registry.install_skill(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def update_skill_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest skill превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest skill должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.update_skill(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Skill обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_skill_from_ui(self, name: str) -> None:
+        try:
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.uninstall_skill(name)
+            if not result.get("removed"):
+                raise ValueError("Skill остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Skill удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def install_plugin_from_ui(self, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            result = self.tool_registry.skill_registry.install_plugin(manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin установлен",
+                f"{result['name']} добавлен и отключён до проверки разрешений.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось установить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def update_plugin_from_ui(self, name: str, manifest_json: str) -> None:
+        try:
+            if len(manifest_json.encode("utf-8")) > 32_000:
+                raise ValueError("Manifest plugin превышает 32 КБ.")
+            manifest = self.tool_registry.skill_registry.parse_manifest_json(manifest_json)
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest plugin должен быть JSON-объектом.")
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.update_plugin(name, manifest)
+            self.web_bridge.toastRequested.emit(
+                "Plugin обновлён",
+                f"{result['name']} · v{result['version']}. Отключён до повторного включения.",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось обновить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def run_skill_from_ui(self, name: str) -> None:
+        try:
+            extension = next(
+                (item for item in self.tool_registry.skill_registry.list_extensions()["extensions"]
+                 if item["name"] == name and item["kind"] == "skill"),
+                None,
+            )
+            if extension is None:
+                raise ValueError("Skill не найден.")
+            if not self.tool_registry.skill_registry.is_enabled(name):
+                raise ValueError("Сначала включи skill и проверь его capabilities.")
+            steps = extension.get("steps") or []
+            if not steps:
+                raise ValueError("У этого skill пока нет настроенной цепочки шагов.")
+            task_id = self.agent_orchestrator.create_plan(
+                title=f"Skill {name} · v{extension['version']}",
+                goal=f"Выполнить декларативную цепочку skill «{name}»: {extension['description']}",
+                steps=steps,
+                priority="normal",
+            )
+            self.db.merge_agent_task_payload(task_id, {
+                "skill_extension": name, "skill_version": extension["version"],
+            })
+            queued = self.agent_orchestrator.dispatcher.enqueue(task_id)
+            self.web_bridge.toastRequested.emit(
+                "Цепочка skill добавлена в очередь",
+                f"{name} · задача {task_id} · {queued.get('status', 'queued')}",
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось запустить skill", str(exc))
+        self._refresh_workspace_data()
+
+    def _cancel_extension_plans(self, name: str) -> None:
+        active_states = {"created", "scheduled", "running", "waiting_resource", "waiting_approval"}
+        for task in self.db.list_agent_tasks():
+            if task.get("status") not in active_states:
+                continue
+            payload = self.db.get_agent_task_payload(task["id"])
+            if payload.get("skill_extension") != name:
+                continue
+            result = self.agent_orchestrator.dispatcher.cancel(task["id"])
+            if result.get("status") not in {"cancelled", "cancellation_requested"}:
+                # The plan may finish between the task snapshot and cancel().
+                # Re-read its durable state before treating this as a real failure.
+                latest = self.db.get_agent_task(task["id"])
+                if latest is None or latest.get("status") in {"completed", "cancelled", "failed"}:
+                    continue
+                raise RuntimeError(
+                    f"Не удалось безопасно остановить цепочку {name}: {result.get('status', 'unknown')}"
+                )
+
+    def set_extension_enabled_from_ui(self, name: str, enabled: bool) -> None:
+        try:
+            if not enabled:
+                self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.set_enabled(name, enabled)
+            self.web_bridge.toastRequested.emit(
+                "Расширение включено" if enabled else "Расширение отключено",
+                result["name"],
+            )
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось изменить состояние", str(exc))
+        self._refresh_workspace_data()
+
+    def uninstall_plugin_from_ui(self, name: str) -> None:
+        try:
+            self._cancel_extension_plans(name)
+            result = self.tool_registry.skill_registry.uninstall_plugin(name)
+            if not result.get("removed"):
+                raise ValueError("Plugin остался в каталоге после удаления.")
+            self.web_bridge.toastRequested.emit("Plugin удалён", name)
+        except Exception as exc:
+            self.web_bridge.toastRequested.emit("Не удалось удалить plugin", str(exc))
+        self._refresh_workspace_data()
+
+    def refresh_extensions_from_ui(self) -> None:
+        self.tool_registry.skill_registry.refresh()
         self._refresh_workspace_data()
 
     def _refresh_workspace_data(self) -> None:
