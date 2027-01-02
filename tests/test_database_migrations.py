@@ -135,7 +135,7 @@ def test_failed_migration_rolls_back_schema_and_keeps_pre_migration_backup(tmp_p
                 Migration(
                     2,
                     "broken",
-                    "CREATE TABLE should_rollback (id INTEGER PRIMARY KEY); "
+                    "CREATE TABLE should_rollback (id INTEGER PRIMARY KEY);\n"
                     "INSERT INTO missing_table VALUES (1);",
                 ),
             ],
