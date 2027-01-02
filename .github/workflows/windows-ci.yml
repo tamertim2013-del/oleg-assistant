@@ -303,6 +303,72 @@ jobs:
           }
           Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
 
+      - name: Acceptance-test cross-version upgrade
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $match = [regex]::Match($version, '^(?<prefix>.+)\.dev(?<number>[0-9]+)$')
+          if (!$match.Success -or [int]$match.Groups['number'].Value -lt 1) { throw "Cross-version test requires a positive .devN version; got $version" }
+          $previous = $match.Groups['prefix'].Value + '.dev' + ([int]$match.Groups['number'].Value - 1)
+          $setup = Join-Path (Get-Location) ("dist/installer/Oleg-Setup-$version-x64.exe")
+          $legacyDir = Join-Path $env:RUNNER_TEMP 'Oleg-Legacy-Fixture'
+          $legacyIss = Join-Path (Get-Location) (".oleg-legacy-$previous.iss")
+          $legacyText = Get-Content Oleg_Setup.iss -Raw -Encoding UTF8
+          $legacyText = [regex]::Replace($legacyText, '(?m)^#define MyAppVersion "[^"]+"', ('#define MyAppVersion "' + $previous + '"'))
+          Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
+          & $compiler '/Qp' ('/O' + $legacyDir) ('/FOleg-Legacy-' + $previous) $legacyIss
+          if ($LASTEXITCODE -ne 0) { throw "Legacy installer compilation failed: $LASTEXITCODE" }
+          $legacySetup = Join-Path $legacyDir ("Oleg-Legacy-$previous.exe")
+          if (!(Test-Path -LiteralPath $legacySetup)) { throw 'Legacy installer fixture missing.' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'Oleg-Cross-Version-Install'
+          $dataDir = Join-Path $env:LOCALAPPDATA 'OlegAssistant'
+          $sentinel = Join-Path $dataDir ('cross-version-' + [guid]::NewGuid().ToString('N') + '.txt')
+          $defaultInstallDir = Join-Path $env:LOCALAPPDATA 'Programs/Oleg Assistant'
+          $expectedApp = Join-Path $installDir 'Олег.exe'
+          $installLogs = @()
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          Set-Content -LiteralPath $sentinel -Value 'preserve'
+          try {
+            foreach ($item in @(@{Path=$legacySetup; Name='legacy'; Label='legacy install'}, @{Path=$setup; Name='current'; Label='current upgrade'})) {
+              $log = Join-Path $env:RUNNER_TEMP ("oleg-cross-version-" + $item.Name + ".log")
+              $installLogs += $log
+              $arguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $installDir + '"'),'/NOICONS',('/LOG="' + $log + '"'))
+              $p = Start-Process -FilePath $item.Path -ArgumentList $arguments -PassThru -Wait
+              if ($p.ExitCode -ne 0) {
+                $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine } else { 'Installer log was not created.' }
+                throw "$($item.Label) failed with exit code $($p.ExitCode)." + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + $tail
+              }
+              if (!(Test-Path -LiteralPath $expectedApp -PathType Leaf)) {
+                $entries = if (Test-Path -LiteralPath $installDir) { (Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ' } else { '<install directory missing>' }
+                $defaultEntries = if (Test-Path -LiteralPath $defaultInstallDir) { (Get-ChildItem -LiteralPath $defaultInstallDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ' } else { '<default directory missing>' }
+                $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 120) -join [Environment]::NewLine } else { 'Installer log was not created.' }
+                throw "$($item.Label) returned 0 but expected executable is missing." + [Environment]::NewLine + "Expected: $expectedApp" + [Environment]::NewLine + "Custom directory entries: $entries" + [Environment]::NewLine + "Default directory entries: $defaultEntries" + [Environment]::NewLine + "Log: $log" + [Environment]::NewLine + $tail
+              }
+              Write-Host "$($item.Label) placed Олег.exe in the requested installation directory."
+            }
+            $expected = (Get-FileHash 'dist/Олег/Олег.exe' -Algorithm SHA256).Hash
+            $actual = (Get-FileHash $expectedApp -Algorithm SHA256).Hash
+            if ($actual -ne $expected) { throw "Cross-version executable hash mismatch: expected=$expected actual=$actual" }
+            if (!(Test-Path -LiteralPath $sentinel)) { throw 'Cross-version upgrade removed user data.' }
+            Write-Host "Cross-version upgrade $previous -> $version verified; executable SHA256 and user data preservation passed."
+            $uninstaller = Join-Path $installDir 'unins000.exe'
+            if (Test-Path -LiteralPath $uninstaller) {
+              $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
+              if ($u.ExitCode -ne 0) { throw "Cross-version uninstall failed: $($u.ExitCode)" }
+            }
+          } finally {
+            foreach ($log in $installLogs) {
+              if (Test-Path -LiteralPath $log) { Write-Host "Installer log retained for CI diagnostics: $log" }
+            }
+            Remove-Item -LiteralPath $sentinel -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $defaultInstallDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $legacyIss -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Acceptance-test setup install and uninstall
         shell: pwsh
         run: |
