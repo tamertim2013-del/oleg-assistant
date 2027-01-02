@@ -104,7 +104,7 @@ def test_backup_rejects_non_zip_destination(tmp_path):
 
 
 
-def _assert_direct_operation_waits_for_maintenance(db, operation):
+def _assert_direct_operation_waits_for_maintenance_lock(db, operation):
     started = threading.Event()
     finished = threading.Event()
     errors = []
@@ -131,7 +131,7 @@ def _assert_direct_operation_waits_for_maintenance(db, operation):
 def test_direct_backup_waits_for_database_maintenance_lock(tmp_path):
     db = Database(tmp_path / "oleg.sqlite3")
     destination = tmp_path / "direct-backup.zip"
-    _assert_direct_operation_waits_for_maintenance(
+    _assert_direct_operation_waits_for_maintenance_lock(
         db, lambda: create_database_backup(db, destination)
     )
     assert inspect_database_backup(destination)["verified"] is True
