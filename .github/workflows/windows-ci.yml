@@ -313,8 +313,25 @@ jobs:
           Set-Content -LiteralPath $legacyIss -Value $legacyText -Encoding UTF8
           $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
           $legacyBaseName = "Oleg-Setup-$previousVersion-x64"
-          & $compiler "/Qp" "/O$legacyDir" "/F$legacyBaseName" $legacyIss
-          if ($LASTEXITCODE -ne 0) { throw "Previous-version installer fixture compilation failed: $LASTEXITCODE" }
+          $compilerStdout = Join-Path $env:RUNNER_TEMP "oleg-legacy-iscc.stdout.log"
+          $compilerStderr = Join-Path $env:RUNNER_TEMP "oleg-legacy-iscc.stderr.log"
+          $compilerArguments = @("/Qp", ('/O"' + $legacyDir + '"'), ("/F" + $legacyBaseName), ('"' + $legacyIss + '"'))
+          $compilerProcess = Start-Process -FilePath $compiler -ArgumentList $compilerArguments -PassThru -RedirectStandardOutput $compilerStdout -RedirectStandardError $compilerStderr
+          if (!$compilerProcess.WaitForExit(600000)) {
+            Stop-Process -Id $compilerProcess.Id -Force -ErrorAction SilentlyContinue
+            $stdoutTail = if (Test-Path $compilerStdout) { Get-Content $compilerStdout -Raw } else { "" }
+            $stderrTail = if (Test-Path $compilerStderr) { Get-Content $compilerStderr -Raw } else { "" }
+            throw "Previous-version fixture compilation timed out after 600 seconds. stdout=$stdoutTail stderr=$stderrTail"
+          }
+          $compilerProcess.Refresh()
+          $compilerOutput = if (Test-Path $compilerStdout) { Get-Content $compilerStdout -Raw } else { "" }
+          $compilerErrors = if (Test-Path $compilerStderr) { Get-Content $compilerStderr -Raw } else { "" }
+          if ($compilerProcess.ExitCode -ne 0) {
+            throw "Previous-version installer fixture compilation failed with exit code $($compilerProcess.ExitCode). stdout=$compilerOutput stderr=$compilerErrors"
+          }
+          Write-Host "Previous-version fixture compiler completed successfully."
+          if ($compilerOutput) { Write-Host $compilerOutput }
+          if ($compilerErrors) { Write-Warning $compilerErrors }
           $legacySetup = Join-Path $legacyDir "$legacyBaseName.exe"
           if (!(Test-Path -LiteralPath $legacySetup -PathType Leaf)) {
             throw "Previous-version installer fixture was not created: $legacySetup"
