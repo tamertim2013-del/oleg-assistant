@@ -6,7 +6,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$exe = Join-Path ([IO.Path]::GetFullPath($InstallDir)) "Олег.exe"
+$olegExecutableName = [string]::Concat([char]0x041E, [char]0x043B, [char]0x0435, [char]0x0433, ".exe")
+$exe = Join-Path ([IO.Path]::GetFullPath($InstallDir)) $olegExecutableName
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
     [Console]::Error.WriteLine("Installed executable is missing: $exe")
     exit 10
@@ -47,7 +48,7 @@ try {
     Start-Sleep -Seconds $StartupWindowSeconds
     $process.Refresh()
     if ($process.HasExited) {
-        [Console]::Error.WriteLine("Олег.exe exited during startup smoke test (exit code $($process.ExitCode)).")
+        [Console]::Error.WriteLine("Application executable exited during startup smoke test (exit code $($process.ExitCode)).")
         $exitCode = 13
     }
     else {
