@@ -82,3 +82,119 @@ def test_note_and_memory_crud(tmp_path):
     assert memory["title"] == "Изменено" and memory["category"] == "projects"
     db.delete_memory(memory_id)
     assert db.list_memories() == []
+
+
+import hashlib
+import sqlite3
+
+import pytest
+
+from app.core.database_migrations import Migration, MigrationError, run_migrations
+
+
+def test_legacy_database_is_backed_up_before_baseline_migration(tmp_path):
+    db_path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL)")
+        connection.execute("INSERT INTO notes VALUES ('n1', 'legacy note')")
+
+    db = Database(db_path)
+    with db.connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT name FROM schema_migrations WHERE version=1"
+        ).fetchone()[0] == "baseline_schema"
+        assert connection.execute("SELECT title FROM notes WHERE id='n1'").fetchone()[0] == "legacy note"
+
+    backups = list((tmp_path / "backups" / "migrations").glob("*.sqlite3"))
+    assert len(backups) == 1
+    with sqlite3.connect(db_path) as connection:
+        recorded_backup = connection.execute(
+            "SELECT backup_path, backup_sha256 FROM schema_migrations WHERE version=1"
+        ).fetchone()
+    assert recorded_backup[0] == str(backups[0])
+    assert recorded_backup[1] == hashlib.sha256(backups[0].read_bytes()).hexdigest()
+    with sqlite3.connect(backups[0]) as backup:
+        assert backup.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert backup.execute("SELECT title FROM notes WHERE id='n1'").fetchone()[0] == "legacy note"
+
+
+def test_baseline_migration_is_idempotent_and_does_not_create_repeat_backups(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    Database(db_path)
+    Database(db_path)
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 1
+    assert len(list((tmp_path / "backups" / "migrations").glob("*.sqlite3"))) == 0
+
+
+def test_failed_migration_rolls_back_schema_and_keeps_pre_migration_backup(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    run_migrations(db_path, [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")])
+
+    with pytest.raises(MigrationError, match="pre-migration backup retained"):
+        run_migrations(
+            db_path,
+            [
+                Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);"),
+                Migration(
+                    2,
+                    "broken",
+                    "CREATE TABLE should_rollback (id INTEGER PRIMARY KEY);\n"
+                    "INSERT INTO missing_table VALUES (1);",
+                ),
+            ],
+        )
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='should_rollback'"
+        ).fetchone() is None
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert len(list((tmp_path / "backups" / "migrations").glob("*.sqlite3"))) == 1
+
+
+def test_migration_runner_rejects_duplicate_and_future_schema_versions(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    with pytest.raises(MigrationError, match="Duplicate"):
+        run_migrations(
+            db_path,
+            [Migration(1, "one", "CREATE TABLE a (id INTEGER);"),
+             Migration(1, "duplicate", "CREATE TABLE b (id INTEGER);")],
+        )
+
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA user_version = 3")
+    with pytest.raises(MigrationError, match="newer than supported"):
+        run_migrations(db_path, [Migration(1, "one", "CREATE TABLE a (id INTEGER);")])
+
+
+def test_migration_runner_rejects_modified_applied_migration(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    original = Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")
+    run_migrations(db_path, [original])
+
+    with pytest.raises(MigrationError, match="checksum mismatch"):
+        run_migrations(
+            db_path,
+            [Migration(1, "initial", "CREATE TABLE changed (id INTEGER PRIMARY KEY);")],
+        )
+
+
+def test_migration_runner_rejects_missing_applied_migration_history(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    run_migrations(
+        db_path,
+        [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
+    )
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DROP TABLE schema_migrations")
+
+    with pytest.raises(MigrationError, match="history is missing"):
+        run_migrations(
+            db_path,
+            [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
+        )
