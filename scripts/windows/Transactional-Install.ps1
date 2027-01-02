@@ -25,6 +25,19 @@ function Get-TreeManifest([string]$Root) {
     return $manifest
 }
 
+function Get-TreeManifestHash([string]$Root) {
+    $manifest = Get-TreeManifest $Root
+    $lines = @($manifest.Keys | Sort-Object | ForEach-Object { "$_=$($manifest[$_])" })
+    $payload = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($payload)).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+    }
+}
+
 function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]$Backup, [string]$Candidate, [string]$Reason = "") {
     $record = [ordered]@{
         schema = 1
@@ -35,6 +48,7 @@ function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]
         updated_utc = [DateTime]::UtcNow.ToString("o")
         reason = $Reason
         previous_version_existed = [bool]$script:HadPreviousInstall
+        previous_version_manifest_sha256 = [string]$script:PreviousVersionManifestHash
     }
     $temporary = "$Path.tmp"
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temporary -Encoding UTF8
@@ -78,8 +92,9 @@ if ($stage.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringCompa
 $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
 $candidate = Join-Path $installParent (".oleg-stage-" + $transactionId)
-$journal = Join-Path $data "update-transaction.json"
+$journal = Join-Path $backupBase "update-transaction.json"
 $script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
+$script:PreviousVersionManifestHash = if ($script:HadPreviousInstall) { Get-TreeManifestHash $install } else { "" }
 
 # Recover conservatively if power loss interrupted the previous directory swap.
 if (Test-Path -LiteralPath $journal -PathType Leaf) {
@@ -109,10 +124,16 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
             }
             Move-Item -LiteralPath $previousBackup -Destination $install
         }
-        elseif ([bool]$previous.previous_version_existed -and
-            ($previousState -in @("previous_version_backed_up", "new_version_activated", "rollback_failed") -or
-             !(Test-Path -LiteralPath $install -PathType Container))) {
-            throw "Interrupted update had no recoverable previous-version backup. Refusing to overwrite the current installation. Inspect journal: $journal"
+        elseif ([bool]$previous.previous_version_existed) {
+            $expectedPreviousHash = [string]$previous.previous_version_manifest_sha256
+            $currentInstallExists = Test-Path -LiteralPath $install -PathType Container
+            $currentInstallMatchesPrevious = $false
+            if ($currentInstallExists -and $expectedPreviousHash) {
+                $currentInstallMatchesPrevious = (Get-TreeManifestHash $install) -eq $expectedPreviousHash
+            }
+            if (-not $currentInstallMatchesPrevious) {
+                throw "Interrupted update has no backup and the current installation does not match the recorded previous-version manifest. Refusing unsafe recovery. Inspect journal: $journal"
+            }
         }
         elseif ($previousState -in @("new_version_activated", "rollback_failed")) {
             if (Test-Path -LiteralPath $install -PathType Container) {
@@ -122,10 +143,13 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
         if ($previousCandidate -and (Test-Path -LiteralPath $previousCandidate)) {
             Remove-Item -LiteralPath $previousCandidate -Recurse -Force
         }
+        $script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
+        $script:PreviousVersionManifestHash = if ($script:HadPreviousInstall) { Get-TreeManifestHash $install } else { "" }
         Write-Journal $journal "recovered_after_interruption" $install $previousBackup $previousCandidate "Recovered before starting a new update"
     }
 }
 $script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
+$script:PreviousVersionManifestHash = if ($script:HadPreviousInstall) { Get-TreeManifestHash $install } else { "" }
 
 $oldMoved = $false
 $newActivated = $false
