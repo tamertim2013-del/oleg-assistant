@@ -50,8 +50,8 @@ Name: "{autoprograms}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: 
 Name: "{autodesktop}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
-
+Filename: "{sys}\\cmd.exe"; Parameters: "/c exit 0"; Flags: runhidden waituntilterminated; BeforeInstall: RunTransactionalInstall
+Filename: "{app}\\{#MyAppExeName}"; Description: "Запустить Олега"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 [Code]
 const
   MinWindowsBuild = 19045;
@@ -114,31 +114,28 @@ begin
 end;
 
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure RunTransactionalInstall();
 var
   PowerShellPath, Parameters, BackupRoot, DataRoot: String;
   ResultCode: Integer;
 begin
-  if CurStep = ssPostInstall then
-  begin
-    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-    BackupRoot := ExtractFileDir(ExpandConstant('{app}')) + '\.oleg-backups';
-    DataRoot := ExpandConstant('{localappdata}\OlegAssistant');
-    Parameters :=
-      '-NoProfile -NonInteractive -ExecutionPolicy Bypass ' +
-      '-File "' + ExpandConstant('{tmp}\Transactional-Install.ps1') + '" ' +
-      '-StageDir "' + ExpandConstant('{tmp}\OlegStage') + '" ' +
-      '-InstallDir "' + ExpandConstant('{app}') + '" ' +
-      '-BackupRoot "' + BackupRoot + '" ' +
-      '-DataDir "' + DataRoot + '" ' +
-      '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '"';
+  PowerShellPath := ExpandConstant('{sys}\\WindowsPowerShell\\v1.0\\powershell.exe');
+  BackupRoot := ExtractFileDir(ExpandConstant('{app}')) + '\\.oleg-backups';
+  DataRoot := ExpandConstant('{localappdata}\\OlegAssistant');
+  Parameters :=
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass ' +
+    '-File "' + ExpandConstant('{tmp}\\Transactional-Install.ps1') + '" ' +
+    '-StageDir "' + ExpandConstant('{tmp}\\OlegStage') + '" ' +
+    '-InstallDir "' + ExpandConstant('{app}') + '" ' +
+    '-BackupRoot "' + BackupRoot + '" ' +
+    '-DataDir "' + DataRoot + '" ' +
+    '-HealthCheckScript "' + ExpandConstant('{tmp}\\Setup-HealthCheck.ps1') + '"';
 
-    if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
+  if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
 
-    if ResultCode <> 0 then
-      RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
-  end;
+  if ResultCode <> 0 then
+    RaiseException('Обновление не прошло проверку. Предыдущая версия восстановлена, если она существовала. / Update failed; the previous version was restored when available.');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
