@@ -166,3 +166,19 @@
 2. Построить интеграционную ветку поверх полной цепочки Composition Root → ToolRegistry schema → Typed Contracts → Security Baseline → Skills & Plugins → Execution Gateway.
 3. Запустить полный Linux/Windows regression; только затем обновить общий MVP roadmap.
 4. После стабилизации — upgrade/rollback installer acceptance и long-running task recovery end-to-end.
+
+
+## Architecture dependency-chain verification — 02.01.2027
+
+- Проверены актуальные head SHA всех stacked PR #24–28, #146 и #147; refs совпадают с head SHA PR на момент проверки.
+- Hosted CI на актуальных head:
+  - PR #24 / run [53313350103](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313350103): Linux **386 passed, 3 skipped**; Windows **386 passed, 3 skipped**.
+  - PR #25 / run [53313370723](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313370723): Linux **388 passed, 3 skipped**; Windows **388 passed, 3 skipped**.
+  - PR #26 — документационный PR; отдельный source-test run для его head не найден.
+  - PR #27 / run [53313481031](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313481031): Linux **394 passed, 3 skipped**; Windows **394 passed, 3 skipped**.
+  - PR #28 / run [53313206868](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53313206868): Linux **459 passed, 3 skipped**; Windows **459 passed, 3 skipped**.
+  - PR #146 — Linux/Windows **509 passed, 3 skipped**; PR #147 latest — Linux/Windows **524 passed, 3 skipped**.
+- Сравнение head refs выявило diverged пары #24→#25 (8 ahead / 2 behind), #25→#26 (2 / 2) и #27→#28 (175 / 2). GitHub сообщает mergeable=true для соответствующих PR, но это не доказывает, что stacked dependency chain уже интегрирована в один протестированный commit.
+- Пары #26→#27, #28→#146 и #146→#147 являются fast-forward/ahead по сравнению текущих head refs.
+- Все PR остаются Draft. Автоматическое слияние, force push и переписывание истории не выполнялись.
+- Следующий интеграционный gate: получить единый candidate commit, включающий Composition Root, schema baseline, typed contracts, security baseline, Skills & Plugins и Execution Gateway; затем запустить полный Linux/Windows regression на этом конкретном SHA. До этого отдельные зелёные PR CI не считать общей интеграционной приёмкой.
