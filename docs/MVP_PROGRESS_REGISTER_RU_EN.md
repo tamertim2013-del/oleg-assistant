@@ -63,9 +63,10 @@ These are the last available engineering estimates before the requirement-by-req
 
 ## 4. Current CI evidence update / Обновление подтверждений CI
 
-- PR #134: Linux and Windows source jobs passed; Windows feature candidate build has passed frozen-app startup and packaged Video Agent render checks and is currently at Build Windows setup.exe and SHA256. Install/uninstall, archive and upload steps are still pending.
-- PR #150: Linux, Windows source and transactional-installer jobs passed; Windows feature candidate build has passed frozen-app startup and packaged Video Agent render checks and is currently at Build Windows setup.exe and SHA256. Cross-version upgrade, install/uninstall, archive and upload steps are still pending.
-- PR #151: formatting fix commit 3f942b9e0b66ec843b1d142634e2121d485278b2; Linux validation passed; Windows full suite passed **884 tests, 10 skipped**, followed by **99 Core regression tests**. Two deprecation warnings remain. Its build job was skipped, so this run does not verify installer packaging or cross-version acceptance.
+- PR #134, run [#53340735656](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53340735656): Linux and Windows source jobs passed; Windows app freeze, DeskDive MCP, packaged Video Agent runtime/render, and `setup.exe` plus installer SHA-256 generation passed. **The silent setup install/uninstall acceptance step failed**, so archive/hash verification and artifact upload were skipped. The exact failure cause is not yet confirmed because the job log endpoint was unavailable during follow-up inspection; do not infer a root cause from the step summary.
+- PR #150, run [#53340882608](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53340882608): Linux and Windows source jobs and the separate transactional rollback/recovery acceptance job passed. The Windows candidate build passed app freeze, DeskDive MCP, packaged Video Agent runtime/render and `setup.exe` plus SHA-256 generation. At the latest poll, **cross-version upgrade acceptance was still in progress**; install/repair/uninstall, archive/hash verification and artifact upload had not yet run.
+- PR #151, run [#53341785107](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53341785107): Linux validation passed; Windows full suite passed **884 tests, 10 skipped**, followed by **99 Core regression tests**. Two datetime deprecation warnings remain. Its candidate-build job was skipped, so this run does not verify installer packaging or upgrade acceptance.
+- PR #152, run [#53342469261](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53342469261): Linux source validation and Windows source validation both passed, including the full Windows suite and Core regression suite. The candidate packaging job was skipped as expected for this documentation-only branch. PR remains Draft.
 
 ## 5. Reporting rules / Правила отчётности
 
@@ -80,8 +81,8 @@ These are the last available engineering estimates before the requirement-by-req
 
 ## 6. Next audit sequence / Следующий аудит
 
-1. Finish PR #134 and #150 installer build, install/repair/uninstall and archive/hash acceptance.
-2. Run the cross-version upgrade acceptance on the exact SQLite + Piper candidate; PR #151 source CI alone is insufficient.
+1. Resolve the PR #134 silent install/uninstall failure using a reproducible diagnostic run; finish PR #150 cross-version upgrade, install/repair/uninstall and archive/hash acceptance.
+2. Validate the cross-version fixture's limitations and, where possible, test against a genuinely prior released installer; PR #151 source CI alone is insufficient.
 3. Audit each R1–R11 criterion against the current candidate branches and map each criterion to one canonical PR/test.
 4. Recalculate weighted implementation and CI percentages from the register.
 5. Record target-PC acceptance as pending until the device is online and the current candidate is installed and exercised.
