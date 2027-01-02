@@ -191,7 +191,7 @@ class AgentOrchestrator:
         plan_id = str(uuid4())
         task_id = self.task_engine.create_agent_task(
             title=title, description=goal, priority=priority,
-            idempotency_key=f"agent-plan:{plan_id}", max_retries=0,
+            idempotency_key=f"agent-plan:{plan_id}", max_retries=3,
         )
         task_spec = TaskSpec.from_plan(title, goal, [step.to_dict() for step in validated])
         self.db.save_agent_task_payload(task_id, "task_spec", task_spec.to_dict())
