@@ -182,3 +182,31 @@ def test_database_instances_for_same_file_share_maintenance_gate(tmp_path):
     worker.join(timeout=2)
     assert not worker.is_alive()
     assert entered.is_set()
+
+
+def test_direct_restore_waits_for_database_maintenance_gate(tmp_path):
+    import threading
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    backup = tmp_path / "snapshot.zip"
+    create_database_backup(db, backup)
+    finished = threading.Event()
+    errors = []
+
+    def restore():
+        try:
+            restore_database_backup(db, backup)
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    with db.maintenance():
+        worker = threading.Thread(target=restore, daemon=True)
+        worker.start()
+        assert not finished.wait(0.05)
+
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert finished.is_set()
+    assert not errors
