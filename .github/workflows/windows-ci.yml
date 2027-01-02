@@ -103,6 +103,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Runtime-test Windows test preflight and verified backup helper
+        shell: pwsh
+        run: pwsh -File tests/windows/Test-OlegTestUtilities.ps1
+
       - name: Check source patch whitespace
         shell: pwsh
         run: |
@@ -122,7 +126,7 @@ jobs:
     needs: [validate-source-linux, test-windows]
     # Heavy packaging is reserved for canonical integration PRs, integration pushes,
     # or an explicit workflow_dispatch. Feature PRs still run full Linux/Windows tests.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && (github.base_ref == 'dev/4.3.0-mvp-integration' || github.base_ref == 'integration/recovery-modelrouter-knowledge-20270102'))
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && (github.base_ref == 'dev/4.3.0-mvp-integration' || github.base_ref == 'integration/recovery-modelrouter-knowledge-20270102' || github.base_ref == 'integration/sqlite-migrations-process-lock-reconciled-20270102'))
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -275,6 +279,13 @@ jobs:
           if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe was not installed at the expected path: $compiler" }
           Write-Host "Inno Setup compiler ready: $compiler"
 
+      - name: Verify Inno Setup fail-closed custom exit code
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe was not installed at the expected path: $compiler" }
+          & tests/windows/Test-InnoCustomExitCode.ps1 -CompilerPath $compiler
+
       - name: Build Windows setup.exe and SHA256
         shell: pwsh
         run: |
@@ -308,16 +319,55 @@ jobs:
 
           try {
             $install = Start-Process -FilePath $setup -ArgumentList @(
-              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS", ('/LOG="' + (Join-Path $env:RUNNER_TEMP 'oleg-setup-install.log') + '"')
             ) -Wait -PassThru
-            if ($install.ExitCode -ne 0) {
-              throw "Silent setup failed with exit code $($install.ExitCode)."
-            }
             $appExe = Join-Path $installDir "Олег.exe"
             $uninstaller = Join-Path $installDir "unins000.exe"
-            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) { throw "Installed Олег.exe is missing." }
+            if (($install.ExitCode -ne 0) -or !(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+              $setupLog = Join-Path $env:RUNNER_TEMP "oleg-setup-install.log"
+              $journal = Join-Path (Split-Path -Parent $installDir) ".oleg-backups/update-transaction.json"
+              $dataLogDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
+              $diagnostics = @(
+                "Silent setup exit code: $($install.ExitCode)"
+                "Expected install directory: $installDir"
+                "Actual install directory exists: $(Test-Path -LiteralPath $installDir)"
+                "Default per-user install exists: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs/Oleg Assistant'))"
+                "Transaction journal exists: $(Test-Path -LiteralPath $journal)"
+                "User data/log directory exists: $(Test-Path -LiteralPath $dataLogDir)"
+              )
+              if (Test-Path -LiteralPath $installDir) {
+                $diagnostics += "Install directory entries: $((Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ')"
+              }
+              if (Test-Path -LiteralPath $journal) { $diagnostics += "Transaction journal: $(Get-Content -LiteralPath $journal -Raw)" }
+              if (Test-Path -LiteralPath $dataLogDir) {
+                $dataLogs = @(Get-ChildItem -LiteralPath $dataLogDir -File -Force -ErrorAction SilentlyContinue)
+                $diagnostics += "User data log files: $($dataLogs.Name -join ', ')"
+                foreach ($log in $dataLogs | Where-Object { $_.Extension -in @('.log', '.err') }) {
+                  $diagnostics += "User log $($log.Name): " + (Get-Content -LiteralPath $log.FullName -Raw -ErrorAction SilentlyContinue)
+                }
+              }
+              if (Test-Path -LiteralPath $setupLog) { $diagnostics += "Inno Setup log: " + (Get-Content -LiteralPath $setupLog -Raw) }
+              throw ("Setup did not commit a valid application installation." + [Environment]::NewLine + ($diagnostics -join [Environment]::NewLine))
+            }
             if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Installed uninstaller is missing." }
             Write-Host "Silent per-user installation verified."
+
+            # Re-run the same setup to exercise the transactional same-version repair path.
+            $repair = Start-Process -FilePath $setup -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+            ) -Wait -PassThru
+            if ($repair.ExitCode -ne 0) {
+              throw "Transactional same-version repair failed with exit code $($repair.ExitCode)."
+            }
+            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+              throw "Олег.exe is missing after same-version transactional repair."
+            }
+            $backupRoot = Join-Path (Split-Path -Parent $installDir) ".oleg-backups"
+            $retainedBackups = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue)
+            if ($retainedBackups.Count -lt 1) {
+              throw "Transactional repair did not retain a previous-install backup."
+            }
+            Write-Host "Same-version transactional repair and previous-version backup verified."
 
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)." }
