@@ -1,13 +1,12 @@
 name: Oleg Windows CI
 
 on:
-  # Push validation covers canonical integration branches and installer acceptance branches.
-  # Other feature/fix/chore branches are validated by pull_request events.
+  # Push validation is reserved for canonical integration branches.
+  # Feature/fix/chore/test branches are validated by pull_request events.
   push:
     branches:
       - dev/4.3.0-mvp-integration
       - integration/recovery-modelrouter-knowledge-20270102
-      - 'test/**'
   pull_request:
     branches:
       - 'fix/**'
@@ -16,6 +15,7 @@ on:
       - 'dev/**'
       - 'integration/**'
       - 'feat/**'
+      - 'test/**'
   workflow_dispatch:
 
 concurrency:
