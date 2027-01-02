@@ -91,6 +91,7 @@ hiddenimports = [
     "faster_whisper",
     "av",
     "piper_tts",
+    "portalocker",
 ]
 
 # Oleg Core is a separate src-layout package; collect it explicitly so dynamic
