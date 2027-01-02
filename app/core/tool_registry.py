@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import math
 import operator
@@ -11,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
 
 from app.core.database import Database
-from app.core.event_bus import AppEvent, EventBus
+from app.core.event_bus import EventBus
+from app.core.tool_execution_gateway import ToolExecutionGateway, ToolExecutionError
 from app.core.security import SecurityManager
 from app.core.developer_tools import DeveloperTools
 from app.core.windows_control import WindowsControl, WindowsControlError
@@ -28,10 +28,6 @@ from app.skills.figma.engine import FigmaEngine, FigmaEngineError
 from app.skills.photoshop.engine import PhotoshopEngine, PhotoshopEngineError
 if TYPE_CHECKING:
     from app.core.task_engine import TaskEngine
-
-
-class ToolExecutionError(ValueError):
-    pass
 
 
 class ToolRegistry:
@@ -733,6 +729,15 @@ class ToolRegistry:
         })
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
+        self.execution_gateway = ToolExecutionGateway(
+            schemas_provider=lambda: self._schemas,
+            security_provider=lambda: self.security,
+            event_bus_provider=lambda: self.event_bus,
+            skill_registry_provider=lambda: self.skill_registry,
+            completed_calls_provider=lambda: self._completed_calls,
+            non_cacheable_tools_provider=lambda: self._NON_CACHEABLE_TOOLS,
+            dispatch=self._dispatch_tool,
+        )
 
     def definitions(self) -> list[dict[str, Any]]:
         return self._schemas
@@ -817,61 +822,14 @@ class ToolRegistry:
     def execute(
         self, name: str, arguments: dict[str, Any], *, correlation_id: str, call_index: int,
     ) -> dict[str, Any]:
-        if not isinstance(arguments, dict):
-            raise ToolExecutionError("Аргументы инструмента должны быть объектом.")
-        if not isinstance(correlation_id, str) or not correlation_id.strip() or len(correlation_id) > 256:
-            raise ToolExecutionError("Идентификатор корреляции должен быть непустой строкой длиной не более 256 символов.")
-        if isinstance(call_index, bool) or not isinstance(call_index, int) or call_index < 0:
-            raise ToolExecutionError("Индекс вызова инструмента должен быть неотрицательным целым числом.")
-        allowed_names = {item["function"]["name"] for item in self._schemas}
-        if name not in allowed_names:
-            self.security.record_audit(
-                "tool_invocation", name, "dangerous", "denied",
-                "Инструмент отсутствует в локальном allow-list.", correlation_id,
-                {"argument_keys": sorted(str(key) for key in arguments)},
-            )
-            raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
+        return self.execution_gateway.execute(
+            name, arguments, correlation_id=correlation_id, call_index=call_index,
+        )
 
-        extension_name = self.skill_registry.skill_for_tool(name)
-        if extension_name and not self.skill_registry.is_enabled(extension_name):
-            reason = f"Расширение «{extension_name}» отключено в каталоге Skills & Plugins."
-            self.security.record_audit(
-                "tool_invocation", name, "sensitive", "denied", reason,
-                correlation_id, {"extension": extension_name},
-            )
-            raise ToolExecutionError(reason)
-        authorization = self.security.authorize_tool(name, arguments, correlation_id)
-        authorization_status = getattr(authorization, "status", None)
-        if authorization_status == "denied":
-            raise ToolExecutionError(getattr(authorization, "reason", "") or "Доступ запрещён политикой безопасности.")
-        if authorization_status == "approval_required":
-            self.event_bus.publish(AppEvent(
-                "security.approval_required", "tool_registry",
-                {"approval_id": getattr(authorization, "approval_id", None), "tool": name,
-                 "risk_level": getattr(authorization, "risk_level", "dangerous")},
-                "high", correlation_id=correlation_id,
-            ))
-            return {
-                "success": False, "status": "approval_required",
-                "approval_id": getattr(authorization, "approval_id", None),
-                "message": "Действие не выполнено: ожидается подтверждение пользователя в разделе «Безопасность».",
-            }
-        if authorization_status != "allowed":
-            reason = "SecurityManager вернул неизвестное решение; выполнение инструмента запрещено."
-            self.security.record_audit(
-                "tool_invocation", name, "dangerous", "denied", reason,
-                correlation_id, {"authorization_status": str(authorization_status)},
-            )
-            raise ToolExecutionError(reason)
-
-        canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        call_fingerprint = hashlib.sha256(
-            f"{correlation_id}:{call_index}:{name}:{canonical_args}".encode("utf-8")
-        ).hexdigest()
-        # Avoid duplicate side effects if a model repeats the same call within one agent run.
-        if call_fingerprint in self._completed_calls:
-            return dict(self._completed_calls[call_fingerprint])
-
+    def _dispatch_tool(
+        self, name: str, arguments: dict[str, Any], *,
+        correlation_id: str, call_index: int, call_fingerprint: str,
+    ) -> dict[str, Any]:
         if name == "get_current_datetime":
             result: dict[str, Any] = {"local_datetime": datetime.now().astimezone().isoformat(),
                                       "timezone": str(datetime.now().astimezone().tzinfo)}
@@ -1260,26 +1218,8 @@ class ToolRegistry:
         else:  # Defensive: the allow-list above should make this unreachable.
             raise ToolExecutionError("Инструмент недоступен.")
 
-        result_status = str(result.get("status") or "")
-        if result_status in {"waiting_approval", "approval_required", "paused", "waiting_resource"}:
-            audit_decision = result_status
-        else:
-            audit_decision = "completed" if result.get("success", True) is not False else "failed"
-        audit_reason = "Инструмент завершился успешно." if audit_decision == "completed" else f"Инструмент завершился со статусом {audit_decision}."
-        self.security.record_audit(
-            "tool_executed", name, authorization.risk_level, audit_decision,
-            audit_reason, correlation_id,
-            {"argument_keys": sorted(str(key) for key in arguments)},
-        )
-        # Only terminal successful, replay-safe results enter the cache.
-        # Live observations (clock/engine status) must be refreshed on every
-        # call, and transient/failed outcomes must remain retryable. Do not
-        # evict a valid entry unless this invocation will actually be cached.
-        if audit_decision == "completed" and name not in self._NON_CACHEABLE_TOOLS:
-            if len(self._completed_calls) >= 256:
-                self._completed_calls.pop(next(iter(self._completed_calls)))
-            self._completed_calls[call_fingerprint] = dict(result)
         return result
+
 
     def shutdown(self) -> None:
         """Stop the managed browser worker during normal application exit."""
