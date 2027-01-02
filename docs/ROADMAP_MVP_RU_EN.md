@@ -1,15 +1,34 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
 **Master architecture / Главная архитектура:** [MASTER_SYSTEM_ARCHITECTURE_RU_EN.md](MASTER_SYSTEM_ARCHITECTURE_RU_EN.md) · [Machine-readable module catalog](architecture/oleg-module-catalog.yaml)
-**Last updated / Обновлено:** 2026-12-29
-**Active migration branch / Активная ветка миграции:** `integration/oleg-single-mainline-20261229` — [Draft PR #60](https://github.com/tamertim2013-del/oleg-assistant/pull/60). The branch is based on the integrated Phase 6H head `975fa92`, a direct descendant of `dev/4.3.0-dev29-core-baseline`. See [Build Migration Audit RU/EN](BUILD_MIGRATION_AUDIT_RU_EN.md).
+**Last updated / Обновлено:** 2027-01-02
+**Active integration candidate / Активный интеграционный кандидат:** `integration/sqlite-migrations-process-lock-reconciled-20270102` — [Draft PR #139](https://github.com/tamertim2013-del/oleg-assistant/pull/139), based on the current integration branch and carrying the reconciled CI gate, versioned SQLite migrations and cross-process maintenance lock. It remains Draft and unmerged; the Windows candidate package is still running.
 **Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.
 **Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.
-**Build priority / Приоритет сборки:** complete the one-entry-point `Build-Oleg.ps1` migration first. Registry v2 now describes 15 component entries across PyInstaller, runtime bundle, Python package, in-process and Android Gradle kinds. Runtime provisioning is registry-dispatched; Windows components are dependency-validated and topologically ordered; build assets are produced in a commit-keyed isolated Git worktree. Android Gradle execution, safe worktree cleanup and install/update/rollback remain open.
-**Runner blocker / Блокировка runner:** [Issue #20](https://github.com/tamertim2013-del/oleg-assistant/issues/20) — latest Windows CI run `52470038832` and related Core/Video/UIA-X/Figma runs failed before step 1 with empty step arrays and 404 logs; no new migration tests or Windows acceptance are claimed.
+**Build priority / Приоритет сборки:** close the Windows install/update safety path in Draft PR #134, then reconcile it with the verified SQLite integration candidate. The installer now stages payloads, validates SHA-256, preserves the previous version, rolls back failed activation and journals interrupted updates; its latest Windows acceptance is not yet verified. The one-entry-point `Build-Oleg.ps1` and Android Gradle execution remain separate open gates.
+**Runner status / Статус runner:** hosted GitHub Actions runners are active again. PR #139 run [#53281035105](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53281035105) passed Linux and Windows source/test jobs; its Windows candidate packaging job is in progress. PR #134 has a fresh run queued for transactional-installer checks. Do not treat either candidate as a release.
 **Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.
 **Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
+
+## 2027-01-02 execution snapshot / Срез выполнения на 02.01.2027
+
+This snapshot supersedes older dated status notes below where they conflict. Historical notes are retained as history, not current status.
+
+| Workstream / Направление | Implementation / Реализация | Verified / Проверка | Evidence and remaining boundary / Подтверждение и границы |
+|---|---:|---:|---|
+| Windows desktop application / Windows-приложение | 90% | 90% | Existing Windows feature candidate and source tests; target-PC Qwen, voice and full smoke acceptance remain. |
+| Basic packaging / Базовая упаковка | 100% | 95% | Prior Windows candidate artifacts and checksum checks exist; current integrated candidate packaging is still running. |
+| Full Setup, update and rollback / Полный установщик, обновление и откат | 60% | 20% | [Draft PR #134](https://github.com/tamertim2013-del/oleg-assistant/pull/134): preflight, staging, SHA-256 manifest, same-volume backup/swap, rollback journal, isolated startup health-check and Windows acceptance harness are implemented; latest CI and real historical-release upgrade are not yet verified. |
+| SQLite migrations and process lock / Миграции SQLite и межпроцессная блокировка | 87% | 90% | [Draft PR #139](https://github.com/tamertim2013-del/oleg-assistant/pull/139): Windows and Linux source/test jobs passed in run #53281035105; Windows package build is in progress. Real user-database migration and frozen-runtime Portalocker verification remain. |
+| Resource coordination / Координация ресурсов | 100% | 90% | Cross-process coordination and Windows/Linux regression history exist; target-PC long-duration contention remains. |
+| Local model routing / Локальная маршрутизация моделей | 80% | 75% | ModelRouter integration and provider regression checks exist; live Qwen integration on the target PC remains. |
+| Voice / Голос | 65% | 50% | GigaAM/Whisper and Piper integration work exists; target-PC recording, fallback and playback acceptance remain. |
+| Tools and integrations / Инструменты и интеграции | 68% | 60% | Core adapters and CI checks exist; live account authorization and end-to-end provider acceptance remain. |
+| Autonomous execution / Автономное выполнение | 94% | 92% | Checkpoints, recovery and reconciliation tests are present; long-duration multi-tool E2E and real external side-effect recovery remain. |
+| Knowledge Core / Ядро знаний | 75% | 70% | SQLite-backed knowledge, FTS5 and graph foundation exist; interactive mind-map completion and full user acceptance remain. |
+
+**Overall MVP estimate / Общая оценка MVP:** **79% implementation / 76% verified**. These are engineering estimates, not release readiness. The current critical path is (1) finish PR #139 packaging and frozen-app smoke, (2) pass PR #134 Windows transactional acceptance, (3) reconcile the two streams into one candidate, and (4) perform target-PC acceptance. No PR is merged by this snapshot.
 
 
 ## Architecture direction / Архитектурное направление
@@ -61,7 +80,7 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 
 ## Current master roadmap / Актуальная сводная дорожная карта
 
-**As of / По состоянию на:** 2026-12-28
+**As of / По состоянию на:** 2027-01-02
 **Scope / Объём:** Oleg 4.3.0 MVP — Windows Core, Android Companion and external integrations.
 **How to read / Как читать:** this is the current executive view; detailed evidence, historical CI records and implementation notes remain in the sections below.
 
@@ -94,7 +113,7 @@ A build artifact is a **candidate**, not a release, until the Windows runtime an
 | Autonomy and self-improvement | 🔵 В работе | Agent Runtime, plans, checkpoints, dispatcher, approval and recovery foundation есть. Нужны cross-feature E2E, cancellation/idempotency и контролируемый workflow предложений улучшений. |
 | Android Companion core | 🟡 Ожидает проверки | Draft PR [#22](https://github.com/tamertim2013-del/oleg-assistant/pull/22): Kotlin client, HTTPS LAN gateway, pairing, token revocation, per-device request serialization, durable request identity and synchronized lifecycle gate. 18 backend regression test functions prepared, including deterministic revocation-before-admission, stale `processing` quarantine after Gateway reconstruction, interrupted-request HTTP 409 (no automatic replay), in-flight revocation semantics and legacy SQLite migration; tests not run. Android UI now distinguishes the server's interrupted-execution HTTP 409 detail from transient device/conversation conflicts and request-ID payload mismatches. Only the interrupted case clears the quarantined ID, preserves the text as an encrypted local draft and fresh-submission marker across app restarts, warns about possible prior side effects and offers an explicit new submission with a fresh ID; other 409 cases retain the pending identity. Draft/marker clear atomically when the new request identity is durably stored or on unlink. Keyboard edits and speech-recognized additions both update the encrypted interrupted draft while a fresh request ID is required; save failure is surfaced. While an uncertain request ID is pending, the Android message field is locked so edits cannot silently discard the original payload and create a new ID that might duplicate external side effects; editing is re-enabled only after completion or explicit interrupted-state quarantine. Kotlin source and docs published; Gradle/build/device verification pending. Revocation rejects requests that have not crossed the durable admission boundary; accepted in-flight AgentRuntime work is not forcibly cancelled. Backend tests, Gradle build, TLS/LAN и физическое сопряжение не подтверждены. |
 | Android advanced capabilities | ⚪ Не начато | QR pairing, streamed audio, push notifications, offline queue/sync и file sync не реализованы в текущем scope. |
-| Windows packaging, installer and recovery | 🟡 Ожидает проверки | DEV28 candidate существует. Для текущего релиза нужны актуальная сборка, clean-profile startup, graceful shutdown, logs, archive integrity и SHA256. |
+| Windows packaging, installer and recovery | 🟡 Ожидает проверки | PR #139 Windows/Linux source tests passed; Windows candidate packaging is in progress. PR #134 contains staged transactional setup, SHA-256 validation, rollback journal and isolated health-check, but its latest Windows acceptance is pending. Real historical-release upgrade, target-PC acceptance and database migration against a user-data copy remain open. |
 | Final MVP acceptance and release | ⚪ Не начато | Требуются закрытие критического пути, evidence-based known-issues list, инструкции установки/отката и приёмка Windows; Android остаётся отдельным платформенным gate. |
 
 **Status discipline / Правило статусов:** “Выполнено” относится только к явно указанному объёму строки. Если код существует, но тесты не запускались или ручная проверка не сделана, ставится “Ожидает проверки”, а не “Выполнено”. “На паузе” используется только для сознательно отложенной работы, а “Не начато” — для ещё не начатого объёма.
