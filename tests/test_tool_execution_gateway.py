@@ -133,3 +133,67 @@ def test_gateway_uses_live_schema_and_security_providers():
     with pytest.raises(ToolExecutionError, match="denied by test"):
         gateway.execute("run", {}, correlation_id="live-security", call_index=0)
     assert calls == []
+
+
+def test_gateway_resolves_live_skill_registry_and_event_bus_providers():
+    schemas = [{"function": {"name": "run"}}]
+    security = FakeSecurity(status="approval_required")
+    first_bus = FakeEventBus()
+    second_bus = FakeEventBus()
+    active = {
+        "bus": first_bus,
+        "skills": FakeSkillRegistry(),
+    }
+    calls = []
+
+    class DisabledSkillRegistry(FakeSkillRegistry):
+        def skill_for_tool(self, name):
+            return "external-skill"
+
+        def is_enabled(self, name):
+            return False
+
+    gateway = ToolExecutionGateway(
+        schemas_provider=lambda: schemas,
+        security_provider=lambda: security,
+        event_bus_provider=lambda: active["bus"],
+        skill_registry_provider=lambda: active["skills"],
+        completed_calls_provider=dict,
+        non_cacheable_tools_provider=set,
+        dispatch=lambda *args, **kwargs: calls.append(args) or {"success": True},
+    )
+
+    first = gateway.execute("run", {}, correlation_id="live-bus-1", call_index=0)
+    assert first["status"] == "approval_required"
+    assert len(first_bus.events) == 1
+
+    active["bus"] = second_bus
+    second = gateway.execute("run", {}, correlation_id="live-bus-2", call_index=0)
+    assert second["status"] == "approval_required"
+    assert len(first_bus.events) == 1
+    assert len(second_bus.events) == 1
+
+    active["skills"] = DisabledSkillRegistry()
+    with pytest.raises(ToolExecutionError, match="отключено"):
+        gateway.execute("run", {}, correlation_id="live-skill", call_index=0)
+    assert calls == []
+
+
+def test_gateway_bounds_completed_call_cache_to_256_entries():
+    gateway, _schemas, _security, _bus, cache, calls = make_gateway()
+
+    for index in range(257):
+        gateway.execute(
+            "run", {"index": index},
+            correlation_id="bounded-cache", call_index=index,
+        )
+
+    assert len(calls) == 257
+    assert len(cache) == 256
+
+    # The oldest completed entry is evicted; a replay dispatches again.
+    gateway.execute(
+        "run", {"index": 0},
+        correlation_id="bounded-cache", call_index=0,
+    )
+    assert len(calls) == 258
