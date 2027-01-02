@@ -102,6 +102,35 @@ def test_download_rejects_invalid_or_untrusted_signature(tmp_path, signature):
     assert not (tmp_path / "OllamaSetup.exe").exists()
 
 
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "CN=Ollama Inc. Evil, O=Attacker",
+        "CN=Not Ollama Inc., O=Attacker",
+        "OU=Ollama Inc., O=Attacker",
+        "CN=Ollama IncX, O=Attacker",
+        "CN=Ollama Inc.\\nCN=Attacker",
+    ],
+)
+def test_download_rejects_signer_subject_that_only_contains_ollama_name(tmp_path, subject):
+    installer = OllamaWindowsInstaller(
+        opener=lambda *_a, **_k: FakeResponse(b"payload"),
+        temp_dir=tmp_path,
+        signature_checker=lambda _path: ("Valid", subject),
+        platform_name="nt",
+    )
+
+    with pytest.raises(OllamaInstallerError, match="signature rejected"):
+        installer.download(approved=True)
+    assert not (tmp_path / "OllamaSetup.exe").exists()
+
+
+def test_signer_match_is_case_insensitive_and_accepts_exact_cn_field():
+    assert OllamaWindowsInstaller._is_trusted_signer("CN=Ollama Inc., O=Ollama Inc.")
+    assert OllamaWindowsInstaller._is_trusted_signer("O=Ollama Inc., CN=ollama inc.")
+    assert not OllamaWindowsInstaller._is_trusted_signer("CN=Ollama Inc. Fake, O=Attacker")
+
 def test_download_rejects_non_windows(tmp_path):
     installer = OllamaWindowsInstaller(temp_dir=tmp_path, platform_name="posix")
     with pytest.raises(OllamaInstallerError, match="only be prepared on Windows"):

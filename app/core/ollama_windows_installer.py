@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import urllib.error
@@ -81,6 +82,15 @@ class OllamaWindowsInstaller:
         return opener.open(request, timeout=60)
 
     @staticmethod
+    def _is_trusted_signer(subject: str) -> bool:
+        """Match an exact certificate CN field, not an attacker-controlled substring."""
+        return re.search(
+            r"(?:^|,\s*)CN\s*=\s*Ollama Inc\.(?=,|$)",
+            subject.strip(),
+            flags=re.IGNORECASE,
+        ) is not None
+
+    @staticmethod
     def _check_authenticode(path: Path) -> tuple[str, str]:
         if os.name != "nt":
             raise OllamaInstallerError("Authenticode verification is available only on Windows")
@@ -138,7 +148,7 @@ class OllamaWindowsInstaller:
                 raise OllamaInstallerError("Ollama installer download was empty")
 
             status, subject = self._signature_checker(temporary)
-            if status != "Valid" or "cn=ollama inc" not in subject.lower():
+            if status != "Valid" or not self._is_trusted_signer(subject):
                 raise OllamaInstallerError(
                     f"Installer signature rejected (status={status or 'unknown'}, signer={subject or 'unknown'})"
                 )
