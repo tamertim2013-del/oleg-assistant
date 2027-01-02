@@ -157,6 +157,7 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "Stop-Process" in script
     assert "exit $exitCode" in script
     assert "finally {" in script
+    assert "$env:USERPROFILE = $healthProfile" in script
     assert "$env:LOCALAPPDATA = $healthLocal" in script
     assert "$env:APPDATA = $healthRoaming" in script
     assert "isolated profile" in script
