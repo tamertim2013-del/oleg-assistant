@@ -63,7 +63,9 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
 
     assert 'Installer SHA256 sidecar is missing' in workflow
     assert 'Installer SHA256 sidecar mismatch' in workflow
-    assert 'Transactional failure report exists:' in workflow
+    assert 'Installer exit code: $($install.ExitCode)' in workflow
+    assert 'Silent setup acceptance failed.' in workflow
+    assert 'Transactional failure report: ' in workflow
     assert 'Health diagnostic $($report.Name):' in workflow
     assert 'Archive SHA256 sidecar mismatch' in workflow
     assert 'Get-FileHash -LiteralPath $archive' in workflow
