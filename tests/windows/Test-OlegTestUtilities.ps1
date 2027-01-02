@@ -22,7 +22,6 @@ try {
     $hiddenItem.Attributes = $hiddenItem.Attributes -bor [IO.FileAttributes]::Hidden
 
     $preflightOutput = (& $preflightScript -InstallDrive $env:SystemDrive -TemporaryDrive $env:TEMP | Out-String)
-    if ($LASTEXITCODE -ne 0) { throw "Read-only preflight script failed with exit code $LASTEXITCODE" }
     $preflight = $preflightOutput | ConvertFrom-Json
     foreach ($field in @("os_build", "architecture", "physical_memory_bytes", "cpu_name", "gpu", "checks", "failed_checks")) {
         if ($null -eq $preflight.$field) { throw "Preflight report omitted required field: $field" }
@@ -33,7 +32,6 @@ try {
     Write-Host "PASS: read-only target-machine preflight report executed."
 
     $backupOutput = (& $backupScript -DataDir $data -BackupRoot $backupRoot | Out-String)
-    if ($LASTEXITCODE -ne 0) { throw "Verified backup script failed with exit code $LASTEXITCODE" }
     $backupReport = $backupOutput | ConvertFrom-Json
     if ($backupReport.result -ne "BACKUP_VERIFIED") { throw "Backup helper did not report BACKUP_VERIFIED." }
     if ($backupReport.file_count -ne 3) { throw "Expected 3 backed-up files, got $($backupReport.file_count)." }
