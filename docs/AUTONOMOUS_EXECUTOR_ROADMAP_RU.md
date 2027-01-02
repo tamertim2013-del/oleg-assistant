@@ -182,3 +182,13 @@
 - Пары #26→#27, #28→#146 и #146→#147 являются fast-forward/ahead по сравнению текущих head refs.
 - Все PR остаются Draft. Автоматическое слияние, force push и переписывание истории не выполнялись.
 - Следующий интеграционный gate: получить единый candidate commit, включающий Composition Root, schema baseline, typed contracts, security baseline, Skills & Plugins и Execution Gateway; затем запустить полный Linux/Windows regression на этом конкретном SHA. До этого отдельные зелёные PR CI не считать общей интеграционной приёмкой.
+
+
+### PR #147 latest verification — 02.01.2027
+
+- Head commit: `a111ce545e0c9f995e8b1ced55fbe775fcbc5a20`.
+- GitHub Actions run [53321050349](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53321050349): workflow **success**.
+- Linux: **524 passed, 3 skipped**; Windows: **524 passed, 3 skipped**.
+- Feature-candidate packaging was skipped by design; this run validates source tests, not a new installer artifact.
+- Two pytest warnings per platform include deprecated certificate/datetime APIs in `app/core/mobile_gateway.py`; CI also reports Node.js 20 action-runtime deprecation. These are tracked technical-debt items, not test failures.
+- This result verifies PR #147 head independently; the full stacked dependency chain still requires one combined candidate SHA and full regression.
