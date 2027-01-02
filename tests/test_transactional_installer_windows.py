@@ -28,8 +28,6 @@ def test_transactional_installer_rollback_and_interruption_acceptance():
         cwd=ROOT,
         capture_output=True,
         text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=240,
         check=False,
     )

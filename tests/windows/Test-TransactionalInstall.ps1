@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$RepositoryRoot)
 
 $ErrorActionPreference = "Stop"
@@ -105,7 +105,7 @@ try {
     if ($rollbackLogText -notmatch "ROLLBACK_COMPLETE") {
         $journalPath = Join-Path $backups "update-transaction.json"
         $journalText = if (Test-Path -LiteralPath $journalPath -PathType Leaf) { Get-Content -LiteralPath $journalPath -Raw } else { "<missing>" }
-        throw ("Rollback completion was not recorded. Transaction log: " + $rollbackLogText + " Journal: " + $journalText)
+        throw ("Rollback completion was not recorded in the transaction log. Details: " + $rollbackLogText + " Journal: " + $journalText)
     }
     Write-Host "PASS: failed health-check restores previous binaries, preserves user data and never emits a success marker."
 
