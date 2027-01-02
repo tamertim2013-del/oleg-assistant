@@ -7,18 +7,14 @@ if (!(Test-Path -LiteralPath $helper)) { throw "Transactional installer helper m
 
 function Write-HealthScript([string]$Path, [bool]$Pass) {
     if ($Pass) {
-        @'
-param([string]$InstallDir)
-if (!(Test-Path -LiteralPath (Join-Path $InstallDir "Олег.exe"))) { exit 21 }
-exit 0
-'@ | Set-Content -LiteralPath $Path -Encoding UTF8
+        $scriptText = 'param([string]$InstallDir)' + "`r`n" +
+            'if (!(Test-Path -LiteralPath (Join-Path $InstallDir "Олег.exe"))) { exit 21 }' + "`r`n" +
+            'exit 0'
     }
     else {
-        @'
-param([string]$InstallDir)
-exit 42
-'@ | Set-Content -LiteralPath $Path -Encoding UTF8
+        $scriptText = 'param([string]$InstallDir)' + "`r`n" + 'exit 42'
     }
+    Set-Content -LiteralPath $Path -Value $scriptText -Encoding UTF8
 }
 
 function Invoke-Transaction([string]$Stage, [string]$Install, [string]$Backups, [string]$Data, [string]$Health) {
