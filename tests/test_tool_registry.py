@@ -94,7 +94,6 @@ def test_create_agent_task_distinguishes_call_indexes_with_same_arguments(tmp_pa
     assert len(db.list_agent_tasks()) == 2
 
 
-@pytest.mark.parametrize("invalid_index", [-1, True, 1.5, "1", None])
 @pytest.mark.parametrize(
     "correlation_id",
     ["", "   ", None, 7, "x" * 257],
@@ -109,6 +108,7 @@ def test_tool_execution_rejects_invalid_correlation_id(tmp_path, correlation_id)
         )
 
 
+@pytest.mark.parametrize("invalid_index", [-1, True, 1.5, "1", None])
 def test_tool_execution_rejects_invalid_call_index(tmp_path, invalid_index):
     _db, tools = make_tools(tmp_path)
     with pytest.raises(ToolExecutionError, match="Индекс вызова"):
