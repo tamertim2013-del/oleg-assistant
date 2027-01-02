@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path,
-    [string]$CompilerPath
+    [string]$CompilerPath,
+    [ValidateRange(60, 1800)]
+    [int]$CompilerTimeoutSeconds = 600
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,13 +50,29 @@ New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
 $installer = Join-Path $installerDir "Oleg-Setup-$version-x64.exe"
 if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
 
-Push-Location $root
+$compilerLogId = [guid]::NewGuid().ToString("N")
+$stdoutLog = Join-Path $env:TEMP ("oleg-inno-setup-" + $compilerLogId + ".stdout.log")
+$stderrLog = Join-Path $env:TEMP ("oleg-inno-setup-" + $compilerLogId + ".stderr.log")
+$compilerProcess = $null
 try {
-    & $CompilerPath "/Qp" $iss
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE." }
+    $compilerProcess = Start-Process -FilePath $CompilerPath -ArgumentList @("/Qp", ('"' + $iss + '"')) -WorkingDirectory $root -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
+    if (-not $compilerProcess.WaitForExit($CompilerTimeoutSeconds * 1000)) {
+        Stop-Process -Id $compilerProcess.Id -Force -ErrorAction SilentlyContinue
+        $stdoutTail = if (Test-Path -LiteralPath $stdoutLog) { (Get-Content -LiteralPath $stdoutLog -Tail 30 | Out-String) } else { "" }
+        $stderrTail = if (Test-Path -LiteralPath $stderrLog) { (Get-Content -LiteralPath $stderrLog -Tail 30 | Out-String) } else { "" }
+        throw ("Inno Setup compilation timed out after {0} seconds. stdout: {1} stderr: {2}" -f $CompilerTimeoutSeconds, $stdoutTail, $stderrTail)
+    }
+    $compilerProcess.Refresh()
+    $stdout = if (Test-Path -LiteralPath $stdoutLog) { Get-Content -LiteralPath $stdoutLog -Raw } else { "" }
+    $stderr = if (Test-Path -LiteralPath $stderrLog) { Get-Content -LiteralPath $stderrLog -Raw } else { "" }
+    if (-not [string]::IsNullOrWhiteSpace($stdout)) { Write-Host $stdout }
+    if (-not [string]::IsNullOrWhiteSpace($stderr)) { Write-Host $stderr }
+    if ($compilerProcess.ExitCode -ne 0) {
+        throw ("Inno Setup compilation failed with exit code {0}. stderr: {1}" -f $compilerProcess.ExitCode, $stderr)
+    }
 }
 finally {
-    Pop-Location
+    Remove-Item -LiteralPath $stdoutLog, $stderrLog -Force -ErrorAction SilentlyContinue
 }
 
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
