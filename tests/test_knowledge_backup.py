@@ -157,3 +157,28 @@ def test_backup_manager_restore_uses_database_maintenance_gate(tmp_path):
     # Restore path remains reentrant under the manager's maintenance context.
     result = manager.restore(backup["path"], approved=True)
     assert result["restored"] is True
+
+
+def test_database_instances_for_same_file_share_maintenance_gate(tmp_path):
+    import threading
+
+    path = tmp_path / "oleg.sqlite3"
+    owner = Database(path)
+    other_instance = Database(path)
+    attempted = threading.Event()
+    entered = threading.Event()
+
+    def open_session():
+        attempted.set()
+        with other_instance.connection():
+            entered.set()
+
+    with owner.maintenance():
+        worker = threading.Thread(target=open_session, daemon=True)
+        worker.start()
+        assert attempted.wait(1)
+        assert not entered.wait(0.05)
+
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert entered.is_set()
