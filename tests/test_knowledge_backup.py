@@ -142,14 +142,16 @@ def test_backup_manager_restore_uses_database_maintenance_gate(tmp_path):
 
     # A normal connection from another thread must not enter while restore owns maintenance.
     entered = threading.Event()
+    def open_session():
+        with db.connection():
+            entered.set()
+
     with db.maintenance():
-        worker = threading.Thread(
-            target=lambda: (db.connection().__enter__(), entered.set()),
-            daemon=True,
-        )
+        worker = threading.Thread(target=open_session, daemon=True)
         worker.start()
         assert not entered.wait(0.05)
     worker.join(timeout=2)
+    assert not worker.is_alive()
     assert entered.is_set()
 
     # Restore path remains reentrant under the manager's maintenance context.
