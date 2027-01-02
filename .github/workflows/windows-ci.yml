@@ -416,28 +416,3 @@ jobs:
               Remove-Item -LiteralPath $dataDir -Force
             }
           }
-
-      - name: Verify executable and create archive with SHA256
-        shell: pwsh
-        run: |
-          $exe = "dist/Олег/Олег.exe"
-          if (!(Test-Path $exe)) { throw "Expected executable not found: $exe" }
-          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $archive = "Oleg-$version-windows-x64-feature-candidate.zip"
-          Compress-Archive -Path "dist/Олег/*" -DestinationPath $archive -CompressionLevel Optimal
-          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
-          "$hash  $archive" | Out-File -Encoding ascii "$archive.sha256"
-          Write-Host "Built $archive"
-          Write-Host "SHA256 $hash"
-
-      - name: Upload Windows feature candidate
-        uses: actions/upload-artifact@v4
-        with:
-          name: Oleg-Windows-Feature-Candidate
-          path: |
-            Oleg-*-windows-x64-feature-candidate.zip
-            Oleg-*-windows-x64-feature-candidate.zip.sha256
-            dist/installer/Oleg-Setup-*-x64.exe
-            dist/installer/Oleg-Setup-*-x64.exe.sha256
-          if-no-files-found: error
-          retention-days: 7
