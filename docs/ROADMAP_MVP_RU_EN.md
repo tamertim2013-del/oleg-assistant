@@ -1,7 +1,7 @@
 # Oleg 4.3.0 MVP Roadmap / Дорожная карта MVP Олега 4.3.0
 
 **Master architecture / Главная архитектура:** [MASTER_SYSTEM_ARCHITECTURE_RU_EN.md](MASTER_SYSTEM_ARCHITECTURE_RU_EN.md) · [Machine-readable module catalog](architecture/oleg-module-catalog.yaml)
-**Last updated / Обновлено:** 2027-01-02
+**Last updated / Обновлено:** 2027-01-03
 **Active integration candidate / Активный интеграционный кандидат:** `integration/setup-sqlite-candidate-20270102` — [Draft PR #143](https://github.com/tamertim2013-del/oleg-assistant/pull/143), based on PR #139. Run [#53308430537](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53308430537) passed Linux source tests, the full Windows suite and Windows candidate packaging. The candidate compiled `Олег.exe` and `setup.exe`, passed frozen-app startup, Inno fail-closed exit-code, silent per-user install, same-version transactional repair with previous-install backup, uninstall with user-data preservation, and installer/archive SHA-256 checks. Artifact [18470911417](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53308430537/artifacts/18470911417): 1,058,947,067 bytes; archive digest `c0f14b166bb2be5ecd7d2c479d5058865e26c4a8c37664e45631a69817902e5f`; installer SHA-256 `fe8c923c4441587fc1824c39441378e1622ba923323dc4814ad664e43430f7c4`; app archive SHA-256 `1c6715b73573886929c866ba4e9c1946459f536a25aec50c6ffd5e381492e611`. PR remains Draft and unmerged; cross-version upgrade from a historical release, injected rollback-failure recovery, target-PC installation and live local-model/voice acceptance remain open.
 **Prior integration checkpoint / Предыдущая интеграционная точка:** `integration/oleg-single-branch-20261229` — [Draft PR #58](https://github.com/tamertim2013-del/oleg-assistant/pull/58); PR #57 was merged into this integration branch, not into `main`.
 **Main branch status / Состояние main:** current `main` is a small divergent documentation/UI shell (19 tree entries at audited HEAD), not a full application build base. Do not merge the integration branch into main blindly.
@@ -10,6 +10,17 @@
 **Android Companion draft / Черновик Android Companion:** [PR #22](https://github.com/tamertim2013-del/oleg-assistant/pull/22) — TLS gateway, one-time pairing and Kotlin mobile chat client; changes are present in the integration candidate but need reconciliation and Android acceptance.
 **Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
+
+**Requirement evidence ledger / Реестр подтверждений R1–R11:** [MVP_REQUIREMENT_EVIDENCE_RU_EN.md](MVP_REQUIREMENT_EVIDENCE_RU_EN.md). Phase 1 maps source/test inventory and exact CI evidence without inventing weighted percentages.
+
+## Latest CI delta / Последнее обновление CI — 2027-01-03
+
+- PR #150 run [#53344155450](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344155450): Linux passed; Windows **453 passed, 3 skipped, 2 warnings**; transactional rollback/recovery passed. DeskDive MCP, Video Agent runtime/render, frozen app startup, Windows desktop-folder build and Inno Setup `setup.exe` + SHA-256 compilation passed. Cross-version acceptance failed during the legacy fixture install with correctly propagated exit code **4**; install/uninstall, executable/archive/hash verification and artifact upload were skipped. PR #150 adds a diagnostic catch around preflight failures; its new head requires CI and the root cause remains unconfirmed.
+- PR #146 is the clean reconciled Skills & Plugins replacement for historical PR #29; it is based on the verified Security Baseline and remains Draft. PR #156 stacks the legacy-enable security fix on this current implementation. Run [#53345567899](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345567899) passed Windows and Linux source suites (**511 passed, 3 skipped** each; 2 Windows warnings). Packaging skipped.
+- PR #147 Core Execution Gateway remains Draft and mergeable. Added a regression proving that a cached successful tool result cannot bypass a newly changed SecurityManager denial. Exact-head run [#53345894282](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345894282): Linux and Windows both passed **525 tests, 3 skipped**.
+- PR #152 latest docs commit passed Windows and Linux source validation in run [#53344307839](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344307839); packaging skipped by design.
+- All active PRs remain Draft. Target-PC acceptance is pending.
+
 
 ## 2027-01-02 execution snapshot / Срез выполнения на 02.01.2027
 
@@ -30,6 +41,58 @@ This snapshot supersedes older dated status notes below where they conflict. His
 
 **Overall MVP estimate / Общая оценка MVP:** **81% implementation / 79% verified**. These are engineering estimates, not release readiness. PR #143 has passed hosted Linux/Windows source tests and candidate packaging, including install/repair/uninstall acceptance and hash verification. The critical path is now (1) controlled target-PC preflight, backup and install/runtime smoke session after all remote integration work is complete, (2) reconcile and verify Piper Voice, (3) execute the Core architecture/security dependency chain, (4) complete autonomous execution, Knowledge mind-map and integrations acceptance, and (5) final cross-platform regression. Physical PC acceptance is deliberately deferred to the final stage. No PR is merged by this snapshot.
 
+
+## Current execution snapshot / Текущий срез выполнения — 2027-01-02
+
+**Authoritative measurement rules / Основные правила измерения:** see [MVP progress register RU/EN](MVP_PROGRESS_REGISTER_RU_EN.md). The old DEV29 narrative below is retained as historical evidence and must not override this dated execution snapshot.
+
+### Executive progress / Прогресс MVP
+
+- **Provisional overall baseline / Предварительная общая база:** 81% implementation / 81% CI-verified. These inherited engineering estimates are not yet recomputed from the frozen weighted requirement register; do not treat them as exact release readiness.
+- **Target-PC acceptance / Приёмка на целевом ПК:** 0% for the current integrated candidate — no current-candidate acceptance record exists. Hosted CI and earlier local experiments do not satisfy this gate.
+- **Windows target PC:** remote device is Offline. Physical install, live local-model, microphone/playback and GUI acceptance remain deferred until it reconnects.
+- **Scope:** Windows-first MVP. Android is a separate milestone and is excluded from the Windows MVP denominator.
+
+| Module / Модуль | Implementation / Реализация | CI verified / Проверено CI | Target-PC / ПК |
+|---|---:|---:|---:|
+| Central executor / Центральный исполнитель | 84% | 82% | 0% |
+| Task recovery / Восстановление задач | 82% | 82% | 0% |
+| Knowledge Core + Mind Map / Ядро знаний и mind map | 88% | 84% | 0% |
+| SQLite and process locks / SQLite и блокировки | 90% | 95% | 0% |
+| ModelRouter / Маршрутизация моделей | 85% | 78% | 0% |
+| Windows UI / Интерфейс Windows | 86% | 82% | 0% |
+| Voice / Piper / Голос | 80% | 78% | 0% |
+| Desktop automation / Управление ПК | 76% | 70% | 0% |
+| Video Agent / Видеоагент | 75% | 72% | 0% |
+| Security / Безопасность | 82% | 82% | 0% |
+| Installer / Установщик | 84% | 84% | 0% |
+| Skills & Plugins / Навыки и плагины | 75% | 75% | 0% |
+| Execution Gateway / Шлюз выполнения | 85% | 90% | 0% |
+
+These module values are inherited provisional estimates, not fresh requirement-level calculations. Do not average them: modules overlap and have unequal importance. The next audit maps the frozen R1–R11 weighted requirements to one canonical implementation and evidence source, then recalculates the overall scores.
+
+### Active CI and integration checklist / Активный CI и интеграционный чек-лист
+
+| Work item / Работа | Status / Статус | Evidence / Подтверждение |
+|---|---|---|
+| PR #134 source checks | 🟢 Passed | Linux + Windows source jobs passed; Windows suite 850 passed, 10 skipped. |
+| PR #134 Windows candidate | 🔵 In progress | DeskDive MCP, Video Agent pre/post-package render, packaged runtime and frozen app startup passed; setup.exe build currently running. Install/uninstall and archive/hash/upload remain. |
+| PR #150 source + transactional tests | 🟢 Passed | Linux + Windows source and separate transactional installer job passed; Windows source suite 853 passed, 10 skipped. |
+| PR #150 Windows candidate | 🔵 In progress | Frozen app and packaged Video Agent checks passed; setup.exe build currently running. Cross-version upgrade, install/uninstall and archive/hash/upload remain. |
+| PR #151 source validation | 🟢 Passed | Commit 3f942b9; Linux validation passed; Windows full suite 884 passed, 10 skipped; Core regression suite 99 passed. Two datetime deprecation warnings remain. |
+| PR #151 packaging / cross-version gate | 🟡 Not verified | Build job was skipped in this run. Cross-version upgrade must pass on the exact SQLite + Piper candidate; source tests alone are insufficient. |
+| Integration PR dependency reconciliation | 🟡 Pending | Keep PRs Draft; no automatic merge. |
+| Target-PC acceptance | 🔴 Blocked by device availability | Remote Windows PC Offline; resume after it reconnects. |
+
+### Next actions / Следующие действия
+
+1. Finish PR #134 and #150 setup.exe build, silent install/uninstall acceptance, archive/hash checks and artifact upload.
+2. Run cross-version upgrade acceptance on the exact SQLite + Piper candidate; do not infer success from PR #151's source CI.
+3. Audit all frozen requirements R1–R11, deduplicate PR overlap and replace inherited overall percentages with weighted implementation and CI scores.
+4. Keep target-PC acceptance separate and pending until the current candidate is installed and exercised on the user's Windows PC.
+5. Reconcile integration dependencies and publish a single bilingual release checklist before any merge decision.
+
+---
 
 ## Architecture direction / Архитектурное направление
 
