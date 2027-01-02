@@ -38,7 +38,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные задачи:"; Flags: unchecked
 
 [Files]
-Source: "dist\Олег\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\Олег\*"; DestDir: "{tmp}\OlegStage"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "scripts\windows\Transactional-Install.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "scripts\windows\Setup-HealthCheck.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Олег"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
@@ -116,17 +118,17 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    PowerShellPath := ExpandConstant('{sys}\\WindowsPowerShell\\v1.0\\powershell.exe');
-    BackupRoot := ExtractFileDir(ExpandConstant('{app}')) + '\\.oleg-backups';
-    DataRoot := ExpandConstant('{localappdata}\\OlegAssistant');
+    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    BackupRoot := ExtractFileDir(ExpandConstant('{app}')) + '\.oleg-backups';
+    DataRoot := ExpandConstant('{localappdata}\OlegAssistant');
     Parameters :=
       '-NoProfile -NonInteractive -ExecutionPolicy Bypass ' +
-      '-File "' + ExpandConstant('{tmp}\\Transactional-Install.ps1') + '" ' +
-      '-StageDir "' + ExpandConstant('{tmp}\\OlegStage') + '" ' +
+      '-File "' + ExpandConstant('{tmp}\Transactional-Install.ps1') + '" ' +
+      '-StageDir "' + ExpandConstant('{tmp}\OlegStage') + '" ' +
       '-InstallDir "' + ExpandConstant('{app}') + '" ' +
       '-BackupRoot "' + BackupRoot + '" ' +
       '-DataDir "' + DataRoot + '" ' +
-      '-HealthCheckScript "' + ExpandConstant('{tmp}\\Setup-HealthCheck.ps1') + '"';
+      '-HealthCheckScript "' + ExpandConstant('{tmp}\Setup-HealthCheck.ps1') + '"';
 
     if not Exec(PowerShellPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить механизм безопасного обновления Олега. / Could not start Oleg transactional installer.');
