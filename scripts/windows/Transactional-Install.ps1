@@ -1,0 +1,143 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$StageDir,
+    [Parameter(Mandatory = $true)][string]$InstallDir,
+    [Parameter(Mandatory = $true)][string]$BackupRoot,
+    [Parameter(Mandatory = $true)][string]$DataDir,
+    [Parameter(Mandatory = $true)][string]$HealthCheckScript,
+    [int]$HealthCheckTimeoutSeconds = 60
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Get-NormalizedPath([string]$Path) {
+    return [IO.Path]::GetFullPath($Path).TrimEnd([IO.Path]::DirectorySeparatorChar)
+}
+
+function Get-TreeManifest([string]$Root) {
+    $base = (Get-NormalizedPath $Root) + [IO.Path]::DirectorySeparatorChar
+    $manifest = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse) {
+        $relative = $file.FullName.Substring($base.Length).Replace("\", "/")
+        $manifest[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    return $manifest
+}
+
+function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]$Backup, [string]$Candidate, [string]$Reason = "") {
+    $record = [ordered]@{
+        schema = 1
+        state = $State
+        install_dir = $Install
+        backup_dir = $Backup
+        candidate_dir = $Candidate
+        updated_utc = [DateTime]::UtcNow.ToString("o")
+        reason = $Reason
+    }
+    $temporary = "$Path.tmp"
+    $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temporary -Encoding UTF8
+    Move-Item -LiteralPath $temporary -Destination $Path -Force
+}
+
+$stage = Get-NormalizedPath $StageDir
+$install = Get-NormalizedPath $InstallDir
+$backupBase = Get-NormalizedPath $BackupRoot
+$data = Get-NormalizedPath $DataDir
+$health = Get-NormalizedPath $HealthCheckScript
+
+if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Stage directory does not exist: $stage" }
+if (-not (Test-Path -LiteralPath (Join-Path $stage "Олег.exe") -PathType Leaf)) { throw "Staged Олег.exe is missing" }
+if (-not (Test-Path -LiteralPath $health -PathType Leaf)) { throw "Health-check script is missing: $health" }
+if ($HealthCheckTimeoutSeconds -lt 5 -or $HealthCheckTimeoutSeconds -gt 600) { throw "Health-check timeout must be between 5 and 600 seconds" }
+
+$installParent = Split-Path -Parent $install
+if (-not (Test-Path -LiteralPath $installParent -PathType Container)) {
+    New-Item -ItemType Directory -Path $installParent -Force | Out-Null
+}
+New-Item -ItemType Directory -Path $backupBase -Force | Out-Null
+New-Item -ItemType Directory -Path $data -Force | Out-Null
+
+# The application data directory must never be inside the replaceable binary directory.
+$dataPrefix = $install + [IO.Path]::DirectorySeparatorChar
+if ($data.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "User data must be outside InstallDir; refusing an unsafe update layout"
+}
+if ($stage.StartsWith($install + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "StageDir cannot be inside InstallDir"
+}
+
+$transactionId = [Guid]::NewGuid().ToString("N")
+$backup = Join-Path $backupBase ("backup-" + $transactionId)
+$candidate = Join-Path $installParent (".oleg-stage-" + $transactionId)
+$journal = Join-Path $data "update-transaction.json"
+$oldMoved = $false
+$newActivated = $false
+
+try {
+    Write-Journal $journal "preparing" $install $backup $candidate
+
+    # Stage onto the destination volume so directory renames are same-volume operations.
+    New-Item -ItemType Directory -Path $candidate -Force | Out-Null
+    Copy-Item -Path (Join-Path $stage "*") -Destination $candidate -Recurse -Force
+    $sourceManifest = Get-TreeManifest $stage
+    $candidateManifest = Get-TreeManifest $candidate
+    if ($sourceManifest.Count -ne $candidateManifest.Count) { throw "Staged payload file count changed while copying" }
+    foreach ($key in $sourceManifest.Keys) {
+        if (-not $candidateManifest.ContainsKey($key) -or $candidateManifest[$key] -ne $sourceManifest[$key]) {
+            throw "Staged payload SHA-256 mismatch: $key"
+        }
+    }
+
+    # Keep Inno Setup's uninstall registration files with the new installation.
+    if (Test-Path -LiteralPath $install -PathType Container) {
+        Get-ChildItem -LiteralPath $install -Force -File |
+            Where-Object { $_.Name -match '^unins\d*\.(exe|dat)$' } |
+            Copy-Item -Destination $candidate -Force
+    }
+
+    Write-Journal $journal "candidate_verified" $install $backup $candidate
+    if (Test-Path -LiteralPath $install -PathType Container) {
+        Move-Item -LiteralPath $install -Destination $backup
+        $oldMoved = $true
+    }
+    Write-Journal $journal "previous_version_backed_up" $install $backup $candidate
+
+    Move-Item -LiteralPath $candidate -Destination $install
+    $newActivated = $true
+    Write-Journal $journal "new_version_activated" $install $backup $candidate
+
+    $healthOutput = Join-Path $data ("update-health-" + $transactionId + ".log")
+    $process = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-File", $health, "-InstallDir", $install
+    ) -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $healthOutput -RedirectStandardError $healthOutput
+    if ($process.ExitCode -ne 0) {
+        throw "Post-install health check failed with exit code $($process.ExitCode). See $healthOutput"
+    }
+
+    Write-Journal $journal "committed" $install $backup $candidate
+    Write-Output "UPDATE_COMMITTED"
+    Write-Output "BACKUP=$backup"
+    exit 0
+}
+catch {
+    $failure = $_.Exception.Message
+    try {
+        if ($newActivated -and (Test-Path -LiteralPath $install -PathType Container)) {
+            Remove-Item -LiteralPath $install -Recurse -Force
+        }
+        if ($oldMoved -and (Test-Path -LiteralPath $backup -PathType Container)) {
+            Move-Item -LiteralPath $backup -Destination $install
+        }
+        if (Test-Path -LiteralPath $candidate) {
+            Remove-Item -LiteralPath $candidate -Recurse -Force
+        }
+        Write-Journal $journal "rolled_back" $install $backup $candidate $failure
+    }
+    catch {
+        Write-Journal $journal "rollback_failed" $install $backup $candidate ($failure + " | rollback: " + $_.Exception.Message)
+        throw "Update failed and automatic rollback also failed. Preserve $backup and inspect $journal. Original error: $failure"
+    }
+    throw "Update failed; previous version restored. Reason: $failure"
+}
