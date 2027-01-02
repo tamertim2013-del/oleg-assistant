@@ -620,3 +620,62 @@ def test_disabling_skill_blocks_its_tools_before_execution(tmp_path):
                   correlation_id="skills-disable", call_index=1)
     with pytest.raises(ToolExecutionError, match="отключён"):
         tools.execute("photoshop_engine_status", {}, correlation_id="skills-block", call_index=1)
+
+
+
+def test_tool_registry_definitions_match_canonical_schema_baseline(tmp_path):
+    import json
+    from pathlib import Path
+
+    _db, tools = make_tools(tmp_path)
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    expected = json.loads(fixture_path.read_text(encoding="utf-8"))
+    actual = tools.definitions()
+
+    actual_names = [item["function"]["name"] for item in actual]
+    expected_names = [item["function"]["name"] for item in expected]
+    assert len(actual) == 72
+    assert len(actual_names) == len(set(actual_names)) == 72
+    assert actual_names == expected_names
+    assert actual == expected
+
+
+def test_every_registered_tool_has_an_explicit_dispatch_branch():
+    import ast
+    import json
+    from pathlib import Path
+
+    source_path = Path(__file__).parents[1] / "app" / "core" / "tool_registry.py"
+    module = ast.parse(source_path.read_text(encoding="utf-8"))
+    registry_class = next(
+        node for node in module.body
+        if isinstance(node, ast.ClassDef) and node.name == "ToolRegistry"
+    )
+    execute_method = next(
+        node for node in registry_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "execute"
+    )
+
+    dispatched_names = set()
+    for node in ast.walk(execute_method):
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+            continue
+        comparison = node.test
+        if not isinstance(comparison.left, ast.Name) or comparison.left.id != "name":
+            continue
+        if len(comparison.ops) != 1 or len(comparison.comparators) != 1:
+            continue
+        comparator = comparison.comparators[0]
+        if isinstance(comparison.ops[0], ast.Eq) and isinstance(comparator, ast.Constant):
+            if isinstance(comparator.value, str):
+                dispatched_names.add(comparator.value)
+        elif isinstance(comparison.ops[0], ast.In) and isinstance(comparator, ast.Set):
+            dispatched_names.update(
+                item.value for item in comparator.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            )
+
+    fixture_path = Path(__file__).parent / "fixtures" / "tool_registry_schemas.json"
+    schemas = json.loads(fixture_path.read_text(encoding="utf-8"))
+    registered_names = {item["function"]["name"] for item in schemas}
+    assert dispatched_names == registered_names
