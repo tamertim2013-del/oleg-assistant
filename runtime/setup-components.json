@@ -1,0 +1,151 @@
+{
+  "manifest_version": 1,
+  "product": "Oleg",
+  "target": {
+    "platform": "windows",
+    "architecture": "x86_64",
+    "python": ">=3.12,<3.13",
+    "minimum_windows_build": 19045,
+    "minimum_physical_memory_bytes": 4294967296,
+    "minimum_install_volume_free_bytes": 4294967296,
+    "minimum_temporary_volume_free_bytes": 2147483648
+  },
+  "installation_policy": {
+    "default_network_installation": false,
+    "default_cloud_api_calls": false,
+    "download_large_models_without_explicit_consent": false,
+    "install_only_missing_required_components": true,
+    "verify_download_hash_before_extraction": true,
+    "preserve_user_data_on_repair_update_and_uninstall": true,
+    "optional_integrations_must_not_block_core_startup": true
+  },
+  "components": [
+    {
+      "id": "python-runtime",
+      "category": "core",
+      "delivery": "bundled_by_pyinstaller",
+      "required_for_startup": true,
+      "version": "3.12.x",
+      "external_installer": false,
+      "notes": "Python interpreter and application runtime are frozen into the Windows application directory; no separate system Python installation is required."
+    },
+    {
+      "id": "pyside6",
+      "category": "core",
+      "delivery": "bundled_by_pyinstaller",
+      "required_for_startup": true,
+      "version": ">=6.8,<7",
+      "external_installer": false
+    },
+    {
+      "id": "application-python-dependencies",
+      "category": "core",
+      "delivery": "bundled_by_pyinstaller",
+      "required_for_startup": true,
+      "version_source": "pyproject.toml",
+      "external_installer": false
+    },
+    {
+      "id": "deskdive",
+      "category": "desktop-automation",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version": "v0.5.2",
+      "archive_sha256": "87f4403df4c82e10c890abe1c32ebd64fa3e3fb4b57b97002eb52a923bbed8b1",
+      "external_installer": false,
+      "failure_policy": "disable_desktop_automation_and_report"
+    },
+    {
+      "id": "nodejs-video-runtime",
+      "category": "video-agent",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version": "26.15.1",
+      "archive_sha256": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+      "external_installer": false,
+      "failure_policy": "disable_video_agent_and_report"
+    },
+    {
+      "id": "ffmpeg-video-runtime",
+      "category": "video-agent",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version": "n9.1-63-g97bfcd7fe3",
+      "archive_sha256": "c87b9288b5b292f679f3da9ee9a2db9a32fada9166c6f491326b463c5e375494",
+      "license": "LGPL-3.0-or-later",
+      "external_installer": false,
+      "failure_policy": "disable_video_agent_and_report"
+    },
+    {
+      "id": "canvas-node-module",
+      "category": "video-agent",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version": "@napi-rs/canvas 1.2.1",
+      "integrity_source": "runtime/video-canvas/package-lock.json",
+      "external_installer": false,
+      "failure_policy": "disable_video_agent_and_report"
+    },
+    {
+      "id": "voice-python-adapters",
+      "category": "voice",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version_source": "pyproject.toml [project.optional-dependencies].voice",
+      "packages": ["sounddevice", "onnx-asr", "faster-whisper", "av", "piper-tts"],
+      "model_assets_downloaded_by_default": false,
+      "external_installer": false,
+      "failure_policy": "disable_unavailable_voice_capability_and_report"
+    },
+    {
+      "id": "desktop-automation-python-adapters",
+      "category": "desktop-automation",
+      "delivery": "bundled_feature_runtime",
+      "required_for_startup": false,
+      "version_source": "pyproject.toml [project.optional-dependencies].automation",
+      "packages": ["pywinauto", "playwright"],
+      "external_installer": false,
+      "failure_policy": "disable_unavailable_automation_capability_and_report"
+    },
+    {
+      "id": "ollama-service",
+      "category": "local-model-provider",
+      "delivery": "external_optional_integration",
+      "required_for_startup": false,
+      "installer_action": "separate_explicit_user_consent",
+      "model_assets_downloaded_by_default": false,
+      "cloud_fallback_by_default": false,
+      "failure_policy": "keep_application_available_and_report_provider_unavailable"
+    },
+    {
+      "id": "llm-model-weights",
+      "category": "local-model-assets",
+      "delivery": "user_selected_download",
+      "required_for_startup": false,
+      "installer_action": "separate_explicit_user_consent_per_model",
+      "failure_policy": "keep_application_available_and_report_model_unavailable"
+    },
+    {
+      "id": "speech-model-assets",
+      "category": "voice-model-assets",
+      "delivery": "user_selected_download",
+      "required_for_startup": false,
+      "installer_action": "separate_explicit_user_consent_per_model",
+      "failure_policy": "keep_application_available_and_report_voice_model_unavailable"
+    }
+  ],
+  "integrity": {
+    "archive_hash_algorithm": "SHA-256",
+    "verify_before_extract": true,
+    "verify_installer_sidecar_against_actual_file": true,
+    "verify_application_archive_sidecar_against_actual_file": true,
+    "missing_or_mismatched_hash": "abort_component_install_and_preserve_existing_state"
+  },
+  "data_safety": {
+    "user_data_location": "%LOCALAPPDATA%\\OlegAssistant",
+    "repair_must_preserve_user_data": true,
+    "update_must_backup_before_replacement": true,
+    "uninstall_must_preserve_user_data_by_default": true,
+    "database_migrations_require_backup_and_integrity_check": true
+  }
+}
