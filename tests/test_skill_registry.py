@@ -558,7 +558,7 @@ def test_uninstall_quarantines_extension_before_cleanup_and_fails_closed(tmp_pat
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        root = skills
+        root = registry.user_skills_dir
         tool = "sample_run"
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -631,7 +631,7 @@ def test_failed_update_rollback_reports_error_and_keeps_extension_disabled(tmp_p
         registry.install_skill(manifest())
         registry.set_enabled("sample", True)
         name = "sample"
-        target = skills / name
+        target = registry.user_skills_dir / name
         update = lambda: registry.update_skill(name, manifest(version="2.0.0"))
     else:
         registry.set_available_tools({"sample_plugin_run"})
@@ -679,7 +679,7 @@ def test_failed_install_quarantines_partial_tree_before_cleanup(tmp_path, monkey
     if extension_kind == "skill":
         registry.set_available_tools({"sample_run"})
         name = "sample"
-        root = skills
+        root = registry.user_skills_dir
         install = lambda: registry.install_skill(manifest(name))
     else:
         registry.set_available_tools({"sample_plugin_run"})
