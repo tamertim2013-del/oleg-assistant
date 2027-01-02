@@ -52,6 +52,7 @@ const
   MinWindowsBuild = 19045;
   MinPhysicalMemoryBytes = 4 * 1024 * 1024 * 1024;
   MinFreeDiskMegabytes = 4 * 1024;
+  MinTempDiskMegabytes = 2 * 1024;
 
 type
   TMemoryStatusEx = record
@@ -110,6 +111,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   FreeMB, TotalMB: Cardinal;
+  TempFreeMB, TempTotalMB: Cardinal;
 begin
   Result := '';
 
@@ -122,6 +124,18 @@ begin
   if FreeMB < MinFreeDiskMegabytes then
   begin
     Result := 'На диске назначения требуется не менее 4 ГБ свободного места. / At least 4 GB of free space is required on the destination drive.';
+    Exit;
+  end;
+
+  if not GetSpaceOnDisk(ExpandConstant('{tmp}'), True, TempFreeMB, TempTotalMB) then
+  begin
+    Result := 'Не удалось проверить свободное место на временном диске. / Could not check free space on the temporary drive.';
+    Exit;
+  end;
+
+  if TempFreeMB < MinTempDiskMegabytes then
+  begin
+    Result := 'На временном диске требуется не менее 2 ГБ свободного места. / At least 2 GB of free space is required on the temporary drive.';
     Exit;
   end;
 end;
