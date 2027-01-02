@@ -291,7 +291,7 @@ jobs:
 
 
       - name: Acceptance-test transactional rollback and recovery
-        shell: pwsh
+        shell: powershell
         run: |
           & (Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1") -RepositoryRoot (Get-Location).Path
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
