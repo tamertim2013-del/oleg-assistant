@@ -142,3 +142,5 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "Start-Sleep -Seconds $StartupWindowSeconds" in script
     assert "$process.HasExited" in script
     assert "Stop-Process" in script
+    assert "WaitForExit($HealthCheckTimeoutSeconds * 1000)" in script
+    assert "Post-install health check timed out" in script
