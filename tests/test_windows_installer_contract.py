@@ -178,3 +178,21 @@ def test_setup_health_check_requires_executable_to_survive_startup_window():
     assert "isolated profile" in script
     assert "taskkill.exe" in script
     assert 'Remove-Item -LiteralPath $healthRoot -Recurse -Force' in script
+
+
+def test_transactional_windows_acceptance_verifies_commit_marker_and_failure_log():
+    harness = (ROOT / "tests" / "windows" / "Test-TransactionalInstall.ps1").read_text(
+        encoding="utf-8"
+    )
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "-SuccessMarkerPath" in harness
+    assert "-LogPath" in harness
+    assert "Failed transaction incorrectly created a success marker" in harness
+    assert "Successful transaction did not emit its commit marker" in harness
+    assert "Rollback completion was not recorded in the transaction log" in harness
+    assert "Silent setup exit code:" in workflow
+    assert "Setup did not commit a valid application installation." in workflow
+    assert "Custom setup exit code" in (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
