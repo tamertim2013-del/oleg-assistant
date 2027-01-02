@@ -327,6 +327,17 @@ jobs:
                 $diagnostics += "Install directory entries: $((Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ')"
               }
               if (Test-Path -LiteralPath $journal) { $diagnostics += "Transaction journal: $(Get-Content -LiteralPath $journal -Raw)" }
+              $failureReport = Join-Path $dataDir "update-last-failure.log"
+              $diagnostics += "Transactional failure report exists: $(Test-Path -LiteralPath $failureReport)"
+              if (Test-Path -LiteralPath $failureReport) {
+                $diagnostics += "Transactional failure report: " + (Get-Content -LiteralPath $failureReport -Raw)
+              }
+              if (Test-Path -LiteralPath $dataDir) {
+                $healthReports = @(Get-ChildItem -LiteralPath $dataDir -Filter "update-health-*" -File -ErrorAction SilentlyContinue)
+                foreach ($report in $healthReports) {
+                  $diagnostics += "Health diagnostic $($report.Name): " + (Get-Content -LiteralPath $report.FullName -Raw -ErrorAction SilentlyContinue)
+                }
+              }
               if (Test-Path -LiteralPath $setupLog) { $diagnostics += "Inno Setup log: " + (Get-Content -LiteralPath $setupLog -Raw) }
               throw ("Installed Олег.exe is missing." + [Environment]::NewLine + ($diagnostics -join [Environment]::NewLine))
             }
