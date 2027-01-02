@@ -263,7 +263,7 @@ catch {
     $diagnosticLines = @("Update failure: $failure")
     foreach ($diagnosticPath in @($healthOutput, $healthError)) {
         if (Test-Path -LiteralPath $diagnosticPath -PathType Leaf) {
-            $diagnosticContent = Get-Content -LiteralPath $diagnosticPath -Raw -ErrorAction SilentlyContinue
+            $diagnosticContent = [string](Get-Content -LiteralPath $diagnosticPath -Raw -ErrorAction SilentlyContinue)
             if ($diagnosticContent.Length -gt 3500) {
                 $diagnosticContent = $diagnosticContent.Substring(0, 3500) + "`n[diagnostic output truncated]"
             }
