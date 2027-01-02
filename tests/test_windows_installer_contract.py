@@ -78,6 +78,10 @@ def test_windows_ci_exercises_cross_version_upgrade_then_repair_and_uninstall():
     assert "Previous-version fixture compilation timed out after 600 seconds" in workflow
     assert "oleg-legacy-iscc.stderr.log" in workflow
     assert "-Wait -PassThru" not in workflow
+    assert '$unexpected = @($remaining | Where-Object { $_.Name -ne "unins000.exe" })' in workflow
+    assert "residual uninstaller cleanup" in workflow
+    assert 'Remove-Item -LiteralPath $residualUninstaller -Force' in workflow
+    assert "$afterCleanup.Count -gt 0" in workflow
 
 
 def test_windows_ci_builds_and_uploads_setup_executable():
