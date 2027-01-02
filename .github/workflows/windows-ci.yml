@@ -1,16 +1,17 @@
 name: Oleg Windows CI
 
 on:
+  # Push validation is reserved for canonical integration branches.
+  # Feature/fix/chore branches are validated by pull_request events only,
+  # avoiding duplicate full pipelines for the same commit.
   push:
     branches:
       - dev/4.3.0-mvp-integration
-      - 'dev/**'
-      - 'integration/**'
-      - 'feat/**'
-      - 'fix/**'
+      - integration/recovery-modelrouter-knowledge-20270102
   pull_request:
     branches:
       - 'fix/**'
+      - 'chore/**'
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: oleg-windows-ci-${{ github.ref }}
+  group: oleg-windows-ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -118,7 +119,7 @@ jobs:
         working-directory: oleg_core
 
   build-windows-feature-candidate:
-    needs: test-windows
+    needs: [validate-source-linux, test-windows]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -288,6 +289,7 @@ jobs:
           }
           Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
 
+
       - name: Acceptance-test setup install and uninstall
         shell: pwsh
         run: |
@@ -304,16 +306,61 @@ jobs:
 
           try {
             $install = Start-Process -FilePath $setup -ArgumentList @(
-              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS", ('/LOG="' + (Join-Path $env:RUNNER_TEMP 'oleg-setup-install.log') + '"')
             ) -Wait -PassThru
-            if ($install.ExitCode -ne 0) {
-              throw "Silent setup failed with exit code $($install.ExitCode)."
-            }
             $appExe = Join-Path $installDir "Олег.exe"
             $uninstaller = Join-Path $installDir "unins000.exe"
-            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) { throw "Installed Олег.exe is missing." }
+            if (($install.ExitCode -ne 0) -or !(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+              $setupLog = Join-Path $env:RUNNER_TEMP "oleg-setup-install.log"
+              $journal = Join-Path (Split-Path -Parent $installDir) ".oleg-backups/update-transaction.json"
+              $diagnostics = @(
+                "Installer exit code: $($install.ExitCode)"
+                "Expected install directory: $installDir"
+                "Actual install directory exists: $(Test-Path -LiteralPath $installDir)"
+                "Default per-user install exists: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs/Oleg Assistant'))"
+                "Transaction journal exists: $(Test-Path -LiteralPath $journal)"
+                "User data/log directory exists: $(Test-Path -LiteralPath $dataDir)"
+              )
+              if (Test-Path -LiteralPath $installDir) {
+                $diagnostics += "Install directory entries: $((Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ')"
+              }
+              if (Test-Path -LiteralPath $journal) { $diagnostics += "Transaction journal: $(Get-Content -LiteralPath $journal -Raw)" }
+              $failureReport = Join-Path $dataDir "update-last-failure.log"
+              if (Test-Path -LiteralPath $failureReport) {
+                $diagnostics += "Transactional failure report: " + (Get-Content -LiteralPath $failureReport -Raw)
+              } else {
+                $diagnostics += "Transactional failure report is missing: $failureReport"
+              }
+              if (Test-Path -LiteralPath $dataDir) {
+                $healthReports = @(Get-ChildItem -LiteralPath $dataDir -Filter "update-health-*" -File -ErrorAction SilentlyContinue)
+                foreach ($report in $healthReports) {
+                  $diagnostics += "Health diagnostic $($report.Name): " + (Get-Content -LiteralPath $report.FullName -Raw -ErrorAction SilentlyContinue)
+                }
+              }
+              if (Test-Path -LiteralPath $setupLog) {
+                $diagnostics += "Inno Setup log tail: " + ((Get-Content -LiteralPath $setupLog -Tail 80 -ErrorAction SilentlyContinue) -join [Environment]::NewLine)
+              }
+              throw ("Silent setup acceptance failed." + [Environment]::NewLine + ($diagnostics -join [Environment]::NewLine))
+            }
             if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Installed uninstaller is missing." }
             Write-Host "Silent per-user installation verified."
+
+            # Re-run the same setup to exercise the transactional same-version repair path.
+            $repair = Start-Process -FilePath $setup -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
+            ) -Wait -PassThru
+            if ($repair.ExitCode -ne 0) {
+              throw "Transactional same-version repair failed with exit code $($repair.ExitCode)."
+            }
+            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+              throw "Олег.exe is missing after same-version transactional repair."
+            }
+            $backupRoot = Join-Path (Split-Path -Parent $installDir) ".oleg-backups"
+            $retainedBackups = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue)
+            if ($retainedBackups.Count -lt 1) {
+              throw "Transactional repair did not retain a previous-install backup."
+            }
+            Write-Host "Same-version transactional repair and previous-version backup verified."
 
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)." }
