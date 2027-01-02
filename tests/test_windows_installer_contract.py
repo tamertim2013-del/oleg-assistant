@@ -86,6 +86,10 @@ def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
     assert "Cross-version upgrade removed user data" in workflow
     assert "Cross-version test requires a positive .devN version" in workflow
 
+    assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
+    assert "Oleg-Legacy-Fixture" in workflow
+    assert "Get-FileHash $app -Algorithm SHA256" in workflow
+
 
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
