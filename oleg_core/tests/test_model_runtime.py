@@ -29,9 +29,10 @@ async def test_ollama_provider_lists_models_and_generates():
     profile = ModelProfile("fast", "qwen2.5:3b", frozenset({"chat"}), think=False)
     result = await provider.generate(profile.model, request, profile)
     assert result.text == "Привет" and result.prompt_tokens == 4
-    assert calls[-1][1]["stream"] is False
-    assert calls[-1][1]["keep_alive"] == "5m"
-    assert calls[-1][1]["think"] is False
+    post_call = next(call for call in reversed(calls) if call[0] == "POST")
+    assert post_call[2]["stream"] is False
+    assert post_call[2]["keep_alive"] == "5m"
+    assert post_call[2]["think"] is False
 
 
 @pytest.mark.asyncio
