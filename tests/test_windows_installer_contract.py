@@ -32,7 +32,8 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "procedure RunTransactionalInstall();" in installer
     assert "ewWaitUntilTerminated" in installer
     assert "CurStepChanged(CurStep: TSetupStep)" not in installer
-    assert "recursesubdirs createallsubdirs includehidden" in installer
+    assert "recursesubdirs createallsubdirs" in installer
+    assert "includehidden" not in installer
     assert 'Type: filesandordirs; Name: "{app}"' in installer
     assert "CloseApplications=yes" in installer
 
@@ -47,6 +48,10 @@ def test_installer_build_script_checks_inputs_and_emits_sha256():
     assert "Get-FileHash" in script
     assert "SHA256" in script
     assert "version mismatch" in script.lower()
+    assert "Get-ChildItem -LiteralPath $payloadRoot -Force -Recurse" in script
+    assert "[IO.FileAttributes]::Hidden" in script
+    assert "normalizedHiddenCount" in script
+    assert "preserve every path" in script
 
 
 def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload():
