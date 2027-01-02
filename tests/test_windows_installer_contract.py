@@ -126,6 +126,8 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert "previous_version_manifest_sha256" in script
     assert "Get-ChildItem -LiteralPath $Root -File -Recurse -Force" in script
     assert "Get-ChildItem -LiteralPath $stage -Force | Copy-Item" in script
+    assert "Get-FileHash" not in script
+    assert "function Get-FileSha256" in script
     assert "function Test-PathWithin" in script
     assert "BackupRoot cannot be inside or equal to InstallDir" in script
     assert "BackupRoot and StageDir must not overlap" in script
