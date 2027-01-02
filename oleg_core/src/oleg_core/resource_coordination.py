@@ -338,7 +338,9 @@ class CoordinatedResourceManager:
         self.local_manager = local_manager
         self.store = store
         # Very short leases are vulnerable to CI and thread-pool scheduling jitter.
-        self.lease_ttl_seconds = max(float(lease_ttl_seconds), 1.0)
+        # Keep a practical floor: short TTLs are unreliable on Windows when the
+        # default executor is busy. The heartbeat still renews at TTL / 4.
+        self.lease_ttl_seconds = max(float(lease_ttl_seconds), 5.0)
         self.owner_id = str(uuid4())
         self.store.initialize_budget_if_missing(local_manager.budget)
 
