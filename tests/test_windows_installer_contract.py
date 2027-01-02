@@ -246,4 +246,3 @@ def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
     assert "returned 0 but expected executable is missing" in workflow
     assert "oleg-cross-version-" in workflow
     assert "requested installation directory" in workflow
-
