@@ -12,6 +12,7 @@ on:
   pull_request:
     branches:
       - 'fix/**'
+      - 'chore/**'
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
