@@ -136,10 +136,10 @@ async def test_router_filters_models_that_cannot_fit_required_context():
 @pytest.mark.asyncio
 async def test_router_rejects_request_when_no_profile_has_enough_context():
     async def transport(url, payload, timeout):
-        return {"models": [{"name": "small-context"}]}
+        raise AssertionError("provider must not be queried when no profile fits the context")
 
     router = ModelRouter(
-        OllamaProvider(transport=transport, get_transport=get_transport),
+        OllamaProvider(transport=transport),
         (ModelProfile("small", "small-context", frozenset({"chat"}), context_window=2048),),
     )
     with pytest.raises(ModelUnavailableError, match="sufficient context"):
