@@ -279,6 +279,13 @@ jobs:
           if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe was not installed at the expected path: $compiler" }
           Write-Host "Inno Setup compiler ready: $compiler"
 
+      - name: Verify Inno Setup fail-closed custom exit code
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe was not installed at the expected path: $compiler" }
+          & tests/windows/Test-InnoCustomExitCode.ps1 -CompilerPath $compiler
+
       - name: Build Windows setup.exe and SHA256
         shell: pwsh
         run: |
