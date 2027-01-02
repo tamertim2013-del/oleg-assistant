@@ -77,6 +77,11 @@ function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]
     Move-Item -LiteralPath $temporary -Destination $Path -Force
 }
 
+$data = $null
+$stage = $null
+$install = $null
+
+try {
 $stage = Get-NormalizedPath $StageDir
 $install = Get-NormalizedPath $InstallDir
 $backupBase = Get-NormalizedPath $BackupRoot
@@ -295,4 +300,40 @@ catch {
         throw "Update failed and automatic rollback also failed. Preserve $backup and inspect $journal. Original error: $failure"
     }
     throw "Update failed; previous version restored. Reason: $failure"
+}
+
+
+catch {
+    $failure = $_.Exception.Message
+    $reportRoot = if (-not [string]::IsNullOrWhiteSpace([string]$data)) {
+        $data
+    } else {
+        Join-Path $env:LOCALAPPDATA "OlegAssistant"
+    }
+    $reportText = @(
+        "Transactional installer failed before commit."
+        "Error: $failure"
+        "StageDir: $StageDir"
+        "InstallDir: $InstallDir"
+        "BackupRoot: $BackupRoot"
+        "DataDir: $DataDir"
+        "HealthCheckScript: $HealthCheckScript"
+        "ScriptStackTrace: $($_.ScriptStackTrace)"
+    ) -join [Environment]::NewLine
+    try {
+        New-Item -ItemType Directory -Path $reportRoot -Force | Out-Null
+        $failurePath = Join-Path $reportRoot "update-last-failure.log"
+        [IO.File]::WriteAllText($failurePath, $reportText, [Text.Encoding]::UTF8)
+    }
+    catch {
+        # Preserve a second diagnostic outside the application data directory.
+        try {
+            $fallback = Join-Path $env:TEMP ("Oleg-Transactional-Install-Failure-" + [Guid]::NewGuid().ToString("N") + ".log")
+            [IO.File]::WriteAllText($fallback, ($reportText + [Environment]::NewLine + "Report write error: " + $_.Exception.Message), [Text.Encoding]::UTF8)
+        }
+        catch {
+            # Never mask the original transactional failure with diagnostic I/O.
+        }
+    }
+    throw
 }
