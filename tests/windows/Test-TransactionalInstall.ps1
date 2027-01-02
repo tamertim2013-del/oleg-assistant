@@ -101,7 +101,12 @@ try {
     }
     if (!(Test-Path -LiteralPath (Join-Path $install "unins000.dat"))) { throw "Inno uninstall log was not preserved." }
     if (Test-Path -LiteralPath $rollbackMarker) { throw "Failed transaction incorrectly created a success marker." }
-    if ((Get-Content -LiteralPath $rollbackLog -Raw) -notmatch "ROLLBACK_COMPLETE") { throw "Rollback completion was not recorded in the transaction log." }
+    $rollbackLogText = if (Test-Path -LiteralPath $rollbackLog -PathType Leaf) { Get-Content -LiteralPath $rollbackLog -Raw } else { "<missing>" }
+    if ($rollbackLogText -notmatch "ROLLBACK_COMPLETE") {
+        $journalPath = Join-Path $backups "update-transaction.json"
+        $journalText = if (Test-Path -LiteralPath $journalPath -PathType Leaf) { Get-Content -LiteralPath $journalPath -Raw } else { "<missing>" }
+        throw ("Rollback completion was not recorded. Transaction log: " + $rollbackLogText + " Journal: " + $journalText)
+    }
     Write-Host "PASS: failed health-check restores previous binaries, preserves user data and never emits a success marker."
 
     # A successful transaction activates the new payload and retains a backup of the old one.
