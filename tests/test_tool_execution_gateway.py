@@ -95,7 +95,7 @@ def test_gateway_pending_approval_publishes_event_without_dispatch():
     assert result["status"] == "approval_required"
     assert calls == []
     assert len(bus.events) == 1
-    assert bus.events[0].name == "security.approval_required"
+    assert bus.events[0].event_type == "security.approval_required"
 
 
 def test_gateway_caches_only_successful_terminal_replay_safe_results():

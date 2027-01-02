@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, TYPE_CHECKING
 
 from app.core.database import Database
-from app.core.event_bus import EventBus
+from app.core.event_bus import AppEvent, EventBus
 from app.core.tool_execution_gateway import ToolExecutionGateway, ToolExecutionError
 from app.core.security import SecurityManager
 from app.core.developer_tools import DeveloperTools
