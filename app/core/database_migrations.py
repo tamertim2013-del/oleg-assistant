@@ -192,6 +192,17 @@ def _run_migrations_locked(
                     raise MigrationError(
                         f"Database integrity check failed after migration {migration.version}: {detail}"
                     )
+                foreign_key_violations = connection.execute(
+                    "PRAGMA foreign_key_check"
+                ).fetchall()
+                if foreign_key_violations:
+                    first = foreign_key_violations[0]
+                    raise MigrationError(
+                        "Database foreign-key check failed after migration "
+                        f"{migration.version}: table={first[0]!r}, rowid={first[1]!r}, "
+                        f"parent={first[2]!r}, constraint_index={first[3]!r}; "
+                        f"{len(foreign_key_violations)} violation(s) found"
+                    )
                 connection.commit()
                 current = migration.version
                 database_had_state = True
