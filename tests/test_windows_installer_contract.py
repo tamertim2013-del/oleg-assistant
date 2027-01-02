@@ -36,6 +36,7 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "GetCustomSetupExitCode" in installer
     assert "SuccessMarkerPath" in installer
     assert "LoadStringFromFile(TransactionLogPath" in installer
+    assert "TransactionLogContents: AnsiString;" in installer
     assert "CurStepChanged(CurStep: TSetupStep)" not in installer
     assert "recursesubdirs createallsubdirs" in installer
     files_section = installer.split("[Files]", 1)[1].split("[UninstallDelete]", 1)[0]
