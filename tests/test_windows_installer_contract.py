@@ -78,6 +78,15 @@ def test_windows_ci_runs_transactional_installer_rollback_and_recovery_acceptanc
     ).read_text(encoding="utf-8")
 
 
+def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test cross-version upgrade" in workflow
+    assert "Previous-version installation" in workflow
+    assert "Cross-version upgrade" in workflow
+    assert "Cross-version upgrade removed user data" in workflow
+    assert "Cross-version acceptance requires a development version" in workflow
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"
