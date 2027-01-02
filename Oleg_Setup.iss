@@ -115,7 +115,7 @@ var
 begin
   Result := '';
 
-  if not GetSpaceOnDisk(ExtractFileDrive(ExpandConstant('{app}') + '\\'), True, FreeMB, TotalMB) then
+  if not GetSpaceOnDisk(ExtractFileDrive(ExpandConstant('{app}') + '\'), True, FreeMB, TotalMB) then
   begin
     Result := 'Не удалось проверить свободное место на диске назначения. / Could not check free space on the destination drive.';
     Exit;
