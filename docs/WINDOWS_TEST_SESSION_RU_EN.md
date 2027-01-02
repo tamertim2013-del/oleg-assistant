@@ -17,6 +17,8 @@ A successful source-test job or a successful setup compiler exit code is not suf
 
 ## 1. Target machine preflight / Проверка ПК
 
+Run the read-only preflight first: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\windows\\Get-Oleg-TestPreflight.ps1`. It reports OS/build, architecture, RAM, CPU, GPU, install/temp volume capacity and whether Oleg is still running. It does not install, stop, delete or modify anything. Then run the verified backup helper: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\windows\\Prepare-Oleg-TestBackup.ps1`.
+
 Record before installation:
 
 | Check | Expected / requirement | Observed |
