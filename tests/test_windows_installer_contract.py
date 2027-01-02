@@ -143,6 +143,17 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert script.index("Test-PathWithin $data $install") < script.index("New-Item -ItemType Directory -Path $installParent")
 
 
+def test_transactional_installer_persists_health_check_diagnostics_for_inno_setup():
+    helper = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(encoding="utf-8")
+    installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+
+    assert "update-last-failure.log" in helper
+    assert "update-health-" in helper
+    assert "diagnostic output truncated" in helper
+    assert "LoadStringFromFile(DiagnosticPath, DiagnosticText)" in installer
+    assert "Transactional installer failure details:" in installer
+
+
 def test_transactional_setup_recovers_interrupted_updates_from_journal():
     script = (ROOT / "scripts" / "windows" / "Transactional-Install.ps1").read_text(
         encoding="utf-8"
