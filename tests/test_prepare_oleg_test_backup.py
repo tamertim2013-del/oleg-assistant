@@ -25,6 +25,7 @@ def test_test_backup_script_verifies_full_backup_by_sha256_before_reporting_succ
 
     assert "robocopy.exe" in script
     assert "/E /COPY:DAT /DCOPY:DAT /R:2 /W:2 /XJ" in script
+    assert "| Out-Null" in script
     assert "Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256" in script
     assert "$sourceMap = Get-RelativeFileMap $data" in script
     assert "$backupMap = Get-RelativeFileMap $backup" in script
