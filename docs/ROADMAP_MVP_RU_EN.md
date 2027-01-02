@@ -13,9 +13,9 @@
 
 ## Latest CI delta / Последнее обновление CI — 2027-01-03
 
-- PR #150 run [#53344155450](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344155450): Linux passed; Windows **453 passed, 3 skipped, 2 warnings**; transactional rollback/recovery passed. DeskDive MCP, Video Agent runtime/render, frozen app startup and Windows desktop-folder build passed. `setup.exe` + SHA-256 compilation is currently in progress; cross-version upgrade and install/uninstall acceptance remain pending.
-- PR #155 security regression fix is based on the latest PR #29 head and GitHub reports it mergeable. CI run [#53345002745](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345002745): Linux validation passed; Windows full test suite is still running.
-- PR #29 base divergence was isolated to one roadmap documentation commit. A reconciled baseline branch was created at the common ancestor and the Draft PR was retargeted; GitHub now reports it mergeable. No merge was performed.
+- PR #150 run [#53344155450](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344155450): Linux passed; Windows **453 passed, 3 skipped, 2 warnings**; transactional rollback/recovery passed. DeskDive MCP, Video Agent runtime/render, frozen app startup and Windows desktop-folder build passed. The Inno Setup compile + SHA-256 step is still running; cross-version upgrade and install/uninstall acceptance remain pending.
+- PR #146 is the clean reconciled Skills & Plugins replacement for historical PR #29; it is based on the verified Security Baseline and remains Draft. PR #156 stacks the legacy-enable security fix on this current implementation. Run [#53345567899](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345567899) passed Windows and Linux source suites (**511 passed, 3 skipped** each; 2 Windows warnings). Packaging skipped.
+- PR #147 Core Execution Gateway remains Draft and mergeable. Added a regression proving that a cached successful tool result cannot bypass a newly changed SecurityManager denial. Exact-head run [#53345894282](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345894282) is running; no result is claimed.
 - PR #152 latest docs commit passed Windows and Linux source validation in run [#53344307839](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344307839); packaging skipped by design.
 - All active PRs remain Draft. Target-PC acceptance is pending.
 
