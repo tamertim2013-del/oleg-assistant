@@ -55,6 +55,9 @@ class FakeTaskEngine:
     def complete_agent_task(self, task_id):
         self.db.update_agent_task(task_id, "completed")
 
+    def cancel_agent_task(self, task_id):
+        self.db.update_agent_task(task_id, "cancelled")
+
     def set_waiting_resource(self, task_id):
         self.db.update_agent_task(task_id, "waiting_resource")
 
@@ -71,6 +74,38 @@ def make_orchestrator(tmp_path, tools=None):
     tasks = FakeTaskEngine(db, bus)
     registry = tools or FakeTools()
     return db, tasks, AgentOrchestrator(tasks, registry, bus), registry
+
+
+@pytest.mark.parametrize("failure_mode", ["exception", "result"])
+def test_cancellation_during_explicit_tool_failure_prevents_retry(tmp_path, failure_mode):
+    class CancellingFailureTools(FakeTools):
+        def __init__(self, cancel_event):
+            super().__init__()
+            self.cancel_event = cancel_event
+
+        def execute(self, name, arguments, *, correlation_id, call_index):
+            self.calls.append((name, arguments, correlation_id, call_index))
+            self.cancel_event.set()
+            if failure_mode == "exception":
+                raise ValueError("deterministic tool failure")
+            return {"success": False, "message": "deterministic tool failure"}
+
+    import threading
+    cancel_event = threading.Event()
+    tools = CancellingFailureTools(cancel_event)
+    db, _tasks, orchestrator, _registry = make_orchestrator(tmp_path, tools)
+    task_id = orchestrator.create_plan("План с отменой", "Отмена при явной ошибке", [
+        {"tool": "calculate", "arguments": {"expression": "1+1"}},
+    ])
+
+    result = orchestrator.execute_plan(task_id, cancel_event=cancel_event)
+
+    assert result["status"] == "cancelled"
+    assert result["failed_step"] == 1
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "failed"
+    assert len(tools.calls) == 1
 
 
 def test_create_inspect_and_execute_persistent_plan(tmp_path):
@@ -306,10 +341,18 @@ def test_retry_after_interrupted_call_uses_a_fresh_idempotency_scope(tmp_path):
         {"tool": "calculate", "arguments": {"expression": "5+5"}},
     ])
 
-    with pytest.raises(RuntimeError, match="simulated process interruption"):
-        orchestrator.execute_plan(task_id)
+    first = orchestrator.execute_plan(task_id)
     first_scope = tools.calls[0][2]
 
+    # The tool may have performed an external side effect before raising.
+    # The orchestrator must persist an ambiguous checkpoint immediately.
+    assert first["status"] == "interrupted"
+    assert first["interrupted_step"] == 1
+    assert db.get_agent_task(task_id)["status"] == "waiting_resource"
+    checkpoint = orchestrator._get_step_checkpoint(task_id, 1)
+    assert checkpoint["status"] == "interrupted"
+    assert checkpoint["attempt_id"]
+    assert "автоматический повтор запрещён" in checkpoint["message"]
     assert orchestrator.execute_plan(task_id)["status"] == "interrupted"
     orchestrator.resolve_interrupted_step(task_id, 1, "retry")
     assert orchestrator.execute_plan(task_id)["status"] == "completed"
@@ -334,3 +377,29 @@ def test_interrupted_step_resolution_tool_is_exposed_and_requires_approval(tmp_p
     )
     assert decision.status == "approval_required"
     assert decision.risk_level == "dangerous"
+
+
+
+def test_cancel_requested_at_completion_gate_wins_over_success(tmp_path, monkeypatch):
+    import threading
+
+    db, _tasks, orchestrator, tools = make_orchestrator(tmp_path)
+    task_id = orchestrator.create_plan("Отмена на границе завершения", "Проверка гонки", [
+        {"tool": "calculate", "arguments": {"expression": "9+9"}},
+    ])
+    cancel_event = threading.Event()
+    original_gate = orchestrator.dispatcher.complete_if_not_cancelled
+
+    def request_cancel_at_gate(current_task_id, current_cancel_event):
+        current_cancel_event.set()
+        return original_gate(current_task_id, current_cancel_event)
+
+    monkeypatch.setattr(
+        orchestrator.dispatcher, "complete_if_not_cancelled", request_cancel_at_gate,
+    )
+    result = orchestrator.execute_plan(task_id, cancel_event=cancel_event)
+
+    assert result["status"] == "cancelled"
+    assert db.get_agent_task(task_id)["status"] == "cancelled"
+    assert orchestrator._get_step_checkpoint(task_id, 1)["status"] == "completed"
+    assert len(tools.calls) == 1

@@ -76,6 +76,48 @@ def test_create_agent_task_is_idempotent_per_call(tmp_path):
     assert first["task_id"] == second["task_id"]
     assert len(db.list_agent_tasks()) == 1
 
+def test_create_agent_task_distinguishes_call_indexes_with_same_arguments(tmp_path):
+    db, tools = make_tools(tmp_path)
+    arguments = {"title": "Проверить сборку"}
+    first = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=1,
+    )
+    repeated = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=1,
+    )
+    second_call = tools.execute(
+        "create_agent_task", arguments, correlation_id="same-request", call_index=2,
+    )
+
+    assert first["task_id"] == repeated["task_id"]
+    assert second_call["task_id"] != first["task_id"]
+    assert len(db.list_agent_tasks()) == 2
+
+
+@pytest.mark.parametrize(
+    "correlation_id",
+    ["", "   ", None, 7, "x" * 257],
+)
+def test_tool_execution_rejects_invalid_correlation_id(tmp_path, correlation_id):
+    _db, tools = make_tools(tmp_path)
+
+    with pytest.raises(ToolExecutionError, match="Идентификатор корреляции"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id=correlation_id, call_index=1,
+        )
+
+
+@pytest.mark.parametrize("invalid_index", [-1, True, 1.5, "1", None])
+def test_tool_execution_rejects_invalid_call_index(tmp_path, invalid_index):
+    _db, tools = make_tools(tmp_path)
+    with pytest.raises(ToolExecutionError, match="Индекс вызова"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="invalid-call-index", call_index=invalid_index,
+        )
+
+
 
 def test_create_reminder_requires_future_offset_datetime(tmp_path):
     db, tools = make_tools(tmp_path)
@@ -679,3 +721,401 @@ def test_every_registered_tool_has_an_explicit_dispatch_branch():
     schemas = json.loads(fixture_path.read_text(encoding="utf-8"))
     registered_names = {item["function"]["name"] for item in schemas}
     assert dispatched_names == registered_names
+
+def test_disabled_skill_is_denied_before_tool_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    class DisabledSkillRegistry:
+        def skill_for_tool(self, name):
+            return "sample_skill" if name == "calculate" else None
+
+        def is_enabled(self, name):
+            assert name == "sample_skill"
+            return False
+
+    tools.skill_registry = DisabledSkillRegistry()
+    with pytest.raises(ToolExecutionError, match="отключён"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-disabled-skill", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_missing_security_policy_is_default_deny_before_dispatch(tmp_path, monkeypatch):
+    db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    monkeypatch.delitem(SecurityManager.TOOL_POLICIES, "calculate")
+
+    with pytest.raises(ToolExecutionError, match="политики безопасности"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-default-deny", call_index=1,
+        )
+
+    assert dispatched == []
+    audit = db.list_security_audit()
+    assert any(
+        item["resource"] == "calculate" and item["decision"] == "denied"
+        for item in audit
+    )
+
+
+def test_unknown_authorization_status_is_default_deny_before_dispatch(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    class UnknownDecisionSecurity:
+        def authorize_tool(self, name, arguments, correlation_id):
+            return SimpleNamespace(status="indeterminate", reason="unknown")
+
+        def record_audit(self, *args, **kwargs):
+            pass
+
+    tools.security = UnknownDecisionSecurity()
+    with pytest.raises(ToolExecutionError, match="неизвестное решение"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-unknown-authorization", call_index=1,
+        )
+
+    assert dispatched == []
+
+
+def test_pending_approval_never_reaches_dangerous_handler(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-pending-approval", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert called == []
+    assert db.list_approval_requests("pending", 10)
+
+
+def test_dispatch_exception_does_not_create_completed_call_cache_entry(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    attempts = []
+
+    def fail_once(expression):
+        attempts.append(expression)
+        raise RuntimeError("temporary dispatch failure")
+
+    tools._safe_calculate = fail_once
+    with pytest.raises(RuntimeError, match="temporary dispatch failure"):
+        tools.execute(
+            "calculate", arguments,
+            correlation_id="gateway-dispatch-retry", call_index=1,
+        )
+
+    tools._safe_calculate = lambda expression: attempts.append(expression) or 42
+    retried = tools.execute(
+        "calculate", arguments,
+        correlation_id="gateway-dispatch-retry", call_index=1,
+    )
+
+    assert retried["result"] == 42
+    assert attempts == ["6 * 7", "6 * 7"]
+
+
+@pytest.mark.parametrize(
+    "first_result,second_result",
+    [
+        ({"success": False}, {"success": True, "state": "recovered"}),
+        ({"success": False, "status": "waiting_resource"}, {"success": True, "state": "resource_ready"}),
+        ({"success": True, "status": "paused"}, {"success": True, "state": "resumed"}),
+        ({"success": False, "status": "approval_required"}, {"success": True, "state": "approved"}),
+    ],
+)
+def test_nonterminal_or_failed_results_are_not_cached(
+    tmp_path, first_result, second_result,
+):
+    _db, tools = make_tools(tmp_path)
+
+    class FakeDeveloper:
+        def __init__(self):
+            self.results = [first_result, second_result]
+            self.calls = 0
+
+        def list_files(self, path, max_entries):
+            self.calls += 1
+            return self.results.pop(0)
+
+    developer = FakeDeveloper()
+    tools.developer = developer
+    kwargs = {"correlation_id": "gateway-nonterminal-cache", "call_index": 1}
+
+    first = tools.execute("list_workspace_files", {"path": "."}, **kwargs)
+    second = tools.execute("list_workspace_files", {"path": "."}, **kwargs)
+
+    assert first == first_result
+    assert second == second_result
+    assert developer.calls == 2
+
+
+def test_live_engine_status_is_refreshed_for_repeated_call_identity(tmp_path):
+    _db, tools = make_tools(tmp_path)
+
+    class FakeEngineManager:
+        def __init__(self):
+            self.calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return {"snapshot_number": self.calls}
+
+    manager = FakeEngineManager()
+    tools.engine_manager = manager
+    kwargs = {"correlation_id": "gateway-live-status", "call_index": 1}
+
+    first = tools.execute("desktop_agent_status", {}, **kwargs)
+    second = tools.execute("desktop_agent_status", {}, **kwargs)
+
+    assert first == {"engines": {"snapshot_number": 1}}
+    assert second == {"engines": {"snapshot_number": 2}}
+    assert manager.calls == 2
+
+def test_live_read_only_results_are_refreshed_for_repeated_call_identity(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    task_snapshots = iter([
+        [{"id": "task-1", "title": "Проверка", "description": "", "status": "created",
+          "priority": "normal", "error_message": None}],
+        [{"id": "task-1", "title": "Проверка", "description": "", "status": "completed",
+          "priority": "normal", "error_message": None}],
+    ])
+    tools.db.list_agent_tasks = lambda: next(task_snapshots)
+    kwargs = {"correlation_id": "gateway-live-task-list", "call_index": 1}
+
+    first = tools.execute("list_agent_tasks", {}, **kwargs)
+    second = tools.execute("list_agent_tasks", {}, **kwargs)
+
+    assert first["tasks"][0]["status"] == "created"
+    assert second["tasks"][0]["status"] == "completed"
+
+    class FakeDeveloper:
+        def __init__(self):
+            self.calls = 0
+
+        def list_files(self, path, max_entries):
+            self.calls += 1
+            return {"success": True, "snapshot_number": self.calls}
+
+    developer = FakeDeveloper()
+    tools.developer = developer
+    file_kwargs = {"correlation_id": "gateway-live-files", "call_index": 1}
+    first_files = tools.execute("list_workspace_files", {"path": "."}, **file_kwargs)
+    second_files = tools.execute("list_workspace_files", {"path": "."}, **file_kwargs)
+
+    assert first_files["snapshot_number"] == 1
+    assert second_files["snapshot_number"] == 2
+    assert developer.calls == 2
+
+
+def test_live_observation_tools_are_excluded_from_completed_call_cache():
+    expected = {
+        "search_notes", "list_agent_tasks", "list_windows",
+        "inspect_window_controls", "inspect_controlled_browser_page",
+        "list_controlled_browser_elements", "figma_rest_get_file",
+        "figma_get_document_summary", "list_skills", "google_calendar_list_events",
+        "gmail_search_messages", "inspect_agent_plan", "list_workspace_files",
+        "read_workspace_file", "search_workspace_text", "check_python_syntax",
+        "workspace_git_status", "workspace_git_diff", "inspect_explainer_video_project",
+        "list_explainer_video_projects",
+    }
+    assert expected <= ToolRegistry._NON_CACHEABLE_TOOLS
+
+
+
+def test_failed_result_does_not_evict_completed_cache_entries(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    retained = "oldest-completed-call"
+    tools._completed_calls = {retained: {"success": True}}
+    tools._completed_calls.update({
+        f"completed-{index}": {"success": True}
+        for index in range(255)
+    })
+    tools.developer = type(
+        "FakeDeveloper", (),
+        {"list_files": lambda self, path, max_entries: {"success": False}},
+    )()
+
+    result = tools.execute(
+        "list_workspace_files", {"path": "."},
+        correlation_id="gateway-no-eviction-on-failure", call_index=1,
+    )
+
+    assert result == {"success": False}
+    assert retained in tools._completed_calls
+    assert len(tools._completed_calls) == 256
+
+def test_one_time_approval_allows_exactly_one_dangerous_dispatch(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+    arguments = {"window_title": "Notepad", "control_id": "0123456789abcdef"}
+
+    pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert tools.security.resolve_approval(pending["approval_id"], True) is True
+
+    executed = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert executed["success"] is True
+    assert len(called) == 1
+
+    # Reuse the exact same call identity: authorization must run before the
+    # completed-call cache lookup, so the cached result cannot bypass approval.
+    second_pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="gateway-one-time-approval", call_index=1,
+    )
+    assert second_pending["status"] == "approval_required"
+    assert len(called) == 1
+
+def test_one_time_approval_is_scoped_to_its_correlation_id(tmp_path):
+    db, tools = make_tools(tmp_path)
+    called = []
+    tools.automation = type(
+        "FakeAutomation",
+        (),
+        {"activate_control": lambda self, *args: called.append(args) or {"success": True}},
+    )()
+    arguments = {"window_title": "Notepad", "control_id": "0123456789abcdef"}
+
+    pending = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-original", call_index=1,
+    )
+    assert pending["status"] == "approval_required"
+    assert tools.security.resolve_approval(pending["approval_id"], True) is True
+
+    # An identical action in a different agent run must not consume approval
+    # granted for the original request identity.
+    other_run = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-other", call_index=1,
+    )
+    assert other_run["status"] == "approval_required"
+    assert called == []
+
+    original_run = tools.execute(
+        "activate_desktop_control", arguments,
+        correlation_id="approval-scope-original", call_index=1,
+    )
+    assert original_run["success"] is True
+    assert len(called) == 1
+
+
+def test_execution_uses_live_security_reference_after_registry_construction(tmp_path):
+    from types import SimpleNamespace
+
+    _db, tools = make_tools(tmp_path)
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+    authorization_calls = []
+
+    class ReplacementSecurity:
+        def authorize_tool(self, name, arguments, correlation_id):
+            authorization_calls.append((name, correlation_id))
+            return SimpleNamespace(status="denied", reason="replacement security denied")
+
+    # The execution gateway must resolve the current security dependency at call
+    # time; capturing the constructor-time object would bypass this replacement.
+    tools.security = ReplacementSecurity()
+    with pytest.raises(ToolExecutionError, match="replacement security denied"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-security", call_index=1,
+        )
+
+    assert authorization_calls == [("calculate", "gateway-live-security")]
+    assert dispatched == []
+
+
+def test_execution_publishes_approval_through_live_event_bus_reference(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    published = []
+
+    class ReplacementEventBus:
+        def publish(self, event):
+            published.append(event)
+
+    # Replacing the bus after ToolRegistry construction must be observed by the
+    # approval path; the future gateway must not retain a stale bus reference.
+    tools.event_bus = ReplacementEventBus()
+    result = tools.execute(
+        "activate_desktop_control",
+        {"window_title": "Notepad", "control_id": "0123456789abcdef"},
+        correlation_id="gateway-live-event-bus", call_index=1,
+    )
+
+    assert result["status"] == "approval_required"
+    assert len(published) == 1
+    assert published[0].event_type == "security.approval_required"
+
+def test_execution_uses_live_schema_allowlist_after_registry_construction(tmp_path):
+    _db, tools = make_tools(tmp_path)
+    tools._schemas = []
+    with pytest.raises(ToolExecutionError, match="не зарегистрирован"):
+        tools.execute(
+            "calculate", {"expression": "6 * 7"},
+            correlation_id="gateway-live-schemas", call_index=1,
+        )
+
+
+def test_execution_uses_live_completed_call_cache_after_registry_construction(tmp_path):
+    import hashlib
+    import json
+
+    _db, tools = make_tools(tmp_path)
+    arguments = {"expression": "6 * 7"}
+    correlation_id = "gateway-live-cache"
+    canonical_args = json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(
+        f"{correlation_id}:1:calculate:{canonical_args}".encode("utf-8")
+    ).hexdigest()
+    dispatched = []
+    tools._safe_calculate = lambda expression: dispatched.append(expression) or 42
+
+    # Replacing the cache object after construction must be visible to the
+    # future gateway; it must not keep a stale dictionary captured in __init__.
+    tools._completed_calls = {fingerprint: {"result": 42, "cached_by": "replacement"}}
+    result = tools.execute(
+        "calculate", arguments,
+        correlation_id=correlation_id, call_index=1,
+    )
+
+    assert result == {"result": 42, "cached_by": "replacement"}
+    assert dispatched == []
+

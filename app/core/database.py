@@ -548,6 +548,10 @@ class Database:
         now = datetime.fromisoformat(normalized_now or self.now())
         claimed: list[dict[str, Any]] = []
         with self.connection() as conn:
+            # Lock before reading candidates: a deferred transaction would let
+            # concurrent schedulers select the same due reminders before either
+            # one upgrades its transaction to a writer.
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT * FROM tasks WHERE status='scheduled' AND due_at IS NOT NULL"
             ).fetchall()
@@ -857,12 +861,21 @@ class Database:
         self, title: str, description: str = "", priority: str = "normal",
         idempotency_key: str | None = None, max_retries: int = 3,
         payload: dict[str, Any] | None = None,
+        dependencies: list[str] | None = None,
     ) -> str:
+        """Create an idempotent task and its initial dependency edges atomically.
+
+        Only the caller that inserts the task may attach the supplied dependency
+        set. A concurrent retry with the same idempotency key returns the winning
+        task without mutating its graph.
+        """
         key = idempotency_key or str(uuid4())
         now = self.now()
         task_id = str(uuid4())
+        dependency_ids = list(dict.fromkeys(dependencies or []))
         with self.connection() as conn:
-            conn.execute(
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
                 """INSERT OR IGNORE INTO agent_tasks
                    (id,title,description,status,priority,created_at,updated_at,correlation_id,
                     idempotency_key,max_retries,payload_json)
@@ -870,8 +883,28 @@ class Database:
                 (task_id, title, description, priority, now, now, str(uuid4()), key,
                  max(0, max_retries), json.dumps(payload or {}, ensure_ascii=False)),
             )
-            row = conn.execute("SELECT id FROM agent_tasks WHERE idempotency_key=?", (key,)).fetchone()
-        return row["id"]
+            if cursor.rowcount == 1:
+                if task_id in dependency_ids:
+                    raise ValueError("Задача не может зависеть от самой себя.")
+                for dependency_id in dependency_ids:
+                    dependency = conn.execute(
+                        "SELECT status FROM agent_tasks WHERE id=?", (dependency_id,),
+                    ).fetchone()
+                    if not dependency:
+                        raise ValueError(f"Зависимая задача не найдена: {dependency_id}")
+                    if dependency["status"] == "cancelled":
+                        raise ValueError("Нельзя создать задачу с зависимостью от отменённой задачи.")
+                    conn.execute(
+                        "INSERT INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)",
+                        (task_id, dependency_id),
+                    )
+                return task_id
+            row = conn.execute(
+                "SELECT id FROM agent_tasks WHERE idempotency_key=?", (key,),
+            ).fetchone()
+            if not row:
+                raise RuntimeError("Не удалось создать или найти задачу по idempotency key.")
+            return row["id"]
 
     def get_agent_task(self, task_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -896,6 +929,7 @@ class Database:
         except (TypeError, ValueError) as exc:
             raise ValueError("Payload должен быть JSON-совместимым.") from exc
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
             if not row:
                 raise ValueError("Задача не найдена.")
@@ -919,6 +953,7 @@ class Database:
         except (TypeError, ValueError) as exc:
             raise ValueError("Payload должен быть JSON-совместимым.") from exc
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
@@ -964,6 +999,64 @@ class Database:
         with self.connection() as conn:
             conn.execute("DELETE FROM agent_tasks WHERE id=? AND status NOT IN ('running','completed')", (task_id,))
 
+    def add_task_dependency_guarded(self, task_id: str, depends_on_task_id: str) -> str:
+        """Atomically add a DAG edge only while the dependent task is not running."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing_task"
+            if task["status"] not in {"created", "scheduled", "waiting_dependency"}:
+                return f"invalid_task_state:{task['status']}"
+            dependency = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (depends_on_task_id,),
+            ).fetchone()
+            if not dependency:
+                return "missing_dependency"
+            if dependency["status"] == "cancelled":
+                return "cancelled_dependency"
+            if task_id == depends_on_task_id:
+                return "cycle"
+
+            cycle = conn.execute(
+                """WITH RECURSIVE reachable(id) AS (
+                       SELECT ?
+                       UNION
+                       SELECT d.depends_on_task_id
+                       FROM task_dependencies d
+                       JOIN reachable r ON d.task_id=r.id
+                   )
+                   SELECT 1 FROM reachable WHERE id=? LIMIT 1""",
+                (depends_on_task_id, task_id),
+            ).fetchone()
+            if cycle:
+                return "cycle"
+
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)",
+                (task_id, depends_on_task_id),
+            )
+            pending = conn.execute(
+                """SELECT COUNT(*) AS pending
+                   FROM task_dependencies d
+                   LEFT JOIN agent_tasks t ON t.id=d.depends_on_task_id
+                   WHERE d.task_id=? AND (t.id IS NULL OR t.status!='completed')""",
+                (task_id,),
+            ).fetchone()["pending"]
+            next_status = task["status"]
+            if pending and next_status in {"created", "scheduled"}:
+                next_status = "waiting_dependency"
+            elif not pending and next_status == "waiting_dependency":
+                next_status = "scheduled"
+            if next_status != task["status"]:
+                conn.execute(
+                    "UPDATE agent_tasks SET status=?, updated_at=? WHERE id=?",
+                    (next_status, self.now(), task_id),
+                )
+            return "added" if cursor.rowcount == 1 else "exists"
+
     def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
         with self.connection() as conn:
             conn.execute(
@@ -979,6 +1072,53 @@ class Database:
             ).fetchall()
         return [row["depends_on_task_id"] for row in rows]
 
+    def start_agent_task_if_dependencies_completed(self, task_id: str) -> str:
+        """Atomically validate prerequisites and claim a task for execution.
+
+        BEGIN IMMEDIATE serializes this decision with prerequisite state changes,
+        so a task cannot pass a stale dependency check and start after a
+        prerequisite has been cancelled or otherwise left incomplete.
+        Returns "running", "blocked_dependency", "missing", or "invalid_state:<status>".
+        """
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing"
+            status = task["status"]
+            runnable_statuses = {
+                "created", "scheduled", "waiting_dependency",
+                "waiting_resource", "waiting_approval", "failed",
+            }
+            if status not in runnable_statuses:
+                return f"invalid_state:{status}"
+
+            pending = conn.execute(
+                """SELECT COUNT(*) AS pending
+                   FROM task_dependencies d
+                   LEFT JOIN agent_tasks t ON t.id=d.depends_on_task_id
+                   WHERE d.task_id=? AND (t.id IS NULL OR t.status!='completed')""",
+                (task_id,),
+            ).fetchone()["pending"]
+            if pending:
+                if status in {"created", "scheduled", "waiting_dependency"}:
+                    conn.execute(
+                        "UPDATE agent_tasks SET status='waiting_dependency', updated_at=? WHERE id=?",
+                        (self.now(), task_id),
+                    )
+                return "blocked_dependency"
+
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='running', started_at=COALESCE(started_at,?), updated_at=?
+                   WHERE id=? AND status=?""",
+                (now, now, task_id, status),
+            )
+            return "running" if cursor.rowcount == 1 else "invalid_state:changed"
+
     def dependencies_completed(self, task_id: str) -> bool:
         with self.connection() as conn:
             row = conn.execute(
@@ -988,6 +1128,119 @@ class Database:
                 (task_id,),
             ).fetchone()
         return row["pending"] == 0
+
+    def complete_agent_task_and_unlock_dependents(self, task_id: str) -> tuple[str, list[str]]:
+        """Atomically complete a running task and release every now-ready dependent.
+
+        The completion and dependent scheduling share one IMMEDIATE transaction,
+        so a crash cannot leave eligible dependents stranded in waiting_dependency.
+        Returns (missing|invalid_state:<status>|completed, unlocked_task_ids).
+        """
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing", []
+            if task["status"] != "running":
+                return f"invalid_state:{task['status']}", []
+
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='completed', completed_at=?, updated_at=?, next_retry_at=NULL
+                   WHERE id=? AND status='running'""",
+                (now, now, task_id),
+            )
+            if cursor.rowcount != 1:
+                return "invalid_state:changed", []
+
+            candidates = conn.execute(
+                """SELECT DISTINCT t.id
+                   FROM agent_tasks t
+                   JOIN task_dependencies d ON d.task_id=t.id
+                   WHERE d.depends_on_task_id=? AND t.status='waiting_dependency'""",
+                (task_id,),
+            ).fetchall()
+            unlocked: list[str] = []
+            for candidate in candidates:
+                dependent_id = candidate["id"]
+                pending = conn.execute(
+                    """SELECT COUNT(*) AS pending
+                       FROM task_dependencies d
+                       LEFT JOIN agent_tasks prerequisite
+                         ON prerequisite.id=d.depends_on_task_id
+                       WHERE d.task_id=?
+                         AND (prerequisite.id IS NULL OR prerequisite.status!='completed')""",
+                    (dependent_id,),
+                ).fetchone()["pending"]
+                if pending == 0:
+                    released = conn.execute(
+                        """UPDATE agent_tasks SET status='scheduled', updated_at=?
+                           WHERE id=? AND status='waiting_dependency'""",
+                        (now, dependent_id),
+                    )
+                    if released.rowcount == 1:
+                        unlocked.append(dependent_id)
+            return "completed", unlocked
+
+    def cancel_agent_task_if_unreferenced(self, task_id: str) -> str:
+        """Atomically cancel a task only when no active dependent references it."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT status FROM agent_tasks WHERE id=?", (task_id,),
+            ).fetchone()
+            if not task:
+                return "missing"
+            allowed = {
+                "created", "scheduled", "running", "waiting_resource",
+                "waiting_approval", "waiting_dependency", "failed",
+            }
+            if task["status"] not in allowed:
+                return f"invalid_state:{task['status']}"
+            dependents = conn.execute(
+                """SELECT 1 FROM task_dependencies d
+                   JOIN agent_tasks t ON t.id=d.task_id
+                   WHERE d.depends_on_task_id=?
+                     AND t.status NOT IN ('completed','cancelled')
+                   LIMIT 1""",
+                (task_id,),
+            ).fetchone()
+            if dependents:
+                return "has_active_dependents"
+            now = self.now()
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status='cancelled', updated_at=?, next_retry_at=NULL
+                   WHERE id=? AND status=?""",
+                (now, task_id, task["status"]),
+            )
+            return "cancelled" if cursor.rowcount == 1 else "invalid_state:changed"
+
+    def fail_running_agent_task(
+        self, task_id: str, status: str, error_message: str,
+        next_retry_at: str | None = None,
+    ) -> bool:
+        """Persist a failure/retry transition only if the task is still running.
+
+        The status check, retry counter increment and transition are one write
+        transaction so a stale worker cannot overwrite cancellation/completion.
+        """
+        if status not in {"failed", "scheduled"}:
+            raise ValueError("Failure status must be failed or scheduled.")
+        now = self.now()
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
+                """UPDATE agent_tasks
+                   SET status=?, updated_at=?, error_message=?, next_retry_at=?,
+                       retry_count=retry_count+1
+                   WHERE id=? AND status='running'""",
+                (status, now, error_message, next_retry_at, task_id),
+            )
+            return cursor.rowcount == 1
 
     def update_agent_task(
         self, task_id: str, status: str, *, error_message: str | None = None,
@@ -1041,6 +1294,7 @@ class Database:
         note = "Приложение было закрыто во время выполнения; проверьте внешние эффекты перед возобновлением."
         recovered: list[str] = []
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT id,payload_json FROM agent_tasks WHERE status='running'"
             ).fetchall()
@@ -1068,6 +1322,7 @@ class Database:
         """Return pending recovery notices, repairing legacy rows without persisted event IDs."""
         pending: list[str] = []
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT id,payload_json FROM agent_tasks WHERE status='scheduled'"
             ).fetchall()
@@ -1095,6 +1350,7 @@ class Database:
     def mark_agent_task_recovery_event_delivered(self, task_id: str, event_id: str) -> bool:
         """Mark a recovery notification delivered only if its persisted event ID still matches."""
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
@@ -1117,6 +1373,7 @@ class Database:
     def acknowledge_agent_task_recovery(self, task_id: str) -> bool:
         """Снимает блокировку только после явной сверки возможных внешних эффектов."""
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT status,payload_json FROM agent_tasks WHERE id=?", (task_id,),
             ).fetchone()
@@ -1211,6 +1468,78 @@ class Database:
             items.append(item)
         return items
 
+    def get_or_create_pending_approval_request(
+        self, *, request_id: str, created_at: str, expires_at: str, tool_name: str,
+        arguments_hash: str, arguments_preview: dict[str, Any], risk_level: str,
+        requested_by: str = "agent", reason: str = "", correlation_id: str = "",
+    ) -> dict[str, Any]:
+        """Atomically reuse a pending approval or create exactly one for this scope."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """UPDATE approval_requests SET status='expired',resolved_at=?
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=?
+                     AND status='pending' AND expires_at<=?""",
+                (created_at, arguments_hash, tool_name, correlation_id, created_at),
+            )
+            row = conn.execute(
+                """SELECT * FROM approval_requests
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=? AND status='pending'
+                   ORDER BY created_at DESC LIMIT 1""",
+                (arguments_hash, tool_name, correlation_id),
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    """INSERT INTO approval_requests
+                       (id,created_at,expires_at,tool_name,arguments_hash,arguments_preview_json,
+                        risk_level,status,requested_by,reason,correlation_id)
+                       VALUES(?,?,?,?,?,?,?,'pending',?,?,?)""",
+                    (request_id, created_at, expires_at, tool_name, arguments_hash,
+                     json.dumps(arguments_preview, ensure_ascii=False), risk_level, requested_by,
+                     reason, correlation_id),
+                )
+                row = conn.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
+        item = dict(row)
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
+    def consume_approved_approval_request(
+        self, *, arguments_hash: str, tool_name: str, correlation_id: str, now: str,
+    ) -> dict[str, Any] | None:
+        """Consume every duplicate approved grant in one scope as one authorization."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                """SELECT * FROM approval_requests
+                   WHERE arguments_hash=? AND tool_name=? AND correlation_id=? AND status='approved'
+                   ORDER BY created_at DESC""",
+                (arguments_hash, tool_name, correlation_id),
+            ).fetchall()
+            valid = []
+            for row in rows:
+                try:
+                    is_valid = datetime.fromisoformat(row["expires_at"]) > datetime.fromisoformat(now)
+                except (TypeError, ValueError):
+                    is_valid = False
+                conn.execute(
+                    """UPDATE approval_requests SET status=?,resolved_at=?
+                       WHERE id=? AND status='approved'""",
+                    ("consumed" if is_valid else "expired", now, row["id"]),
+                )
+                if is_valid:
+                    valid.append(row)
+        if not valid:
+            return None
+        item = dict(valid[0])
+        try:
+            item["arguments_preview"] = json.loads(item.pop("arguments_preview_json"))
+        except (json.JSONDecodeError, TypeError):
+            item["arguments_preview"] = {}
+        return item
+
     def create_approval_request(
         self, *, request_id: str, created_at: str, expires_at: str, tool_name: str,
         arguments_hash: str, arguments_preview: dict[str, Any], risk_level: str,
@@ -1241,6 +1570,7 @@ class Database:
 
     def find_approval_by_hash(
         self, arguments_hash: str, statuses: tuple[str, ...], tool_name: str | None = None,
+        correlation_id: str | None = None,
     ) -> dict[str, Any] | None:
         if not statuses:
             return None
@@ -1250,6 +1580,9 @@ class Database:
         if tool_name is not None:
             query += " AND tool_name=?"
             params += (tool_name,)
+        if correlation_id is not None:
+            query += " AND correlation_id=?"
+            params += (correlation_id,)
         query += " ORDER BY created_at DESC LIMIT 1"
         with self.connection() as conn:
             row = conn.execute(query, params).fetchone()
@@ -1292,9 +1625,24 @@ class Database:
         if expected_status not in {"pending", "approved"}:
             raise ValueError("Недопустимый исходный статус подтверждения.")
         with self.connection() as conn:
+            now = self.now()
+            if status == "approved":
+                cursor = conn.execute(
+                    """UPDATE approval_requests SET status='approved',resolved_at=?
+                       WHERE id=? AND status=? AND expires_at>?""",
+                    (now, request_id, expected_status, now),
+                )
+                if cursor.rowcount == 0:
+                    # Expiry and approval race at the DB boundary: expiration wins.
+                    conn.execute(
+                        """UPDATE approval_requests SET status='expired',resolved_at=?
+                           WHERE id=? AND status=? AND expires_at<=?""",
+                        (now, request_id, expected_status, now),
+                    )
+                return cursor.rowcount == 1
             cursor = conn.execute(
                 "UPDATE approval_requests SET status=?,resolved_at=? WHERE id=? AND status=?",
-                (status, self.now(), request_id, expected_status),
+                (status, now, request_id, expected_status),
             )
             return cursor.rowcount == 1
 

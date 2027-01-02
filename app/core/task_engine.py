@@ -114,9 +114,8 @@ class TaskEngine(QObject):
         task_id = self.db.create_agent_task(
             title.strip(), description.strip(), priority,
             idempotency_key=task_key, max_retries=max_retries,
+            dependencies=list(dict.fromkeys(dependencies or [])),
         )
-        for dependency_id in dict.fromkeys(dependencies or []):
-            self.add_task_dependency(task_id, dependency_id)
         all_dependencies = self.db.get_task_dependencies(task_id)
         status = "waiting_dependency" if all_dependencies and not self.db.dependencies_completed(task_id) else "created"
         current = self.db.get_agent_task(task_id)
@@ -127,23 +126,22 @@ class TaskEngine(QObject):
         return task_id
 
     def add_task_dependency(self, task_id: str, depends_on_task_id: str) -> None:
-        task = self.db.get_agent_task(task_id)
-        if not task:
+        result = self.db.add_task_dependency_guarded(task_id, depends_on_task_id)
+        if result == "missing_task":
             raise ValueError(f"Задача не найдена: {task_id}")
-        dependency = self.db.get_agent_task(depends_on_task_id)
-        if not dependency:
+        if result == "missing_dependency":
             raise ValueError(f"Зависимая задача не найдена: {depends_on_task_id}")
-        if task["status"] not in {"created", "scheduled", "waiting_dependency"}:
-            raise ValueError(
-                "Изменять зависимости можно только до начала выполнения задачи."
-            )
-        if dependency["status"] == "cancelled":
+        if result == "cancelled_dependency":
             raise ValueError("Нельзя добавить зависимость от отменённой задачи.")
-        if task_id == depends_on_task_id or self._has_path(depends_on_task_id, task_id):
+        if result == "cycle":
             raise ValueError("Зависимости образуют цикл. Создать такую связь нельзя.")
-        self.db.add_task_dependency(task_id, depends_on_task_id)
-        if not self.db.dependencies_completed(task_id) and task["status"] in {"created", "scheduled"}:
-            self.db.update_agent_task(task_id, "waiting_dependency")
+        if result.startswith("invalid_task_state:"):
+            state = result.split(":", 1)[1]
+            raise ValueError(
+                f"Изменять зависимости можно только до начала выполнения задачи (текущее состояние: {state})."
+            )
+        if result not in {"added", "exists"}:
+            raise RuntimeError(f"Неизвестный результат добавления зависимости: {result}")
         self._emit("agent_task.dependency_added", {
             "task_id": task_id, "depends_on_task_id": depends_on_task_id,
         })
@@ -181,11 +179,23 @@ class TaskEngine(QObject):
             retry_datetime = retry_datetime.astimezone(timezone.utc)
             if datetime.now(timezone.utc) < retry_datetime:
                 raise ValueError(f"Повтор этой задачи разрешён после {retry_datetime.astimezone().strftime('%d.%m.%Y %H:%M:%S')}.")
-        if not self.db.dependencies_completed(task_id):
-            self.db.update_agent_task(task_id, "waiting_dependency")
-            self.agent_tasks_changed.emit()
+        result = self.db.start_agent_task_if_dependencies_completed(task_id)
+        if result == "blocked_dependency":
+            latest = self.db.get_agent_task(task_id)
+            if latest and latest["status"] == "waiting_dependency":
+                if task["status"] != "waiting_dependency":
+                    self._emit("agent_task.waiting_dependency", {
+                        "task_id": task_id, "title": task["title"],
+                    })
+                    self.agent_tasks_changed.emit()
             raise ValueError("Сначала должны завершиться все зависимые задачи.")
-        self._transition(task, "running")
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "running":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть запущена из состояния: {state}.")
+        self._emit("agent_task.running", {"task_id": task_id, "title": task["title"]})
+        self.agent_tasks_changed.emit()
 
     def acknowledge_recovered_agent_task(self, task_id: str) -> None:
         """Явное подтверждение оператора после проверки возможных внешних эффектов."""
@@ -199,19 +209,33 @@ class TaskEngine(QObject):
 
     def complete_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
-        self._transition(task, "completed")
-        self._unlock_dependents(task_id)
+        if "completed" not in self.ALLOWED_TRANSITIONS.get(task["status"], set()):
+            raise ValueError(f"Недопустимый переход задачи: {task['status']} → completed.")
+        result, unlocked = self.db.complete_agent_task_and_unlock_dependents(task_id)
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "completed":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть завершена из состояния: {state}.")
+        self._emit("agent_task.completed", {"task_id": task_id, "title": task["title"]})
+        for dependent_id in unlocked:
+            self._emit("agent_task.dependencies_satisfied", {"task_id": dependent_id})
+        self.agent_tasks_changed.emit()
 
     def cancel_agent_task(self, task_id: str) -> None:
         task = self._require_task(task_id)
-        for dependent in self.db.list_agent_tasks():
-            if dependent["status"] in {"completed", "cancelled"}:
-                continue
-            if task_id in self.db.get_task_dependencies(dependent["id"]):
-                raise ValueError(
-                    "Нельзя отменить prerequisite: сначала завершите или отмените зависимые задачи."
-                )
-        self._transition(task, "cancelled")
+        result = self.db.cancel_agent_task_if_unreferenced(task_id)
+        if result == "has_active_dependents":
+            raise ValueError(
+                "Нельзя отменить prerequisite: сначала завершите или отмените зависимые задачи."
+            )
+        if result == "missing":
+            raise ValueError("Задача не найдена.")
+        if result != "cancelled":
+            state = result.split(":", 1)[1] if result.startswith("invalid_state:") else result
+            raise ValueError(f"Задача не может быть отменена из состояния: {state}.")
+        self._emit("agent_task.cancelled", {"task_id": task_id, "title": task["title"]})
+        self.agent_tasks_changed.emit()
 
     def set_waiting_approval(self, task_id: str) -> None:
         task = self._require_task(task_id)
@@ -231,10 +255,10 @@ class TaskEngine(QObject):
             delay_seconds = min(3600, 2 ** (task["retry_count"] + 1) * 15)
             next_retry = (datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)).isoformat()
             next_status = "scheduled"
-        self.db.update_agent_task(
-            task_id, next_status, error_message=error_message,
-            next_retry_at=next_retry, increment_retry=True,
-        )
+        if not self.db.fail_running_agent_task(
+            task_id, next_status, error_message, next_retry,
+        ):
+            raise ValueError("Задача больше не находится в состоянии running; результат ошибки не применён.")
         self._emit("agent_task.failed" if next_status == "failed" else "agent_task.retry_scheduled",
                    {"task_id": task_id, "error": error_message, "next_retry_at": next_retry}, "high")
         self.agent_tasks_changed.emit()

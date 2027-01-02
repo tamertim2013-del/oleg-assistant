@@ -46,12 +46,57 @@ A feature is release-ready only when its code is integrated, tests pass on a rea
 
 Функция считается готовой к релизу только после интеграции кода, успешных тестов на реальном CI runner, успешной сборки (если применимо) и фиксации необходимой ручной приёмки. Всё, что требует присутствия пользователя или авторизации аккаунта, остаётся жёлтым до завершения.
 
-## Status legend / Обозначения
+## Status legend / Обозначения статусов
 
-- 🟢 **Done / Готово** — implemented and supported by a recorded test or repository/CI evidence. This does not automatically mean full product-level acceptance.
-- 🟡 **Remaining / Осталось** — not implemented, not integrated, or not yet verified at the required level.
-- A build artifact is a **candidate**, not a release, until the Windows runtime and acceptance gates pass.
-- Статусы меняются на 🟢 только при наличии подтверждения. Успешный unit-тест не заменяет ручную проверку приложения на целевом ПК.
+- ⚪ **Not started / Не начато** — work has not started; no implementation is claimed.
+- 🔵 **In progress / В работе** — active implementation, review or integration is underway.
+- ⏸️ **Paused / На паузе** — deliberately deferred; the reason is recorded in Notes.
+- 🟢 **Completed / Выполнено** — the defined scope is implemented and supported by the stated evidence. Product-level acceptance may still be a separate gate.
+- 🟡 **Awaiting verification / Ожидает проверки** — code or tests exist, but the required execution, integration or manual acceptance has not been confirmed.
+- 🔴 **Blocked / Заблокировано** — progress depends on an external blocker or prerequisite; the blocker is named in Notes.
+- 🟠 **Partially completed / Частично выполнено** — a useful subset is done, while the rest remains open; Notes define the boundary.
+
+A build artifact is a **candidate**, not a release, until the Windows runtime and acceptance gates pass. Statuses reflect evidence, not optimism: authored tests are not passed tests, and CI is successful only when a real runner completes the workflow.
+
+## Current master roadmap / Актуальная сводная дорожная карта
+
+**As of / По состоянию на:** 2026-12-28  
+**Scope / Объём:** Oleg 4.3.0 MVP — Windows Core, Android Companion and external integrations.  
+**How to read / Как читать:** this is the current executive view; detailed evidence, historical CI records and implementation notes remain in the sections below.
+
+| Направление / Workstream | Статус | Примечания / Notes |
+|---|---|---|
+| Репозиторий, базовая Windows-сборка и исторический CI / Repository, baseline Windows build and historical CI | 🟡 Ожидает проверки | DEV28 имеет подтверждённые успешные CI-запуски и feature-candidate artifact. Это не доказывает готовность текущего DEV29 интеграционного кандидата. |
+| GitHub Actions runner infrastructure | 🔴 Заблокировано | Issue [#20](https://github.com/tamertim2013-del/oleg-assistant/issues/20): известные hosted-runner запуски останавливались до первого шага (runner_id=0). Не выдавать отсутствие запусков за провал тестов. |
+| Modular Core architecture decision | 🟢 Выполнено | Принят подход Modular Core + Managed Workers: модульный Core, отдельные процессы только для изолированных/тяжёлых workers, единые SecurityManager и SQLite. |
+| Composition Root extraction | 🔵 В работе | Draft PR [#24](https://github.com/tamertim2013-del/oleg-assistant/pull/24). Двухэтапная сборка RuntimeFoundation/RuntimeServices подготовлена; тесты написаны, запуск и Windows-приёмка не подтверждены. |
+| ToolRegistry schema baseline — 72 tools / 12 domains | 🔵 В работе | Draft PR [#25](https://github.com/tamertim2013-del/oleg-assistant/pull/25). Canonical schema snapshot и проверка dispatch inventory подготовлены; тесты не запускались. |
+| Tool execution contracts | 🟢 Выполнено | Draft PR [#26](https://github.com/tamertim2013-del/oleg-assistant/pull/26) документирует текущий порядок security gates, idempotency, audit и целевые границы Core/handlers. Это документация контракта, не runtime extraction. |
+| Typed Tool Domain Contracts — C1 | 🟡 Ожидает проверки | Draft PR [#27](https://github.com/tamertim2013-del/oleg-assistant/pull/27): типы ToolCall/ToolContext и Protocol-контракты добавлены; focused tests подготовлены, но не запускались. |
+| Core security-gate baseline — C2a | 🟡 Ожидает проверки | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28): целевые регрессионные сценарии — disabled Skill, default-deny, pending/one-time approval, authorization-before-cache, привязку одноразового approval к correlation_id, отсутствие cache entry после dispatch exception, live replacement SecurityManager/EventBus/schema allow-list/completed-call cache, а также call identity: одинаковые аргументы с тем же call_index идемпотентны, разные индексы в одном correlation scope — разные вызовы; некорректный call_index отклоняется. Fingerprint включает correlation_id + call_index + tool name + canonical arguments. В cache попадают только терминальные успешные результаты replay-safe операций; все live read-only handlers (включая get_current_datetime, engine status, задачи, файлы, Skill-каталог, browser/windows, планы, Figma/Photoshop и Google reads) читают актуальное состояние и не кэшируются. Failed и временные статусы (paused/waiting_resource/approval_required) остаются повторяемыми; такие вызовы не вытесняют старые успешные записи из bounded cache. Добавлены регрессионные тесты на эти сценарии. Всего 52 test functions в tests/test_tool_registry.py; ToolRegistry отклоняет пустые, нестроковые и длиннее 256 символов correlation_id. Вместе с 72-schema snapshot и AST dispatch inventory это защищает совместимость до извлечения Core Gateway. Дополнительно закрыта отмена во время in-flight tool: результат текущего вызова сохраняется, задача становится cancelled, следующие шаги не запускаются (включая отмену на последнем шаге); добавлен dispatcher regression test. При отмене во время явного ToolExecutionError/ValueError/TypeError или результата `success=false` задача также становится cancelled, автоматический retry не планируется, а checkpoint сохраняет failed outcome. Добавлены parameterized orchestrator regression tests для exception/result. Неожиданные исключения остаются interrupted из-за возможного внешнего эффекта. Тесты не запускались; workflow runs для актуального head не обнаружены. |
+| Core Execution Gateway extraction — C2 | ⚪ Не начато | Следующий runtime-этап. Заблокирован контрольным условием: сначала нужно реально выполнить и проверить C2a baseline; до этого ToolRegistry runtime не переписывать. |
+| Центральная безопасность и E2E | 🟡 Ожидает проверки | Базовые политики, approvals и audit существуют. Нужны интеграционные сценарии, конкурентная нагрузка, shutdown, path containment, redaction и recovery. |
+| Windows Desktop Agent | 🟡 Ожидает проверки | MCP transport, DeskDive adapter и authorization foundation реализованы. Остаются реальный GUI E2E, semantic UI-tree, физическое прерывание автоматизации и Engine UI. |
+| Tasks, Reminders and recovery | 🟡 Ожидает проверки | CRUD и lifecycle foundation есть. Напоминания, timezone, durable outbox, restart recovery и acknowledgement требуют запуска интеграционных тестов и приёмки; восстановление checkpoint running → interrupted и явное разрешение retry/mark_completed добавлены, включая обработку stale dispatcher_state=running при task status=waiting_resource до фильтрации очереди; при отсутствии локального worker неоднозначный шаг переводится в interrupted, dispatcher marker фиксируется как interrupted, а безопасная задача без начатых шагов может быть повторно поставлена в очередь. Всё ещё ожидает запуска тестов. |
+| Task DAG and dependency guardrails | 🟡 Ожидает проверки | Защитные проверки состояний зависимостей и отмены prerequisite добавлены; выполнение регрессионных тестов не подтверждено. |
+| Knowledge Graph | 🟡 Ожидает проверки | Базовая схема, визуализация, source projection и evidence-backed suggestions реализованы; отдельные этапы проходили CI. Новые privacy/stale-source изменения и полная UI-приёмка ещё требуют проверки. |
+| Oleg Memory and RAG | 🟡 Ожидает проверки | Поиск заметок и RAG foundation есть. Усилены границы доверия и приватности; новые регрессионные проверки и интеграция ожидают запуска. |
+| Local finance ledger and voice entry | 🟢 Выполнено | Локальный финансовый учёт и голосовой ввод реализованы ранее; дальнейшая приёмка относится к полному пользовательскому сценарию и внешней синхронизации. |
+| Google Sheets OAuth and sync | 🟡 Ожидает проверки | Адаптер и OAuth worker подготовлены. Нужны локальная авторизация пользователя, live API validation, проверка разрешений и ошибок. OAuth JSON остаётся локально. |
+| Voice input/output and packaging | 🟡 Ожидает проверки | GigaAM v4 primary / Whisper fallback и Piper pipeline подготовлены. RHVoice installation/runtime и реальная запись/воспроизведение на Windows требуют проверки; озвучка должна оставаться отключаемой. |
+| Video Agent | 🟡 Ожидает проверки | Renderer, voice pipeline, project tools и packaged runtime имеют исторические проверки. Нужна актуальная интеграционная и пользовательская приёмка текущего кандидата. |
+| Gmail and Google Calendar | 🟡 Ожидает проверки | REST operations, отдельный OAuth manager и approval-gated writes подготовлены. Нужны OAuth consent, live provider tests и настройки пользователя; отправка писем не открыта. |
+| Browser automation and network boundary | 🟡 Ожидает проверки | Controlled browser и route guard реализованы; остаются DNS rebinding/TOCTOU review и Windows/Playwright runtime acceptance. |
+| Figma | 🟡 Ожидает проверки | REST metadata/read path и allow-listed local bridge подготовлены. Полный сценарий создания/изменения дизайна и Windows acceptance открыты. |
+| Photoshop | 🟡 Ожидает проверки | Ограниченный Windows COM adapter и базовые операции подготовлены; требуется реальная проверка на целевой установке Photoshop. |
+| Skills and Plugins | 🟡 Ожидает проверки | PR #29: единый каталог built-in/user Skills и Plugins; install/update/uninstall через строгие JSON manifests, default-disabled, Core allow-list/unique ownership, disable gate и UI. User Skills поддерживают последовательные цепочки до 20 Core tool steps через Agent Plan (checkpoints/recovery/security); disable/update/uninstall запрашивает отмену активных цепочек. Добавлены lifecycle/security tests и 5 UI integration tests для cancellation race, fail-closed disable и запуска Skill; тесты не запускались. Требуются pytest, Windows build/UI acceptance. Marketplace/signatures, external worker code, dependency resolution и visual DAG/branching/output mapping вне safe MVP.
+| Autonomy and self-improvement | 🔵 В работе | Agent Runtime, plans, checkpoints, dispatcher, approval and recovery foundation есть. Нужны cross-feature E2E, cancellation/idempotency и контролируемый workflow предложений улучшений. |
+| Android Companion core | 🟡 Ожидает проверки | Draft PR [#22](https://github.com/tamertim2013-del/oleg-assistant/pull/22): Kotlin client, HTTPS LAN gateway, pairing, token revocation, per-device request serialization, durable request identity and synchronized lifecycle gate. 18 backend regression test functions prepared, including deterministic revocation-before-admission, stale `processing` quarantine after Gateway reconstruction, interrupted-request HTTP 409 (no automatic replay), in-flight revocation semantics and legacy SQLite migration; tests not run. Android UI now distinguishes the server's interrupted-execution HTTP 409 detail from transient device/conversation conflicts and request-ID payload mismatches. Only the interrupted case clears the quarantined ID, preserves the text as an encrypted local draft and fresh-submission marker across app restarts, warns about possible prior side effects and offers an explicit new submission with a fresh ID; other 409 cases retain the pending identity. Draft/marker clear atomically when the new request identity is durably stored or on unlink. Keyboard edits and speech-recognized additions both update the encrypted interrupted draft while a fresh request ID is required; save failure is surfaced. While an uncertain request ID is pending, the Android message field is locked so edits cannot silently discard the original payload and create a new ID that might duplicate external side effects; editing is re-enabled only after completion or explicit interrupted-state quarantine. Kotlin source and docs published; Gradle/build/device verification pending. Revocation rejects requests that have not crossed the durable admission boundary; accepted in-flight AgentRuntime work is not forcibly cancelled. Backend tests, Gradle build, TLS/LAN и физическое сопряжение не подтверждены. |
+| Android advanced capabilities | ⚪ Не начато | QR pairing, streamed audio, push notifications, offline queue/sync и file sync не реализованы в текущем scope. |
+| Windows packaging, installer and recovery | 🟡 Ожидает проверки | DEV28 candidate существует. Для текущего релиза нужны актуальная сборка, clean-profile startup, graceful shutdown, logs, archive integrity и SHA256. |
+| Final MVP acceptance and release | ⚪ Не начато | Требуются закрытие критического пути, evidence-based known-issues list, инструкции установки/отката и приёмка Windows; Android остаётся отдельным платформенным gate. |
+
+**Status discipline / Правило статусов:** “Выполнено” относится только к явно указанному объёму строки. Если код существует, но тесты не запускались или ручная проверка не сделана, ставится “Ожидает проверки”, а не “Выполнено”. “На паузе” используется только для сознательно отложенной работы, а “Не начато” — для ещё не начатого объёма.
 
 ## 1. Repository and CI foundation / Основа репозитория и CI
 
@@ -450,3 +495,225 @@ The new branch adds Google Calendar/Gmail REST operations and hardens Figma docu
 
 ### RU — статус релиза
 Новая ветка добавляет REST-операции Google Calendar/Gmail и усиливает защиту изменений документа Figma: ограничения размеров и одноразовое подтверждение. Тесты Google Workspace добавлены, но не запускались. OAuth и подключение к ToolRegistry, Photoshop и Android не объявляются завершёнными. Hosted runners GitHub по-прежнему не доходят до шагов job; успешный CI не заявляется.
+
+## 10. Modular Tool Execution / Модульное выполнение инструментов
+
+| Status | Work item / Задача | Evidence / Подтверждение |
+|---|---|---|
+| 🟡 | C1 typed tool-domain contracts / Типизированные контракты доменов инструментов | Draft PR [#27](https://github.com/tamertim2013-del/oleg-assistant/pull/27); types and focused tests authored, not run |
+| 🟡 | C2a Core execution security-gate baseline / Базовые тесты защитных шлюзов Core | Draft PR [#28](https://github.com/tamertim2013-del/oleg-assistant/pull/28), stacked on #27; regression suite covers call-index-aware idempotency, invalid indexes, correlation-scoped approvals, retry-safe outcomes, fresh clock/engine observations, live read-only query refresh (tasks/files/skills/workspace and connected-service reads), and no cache eviction on failed/non-cacheable calls. Read-only handlers bypass the completed-call cache; repeated identical observation calls must fetch current state. Fingerprint includes correlation ID, call index, tool name and canonical arguments. Only terminal successful replay-safe results are cached. Static inventory: 52 test functions. ToolRegistry rejects empty, non-string and over-256-character correlation IDs. Tests authored, not run; no workflow runs found for the PR head. |
+| 🟡 | C2 Core Execution Gateway extraction / Выделение центрального шлюза выполнения | Not started. Next: extract orchestration behind ToolRegistry compatibility facade only after the security baseline can be executed and reviewed. |
+
+**RU:** PR #28 содержит ограниченные runtime correctness/security fixes и регрессионные тесты, но не является завершённым извлечением Core Execution Gateway. Проверки написаны, но пока не запускались. Все архитектурные PR остаются Draft.
+
+**EN:** PR #28 contains narrow runtime correctness/security fixes and regression tests, but it is not the Core Execution Gateway extraction itself. Tests are authored but have not been executed. All architecture PRs remain Draft.
+
+
+### Agent plan crash recovery / Восстановление прерванных планов
+
+- **RU:** При восстановлении задачи в `waiting_resource` контрольная точка `running` нормализуется в `interrupted`; неоднозначность сохраняется, автоматический повтор блокируется. После этого доступны оба явных решения: `retry` с новой попыткой или `mark_completed` без повтора побочного эффекта.
+- **EN:** When a task is recovered in `waiting_resource`, a `running` checkpoint is normalized to `interrupted`; ambiguity is persisted and automatic replay remains blocked. Both explicit resolutions become available: `retry` with a fresh attempt or `mark_completed` without replaying the side effect.
+- **RU:** Неожиданное исключение из tool handler/transport после начала dispatch теперь считается неоднозначным исходом: checkpoint немедленно сохраняется как `interrupted`, задача переводится в `waiting_resource`, публикуется событие высокой важности; автоматический повтор запрещён до явной сверки. Ожидаемые ошибки валидации/контракта сохраняют прежний статус `failed`.
+- **EN:** Unexpected tool-handler/transport exceptions after dispatch are now treated as ambiguous outcomes: the checkpoint is immediately persisted as `interrupted`, the task moves to `waiting_resource`, and a high-priority event is emitted; replay is blocked until explicit reconciliation. Expected validation/contract errors retain the existing `failed` behavior.
+- **RU/EN follow-up:** A stale persisted `dispatcher_state=running` with task status `waiting_resource` is now reconciled before the queue-state filter. With no live local worker, ambiguous checkpoints and the dispatcher marker become `interrupted`; a task with no started step can safely return to `queued`.
+- Regression coverage added for both recovery decisions. Tests are authored, not executed.
+- **RU:** Если отмена поступила, пока инструмент уже выполнялся, Олег не объявляет внешний вызов отменённым: после возврата инструмента его результат сначала фиксируется в checkpoint как `completed`, затем задача переводится в `cancelled`, а оставшиеся шаги не запускаются. Это правило действует и для последнего шага; добавлен регрессионный тест, выполнение пока не подтверждено.
+- **EN:** If cancellation arrives while a tool is already executing, Oleg does not claim the external call was cancelled: once the tool returns, its result is first persisted as a `completed` checkpoint, then the task is marked `cancelled` and remaining steps are not dispatched. This also applies to the final step; a regression test was added, but has not been executed.
+
+
+### Cancellation/completion race closure / Закрытие гонки отмены и завершения
+
+- **RU:** Закрыта гонка между последней проверкой отмены и фиксацией задачи как completed. Dispatcher теперь сериализует финальный переход состояния и запрос отмены одним lock: если отмена первой получила lock, завершение блокируется; если завершение зафиксировано первым, поздний запрос получает not_cancellable. Orchestrator сохраняет уже завершившийся шаг как completed, но переводит сам план в cancelled, если отмена выиграла на границе финализации.
+- **EN:** Closed the race between the final cancellation check and committing a task as completed. The dispatcher now serializes finalization and cancellation through one lock: if cancellation wins the lock, completion is blocked; if completion commits first, a later request returns not_cancellable. The orchestrator preserves an already-finished step as completed while marking the plan cancelled when cancellation wins at the finalization boundary.
+- Added a deterministic regression test that injects cancellation exactly at the completion gate. Code and test are committed to PR #28; tests remain authored, not executed.
+
+- **RU/EN:** Добавлен детерминированный тест конкуренции: финализация получает dispatcher lock первой, после чего поздняя отмена обязана вернуть not_cancellable; дополнительно проверяется, что cancellation event не выставлен и завершённая задача остаётся completed. Статический inventory dispatcher tests: 16 функций; тесты не запускались.
+
+
+### Dispatcher boundary exception recovery / Восстановление после ошибки на границе Dispatcher
+
+- **RU:** Внешний обработчик Dispatcher больше не превращает любое исключение в обычный failed. Он сверяет durable task/step checkpoints: если шаг уже completed, сохраняет его как выполненный и переводит задачу в waiting_resource для безопасного продолжения; если шаг остаётся running/interrupted, переводит его в interrupted и блокирует автоматический повтор до сверки. Ошибки сохранения итогового payload или публикации события не должны переписывать исходный результат в ложный failed; если БД недоступна, оставляется консервативный путь восстановления при следующем запуске.
+- **EN:** Dispatcher boundary exceptions are no longer blindly mapped to ordinary failed. The handler reconciles durable task/step checkpoints: an already-completed step remains completed and the task moves to waiting_resource for safe continuation; a running/interrupted step is quarantined as interrupted and must be reconciled before retry. Failures persisting the dispatcher result or publishing its event do not overwrite the underlying outcome as a false failed state; if the database is unavailable, conservative startup recovery remains the fallback.
+- Added regression coverage for an event-transport exception after the completed step checkpoint has been persisted. Tests are authored, not executed.
+
+
+## План ускорения разработки / Development acceleration
+
+Утверждён рабочий подход: короткие вертикальные срезы вокруг единого Core execution path; сначала надёжность C2a и единый C2 Gateway, затем минимальный Windows end-to-end сценарий, затем внешние интеграции по одной. Новые большие возможности, не критичные для Windows MVP (расширенный Android, полноценные Figma/Photoshop agents, продвинутый Video Agent и широкая матрица интеграций), не должны блокировать MVP и переносятся в post-MVP backlog. Подробный план, фазы, exit gates и правила параллельной работы: `docs/DEVELOPMENT_ACCELERATION_PLAN_RU_EN.md`.
+
+The delivery strategy is now organized around short vertical slices and one Core execution path: stabilize C2a, implement the unified C2 Gateway, deliver a minimal Windows end-to-end scenario, then add external integrations one at a time. Advanced Android, full Figma/Photoshop agents, advanced Video Agent, and broad integration coverage must not block Windows MVP and are deferred to the post-MVP backlog. Detailed phases, exit gates, and parallel-work rules: `docs/DEVELOPMENT_ACCELERATION_PLAN_RU_EN.md`.
+
+
+### Последнее уточнение аудита C2a / Latest C2a audit update
+
+- **RU:** Устранён порядок блокировок Dispatcher → Orchestrator: восстановление контрольных точек теперь выполняется вне `AgentTaskDispatcher._lock`, события восстановления публикуются после освобождения блокировки, а повторная постановка одной задачи при активном Future блокируется. Добавлен тест на порядок блокировок. Статический inventory PR #28: 52 ToolRegistry + 17 Orchestrator + 16 Dispatcher = 85 тестовых функций; тесты написаны, но не запускались.
+- **EN:** Removed the Dispatcher → Orchestrator lock-order inversion: checkpoint recovery now runs outside `AgentTaskDispatcher._lock`, recovery events publish after releasing the lock, and duplicate scheduling is guarded while a task Future is active. Added a lock-order regression test. PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 16 Dispatcher = 85 test functions; authored, not executed.
+
+
+### Fault-injection coverage for recovery / Проверки восстановления при отказах
+
+- **RU:** Добавлены три регрессионных теста с инъекцией отказов: невозможность записать interrupted checkpoint при восстановлении; сбой публикации события после сохранения interrupted checkpoint; ошибка сохранения метаданных Dispatcher после успешного завершения задачи. Ожидаемое поведение — fail-closed, отсутствие повторного вызова инструмента и сохранение фактического терминального статуса задачи. Статический inventory PR #28: 52 ToolRegistry + 17 Orchestrator + 19 Dispatcher = 88 тестовых функций. Тесты написаны, но не запускались.
+- **EN:** Added three fault-injection regression tests: checkpoint-write failure during recovery; event-publication failure after persisting an interrupted checkpoint; and dispatcher metadata persistence failure after successful task completion. Expected behavior is fail-closed, no tool replay, and preservation of the actual terminal task status. PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 19 Dispatcher = 88 test functions. Tests authored, not executed.
+
+
+### Database lookup failure handling / Обработка ошибки чтения БД
+
+- **RU:** Обработчик исключений Dispatcher теперь выдерживает вторичный сбой чтения статуса задачи при сверке результата: возвращает `interrupted`, сохраняет диагностическую причину, если payload-хранилище доступно, и не выпускает необработанное исключение из Future. Добавлен регрессионный тест. Статический inventory PR #28: 52 ToolRegistry + 17 Orchestrator + 20 Dispatcher = 89 тестовых функций; тесты написаны, но не запускались.
+- **EN:** Dispatcher exception reconciliation now tolerates a secondary task-state read failure: it returns `interrupted`, preserves the diagnostic cause when the payload store remains writable, and prevents an uncaught secondary exception from escaping the Future. Added a regression test. PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 20 Dispatcher = 89 test functions; authored, not executed.
+
+
+### Cancellation/scheduling race closure / Закрытие гонки отмены и планирования
+
+- **RU:** Устранена гонка: `cancel()` мог не увидеть Future, отпустить блокировку, после чего `dispatch_once()` успевал запустить задачу до фактической отмены. Проверка состояния и fallback-отмена теперь выполняются под той же блокировкой, что и планирование. Добавлен детерминированный многопоточный регрессионный тест; проверяет, что инструмент не вызывается.
+- **EN:** Closed a race where `cancel()` could see no Future, release the lock, and allow `dispatch_once()` to schedule the task before durable cancellation. The fallback state check and cancellation transition now share the scheduling lock. Added a deterministic threaded regression test proving the tool is not invoked.
+- **RU/EN:** Static PR #28 inventory: 52 ToolRegistry + 17 Orchestrator + 21 Dispatcher = 90 test functions. Authored, not executed.
+
+
+### Durable retry backoff / Сохранение задержки повторной попытки
+
+- **RU:** Исправлено противоречие между Task Engine и Dispatcher: при временной ошибке Task Engine мог сохранять `scheduled` и `next_retry_at`, но Dispatcher помечал собственное состояние как `failed`, блокируя повтор. Добавлено состояние `retry_wait`; ручная постановка в очередь и polling учитывают срок `next_retry_at`. Некорректная дата не приводит к раннему повтору. Добавлен тест: ранний повтор запрещён, после наступления срока повтор успешно выполняется.
+- **EN:** Fixed a mismatch where Task Engine persisted a retryable task as `scheduled` with `next_retry_at`, while Dispatcher marked it `failed` and blocked retry. Added `retry_wait`; both manual enqueue and polling honor the backoff deadline. Invalid timestamps fail closed. Added a regression test proving no early retry and successful execution after the deadline.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 22 Dispatcher = 91 test functions. Authored, not executed.
+
+
+### Retry event delivery failure / Сбой доставки события повтора
+
+- **RU:** Дополнительно закрыт сценарий, когда Task Engine успевает записать `scheduled` и `next_retry_at`, но публикация события повтора завершается ошибкой до возврата из `execute_plan`. Dispatcher сохраняет `retry_wait`, если контрольная точка однозначно `failed` и нет неоднозначных `running/interrupted` шагов. Добавлен регрессионный тест.
+- **EN:** Covered the case where Task Engine commits `scheduled` and `next_retry_at`, but retry event delivery fails before `execute_plan` returns. Dispatcher preserves `retry_wait` when the step checkpoint is definitively failed and no ambiguous running/interrupted checkpoint exists. Added a regression test.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 23 Dispatcher = 92 test functions. Authored, not executed.
+
+
+### Retry recovery after transient dispatcher read failure / Восстановление повтора после временного сбоя чтения Dispatcher
+
+- **RU:** Закрыт сценарий, когда Task Engine уже сохранил `scheduled` + `next_retry_at`, но временный сбой чтения БД не позволил Dispatcher записать `retry_wait`. При следующем проходе Dispatcher восстанавливает `retry_wait` только если checkpoint содержит явный `failed` и все сохранённые шаги имеют только `completed/failed`; `running/interrupted` и ошибки чтения checkpoint остаются в fail-closed карантине. Добавлен регрессионный тест восстановления и успешного запуска после истечения срока.
+- **EN:** Covered the case where Task Engine durably stored `scheduled` + `next_retry_at`, but a transient DB read failure prevented Dispatcher from recording `retry_wait`. On a later pass, Dispatcher restores `retry_wait` only when a checkpoint explicitly records `failed` and all persisted step states are limited to `completed/failed`; `running/interrupted` or checkpoint-read errors remain fail-closed. Added a regression test for recovery and execution after the deadline.
+- **RU/EN:** PR #28 static inventory: 52 ToolRegistry + 17 Orchestrator + 24 Dispatcher = 93 test functions. Authored, not executed.
+
+
+### Dispatcher pre-start crash recovery / Восстановление сбоя до старта Task Engine
+
+- **RU:** Закрыто окно аварийного завершения после сохранения `dispatcher_state=running`, но до перехода задачи в `status=running`. При следующем проходе Dispatcher сверяет устойчивое состояние: задачи `created/scheduled` без неоднозначных checkpoint безопасно возвращаются в очередь; сохранённый retry с `failed` checkpoint переводится в `retry_wait`; `running/interrupted` checkpoint и ошибки чтения изолируются в fail-closed состоянии; `waiting_approval` сохраняет ожидание подтверждения. Добавлен тест `test_dispatcher_recovers_crash_after_running_marker_before_task_start`.
+- **EN:** Closed the crash window after persisting `dispatcher_state=running` but before the task transitions to `status=running`. On the next dispatcher pass, durable state is reconciled: `created/scheduled` tasks with no ambiguous checkpoint are safely re-queued; a persisted retry with a `failed` checkpoint becomes `retry_wait`; `running/interrupted` checkpoints and read failures remain fail-closed; `waiting_approval` remains gated. Added `test_dispatcher_recovers_crash_after_running_marker_before_task_start`.
+- **RU/EN:** Static PR #28 inventory: 52 ToolRegistry + 17 Orchestrator + 25 Dispatcher = 94 test functions. Authored, not executed.
+
+
+## EventBus concurrent delivery hardening / Защита конкурентной доставки событий
+
+**2026-12-28 — Draft PR #28 / черновик PR #28**
+
+- **RU:** EventBus теперь различает завершённые и выполняющиеся публикации. Параллельный вызов с тем же `event_id` ожидает исход первой попытки: после успешной доставки получает `False` как подтверждённый дубликат; если обработчик падает, ожидающий producer повторяет доставку и получает результат фактической попытки. Повторная публикация того же события из его собственного обработчика не блокирует поток. Добавлены два regression tests: конкурентный retry после сбоя и защита от рекурсивного deadlock.
+- **EN:** EventBus now distinguishes completed deliveries from in-flight publications. A concurrent call with the same `event_id` waits for the first attempt: after successful delivery it receives `False` as a confirmed duplicate; if a subscriber fails, a waiting producer takes over and retries delivery. Recursive publication of the same event from its own handler does not deadlock. Added two regression tests covering concurrent retry after failure and recursive re-entry.
+- **Verification / Проверка:** source and tests are committed; tests are authored but not executed. No CI or Windows acceptance is claimed. / Код и тесты опубликованы; тесты написаны, но не запускались. Успешный CI и приёмка Windows не заявляются.
+
+
+## SQLite payload write serialization / Сериализация записи payload в SQLite
+
+**2026-12-28 — Draft PR #28 / черновик PR #28**
+
+- **RU:** В методах изменения JSON payload задачи обнаружено окно lost update: чтение JSON и последующая запись выполнялись без предварительного получения write lock. Два потока могли прочитать одну версию payload, после чего последняя запись затирала ключи первой. Методы сохранения/слияния payload и recovery-метаданных теперь начинают `BEGIN IMMEDIATE` до чтения строки, сериализуя read-modify-write транзакции. Добавлен конкурентный тест для 12 одновременных записей через каждый из двух API.
+- **EN:** Found a lost-update window in agent-task JSON payload mutations: JSON was read and then written without acquiring the SQLite write lock first. Two threads could read the same payload version and the last write could overwrite keys from the first. Payload save/merge and recovery-metadata mutations now issue `BEGIN IMMEDIATE` before reading, serializing the read-modify-write transaction. Added a concurrency regression test with 12 simultaneous writers for each API.
+- **Verification / Проверка:** code and test are committed; tests are authored but not executed. / Код и тест опубликованы; тесты написаны, но не запускались.
+
+
+## Atomic one-time Security approvals / Атомарные одноразовые Security approvals
+
+**2026-12-28 — Draft PR #28 / черновик PR #28**
+
+- **RU:** Устранена гонка создания одинаковых pending approvals: поиск/создание теперь одна транзакция `BEGIN IMMEDIATE`, поэтому параллельные запросы одного correlation/tool/arguments получают один approval ID. Потребление approved approvals теперь атомарно выбирает и погашает все совпадающие grants в рамках одного scope; это также нейтрализует дубликаты, созданные предыдущими версиями. Добавлены три регрессионных теста: 12 конкурентных запросов на подтверждение, 8 конкурентных попыток потребления и погашение legacy-дубликатов.
+- **EN:** Removed the race when creating identical pending approvals: lookup and creation now run in one `BEGIN IMMEDIATE` transaction, so concurrent requests with the same correlation/tool/arguments reuse one approval ID. Consuming approved approvals now atomically selects and consumes all matching grants within the same scope, also neutralizing duplicates created by earlier versions. Added three regression tests: 12 concurrent approval requests, 8 concurrent consumption attempts, and legacy duplicate-grant consumption.
+- **Verification / Проверка:** source and tests are committed; tests are authored but not executed. / Код и тесты опубликованы; тесты написаны, но не запускались.
+
+
+- **Additional expiry race guard / Дополнительная защита гонки истечения срока:** approval transition to `approved` is now conditional on `expires_at > database_now` inside the same SQLite update. If the deadline has passed, the database marks the pending request expired instead. Added a database-boundary regression test. / Переход в `approved` теперь условно выполняется только при `expires_at > database_now` внутри того же SQLite UPDATE; иначе запись переводится в `expired`. Добавлен регрессионный тест на уровне БД.
+
+- **Expired pending refresh / Обновление просроченного pending:** the atomic get-or-create path now expires stale matching pending requests before lookup, so a new authorization attempt receives a fresh approval ID instead of reusing an expired request. Added a regression test. / Атомарный get-or-create сначала переводит просроченный pending в expired, чтобы новый запрос получал новое подтверждение, а не переиспользовал просроченное.
+
+## 2026-12-28 — Concurrent reminder claiming / Конкурентное получение напоминаний
+
+- **RU:** В `Database.claim_due_reminders()` транзакция теперь начинается через SQLite `BEGIN IMMEDIATE` до чтения списка просроченных задач. Это сериализует конкурирующие планировщики до выбора кандидатов и исключает deferred read-to-write upgrade race при одновременном запуске нескольких проверок.
+- **EN:** `Database.claim_due_reminders()` now starts a SQLite `BEGIN IMMEDIATE` transaction before selecting overdue tasks. Competing schedulers are serialized before candidate selection, avoiding a deferred read-to-write upgrade race.
+- **RU:** Добавлен регрессионный тест `test_concurrent_reminder_claims_are_serialized_before_select`: два потока одновременно запускают claim; ожидается ровно одна запись outbox для одного напоминания.
+- **EN:** Added `test_concurrent_reminder_claims_are_serialized_before_select`: two threads claim concurrently; exactly one outbox delivery is expected for the reminder.
+- **Verification / Проверка:** source and test presence verified from GitHub after publication. Test authored, not executed. No workflow runs found for the latest commit; Windows/manual acceptance remains pending.
+
+## 2026-12-28 — Atomic idempotent task + DAG creation / Атомарное создание задачи и DAG
+
+- **RU:** Создание Agent Task теперь выполняется в одной SQLite-транзакции `BEGIN IMMEDIATE`: вставка задачи с idempotency key и первоначальных рёбер зависимостей атомарны. Только вызов, реально создавший задачу, может прикрепить переданный набор зависимостей; конкурентный повтор с тем же ключом возвращает уже созданную задачу и не изменяет её DAG.
+- **EN:** Agent Task creation now runs in one SQLite `BEGIN IMMEDIATE` transaction: insertion by idempotency key and initial dependency edges are atomic. Only the call that actually inserts the task may attach its dependency set; a concurrent retry with the same key returns the winning task without mutating its DAG.
+- **RU:** Если начальная зависимость отсутствует или уже отменена, транзакция откатывает и задачу, и связи. TaskEngine использует новый атомарный путь вместо последовательного создания задачи и добавления зависимостей.
+- **EN:** If an initial dependency is missing or cancelled, the transaction rolls back both the task and its edges. TaskEngine now uses this atomic path instead of separate task creation and dependency inserts.
+- **Regression coverage / Регрессионные тесты:** concurrent same-key creation with competing dependency sets; rollback on missing dependency. Tests authored, not executed.
+- **Verification / Проверка:** source and test presence verified after publication. CI/workflow execution and Windows acceptance remain pending.
+
+
+### Atomic Task DAG launch guard / Атомарная проверка DAG перед запуском
+
+**RU**
+- Проверка prerequisite и перевод задачи в `running` теперь выполняются одной SQLite-транзакцией `BEGIN IMMEDIATE`.
+- Перед запуском повторно читаются все зависимости; отсутствующая или любая не-`completed` зависимость блокирует запуск. Если задача ещё ожидает запуска, её статус сохраняется как `waiting_dependency`.
+- Это закрывает окно между отдельной проверкой готовности и записью `running`: штатные изменения состояния prerequisite не могут вклиниться между этими операциями.
+- Добавлен регрессионный тест, моделирующий отмену prerequisite после предыдущего наблюдения готовности. Тест написан, но не запускался.
+
+**EN**
+- Prerequisite validation and the transition to `running` now happen in one SQLite `BEGIN IMMEDIATE` transaction.
+- All dependencies are re-read at the launch boundary; a missing or non-`completed` prerequisite blocks the launch. A task that has not started remains `waiting_dependency`.
+- This closes the gap between a separate readiness check and persisting `running`: normal prerequisite state changes cannot interleave between those operations.
+- Added a regression test that simulates prerequisite cancellation after an earlier readiness observation. The test is authored, not executed.
+
+
+### Atomic prerequisite cancellation guard / Атомарная защита отмены prerequisite
+
+**RU**
+- Проверка активных потомков и перевод prerequisite в `cancelled` теперь выполняются в одной `BEGIN IMMEDIATE` транзакции. Это закрывает гонку, при которой DAG мог получить новую ссылку после проверки потомков, но до отмены prerequisite.
+- Обратная сторона уже защищена: добавление ребра проверяет статус prerequisite внутри своей write-транзакции и отклоняет отменённую задачу.
+- Добавлен тест на обе границы: отмена запрещена при активном потомке; после отмены независимой задачи добавить на неё зависимость нельзя.
+- Тест написан, но не запускался.
+
+**EN**
+- Active-dependent validation and the transition to `cancelled` now share one `BEGIN IMMEDIATE` transaction. This closes the race where a DAG reference could be inserted after the dependent check but before prerequisite cancellation.
+- The opposite edge is also guarded: dependency insertion checks prerequisite status inside its write transaction and rejects cancelled tasks.
+- Added coverage for both boundaries: cancellation is rejected while an active child exists, and a cancelled task cannot later be added as a prerequisite.
+- The test is authored, not executed.
+
+### Atomic prerequisite completion and dependent release / Атомарное завершение prerequisite и разблокировка зависимых задач
+
+**RU**
+- Завершение выполняющейся задачи и перевод зависимых задач в `scheduled` теперь выполняются в одной транзакции `BEGIN IMMEDIATE`.
+- Для каждого ожидающего потомка проверяется весь набор prerequisite; задача разблокируется только если все зависимости существуют и имеют статус `completed`.
+- Это устраняет crash window между фиксацией завершения родительской задачи и отдельной разблокировкой потомков. Добавлен тест цепочки с двумя prerequisite: после первого завершения потомок остаётся в ожидании, после второго — планируется.
+- Тест добавлен, но не запускался; CI и Windows-приёмка не заявляются.
+
+**EN**
+- Completing a running task and moving eligible dependents to `scheduled` now happen in one `BEGIN IMMEDIATE` transaction.
+- Each waiting child is checked against its full prerequisite set; it is released only when every dependency exists and is `completed`.
+- This removes the crash window between committing parent completion and separately releasing children. Added a two-prerequisite chain test: the child remains waiting after the first completion and becomes scheduled after the second.
+- The test is authored, not executed; no CI or Windows acceptance is claimed.
+
+### Atomic DAG mutation guard / Атомарная защита изменения DAG
+
+**RU**
+- Добавление зависимости теперь сериализовано с запуском задачи через `BEGIN IMMEDIATE`. Если задача уже перешла в `running` или другое недопустимое состояние, ребро не добавляется.
+- Проверка существования prerequisite, запрета зависимости от отменённой задачи и обнаружение цикла выполняются внутри той же транзакции. Проверка цикла реализована рекурсивным CTE по сохранённому графу.
+- После добавления связи статус задачи пересчитывается по полному набору зависимостей: `waiting_dependency` при незавершённых prerequisite и `scheduled`, если все зависимости уже завершены.
+- Добавлены тесты запрета позднего изменения DAG и транзакционного обнаружения цикла. Тесты написаны, но не запускались.
+
+**EN**
+- Dependency insertion is now serialized against task launch using `BEGIN IMMEDIATE`. If a task has already entered `running` or another disallowed state, the edge is rejected.
+- Prerequisite existence, cancelled-prerequisite rejection, and cycle detection are checked inside the same transaction. Cycle detection uses a recursive CTE over the persisted graph.
+- After an edge is inserted, task status is recalculated against the full dependency set: `waiting_dependency` when prerequisites remain incomplete, or `scheduled` when all are complete.
+- Added tests for rejecting late DAG mutation and transactional cycle detection. Tests are authored, not executed.
+
+
+### Atomic failure and retry transition / Атомарная фиксация ошибки и повтора
+
+**RU**
+- Ошибка выполняющейся задачи и увеличение retry counter теперь записываются только условным UPDATE по status='running' внутри BEGIN IMMEDIATE.
+- Устаревший worker больше не может перезаписать cancelled или completed на failed/scheduled, если отмена или завершение уже победили в гонке.
+- Повторная попытка сохраняет next_retry_at; терминальная ошибка очищает его.
+- Добавлена регрессионная проверка атомарного отказа при смене состояния. Тест написан, но не запускался.
+
+**EN**
+- Failure/retry state and retry-counter increment are now persisted only through a conditional UPDATE WHERE status='running' inside BEGIN IMMEDIATE.
+- A stale worker can no longer overwrite cancelled or completed with failed/scheduled after cancellation or completion wins a race.
+- Retry transitions preserve next_retry_at; terminal failure clears it.
+- Added regression coverage for refusing a stale failure transition. Test authored, not executed.

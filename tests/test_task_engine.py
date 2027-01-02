@@ -485,3 +485,193 @@ def test_reminder_outbox_ack_retry_does_not_duplicate_ui_signal(tmp_path, qt_app
     assert len(bus_events) == 1
     assert ui_signals == [(reminder_id, "Повторная доставка без дубля UI")]
     assert db.list_pending_reminder_deliveries() == []
+
+
+def test_concurrent_reminder_claims_are_serialized_before_select(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    from threading import Barrier
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    reminder_id = db.create_task(
+        "Одновременное получение напоминания",
+        (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    )
+    barrier = Barrier(2)
+
+    def claim():
+        barrier.wait(timeout=5)
+        return db.claim_due_reminders(datetime.now(timezone.utc).isoformat())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _index: claim(), range(2)))
+
+    claimed = [item for batch in results for item in batch]
+    assert len(claimed) == 1
+    assert claimed[0]["task_id"] == reminder_id
+    pending = db.list_pending_reminder_deliveries()
+    assert len(pending) == 1
+    assert pending[0]["task_id"] == reminder_id
+
+def test_concurrent_idempotent_task_creation_keeps_one_dependency_set(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db = Database(tmp_path / "oleg.sqlite3")
+    first_parent = db.create_agent_task("Первый prerequisite", idempotency_key="atomic-parent-a")
+    second_parent = db.create_agent_task("Второй prerequisite", idempotency_key="atomic-parent-b")
+    barrier = Barrier(2)
+
+    def create(parent_id):
+        barrier.wait(timeout=5)
+        return db.create_agent_task(
+            "Одна идемпотентная задача",
+            idempotency_key="atomic-child",
+            dependencies=[parent_id],
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        task_ids = list(pool.map(create, [first_parent, second_parent]))
+
+    assert task_ids[0] == task_ids[1]
+    assert db.get_task_dependencies(task_ids[0]) in ([first_parent], [second_parent])
+
+
+def test_task_creation_rolls_back_when_initial_dependency_is_invalid(tmp_path):
+    db = Database(tmp_path / "oleg.sqlite3")
+
+    with pytest.raises(ValueError, match="Зависимая задача не найдена"):
+        db.create_agent_task(
+            "Не должна остаться частичная задача",
+            idempotency_key="atomic-create-invalid-dependency",
+            dependencies=["missing-dependency"],
+        )
+
+    assert db.get_agent_task_by_idempotency_key("atomic-create-invalid-dependency") is None
+
+
+def test_start_agent_task_rechecks_cancelled_dependency_atomically(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    prerequisite = engine.create_agent_task("Подготовить данные", idempotency_key="prerequisite")
+    dependent = engine.create_agent_task(
+        "Опубликовать результат",
+        dependencies=[prerequisite],
+        idempotency_key="dependent",
+    )
+    assert db.get_agent_task(dependent)["status"] == "waiting_dependency"
+
+    # Simulate a prerequisite state change after an earlier readiness observation.
+    # The start boundary must re-read it inside the same write transaction as the claim.
+    db.update_agent_task(prerequisite, "cancelled")
+
+    with pytest.raises(ValueError, match="зависимые задачи"):
+        engine.start_agent_task(dependent)
+
+    assert db.get_agent_task(dependent)["status"] == "waiting_dependency"
+    assert db.get_agent_task(prerequisite)["status"] == "cancelled"
+
+
+def test_task_completion_atomically_releases_only_fully_satisfied_dependents(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    first = engine.create_agent_task("Первый prerequisite", idempotency_key="complete-parent-a")
+    second = engine.create_agent_task("Второй prerequisite", idempotency_key="complete-parent-b")
+    child = engine.create_agent_task(
+        "Зависимая задача",
+        dependencies=[first, second],
+        idempotency_key="complete-child",
+    )
+    assert db.get_agent_task(child)["status"] == "waiting_dependency"
+
+    engine.start_agent_task(first)
+    engine.complete_agent_task(first)
+
+    assert db.get_agent_task(first)["status"] == "completed"
+    assert db.get_agent_task(child)["status"] == "waiting_dependency"
+
+    engine.start_agent_task(second)
+    engine.complete_agent_task(second)
+
+    assert db.get_agent_task(second)["status"] == "completed"
+    assert db.get_agent_task(child)["status"] == "scheduled"
+
+
+def test_prerequisite_cancellation_is_serialized_with_dag_references(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    prerequisite = engine.create_agent_task("Общая prerequisite", idempotency_key="cancel-guard-parent")
+    dependent = engine.create_agent_task(
+        "Зависимая задача",
+        dependencies=[prerequisite],
+        idempotency_key="cancel-guard-child",
+    )
+
+    with pytest.raises(ValueError, match="сначала завершите или отмените"):
+        engine.cancel_agent_task(prerequisite)
+    assert db.get_agent_task(prerequisite)["status"] == "created"
+
+    unreferenced = engine.create_agent_task("Независимая задача", idempotency_key="cancel-guard-free")
+    engine.cancel_agent_task(unreferenced)
+    with pytest.raises(ValueError, match="отменённой задачи"):
+        engine.add_task_dependency(dependent, unreferenced)
+    assert unreferenced not in db.get_task_dependencies(dependent)
+    assert db.get_agent_task(unreferenced)["status"] == "cancelled"
+
+
+def test_dependency_cannot_be_added_after_task_starts(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    task_id = engine.create_agent_task("Выполнить работу", idempotency_key="running-task")
+    prerequisite = engine.create_agent_task("Подготовить входные данные", idempotency_key="late-prerequisite")
+    engine.start_agent_task(task_id)
+
+    with pytest.raises(ValueError, match="только до начала выполнения"):
+        engine.add_task_dependency(task_id, prerequisite)
+
+    assert db.get_task_dependencies(task_id) == []
+    assert db.get_agent_task(task_id)["status"] == "running"
+
+
+def test_guarded_dependency_update_detects_cycle_inside_transaction(tmp_path, qt_app):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+
+    first = engine.create_agent_task("Первая задача", idempotency_key="cycle-first")
+    second = engine.create_agent_task("Вторая задача", idempotency_key="cycle-second")
+    engine.add_task_dependency(first, second)
+
+    with pytest.raises(ValueError, match="цикл"):
+        engine.add_task_dependency(second, first)
+
+    assert db.get_task_dependencies(first) == [second]
+    assert db.get_task_dependencies(second) == []
+
+
+@pytest.mark.parametrize("terminal_status", ["cancelled", "completed"])
+def test_stale_failure_transition_cannot_overwrite_terminal_task(tmp_path, qt_app, terminal_status):
+    db = Database(tmp_path / "oleg.sqlite3")
+    engine = TaskEngine(db, EventBus())
+    task_id = engine.create_agent_task(
+        "Задача с гонкой завершения", idempotency_key=f"stale-failure-{terminal_status}",
+    )
+
+    engine.start_agent_task(task_id)
+    if terminal_status == "completed":
+        result, _ = db.complete_agent_task_and_unlock_dependents(task_id)
+        assert result == "completed"
+    else:
+        db.update_agent_task(task_id, "cancelled")
+
+    applied = db.fail_running_agent_task(
+        task_id, "failed", "late worker failure", next_retry_at=None,
+    )
+
+    assert applied is False
+    task = db.get_agent_task(task_id)
+    assert task["status"] == terminal_status
+    assert task["retry_count"] == 0

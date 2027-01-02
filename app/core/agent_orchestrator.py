@@ -191,7 +191,7 @@ class AgentOrchestrator:
         plan_id = str(uuid4())
         task_id = self.task_engine.create_agent_task(
             title=title, description=goal, priority=priority,
-            idempotency_key=f"agent-plan:{plan_id}", max_retries=0,
+            idempotency_key=f"agent-plan:{plan_id}", max_retries=3,
         )
         task_spec = TaskSpec.from_plan(title, goal, [step.to_dict() for step in validated])
         self.db.save_agent_task_payload(task_id, "task_spec", task_spec.to_dict())
@@ -246,6 +246,37 @@ class AgentOrchestrator:
                 task_id, max_steps=max_steps, cancel_event=cancel_event,
                 pause_event=pause_event,
             )
+
+    def mark_ambiguous_steps_interrupted(self, task_id: str) -> list[int]:
+        """Normalize persisted running checkpoints before requiring user reconciliation."""
+        with self._execution_lock:
+            task = self.db.get_agent_task(task_id)
+            if not task or task["status"] != "waiting_resource":
+                return []
+            plan = self._get_plan_checkpoint(task_id)
+            interrupted: list[int] = []
+            for index, step in enumerate(plan["steps"], start=1):
+                previous = self._get_step_checkpoint(task_id, index)
+                if not previous or previous.get("status") not in {"running", "interrupted"}:
+                    continue
+                if previous.get("status") == "running":
+                    checkpoint = dict(previous)
+                    checkpoint.update({
+                        "status": "interrupted",
+                        "interrupted_at": datetime.now(timezone.utc).isoformat(),
+                        "message": (
+                            "Процесс завершился во время шага. Результат действия неизвестен; "
+                            "автоматический повтор запрещён до явного решения пользователя."
+                        ),
+                    })
+                    self.db.save_task_checkpoint(
+                        task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", checkpoint,
+                    )
+                    self._emit("agent_plan.step_interrupted", task_id, {
+                        "step": index, "tool": step["tool"],
+                    }, "high")
+                interrupted.append(index)
+            return interrupted
 
     def resolve_interrupted_step(
         self, task_id: str, step_index: int, resolution: str,
@@ -383,9 +414,40 @@ class AgentOrchestrator:
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                     "status": "failed", "tool": step["tool"], "error": str(exc), "attempt_id": attempt_id,
                 })
+                if cancel_event is not None and cancel_event.is_set():
+                    self.task_engine.cancel_agent_task(task_id)
+                    self._emit("agent_plan.cancelled", task_id, {
+                        "next_step": index, "failed_step": index,
+                        "reason": "cancellation_requested_during_tool_failure",
+                    }, "high")
+                    return {
+                        "status": "cancelled", "task_id": task_id,
+                        "failed_step": index, "error": str(exc),
+                        "message": "Инструмент завершился с явной ошибкой; дальнейшие шаги и повторы отменены.",
+                    }
                 self.task_engine.fail_agent_task(task_id, str(exc))
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": str(exc)}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": str(exc)}
+            except Exception as exc:
+                # An unexpected handler/transport exception may happen after an
+                # external side effect. Preserve the running attempt as ambiguous;
+                # never turn this into an ordinary failed step that can be retried.
+                self.task_engine.set_waiting_resource(task_id)
+                self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
+                    "status": "interrupted", "tool": step["tool"],
+                    "error": str(exc), "attempt_id": attempt_id,
+                    "interrupted_at": datetime.now(timezone.utc).isoformat(),
+                    "message": "Инструмент завершился с неожиданной ошибкой. Внешнее действие могло произойти; автоматический повтор запрещён до проверки.",
+                })
+                self._emit("agent_plan.step_interrupted", task_id, {
+                    "step": index, "tool": step["tool"], "error": str(exc),
+                    "reason": "unexpected_dispatch_exception",
+                }, "high")
+                return {
+                    "status": "interrupted", "task_id": task_id,
+                    "interrupted_step": index, "tool": step["tool"],
+                    "message": "Неожиданная ошибка при выполнении инструмента; требуется ручная сверка результата перед повтором.",
+                }
 
             if result.get("status") == "approval_required":
                 if cancel_event is not None and cancel_event.is_set():
@@ -411,6 +473,17 @@ class AgentOrchestrator:
                 self.task_engine.save_checkpoint(task_id, f"{self.STEP_CHECKPOINT_PREFIX}{index}", {
                     "status": "failed", "tool": step["tool"], "error": error, "result": result, "attempt_id": attempt_id,
                 })
+                if cancel_event is not None and cancel_event.is_set():
+                    self.task_engine.cancel_agent_task(task_id)
+                    self._emit("agent_plan.cancelled", task_id, {
+                        "next_step": index, "failed_step": index,
+                        "reason": "cancellation_requested_during_tool_failure",
+                    }, "high")
+                    return {
+                        "status": "cancelled", "task_id": task_id,
+                        "failed_step": index, "error": error,
+                        "message": "Инструмент сообщил об ошибке; дальнейшие шаги и повторы отменены.",
+                    }
                 self.task_engine.fail_agent_task(task_id, error)
                 self._emit("agent_plan.step_failed", task_id, {"step": index, "error": error}, "high")
                 return {"status": "failed", "task_id": task_id, "failed_step": index, "error": error}
@@ -420,8 +493,35 @@ class AgentOrchestrator:
             })
             completed_now += 1
             self._emit("agent_plan.step_completed", task_id, {"step": index, "tool": step["tool"]})
+            # Cancellation requested while the tool was in flight cannot undo
+            # its side effect. Persist the completed step, then stop the plan
+            # before dispatching another step (including when this was final).
+            if cancel_event is not None and cancel_event.is_set():
+                self.task_engine.cancel_agent_task(task_id)
+                self._emit("agent_plan.cancelled", task_id, {
+                    "next_step": index + 1, "completed_step": index,
+                    "reason": "cancellation_requested_during_tool_execution",
+                }, "high")
+                return {
+                    "status": "cancelled", "task_id": task_id,
+                    "completed_steps": completed_now, "next_step": index + 1,
+                    "completed_step": index,
+                    "message": "Текущий инструмент завершился и сохранён; дальнейшие шаги отменены.",
+                }
 
-        self.task_engine.complete_agent_task(task_id)
+        # Linearize completion against cancel(): whichever acquires the
+        # dispatcher lock first determines whether the task completes or cancels.
+        if not self.dispatcher.complete_if_not_cancelled(task_id, cancel_event):
+            self.task_engine.cancel_agent_task(task_id)
+            self._emit("agent_plan.cancelled", task_id, {
+                "completed_steps": completed_now,
+                "reason": "cancellation_requested_at_completion_gate",
+            }, "high")
+            return {
+                "status": "cancelled", "task_id": task_id,
+                "completed_steps": completed_now,
+                "message": "Отмена поступила до фиксации завершения; план остановлен.",
+            }
         self._emit("agent_plan.completed", task_id, {"plan_id": plan["plan_id"]})
         return {"status": "completed", "task_id": task_id, "completed_steps": len(plan["steps"])}
 
