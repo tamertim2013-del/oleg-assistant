@@ -224,7 +224,7 @@ def test_windows_powershell_installer_scripts_have_utf8_bom_for_unicode_paths():
         "scripts/windows/Setup-HealthCheck.ps1",
     ):
         script = (ROOT / relative).read_bytes()
-        assert script.startswith(b"\\xef\\xbb\\xbf"), (
+        assert script.startswith(bytes((0xEF, 0xBB, 0xBF))), (
             f"{relative} must include a UTF-8 BOM so Windows PowerShell 5.1 "
             "does not decode Cyrillic executable paths using the active ANSI code page."
         )
