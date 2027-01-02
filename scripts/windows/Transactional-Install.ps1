@@ -78,6 +78,33 @@ $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
 $candidate = Join-Path $installParent (".oleg-stage-" + $transactionId)
 $journal = Join-Path $data "update-transaction.json"
+
+# Recover conservatively if power loss interrupted the previous directory swap.
+if (Test-Path -LiteralPath $journal -PathType Leaf) {
+    $previous = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+    $previousState = [string]$previous.state
+    if ($previousState -notin @("committed", "rolled_back", "recovered_after_interruption")) {
+        $previousBackup = [string]$previous.backup_dir
+        $previousCandidate = [string]$previous.candidate_dir
+        if ($previousBackup -and (Test-Path -LiteralPath $previousBackup -PathType Container)) {
+            if (Test-Path -LiteralPath $install -PathType Container) {
+                Remove-Item -LiteralPath $install -Recurse -Force
+            }
+            Move-Item -LiteralPath $previousBackup -Destination $install
+        }
+        elseif ($previousState -in @("previous_version_backed_up", "new_version_activated", "rollback_failed")) {
+            if (Test-Path -LiteralPath $install -PathType Container) {
+                Remove-Item -LiteralPath $install -Recurse -Force
+            }
+            throw "Interrupted update had no recoverable previous-version backup. Inspect journal: $journal"
+        }
+        if ($previousCandidate -and (Test-Path -LiteralPath $previousCandidate)) {
+            Remove-Item -LiteralPath $previousCandidate -Recurse -Force
+        }
+        Write-Journal $journal "recovered_after_interruption" $install $previousBackup $previousCandidate "Recovered before starting a new update"
+    }
+}
+
 $oldMoved = $false
 $newActivated = $false
 
