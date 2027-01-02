@@ -263,3 +263,36 @@ def test_migration_runner_waits_for_cross_process_maintenance_lock(tmp_path):
         if process.is_alive():
             process.terminate()
             process.join(timeout=3)
+
+def test_migration_runner_rolls_back_foreign_key_violations(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    run_migrations(
+        db_path,
+        [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
+    )
+
+    with pytest.raises(MigrationError, match="foreign-key check failed"):
+        run_migrations(
+            db_path,
+            [
+                Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);"),
+                Migration(
+                    2,
+                    "invalid_foreign_key",
+                    "CREATE TABLE parents (id INTEGER PRIMARY KEY);\\n"
+                    "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, "
+                    "FOREIGN KEY(parent_id) REFERENCES parents(id));\\n"
+                    "INSERT INTO children (id, parent_id) VALUES (1, 999);",
+                ),
+            ],
+        )
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='children'"
+        ).fetchone() is None
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    backups = list((tmp_path / "backups" / "migrations").glob("*.sqlite3"))
+    assert len(backups) == 1
