@@ -17,6 +17,9 @@
 - PR #150 run #53340882608: Linux/Windows source validation and isolated transactional rollback/recovery acceptance passed; `setup.exe` and its SHA-256 were generated. Cross-version upgrade acceptance was still running at the latest poll; subsequent install/repair/uninstall and artifact checks are not yet evidenced.
 - PR #151 run #53341785107: Windows full suite 884 passed / 10 skipped and 99 Core regressions passed; Linux passed; packaging was skipped.
 - PR #152 run #53342469261: Windows and Linux source validation passed; packaging was skipped because this is a documentation-only change.
+- PR #29 Skills & Plugins: run [#53314595744](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53314595744) passed Windows and Linux source/test jobs; candidate packaging was skipped. The branch was subsequently updated with nested-PR CI filters and a bilingual evidence note; its updated-head source run [#53343594660](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53343594660) is in progress.
+- Static security review found that legacy `skill_enabled:<name>=1` could activate a manually discovered user Skill/Plugin when the new key was absent. Fix is isolated in Draft PR #154; exact same head commit is being source-tested on push run [#53343708019](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53343708019). No pass is claimed yet.
+- PR #29's Security Baseline base branch has advanced since its last integration point; GitHub currently reports the PR as not mergeable. Reconcile PR #29 against the latest PR #28 head before considering merge. PR #154 is based on the latest PR #29 branch head; PR #153 was closed as an obsolete pre-rebase duplicate.
 - These results supersede any older status text below that says PR #134 or PR #150 is merely at setup compilation. They do not establish target-PC acceptance or a releasable installer.
 
 ## 2027-01-02 execution snapshot / Срез выполнения на 02.01.2027
