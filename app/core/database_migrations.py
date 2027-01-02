@@ -27,16 +27,17 @@ class Migration:
 
 def _execute_script(connection: sqlite3.Connection, script: str) -> None:
     statement = ""
-    for line in script.splitlines():
-        statement += line + "\n"
-        if sqlite3.complete_statement(statement):
+    for character in script:
+        statement += character
+        if character == ";" and sqlite3.complete_statement(statement):
             sql = statement.strip()
             if sql:
                 connection.execute(sql)
             statement = ""
     if statement.strip():
-        raise MigrationError("Migration contains an incomplete SQL statement")
-
+        if not sqlite3.complete_statement(statement):
+            raise MigrationError("Migration contains an incomplete SQL statement")
+        connection.execute(statement.strip())
 
 def _backup_database(database_path: Path, target_version: int) -> str:
     backup_dir = database_path.parent / "backups" / "migrations"
@@ -80,6 +81,7 @@ def run_migrations(
         raise MigrationError("Duplicate migration version")
 
     applied: list[int] = []
+    database_had_state = path.exists() and path.stat().st_size > 0
     connection = sqlite3.connect(str(path), timeout=30, isolation_level=None)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA busy_timeout=30000")
@@ -101,10 +103,9 @@ def run_migrations(
         for migration in ordered:
             # Snapshot before every schema-changing migration. Fresh/empty databases
             # have no user state to protect and do not need a redundant backup.
-            has_existing_state = path.exists() and path.stat().st_size > 0
             backup_path = (
                 _backup_database(path, migration.version)
-                if has_existing_state and current < migration.version
+                if database_had_state and current < migration.version
                 else ""
             )
             connection.execute("BEGIN IMMEDIATE")
@@ -149,6 +150,7 @@ def run_migrations(
                     )
                 connection.commit()
                 current = migration.version
+                database_had_state = True
                 applied.append(current)
             except BaseException:
                 connection.rollback()
