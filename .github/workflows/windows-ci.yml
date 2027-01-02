@@ -310,27 +310,33 @@ jobs:
             $install = Start-Process -FilePath $setup -ArgumentList @(
               "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS", ('/LOG="' + (Join-Path $env:RUNNER_TEMP 'oleg-setup-install.log') + '"')
             ) -Wait -PassThru
-            if ($install.ExitCode -ne 0) {
-              throw "Silent setup failed with exit code $($install.ExitCode)."
-            }
             $appExe = Join-Path $installDir "Олег.exe"
             $uninstaller = Join-Path $installDir "unins000.exe"
-            if (!(Test-Path -LiteralPath $appExe -PathType Leaf)) {
+            if (($install.ExitCode -ne 0) -or !(Test-Path -LiteralPath $appExe -PathType Leaf)) {
               $setupLog = Join-Path $env:RUNNER_TEMP "oleg-setup-install.log"
               $journal = Join-Path (Split-Path -Parent $installDir) ".oleg-backups/update-transaction.json"
+              $dataLogDir = Join-Path $env:LOCALAPPDATA "OlegAssistant"
               $diagnostics = @(
+                "Silent setup exit code: $($install.ExitCode)"
                 "Expected install directory: $installDir"
                 "Actual install directory exists: $(Test-Path -LiteralPath $installDir)"
                 "Default per-user install exists: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs/Oleg Assistant'))"
                 "Transaction journal exists: $(Test-Path -LiteralPath $journal)"
-                "User data/log directory exists: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'OlegAssistant'))"
+                "User data/log directory exists: $(Test-Path -LiteralPath $dataLogDir)"
               )
               if (Test-Path -LiteralPath $installDir) {
                 $diagnostics += "Install directory entries: $((Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', ')"
               }
               if (Test-Path -LiteralPath $journal) { $diagnostics += "Transaction journal: $(Get-Content -LiteralPath $journal -Raw)" }
+              if (Test-Path -LiteralPath $dataLogDir) {
+                $dataLogs = @(Get-ChildItem -LiteralPath $dataLogDir -File -Force -ErrorAction SilentlyContinue)
+                $diagnostics += "User data log files: $($dataLogs.Name -join ', ')"
+                foreach ($log in $dataLogs | Where-Object { $_.Extension -in @('.log', '.err') }) {
+                  $diagnostics += "User log $($log.Name): " + (Get-Content -LiteralPath $log.FullName -Raw -ErrorAction SilentlyContinue)
+                }
+              }
               if (Test-Path -LiteralPath $setupLog) { $diagnostics += "Inno Setup log: " + (Get-Content -LiteralPath $setupLog -Raw) }
-              throw ("Installed Олег.exe is missing." + [Environment]::NewLine + ($diagnostics -join [Environment]::NewLine))
+              throw ("Setup did not commit a valid application installation." + [Environment]::NewLine + ($diagnostics -join [Environment]::NewLine))
             }
             if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Installed uninstaller is missing." }
             Write-Host "Silent per-user installation verified."
