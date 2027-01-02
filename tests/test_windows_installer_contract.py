@@ -114,7 +114,7 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
         "rollback_failed",
     ):
         assert required in script
-    assert "same volume for atomic directory renames" in script
+    assert "same volume as InstallDir for atomic directory renames" in script
     assert "User data and application binaries must be in separate directory trees" in script
     assert "unins\\d*" in script
 
