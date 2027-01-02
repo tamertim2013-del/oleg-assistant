@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .database_lock import maintenance_lock_for
+from .database_migrations import Migration, run_migrations
+
 
 class Database:
     """Локальное SQLite-хранилище Олега. Схема расширяется без удаления старых данных."""
@@ -16,6 +19,7 @@ class Database:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._maintenance_lock = maintenance_lock_for(self.db_path)
         self._conversation_locks: dict[str, threading.Lock] = {}
         self._conversation_locks_guard = threading.Lock()
         self._init_schema()
@@ -34,245 +38,252 @@ class Database:
         return conn
 
     @contextmanager
+    def maintenance(self):
+        with self._maintenance_lock.hold():
+            yield
+
+    @contextmanager
     def connection(self):
-        conn = self.connect()
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        with self._maintenance_lock.hold():
+            conn = self.connect()
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
 
     def _init_schema(self) -> None:
-        with self.connection() as conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS conversations (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS messages (
-                    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
-                    role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL,
-                    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-                );
-                CREATE INDEX IF NOT EXISTS idx_messages_conversation
-                    ON messages(conversation_id, created_at);
-                CREATE TABLE IF NOT EXISTS clarification_sessions (
-                    conversation_id TEXT PRIMARY KEY,
-                    status TEXT NOT NULL CHECK(status IN ('pending', 'resolved', 'cancelled', 'expired')),
-                    original_goal TEXT NOT NULL,
-                    question TEXT NOT NULL,
-                    answer TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-                );
-                CREATE INDEX IF NOT EXISTS idx_clarification_sessions_status
-                    ON clarification_sessions(status, updated_at);
-                CREATE TABLE IF NOT EXISTS notes (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL,
-                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS tasks (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL, due_at TEXT,
-                    status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
-                    completed_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS reminder_deliveries (
-                    id TEXT PRIMARY KEY,
-                    task_id TEXT NOT NULL UNIQUE,
-                    title TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    delivered_at TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_pending
-                    ON reminder_deliveries(delivered_at, created_at);
-                CREATE TABLE IF NOT EXISTS finance_transactions (
-                    id TEXT PRIMARY KEY,
-                    kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
-                    amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
-                    currency TEXT NOT NULL DEFAULT 'RUB',
-                    category TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    occurred_at TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_finance_transactions_date
-                    ON finance_transactions(occurred_at, kind);
-                CREATE TABLE IF NOT EXISTS events (
-                    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, source TEXT NOT NULL,
-                    payload TEXT NOT NULL, correlation_id TEXT NOT NULL,
-                    occurred_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_events_occurred_at ON events(occurred_at);
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY, value TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS memories (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    category TEXT NOT NULL DEFAULT 'general',
-                    tags TEXT NOT NULL DEFAULT '',
-                    source TEXT NOT NULL DEFAULT 'explicit',
-                    pinned INTEGER NOT NULL DEFAULT 0,
-                    archived INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_memories_active
-                    ON memories(archived, pinned, updated_at);
-                CREATE TABLE IF NOT EXISTS agent_tasks (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL DEFAULT 'created',
-                    priority TEXT NOT NULL DEFAULT 'normal',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    started_at TEXT,
-                    completed_at TEXT,
-                    correlation_id TEXT NOT NULL,
-                    idempotency_key TEXT NOT NULL UNIQUE,
-                    retry_count INTEGER NOT NULL DEFAULT 0,
-                    max_retries INTEGER NOT NULL DEFAULT 3,
-                    next_retry_at TEXT,
-                    error_message TEXT NOT NULL DEFAULT '',
-                    payload_json TEXT NOT NULL DEFAULT '{}'
-                );
-                CREATE INDEX IF NOT EXISTS idx_agent_tasks_status
-                    ON agent_tasks(status, priority, created_at);
-                CREATE TABLE IF NOT EXISTS tool_execution_journal (
-                    operation_id TEXT PRIMARY KEY,
-                    tool_name TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN ('pending', 'completed')),
-                    result_json TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_tool_execution_journal_state
-                    ON tool_execution_journal(state, updated_at);
-                CREATE TABLE IF NOT EXISTS task_dependencies (
-                    task_id TEXT NOT NULL,
-                    depends_on_task_id TEXT NOT NULL,
-                    PRIMARY KEY(task_id, depends_on_task_id),
-                    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
-                    FOREIGN KEY(depends_on_task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
-                    CHECK(task_id != depends_on_task_id)
-                );
-                CREATE TABLE IF NOT EXISTS task_checkpoints (
-                    id TEXT PRIMARY KEY,
-                    task_id TEXT NOT NULL,
-                    checkpoint_key TEXT NOT NULL,
-                    checkpoint_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE(task_id, checkpoint_key),
-                    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE
-                );
-                CREATE TABLE IF NOT EXISTS security_audit (
-                    id TEXT PRIMARY KEY,
-                    occurred_at TEXT NOT NULL,
-                    actor TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    resource TEXT NOT NULL DEFAULT '',
-                    risk_level TEXT NOT NULL,
-                    decision TEXT NOT NULL,
-                    reason TEXT NOT NULL DEFAULT '',
-                    correlation_id TEXT NOT NULL DEFAULT '',
-                    details_json TEXT NOT NULL DEFAULT '{}'
-                );
-                CREATE INDEX IF NOT EXISTS idx_security_audit_occurred_at
-                    ON security_audit(occurred_at);
-                CREATE TABLE IF NOT EXISTS approval_requests (
-                    id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    resolved_at TEXT,
-                    tool_name TEXT NOT NULL,
-                    arguments_hash TEXT NOT NULL,
-                    arguments_preview_json TEXT NOT NULL DEFAULT '{}',
-                    risk_level TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    requested_by TEXT NOT NULL DEFAULT 'agent',
-                    reason TEXT NOT NULL DEFAULT '',
-                    correlation_id TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS idx_approval_requests_status
-                    ON approval_requests(status, created_at);
-                CREATE INDEX IF NOT EXISTS idx_approval_requests_hash
-                    ON approval_requests(arguments_hash, status);
-                CREATE TABLE IF NOT EXISTS memory_vectors (
-                    memory_id TEXT PRIMARY KEY,
-                    model TEXT,
-                    dim INTEGER,
-                    vector BLOB,
-                    updated_at TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_memory_vectors_model
-                    ON memory_vectors(model);
-                CREATE TABLE IF NOT EXISTS rag_documents (
-                    doc_id TEXT PRIMARY KEY,
-                    path TEXT UNIQUE,
-                    title TEXT,
-                    sha256 TEXT,
-                    chunk_count INTEGER,
-                    indexed_at TEXT
-                );
-                CREATE TABLE IF NOT EXISTS rag_chunks (
-                    chunk_id TEXT PRIMARY KEY,
-                    doc_id TEXT,
-                    ordinal INTEGER,
-                    text TEXT,
-                    vector BLOB,
-                    model TEXT,
-                    dim INTEGER
-                );
-                CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc
-                    ON rag_chunks(doc_id, ordinal);
-                CREATE TABLE IF NOT EXISTS knowledge_nodes (
-                    id TEXT PRIMARY KEY,
-                    node_type TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    source_type TEXT NOT NULL DEFAULT 'manual',
-                    source_id TEXT NOT NULL DEFAULT '',
-                    metadata_json TEXT NOT NULL DEFAULT '{}',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    UNIQUE(source_type, source_id)
-                );
-                CREATE INDEX IF NOT EXISTS idx_knowledge_nodes_type
-                    ON knowledge_nodes(node_type, updated_at);
-                CREATE TABLE IF NOT EXISTS knowledge_edges (
-                    id TEXT PRIMARY KEY,
-                    source_id TEXT NOT NULL,
-                    target_id TEXT NOT NULL,
-                    relation_type TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL,
-                    UNIQUE(source_id, target_id, relation_type),
-                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
-                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
-                    CHECK(source_id != target_id)
-                );
-                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source
-                    ON knowledge_edges(source_id);
-                CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target
-                    ON knowledge_edges(target_id);
-                CREATE TABLE IF NOT EXISTS knowledge_edge_suggestions (
-                    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
-                    relation_type TEXT NOT NULL, evidence_text TEXT NOT NULL,
-                    evidence_source_type TEXT NOT NULL, evidence_source_id TEXT NOT NULL,
-                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
-                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
-                    created_at TEXT NOT NULL, reviewed_at TEXT,
-                    UNIQUE(source_id,target_id,relation_type,evidence_source_type,evidence_source_id),
-                    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
-                    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
-                    CHECK(source_id != target_id)
-                );
-                CREATE INDEX IF NOT EXISTS idx_knowledge_suggestions_status
-                    ON knowledge_edge_suggestions(status, confidence DESC, created_at);
-            """)
+        schema_sql = """CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation
+    ON messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS clarification_sessions (
+    conversation_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('pending', 'resolved', 'cancelled', 'expired')),
+    original_goal TEXT NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_clarification_sessions_status
+    ON clarification_sessions(status, updated_at);
+CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, due_at TEXT,
+    status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reminder_deliveries (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_pending
+    ON reminder_deliveries(delivered_at, created_at);
+CREATE TABLE IF NOT EXISTS finance_transactions (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
+    amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+    currency TEXT NOT NULL DEFAULT 'RUB',
+    category TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_finance_transactions_date
+    ON finance_transactions(occurred_at, kind);
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, source TEXT NOT NULL,
+    payload TEXT NOT NULL, correlation_id TEXT NOT NULL,
+    occurred_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_occurred_at ON events(occurred_at);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    tags TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'explicit',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memories_active
+    ON memories(archived, pinned, updated_at);
+CREATE TABLE IF NOT EXISTS agent_tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'created',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    correlation_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 3,
+    next_retry_at TEXT,
+    error_message TEXT NOT NULL DEFAULT '',
+    payload_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_status
+    ON agent_tasks(status, priority, created_at);
+CREATE TABLE IF NOT EXISTS tool_execution_journal (
+    operation_id TEXT PRIMARY KEY,
+    tool_name TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'completed')),
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tool_execution_journal_state
+    ON tool_execution_journal(state, updated_at);
+CREATE TABLE IF NOT EXISTS task_dependencies (
+    task_id TEXT NOT NULL,
+    depends_on_task_id TEXT NOT NULL,
+    PRIMARY KEY(task_id, depends_on_task_id),
+    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    FOREIGN KEY(depends_on_task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    CHECK(task_id != depends_on_task_id)
+);
+CREATE TABLE IF NOT EXISTS task_checkpoints (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    checkpoint_key TEXT NOT NULL,
+    checkpoint_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(task_id, checkpoint_key),
+    FOREIGN KEY(task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS security_audit (
+    id TEXT PRIMARY KEY,
+    occurred_at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource TEXT NOT NULL DEFAULT '',
+    risk_level TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    correlation_id TEXT NOT NULL DEFAULT '',
+    details_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_security_audit_occurred_at
+    ON security_audit(occurred_at);
+CREATE TABLE IF NOT EXISTS approval_requests (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    resolved_at TEXT,
+    tool_name TEXT NOT NULL,
+    arguments_hash TEXT NOT NULL,
+    arguments_preview_json TEXT NOT NULL DEFAULT '{}',
+    risk_level TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    requested_by TEXT NOT NULL DEFAULT 'agent',
+    reason TEXT NOT NULL DEFAULT '',
+    correlation_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_approval_requests_status
+    ON approval_requests(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_approval_requests_hash
+    ON approval_requests(arguments_hash, status);
+CREATE TABLE IF NOT EXISTS memory_vectors (
+    memory_id TEXT PRIMARY KEY,
+    model TEXT,
+    dim INTEGER,
+    vector BLOB,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_memory_vectors_model
+    ON memory_vectors(model);
+CREATE TABLE IF NOT EXISTS rag_documents (
+    doc_id TEXT PRIMARY KEY,
+    path TEXT UNIQUE,
+    title TEXT,
+    sha256 TEXT,
+    chunk_count INTEGER,
+    indexed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS rag_chunks (
+    chunk_id TEXT PRIMARY KEY,
+    doc_id TEXT,
+    ordinal INTEGER,
+    text TEXT,
+    vector BLOB,
+    model TEXT,
+    dim INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc
+    ON rag_chunks(doc_id, ordinal);
+CREATE TABLE IF NOT EXISTS knowledge_nodes (
+    id TEXT PRIMARY KEY,
+    node_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT 'manual',
+    source_id TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_nodes_type
+    ON knowledge_nodes(node_type, updated_at);
+CREATE TABLE IF NOT EXISTS knowledge_edges (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    relation_type TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(source_id, target_id, relation_type),
+    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+    CHECK(source_id != target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source
+    ON knowledge_edges(source_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target
+    ON knowledge_edges(target_id);
+CREATE TABLE IF NOT EXISTS knowledge_edge_suggestions (
+    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
+    relation_type TEXT NOT NULL, evidence_text TEXT NOT NULL,
+    evidence_source_type TEXT NOT NULL, evidence_source_id TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+    created_at TEXT NOT NULL, reviewed_at TEXT,
+    UNIQUE(source_id,target_id,relation_type,evidence_source_type,evidence_source_id),
+    FOREIGN KEY(source_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+    FOREIGN KEY(target_id) REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+    CHECK(source_id != target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_suggestions_status
+    ON knowledge_edge_suggestions(status, confidence DESC, created_at);"""
+        run_migrations(
+            self.db_path,
+            [Migration(version=1, name="baseline_schema", sql=schema_sql)],
+        )
 
     @staticmethod
     def now() -> str:
