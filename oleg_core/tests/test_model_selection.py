@@ -38,9 +38,11 @@ def test_performance_tracker_uses_ema_for_latency_and_throughput():
 async def test_router_prefers_quality_when_weighted_score_is_higher():
     calls = []
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "quality-model"}, {"name": "speed-model"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "quality-model"}, {"name": "speed-model"}]}
         calls.append(payload["model"])
         return {"message": {"content": payload["model"]}}
 
@@ -54,7 +56,7 @@ async def test_router_prefers_quality_when_weighted_score_is_higher():
             quality_score=0.95, speed_score=0.1,
         ),
     )
-    router = ModelRouter(OllamaProvider(transport=transport), profiles)
+    router = ModelRouter(OllamaProvider(transport=transport, get_transport=get_transport), profiles)
 
     result = await router.generate(
         GenerationRequest("chat", (ChatMessage("user", "hello"),))
@@ -68,9 +70,11 @@ async def test_router_prefers_quality_when_weighted_score_is_higher():
 async def test_router_learns_speed_and_reorders_profiles_on_next_request():
     calls = []
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "slow-model"}, {"name": "fast-model"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "slow-model"}, {"name": "fast-model"}]}
         calls.append(payload["model"])
         if payload["model"] == "slow-model":
             return {
@@ -90,7 +94,7 @@ async def test_router_learns_speed_and_reorders_profiles_on_next_request():
         ModelProfile("slow", "slow-model", frozenset({"chat"}), priority=1),
         ModelProfile("fast", "fast-model", frozenset({"chat"}), priority=2),
     )
-    router = ModelRouter(OllamaProvider(transport=transport), profiles)
+    router = ModelRouter(OllamaProvider(transport=transport, get_transport=get_transport), profiles)
     request = GenerationRequest("chat", (ChatMessage("user", "hello"),))
 
     first = await router.generate(request)
@@ -105,9 +109,11 @@ async def test_router_learns_speed_and_reorders_profiles_on_next_request():
 async def test_router_filters_models_that_cannot_fit_required_context():
     calls = []
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "small-context"}, {"name": "large-context"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "small-context"}, {"name": "large-context"}]}
         calls.append(payload["model"])
         return {"message": {"content": "ok"}}
 
@@ -115,7 +121,7 @@ async def test_router_filters_models_that_cannot_fit_required_context():
         ModelProfile("small", "small-context", frozenset({"chat"}), context_window=4096),
         ModelProfile("large", "large-context", frozenset({"chat"}), context_window=8192),
     )
-    router = ModelRouter(OllamaProvider(transport=transport), profiles)
+    router = ModelRouter(OllamaProvider(transport=transport, get_transport=get_transport), profiles)
 
     result = await router.generate(
         GenerationRequest(
@@ -133,7 +139,7 @@ async def test_router_rejects_request_when_no_profile_has_enough_context():
         return {"models": [{"name": "small-context"}]}
 
     router = ModelRouter(
-        OllamaProvider(transport=transport),
+        OllamaProvider(transport=transport, get_transport=get_transport),
         (ModelProfile("small", "small-context", frozenset({"chat"}), context_window=2048),),
     )
     with pytest.raises(ModelUnavailableError, match="sufficient context"):
@@ -154,9 +160,11 @@ def test_model_profile_rejects_invalid_selection_scores():
 async def test_router_prefers_smaller_sufficient_context_when_other_scores_tie():
     calls = []
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "large-context"}, {"name": "small-context"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "large-context"}, {"name": "small-context"}]}
         calls.append(payload["model"])
         return {"message": {"content": "ok"}}
 
@@ -164,7 +172,7 @@ async def test_router_prefers_smaller_sufficient_context_when_other_scores_tie()
         ModelProfile("large", "large-context", frozenset({"chat"}), priority=1, context_window=8192),
         ModelProfile("small", "small-context", frozenset({"chat"}), priority=2, context_window=4096),
     )
-    router = ModelRouter(OllamaProvider(transport=transport), profiles)
+    router = ModelRouter(OllamaProvider(transport=transport, get_transport=get_transport), profiles)
 
     result = await router.generate(
         GenerationRequest(
