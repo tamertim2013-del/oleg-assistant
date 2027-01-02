@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+
+import portalocker
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,11 +12,45 @@ from typing import Any
 from uuid import uuid4
 
 
+class _CrossProcessMaintenanceLock:
+    """Reentrant per-thread gate backed by an OS-level exclusive file lock."""
+
+    def __init__(self, lock_path: Path) -> None:
+        self.lock_path = lock_path
+        self._thread_lock = threading.RLock()
+        self._local = threading.local()
+
+    @contextmanager
+    def hold(self):
+        # Serialize local threads and acquire the OS lock only at the outermost
+        # nesting level. This keeps maintenance -> connection reentrancy safe.
+        with self._thread_lock:
+            depth = getattr(self._local, "depth", 0)
+            if depth == 0:
+                file_lock = portalocker.Lock(
+                    str(self.lock_path),
+                    mode="a",
+                    timeout=120,
+                    flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+                )
+                file_lock.acquire()
+                self._local.file_lock = file_lock
+            self._local.depth = depth + 1
+            try:
+                yield
+            finally:
+                self._local.depth -= 1
+                if self._local.depth == 0:
+                    file_lock = self._local.file_lock
+                    del self._local.file_lock
+                    file_lock.release()
+
+
 class Database:
     """Локальное SQLite-хранилище Олега. Схема расширяется без удаления старых данных."""
 
     _maintenance_locks_guard = threading.Lock()
-    _maintenance_locks: dict[str, Any] = {}
+    _maintenance_locks: dict[str, _CrossProcessMaintenanceLock] = {}
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
@@ -22,10 +58,14 @@ class Database:
         self._conversation_locks: dict[str, threading.Lock] = {}
         self._conversation_locks_guard = threading.Lock()
         # Share the gate across Database objects targeting the same canonical file.
-        maintenance_key = str(self.db_path.resolve())
+        canonical_db_path = self.db_path.resolve()
+        maintenance_key = str(canonical_db_path)
         with self._maintenance_locks_guard:
             self._maintenance_lock = self._maintenance_locks.setdefault(
-                maintenance_key, threading.RLock()
+                maintenance_key,
+                _CrossProcessMaintenanceLock(
+                    canonical_db_path.with_name(canonical_db_path.name + ".maintenance.lock")
+                ),
             )
         self._init_schema()
 
@@ -44,14 +84,14 @@ class Database:
 
     @contextmanager
     def maintenance(self):
-        """Block all managed database sessions while restore/migration is in progress."""
-        with self._maintenance_lock:
+        """Block managed sessions across threads and processes during maintenance."""
+        with self._maintenance_lock.hold():
             yield
 
     @contextmanager
     def connection(self):
         # Hold the shared lock for the entire connection lifetime, not just connect().
-        with self._maintenance_lock:
+        with self._maintenance_lock.hold():
             conn = self.connect()
             try:
                 with conn:
