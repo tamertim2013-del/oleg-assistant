@@ -1,16 +1,17 @@
 name: Oleg Windows CI
 
 on:
+  # Push validation is reserved for canonical integration branches.
+  # Feature/fix/chore branches are validated by pull_request events only,
+  # avoiding duplicate full pipelines for the same commit.
   push:
     branches:
       - dev/4.3.0-mvp-integration
-      - 'dev/**'
-      - 'integration/**'
-      - 'feat/**'
-      - 'fix/**'
+      - integration/recovery-modelrouter-knowledge-20270102
   pull_request:
     branches:
       - 'fix/**'
+      - 'chore/**'
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: oleg-windows-ci-${{ github.ref }}
+  group: oleg-windows-ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -118,7 +119,10 @@ jobs:
         working-directory: oleg_core
 
   build-windows-feature-candidate:
-    needs: test-windows
+    needs: [validate-source-linux, test-windows]
+    # Heavy packaging is reserved for canonical integration PRs, integration pushes,
+    # or an explicit workflow_dispatch. Feature PRs still run full Linux/Windows tests.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && (github.base_ref == 'dev/4.3.0-mvp-integration' || github.base_ref == 'integration/recovery-modelrouter-knowledge-20270102'))
     runs-on: windows-latest
     timeout-minutes: 90
     steps:

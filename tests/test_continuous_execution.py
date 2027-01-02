@@ -4,7 +4,8 @@ import threading
 import time
 from types import SimpleNamespace
 
-from app.core.continuous_execution import ContinuousExecutionEngine
+from app.core.continuous_execution import ContinuousExecutionEngine, _SessionLeaseStore
+from app.core.database import Database
 
 
 class FakeDatabase:
@@ -574,3 +575,41 @@ def test_session_blocks_an_identical_package_after_it_was_completed():
     assert len(result["completed_plans"]) == 1
     assert len(orchestrator.created) == 1
     assert "повторил уже выполненный пакет" in result["last_error"]
+
+
+
+def test_session_lease_store_shares_database_maintenance_lock(tmp_path):
+    database_path = tmp_path / "shared-maintenance.sqlite3"
+    database = Database(database_path)
+    lease_store = _SessionLeaseStore(str(database_path), ttl_seconds=30)
+
+    maintenance_entered = threading.Event()
+    release_maintenance = threading.Event()
+    lease_finished = threading.Event()
+    lease_result = []
+
+    def hold_maintenance():
+        with database.maintenance():
+            maintenance_entered.set()
+            assert release_maintenance.wait(5)
+
+    def acquire_lease():
+        lease_result.append(lease_store.acquire("session-1", "owner-1"))
+        lease_finished.set()
+
+    maintenance_thread = threading.Thread(target=hold_maintenance)
+    maintenance_thread.start()
+    assert maintenance_entered.wait(5)
+
+    lease_thread = threading.Thread(target=acquire_lease)
+    lease_thread.start()
+    assert not lease_finished.wait(0.2)
+
+    release_maintenance.set()
+    maintenance_thread.join(5)
+    lease_thread.join(5)
+
+    assert not maintenance_thread.is_alive()
+    assert not lease_thread.is_alive()
+    assert lease_result == [True]
+    assert lease_store.release("session-1", "owner-1") is None
