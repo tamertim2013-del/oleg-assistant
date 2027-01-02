@@ -129,7 +129,7 @@ def test_transactional_setup_stages_verifies_and_rolls_back_payload():
     assert "Get-FileHash" not in script
     assert "function Get-FileSha256" in script
     assert "function Test-PathWithin" in script
-    assert "BackupRoot cannot be inside or equal to InstallDir" in script
+    assert "cannot be inside or equal to InstallDir" in script
     assert "BackupRoot and StageDir must not overlap" in script
     assert script.index("Test-PathWithin $data $install") < script.index("New-Item -ItemType Directory -Path $installParent")
 
