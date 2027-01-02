@@ -365,7 +365,3 @@ jobs:
             dist/installer/Oleg-Setup-*-x64.exe.sha256
           if-no-files-found: error
           retention-days: 7
- -or $expectedSetupHash -ne $actualSetupHash) {
-            throw "Installer SHA256 sidecar mismatch: expected=$expectedSetupHash actual=$actualSetupHash"
-          }
-          Write-Host "Verified Windows installer and SHA256: $actualSetupHash"
