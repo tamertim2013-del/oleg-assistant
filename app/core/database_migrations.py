@@ -160,9 +160,10 @@ def run_migrations(
                 )
                 connection.execute(f"PRAGMA user_version = {migration.version}")
                 integrity = connection.execute("PRAGMA integrity_check").fetchone()
-                if integrity != ("ok",):
+                if integrity is None or integrity[0] != "ok":
+                    detail = integrity[0] if integrity is not None else "no result"
                     raise MigrationError(
-                        f"Database integrity check failed after migration {migration.version}: {integrity}"
+                        f"Database integrity check failed after migration {migration.version}: {detail}"
                     )
                 connection.commit()
                 current = migration.version
