@@ -34,6 +34,7 @@ function Write-Journal([string]$Path, [string]$State, [string]$Install, [string]
         candidate_dir = $Candidate
         updated_utc = [DateTime]::UtcNow.ToString("o")
         reason = $Reason
+        previous_version_existed = [bool]$script:HadPreviousInstall
     }
     $temporary = "$Path.tmp"
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temporary -Encoding UTF8
@@ -78,6 +79,7 @@ $transactionId = [Guid]::NewGuid().ToString("N")
 $backup = Join-Path $backupBase ("backup-" + $transactionId)
 $candidate = Join-Path $installParent (".oleg-stage-" + $transactionId)
 $journal = Join-Path $data "update-transaction.json"
+$script:HadPreviousInstall = Test-Path -LiteralPath $install -PathType Container
 
 # Recover conservatively if power loss interrupted the previous directory swap.
 if (Test-Path -LiteralPath $journal -PathType Leaf) {
@@ -92,11 +94,13 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
             }
             Move-Item -LiteralPath $previousBackup -Destination $install
         }
-        elseif ($previousState -in @("previous_version_backed_up", "new_version_activated", "rollback_failed")) {
+        elseif ([bool]$previous.previous_version_existed) {
+            throw "Interrupted update had no recoverable previous-version backup. Refusing to overwrite the current installation. Inspect journal: $journal"
+        }
+        elseif ($previousState -in @("new_version_activated", "rollback_failed")) {
             if (Test-Path -LiteralPath $install -PathType Container) {
                 Remove-Item -LiteralPath $install -Recurse -Force
             }
-            throw "Interrupted update had no recoverable previous-version backup. Inspect journal: $journal"
         }
         if ($previousCandidate -and (Test-Path -LiteralPath $previousCandidate)) {
             Remove-Item -LiteralPath $previousCandidate -Recurse -Force
