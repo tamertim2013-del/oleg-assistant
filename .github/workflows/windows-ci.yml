@@ -8,6 +8,7 @@ on:
       - 'integration/**'
       - 'feat/**'
       - 'fix/**'
+      - 'chore/**'
   pull_request:
     branches:
       - 'fix/**'
