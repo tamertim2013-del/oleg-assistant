@@ -8,29 +8,35 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $exe = Join-Path ([IO.Path]::GetFullPath($InstallDir)) "Олег.exe"
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
-    Write-Error "Installed executable is missing: $exe"
+    [Console]::Error.WriteLine("Installed executable is missing: $exe")
     exit 10
 }
 if ((Get-Item -LiteralPath $exe).Length -lt 1MB) {
-    Write-Error "Installed executable is unexpectedly small; refusing to commit update."
+    [Console]::Error.WriteLine("Installed executable is unexpectedly small; refusing to commit update.")
     exit 11
 }
 if ($StartupWindowSeconds -lt 5 -or $StartupWindowSeconds -gt 120) {
-    Write-Error "StartupWindowSeconds must be between 5 and 120."
+    [Console]::Error.WriteLine("StartupWindowSeconds must be between 5 and 120.")
     exit 12
 }
 
 $process = $null
+$exitCode = 0
 try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $InstallDir -PassThru -WindowStyle Hidden
     Start-Sleep -Seconds $StartupWindowSeconds
     $process.Refresh()
     if ($process.HasExited) {
-        Write-Error "Олег.exe exited during startup smoke test (exit code $($process.ExitCode))."
-        exit 13
+        [Console]::Error.WriteLine("Олег.exe exited during startup smoke test (exit code $($process.ExitCode)).")
+        $exitCode = 13
     }
-    Write-Output "Startup smoke test passed; process remained alive for $StartupWindowSeconds seconds."
-    exit 0
+    else {
+        Write-Output "Startup smoke test passed; process remained alive for $StartupWindowSeconds seconds."
+    }
+}
+catch {
+    [Console]::Error.WriteLine("Startup smoke test could not complete: $($_.Exception.Message)")
+    $exitCode = 14
 }
 finally {
     if ($null -ne $process) {
@@ -41,3 +47,4 @@ finally {
         }
     }
 }
+exit $exitCode
