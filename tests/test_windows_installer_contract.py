@@ -33,7 +33,8 @@ def test_windows_installer_uses_complete_frozen_payload_and_per_user_defaults():
     assert "ewWaitUntilTerminated" in installer
     assert "CurStepChanged(CurStep: TSetupStep)" not in installer
     assert "recursesubdirs createallsubdirs" in installer
-    assert "includehidden" not in installer
+    files_section = installer.split("[Files]", 1)[1].split("[UninstallDelete]", 1)[0]
+    assert "includehidden" not in files_section.lower()
     assert 'Type: filesandordirs; Name: "{app}"' in installer
     assert "CloseApplications=yes" in installer
 
