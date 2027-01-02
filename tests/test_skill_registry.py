@@ -509,8 +509,8 @@ def test_discovered_user_extensions_ignore_legacy_skill_enabled_setting(tmp_path
         )
         available_tools = {"sample_plugin_run"}
 
-    # A legacy setting must not authorize a user-supplied manifest discovered
-    # from disk. Only the new extension_enabled toggle can do that.
+    # Legacy enablement is migration-only for shipped built-in Skills.
+    # A user-supplied manifest must stay disabled until extension_enabled is explicit.
     settings.values[f"skill_enabled:{name}"] = "1"
     registry = SkillRegistry(
         skills, settings, plugins_dir=plugins, user_skills_dir=user_skills,
