@@ -91,7 +91,7 @@ if (Test-PathWithin $stage $install) {
 if ([IO.Path]::GetPathRoot($backupBase) -ne [IO.Path]::GetPathRoot($install)) {
     throw "BackupRoot must be on the same volume as InstallDir for atomic directory renames"
 }
-if (Test-PathWithin $backupBase $stage) {
+if ((Test-PathWithin $backupBase $stage) -or (Test-PathWithin $stage $backupBase)) {
     throw "BackupRoot and StageDir must not overlap"
 }
 
