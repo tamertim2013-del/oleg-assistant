@@ -117,7 +117,8 @@ end;
 procedure RunTransactionalInstall();
 var
   PowerShellPath, Parameters, BackupRoot, DataRoot: String;
-  TransactionLogPath, SuccessMarkerPath, TransactionLogContents: String;
+  TransactionLogPath, SuccessMarkerPath: String;
+  TransactionLogContents: AnsiString;
   ResultCode: Integer;
 begin
   TransactionSucceeded := False;
