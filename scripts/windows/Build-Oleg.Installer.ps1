@@ -43,6 +43,29 @@ if ($issVersion -ne $version) {
     throw "Installer version mismatch: pyproject.toml=$version, Oleg_Setup.iss=$issVersion."
 }
 
+$payloadRoot = Join-Path $root "dist\Олег"
+if (-not (Test-Path -LiteralPath $payloadRoot -PathType Container)) {
+    throw "Frozen application payload directory is missing: $payloadRoot"
+}
+
+# Inno Setup's wildcard file enumeration omits Windows Hidden entries and does not
+# support an "includehidden" [Files] flag. The frozen dist tree is disposable build
+# output, so clear only the Hidden attribute before packaging; preserve every path,
+# filename, byte and all other file attributes.
+$hiddenAttribute = [IO.FileAttributes]::Hidden
+$normalizedHiddenCount = 0
+$payloadEntries = @((Get-Item -LiteralPath $payloadRoot -Force)) +
+    @(Get-ChildItem -LiteralPath $payloadRoot -Force -Recurse)
+foreach ($entry in $payloadEntries) {
+    if (([int]$entry.Attributes -band [int]$hiddenAttribute) -ne 0) {
+        $entry.Attributes = [IO.FileAttributes](
+            [int]$entry.Attributes -band (-bnot [int]$hiddenAttribute)
+        )
+        $normalizedHiddenCount++
+    }
+}
+Write-Host "Normalized Windows Hidden attributes on $normalizedHiddenCount frozen payload entries; names and contents are unchanged."
+
 $installerDir = Join-Path $root "dist\installer"
 New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
 $installer = Join-Path $installerDir "Oleg-Setup-$version-x64.exe"
