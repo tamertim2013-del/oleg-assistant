@@ -260,8 +260,10 @@ class SkillRegistry:
         with self._lock:
             extension = self._get_extension(name)
             stored = self.settings_store.get_setting(f"extension_enabled:{name}", "")
-            if stored == "":
-                # Preserve settings created by the original skill-only registry.
+            if stored == "" and extension["builtin"] and extension["kind"] == "skill":
+                # Migrate legacy enablement only for shipped built-in skills.
+                # User-installed manifests must never inherit stale keys from an
+                # older installation or a manually copied manifest.
                 stored = self.settings_store.get_setting(f"skill_enabled:{name}", "")
             if stored == "1":
                 return True
