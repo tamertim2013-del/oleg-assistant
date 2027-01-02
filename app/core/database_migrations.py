@@ -111,9 +111,14 @@ def run_migrations(
             connection.execute("BEGIN IMMEDIATE")
             try:
                 locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+                if locked_version > highest:
+                    raise MigrationError(
+                        f"Database schema version {locked_version} is newer than supported version {highest}"
+                    )
                 if locked_version >= migration.version:
                     connection.rollback()
                     current = locked_version
+                    database_had_state = True
                     continue
                 if locked_version != migration.version - 1:
                     raise MigrationError(
