@@ -69,6 +69,29 @@ def test_windows_ci_verifies_installer_and_archive_hash_sidecars_before_upload()
     assert "-split '\\\\s+'" not in workflow
 
 
+def test_windows_ci_runs_transactional_installer_rollback_and_recovery_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test transactional rollback and recovery" in workflow
+    assert 'Join-Path $PWD "tests/windows/Test-TransactionalInstall.ps1"' in workflow
+    assert "PASS: failed health-check restores previous binaries" in (
+        ROOT / "tests" / "windows" / "Test-TransactionalInstall.ps1"
+    ).read_text(encoding="utf-8")
+
+
+def test_windows_ci_runs_cross_version_installer_upgrade_acceptance():
+    workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "Acceptance-test cross-version upgrade" in workflow
+    assert "legacy install" in workflow
+    assert "Cross-version upgrade" in workflow
+    assert "Cross-version upgrade removed user data" in workflow
+    assert "Cross-version test requires a positive .devN version" in workflow
+
+    assert 'Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"' in workflow
+    assert "Oleg-Legacy-Fixture" in workflow
+    assert "Get-FileHash $app -Algorithm SHA256" in workflow
+
+
+
 def test_windows_ci_builds_and_uploads_setup_executable():
     workflow = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(
         encoding="utf-8"
