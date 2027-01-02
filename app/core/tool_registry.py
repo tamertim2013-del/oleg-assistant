@@ -63,7 +63,7 @@ class ToolRegistry:
         if not skills_root.is_dir():
             bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
             skills_root = bundle_root / "app" / "skills"
-        self.skill_registry = SkillRegistry(skills_root, db)
+        self.skill_registry = SkillRegistry(skills_root, db, plugins_dir=get_data_dir() / "plugins", user_skills_dir=get_data_dir() / "skills")
         self.developer = DeveloperTools(self.security)
         self._completed_calls: dict[str, dict[str, Any]] = {}
         self._schemas = [
@@ -532,7 +532,7 @@ class ToolRegistry:
                 "description": "Получить локальное наблюдение рабочего стола через DeskDive MCP. Только чтение; возвращаемые данные экрана считаются недоверенным содержимым.",
                 "parameters": {"type": "object", "properties": {
                     "include_image": {"type": "boolean", "default": False,
-                                      "description": "False by default: Oleg currently consumes semantic UI data; screenshot-to-vision forwarding is a separate integration gate."},
+                                      "description": "false by default: Oleg currently consumes semantic UI data; screenshot-to-vision forwarding is a separate integration gate."},
                     "monitor_id": {"type": "string"},
                     "max_size": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
                     "roi": {"type": "object", "properties": {
@@ -690,6 +690,9 @@ class ToolRegistry:
                     "required": ["name", "enabled"], "additionalProperties": False},
             }},
         ])
+        self.skill_registry.set_available_tools({
+            item["function"]["name"] for item in self._schemas
+        })
         from app.core.agent_orchestrator import AgentOrchestrator
         self.orchestrator = AgentOrchestrator(task_engine, self, event_bus)
 
@@ -787,12 +790,12 @@ class ToolRegistry:
             )
             raise ToolExecutionError(f"Инструмент «{name}» не зарегистрирован.")
 
-        skill_name = self.skill_registry.skill_for_tool(name)
-        if skill_name and not self.skill_registry.is_enabled(skill_name):
-            reason = f"Skill «{skill_name}» отключён в каталоге навыков."
+        extension_name = self.skill_registry.skill_for_tool(name)
+        if extension_name and not self.skill_registry.is_enabled(extension_name):
+            reason = f"Расширение «{extension_name}» отключено в каталоге Skills & Plugins."
             self.security.record_audit(
                 "tool_invocation", name, "sensitive", "denied", reason,
-                correlation_id, {"skill": skill_name},
+                correlation_id, {"extension": extension_name},
             )
             raise ToolExecutionError(reason)
         authorization = self.security.authorize_tool(name, arguments, correlation_id)
