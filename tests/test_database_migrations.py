@@ -169,3 +169,31 @@ def test_migration_runner_rejects_duplicate_and_future_schema_versions(tmp_path)
         connection.execute("PRAGMA user_version = 3")
     with pytest.raises(MigrationError, match="newer than supported"):
         run_migrations(db_path, [Migration(1, "one", "CREATE TABLE a (id INTEGER);")])
+
+
+def test_migration_runner_rejects_modified_applied_migration(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    original = Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")
+    run_migrations(db_path, [original])
+
+    with pytest.raises(MigrationError, match="checksum mismatch"):
+        run_migrations(
+            db_path,
+            [Migration(1, "initial", "CREATE TABLE changed (id INTEGER PRIMARY KEY);")],
+        )
+
+
+def test_migration_runner_rejects_missing_applied_migration_history(tmp_path):
+    db_path = tmp_path / "oleg.sqlite3"
+    run_migrations(
+        db_path,
+        [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
+    )
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DROP TABLE schema_migrations")
+
+    with pytest.raises(MigrationError, match="history is missing"):
+        run_migrations(
+            db_path,
+            [Migration(1, "initial", "CREATE TABLE stable (id INTEGER PRIMARY KEY);")],
+        )
