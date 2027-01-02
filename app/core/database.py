@@ -31,7 +31,7 @@ class _CrossProcessMaintenanceLock:
                     str(self.lock_path),
                     mode="a",
                     timeout=120,
-                    flags=portalocker.LOCK_EX,
+                    flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
                 )
                 file_lock.acquire()
                 self._local.file_lock = file_lock
