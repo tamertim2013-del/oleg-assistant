@@ -482,6 +482,44 @@ def test_skill_registry_rejects_oversized_manifest_before_loading(tmp_path):
 
 
 
+@pytest.mark.parametrize("extension_kind", ["skill", "plugin"])
+def test_discovered_user_extensions_ignore_legacy_skill_enabled_setting(tmp_path, extension_kind):
+    skills = tmp_path / "builtin"
+    skills.mkdir()
+    user_skills = tmp_path / "user_skills"
+    plugins = tmp_path / "plugins"
+    settings = Settings()
+
+    if extension_kind == "skill":
+        name = "manual_skill"
+        folder = user_skills / name
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(
+            json.dumps(manifest(name, enabled=True, entrypoint="declarative")),
+            encoding="utf-8",
+        )
+        available_tools = {"sample_run"}
+    else:
+        name = "manual_plugin"
+        folder = plugins / name
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(
+            json.dumps(plugin(name, enabled=True)),
+            encoding="utf-8",
+        )
+        available_tools = {"sample_plugin_run"}
+
+    # A legacy setting must not authorize a user-supplied manifest discovered
+    # from disk. Only the new extension_enabled toggle can do that.
+    settings.values[f"skill_enabled:{name}"] = "1"
+    registry = SkillRegistry(
+        skills, settings, plugins_dir=plugins, user_skills_dir=user_skills,
+    )
+    registry.set_available_tools(available_tools)
+
+    assert registry.is_enabled(name) is False
+
+
 def test_discovered_user_extensions_ignore_manifest_enabled_true(tmp_path):
     skills = tmp_path / "builtin"
     skills.mkdir()
