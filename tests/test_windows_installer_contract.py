@@ -79,3 +79,13 @@ def test_installer_preflight_checks_windows_architecture_build_ram_and_disk():
     assert "GetSpaceOnDisk(ExpandConstant('{app}'), True, FreeMB, TotalMB)" in installer
     assert "MinFreeDiskMegabytes = 4 * 1024" in installer
     assert "if not IsWin64 then" in installer
+
+
+
+def test_installer_preflight_checks_temporary_volume_before_installation():
+    installer = (ROOT / "Oleg_Setup.iss").read_text(encoding="utf-8")
+
+    assert "MinTempDiskMegabytes = 2 * 1024" in installer
+    assert "GetSpaceOnDisk(ExpandConstant('{tmp}'), True, TempFreeMB, TempTotalMB)" in installer
+    assert "if TempFreeMB < MinTempDiskMegabytes then" in installer
+    assert "temporary drive" in installer
