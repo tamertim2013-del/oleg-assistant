@@ -1558,6 +1558,7 @@ class MainWindow(QMainWindow):
         self.worker = OllamaWorker(
             "agent", self.model_name, messages, self.agent_runtime,
             conversation_id=self.conversation_id,
+            coordination_services=self.core_coordination,
         )
         self.worker.progress.connect(self._agent_progress)
         self.worker.finished_text.connect(self._chat_finished)

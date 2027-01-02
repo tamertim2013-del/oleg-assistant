@@ -135,9 +135,11 @@ async def test_router_uses_incremental_reservation_for_loaded_model_and_tracks_a
     observed_active = []
     router = None
 
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "target-model"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "target-model"}]}
         observed_active.append(router.active_models)
         return {"message": {"content": "ready"}}
 
@@ -156,7 +158,7 @@ async def test_router_uses_incremental_reservation_for_loaded_model_and_tracks_a
         inference_resources=ResourceRequest(ram_mb=100, vram_mb=50),
     )
     router = ModelRouter(
-        OllamaProvider(transport=transport),
+        OllamaProvider(transport=transport, get_transport=get_transport),
         (profile,),
         resource_manager=manager,
         lifecycle_manager=AlreadyLoadedLifecycle(),

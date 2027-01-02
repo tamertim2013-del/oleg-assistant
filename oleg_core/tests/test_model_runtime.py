@@ -14,32 +14,54 @@ from oleg_core.model_runtime import (
 async def test_ollama_provider_lists_models_and_generates():
     calls = []
 
+    async def get_transport(url, timeout):
+        calls.append(("GET", url, timeout))
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "qwen2.5:3b"}]}
+
     async def transport(url, payload, timeout):
-        calls.append((url, payload, timeout))
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "qwen2.5:3b"}]}
+        calls.append(("POST", url, payload, timeout))
         return {"message": {"content": "Привет"}, "prompt_eval_count": 4, "eval_count": 2}
 
-    provider = OllamaProvider(transport=transport)
+    provider = OllamaProvider(transport=transport, get_transport=get_transport)
     assert await provider.list_models() == ("qwen2.5:3b",)
     request = GenerationRequest("chat", (ChatMessage("user", "Привет"),))
     profile = ModelProfile("fast", "qwen2.5:3b", frozenset({"chat"}), think=False)
     result = await provider.generate(profile.model, request, profile)
     assert result.text == "Привет" and result.prompt_tokens == 4
-    assert calls[-1][1]["stream"] is False
-    assert calls[-1][1]["keep_alive"] == "5m"
-    assert calls[-1][1]["think"] is False
+    post_call = next(call for call in reversed(calls) if call[0] == "POST")
+    assert post_call[2]["stream"] is False
+    assert post_call[2]["keep_alive"] == "5m"
+    assert post_call[2]["think"] is False
+
+
+@pytest.mark.asyncio
+async def test_ollama_provider_lists_models_using_get_endpoint():
+    calls = []
+
+    async def get_transport(url, timeout):
+        calls.append((url, timeout))
+        return {"models": [{"name": "qwen3.5:4b"}]}
+
+    async def transport(url, payload, timeout):
+        raise AssertionError("GET /api/tags must not use the POST transport")
+
+    provider = OllamaProvider(transport=transport, get_transport=get_transport)
+    assert await provider.list_models() == ("qwen3.5:4b",)
+    assert calls == [("http://127.0.0.1:11434/api/tags", 10.0)]
 
 
 @pytest.mark.asyncio
 async def test_router_falls_back_when_primary_model_is_missing():
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
+        return {"models": [{"name": "qwen2.5:3b"}]}
+
     async def transport(url, payload, timeout):
-        if url.endswith("/api/tags"):
-            return {"models": [{"name": "qwen2.5:3b"}]}
         return {"message": {"content": "fallback answer"}}
 
     router = ModelRouter(
-        OllamaProvider(transport=transport),
+        OllamaProvider(transport=transport, get_transport=get_transport),
         (
             ModelProfile("primary", "qwen2.5:14b", frozenset({"chat"}), priority=1),
             ModelProfile("fallback", "qwen2.5:3b", frozenset({"chat"}), priority=2),
@@ -52,11 +74,15 @@ async def test_router_falls_back_when_primary_model_is_missing():
 
 @pytest.mark.asyncio
 async def test_router_reports_missing_capability_or_models():
-    async def transport(url, payload, timeout):
+    async def get_transport(url, timeout):
+        assert url.endswith("/api/tags")
         return {"models": []}
 
+    async def transport(url, payload, timeout):
+        return {"message": {"content": "unused"}}
+
     router = ModelRouter(
-        OllamaProvider(transport=transport),
+        OllamaProvider(transport=transport, get_transport=get_transport),
         (ModelProfile("chat", "qwen2.5:3b", frozenset({"chat"})),),
     )
     with pytest.raises(ModelUnavailableError, match="No model profile"):
