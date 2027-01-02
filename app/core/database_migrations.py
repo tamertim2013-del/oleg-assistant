@@ -5,6 +5,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .database_lock import maintenance_lock_for
 from uuid import uuid4
 
 
@@ -73,7 +75,7 @@ def _backup_database(database_path: Path, target_version: int) -> str:
     return str(backup_path)
 
 
-def run_migrations(
+def _run_migrations_locked(
     database_path: str | Path,
     migrations: list[Migration] | tuple[Migration, ...],
 ) -> list[int]:
@@ -205,3 +207,15 @@ def run_migrations(
         return applied
     finally:
         connection.close()
+
+
+
+def run_migrations(
+    database_path: str | Path,
+    migrations: list[Migration] | tuple[Migration, ...],
+) -> list[int]:
+    """Serialize migration backup + execution with every managed DB session."""
+    path = Path(database_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with maintenance_lock_for(path).hold():
+        return _run_migrations_locked(path, migrations)
