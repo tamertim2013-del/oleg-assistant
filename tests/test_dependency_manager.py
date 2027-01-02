@@ -104,3 +104,49 @@ def test_dependency_manager_detects_installed_ollama_when_api_is_offline(monkeyp
     assert installed.available is True
     assert "Запустите установленную Ollama" in installed.remediation
     assert report.ready_for_chat is False
+
+
+
+def test_dependency_manager_detects_piper_python_runtime_and_local_voice(monkeypatch, tmp_path):
+    from app.core.dependency_manager import DependencyManager
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    model = tmp_path / "OlegAssistant" / "models" / "piper" / "ru_RU-dmitri-medium.onnx"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"onnx-model")
+    model.with_suffix(".onnx.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        "app.core.dependency_manager.importlib.util.find_spec",
+        lambda name: object() if name == "piper_tts" else None,
+    )
+
+    def opener(request, timeout):
+        if request.full_url.endswith("/api/version"):
+            return FakeResponse({"version": "0.5.7"})
+        return FakeResponse({"models": [{"name": "qwen3.5:4b"}]})
+
+    report = DependencyManager(opener=opener).inspect("qwen3.5:4b")
+    piper_check = next(item for item in report.checks if item.name == "Piper TTS")
+
+    assert piper_check.available is True
+    assert "runtime and Russian Dmitri voice model" in piper_check.details
+
+
+def test_dependency_manager_does_not_report_piper_ready_without_model_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        "app.core.dependency_manager.importlib.util.find_spec",
+        lambda name: object() if name == "piper_tts" else None,
+    )
+
+    def opener(request, timeout):
+        if request.full_url.endswith("/api/version"):
+            return FakeResponse({"version": "0.5.7"})
+        return FakeResponse({"models": [{"name": "qwen3.5:4b"}]})
+
+    report = DependencyManager(opener=opener).inspect("qwen3.5:4b")
+    piper_check = next(item for item in report.checks if item.name == "Piper TTS")
+
+    assert piper_check.available is False
+    assert "Russian Dmitri ONNX model/config" in piper_check.details
+    assert "no downloads are started" in piper_check.remediation
