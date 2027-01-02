@@ -11,14 +11,13 @@
 **Phase 6H / Этап 6H:** [PR #59 — Desktop Core Composition](https://github.com/tamertim2013-del/oleg-assistant/pull/59) — shared SQLite resource/model leases, hardware monitor, model lifecycle and router wired into RuntimeFoundation; desktop chat migration and telemetry worker startup remain open.
 **Migration rule / Правило миграции:** do not delete branches or merge feature PRs wholesale until all component streams are classified, selectively ported, and verified. Existing PRs remain Draft unless explicitly approved.
 
-## Latest CI delta / Последнее обновление CI — 2027-01-02 19:10 UTC
+## Latest CI delta / Последнее обновление CI — 2027-01-03
 
-- PR #134 run #53340735656: source validation and `setup.exe` compilation passed; silent install/uninstall acceptance failed and no artifact was uploaded.
-- PR #150 run #53340882608: source validation and transactional rollback/recovery tests passed; cross-version install exposed that an Inno `AfterInstall` exception could still leave Setup returning exit code 0 while the executable was absent. The failed run produced no archive or artifact.
-- PR #150 follow-up head adds `GetCustomSetupExitCode` (non-zero on transactional failure), gates app shortcuts/launch on transaction success, and surfaces the helper failure report in CI. Follow-up run [#53344155450](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344155450): transactional acceptance passed; Windows/Linux source jobs were still running at last poll; candidate packaging remains pending. Official Inno Setup documentation confirms this event can override an otherwise-zero Setup exit code: [GetCustomSetupExitCode](https://jrsoftware.org/inno-setup/documentation/topic_scriptevents.htm).
-- PR #29 Skills & Plugins run [#53343594660](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53343594660): Linux and Windows source/test jobs passed. The PR remains non-mergeable pending reconciliation with its advanced Security Baseline base.
-- PR #154 fixes the stale legacy enablement fallback for manually discovered user Skills/Plugins. Exact head run [#53343708019](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53343708019) passed Linux and Windows source suites (**455 passed, 3 skipped** each); packaging was skipped.
-- PR #152 latest docs-only commits have no fresh CI evidence yet. All PRs remain Draft; target-PC acceptance remains pending.
+- PR #150 run [#53344155450](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344155450): Linux passed; Windows **453 passed, 3 skipped, 2 warnings**; transactional rollback/recovery passed. DeskDive MCP, Video Agent runtime/render, frozen app startup and Windows desktop-folder build passed. `setup.exe` + SHA-256 compilation is currently in progress; cross-version upgrade and install/uninstall acceptance remain pending.
+- PR #155 security regression fix is based on the latest PR #29 head and GitHub reports it mergeable. CI run [#53345002745](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53345002745): Linux validation passed; Windows full test suite is still running.
+- PR #29 base divergence was isolated to one roadmap documentation commit. A reconciled baseline branch was created at the common ancestor and the Draft PR was retargeted; GitHub now reports it mergeable. No merge was performed.
+- PR #152 latest docs commit passed Windows and Linux source validation in run [#53344307839](https://github.com/tamertim2013-del/oleg-assistant/actions/runs/53344307839); packaging skipped by design.
+- All active PRs remain Draft. Target-PC acceptance is pending.
 
 
 ## 2027-01-02 execution snapshot / Срез выполнения на 02.01.2027
