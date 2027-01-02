@@ -693,13 +693,13 @@ def test_every_registered_tool_has_an_explicit_dispatch_branch():
         node for node in module.body
         if isinstance(node, ast.ClassDef) and node.name == "ToolRegistry"
     )
-    execute_method = next(
+    dispatch_method = next(
         node for node in registry_class.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "execute"
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "_dispatch_tool"
     )
 
     dispatched_names = set()
-    for node in ast.walk(execute_method):
+    for node in ast.walk(dispatch_method):
         if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
             continue
         comparison = node.test
