@@ -292,7 +292,7 @@ jobs:
       - name: Acceptance-test transactional rollback and interruption recovery
         shell: pwsh
         run: |
-          .\\tests\\windows\\Test-TransactionalInstall.ps1 -RepositoryRoot (Get-Location).Path
+          .\tests\\windows\\Test-TransactionalInstall.ps1 -RepositoryRoot (Get-Location).Path
           if ($LASTEXITCODE -ne 0) { throw "Transactional installer acceptance failed with exit code $LASTEXITCODE." }
 
       - name: Acceptance-test setup install and uninstall
