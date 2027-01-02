@@ -1,16 +1,17 @@
 name: Oleg Windows CI
 
 on:
+  # Push validation is reserved for canonical integration branches.
+  # Feature/fix/chore branches are validated by pull_request events only,
+  # avoiding duplicate full pipelines for the same commit.
   push:
     branches:
       - dev/4.3.0-mvp-integration
-      - 'dev/**'
-      - 'integration/**'
-      - 'feat/**'
-      - 'fix/**'
+      - integration/recovery-modelrouter-knowledge-20270102
   pull_request:
     branches:
       - 'fix/**'
+      - 'chore/**'
       - dev/4.3.0-mvp-integration
       - 'dev/**'
       - 'integration/**'
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: oleg-windows-ci-${{ github.ref }}
+  group: oleg-windows-ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -118,7 +119,7 @@ jobs:
         working-directory: oleg_core
 
   build-windows-feature-candidate:
-    needs: test-windows
+    needs: [validate-source-linux, test-windows]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -302,14 +303,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "preserve-user-data" -Encoding UTF8
 
-          $installLog = Join-Path $env:RUNNER_TEMP "oleg-setup-install.log"
           try {
             $install = Start-Process -FilePath $setup -ArgumentList @(
-              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS", ("/LOG=" + $installLog)
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installDir + '"'), "/NOICONS"
             ) -Wait -PassThru
             if ($install.ExitCode -ne 0) {
-              $diagnostics = if (Test-Path -LiteralPath $installLog) { (Get-Content -LiteralPath $installLog -Tail 100) -join "`n" } else { "Inno Setup log was not created." }
-              throw "Silent setup failed with exit code $($install.ExitCode). Log: $installLog`n$diagnostics"
+              throw "Silent setup failed with exit code $($install.ExitCode)."
             }
             $appExe = Join-Path $installDir "Олег.exe"
             $uninstaller = Join-Path $installDir "unins000.exe"
