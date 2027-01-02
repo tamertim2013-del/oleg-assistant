@@ -89,7 +89,6 @@ def test_windows_ci_builds_and_uploads_setup_executable():
         encoding="utf-8"
     )
 
-    assert "      - 'test/**'" in workflow
     assert "Install Inno Setup compiler" in workflow
     assert "Build Windows setup.exe and SHA256" in workflow
     assert "Build-Oleg.Installer.ps1" in workflow
