@@ -86,8 +86,23 @@ if (Test-Path -LiteralPath $journal -PathType Leaf) {
     $previous = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
     $previousState = [string]$previous.state
     if ($previousState -notin @("committed", "rolled_back", "recovered_after_interruption")) {
+        if ((Get-NormalizedPath ([string]$previous.install_dir)) -ne $install) {
+            throw "Update journal install path does not match the selected installation directory"
+        }
         $previousBackup = [string]$previous.backup_dir
         $previousCandidate = [string]$previous.candidate_dir
+        if ($previousBackup) {
+            $previousBackup = Get-NormalizedPath $previousBackup
+            if (-not $previousBackup.StartsWith($backupBase + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Update journal backup path is outside the configured backup root"
+            }
+        }
+        if ($previousCandidate) {
+            $previousCandidate = Get-NormalizedPath $previousCandidate
+            if (-not $previousCandidate.StartsWith($installParent + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Update journal candidate path is outside the installation parent"
+            }
+        }
         if ($previousBackup -and (Test-Path -LiteralPath $previousBackup -PathType Container)) {
             if (Test-Path -LiteralPath $install -PathType Container) {
                 Remove-Item -LiteralPath $install -Recurse -Force
